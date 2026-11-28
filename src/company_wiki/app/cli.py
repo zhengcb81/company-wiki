@@ -2,18 +2,90 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from importlib.metadata import EntryPoint
+import json
 import sys
+from typing import Any, Generic, Protocol, TYPE_CHECKING, TypeVar, cast
 
 from company_wiki import runtime_feedback
+from company_wiki.source_contract.source_version import SOURCE_READ_RECEIPT_SCHEMA_VERSION
+
+if TYPE_CHECKING:
+    from company_wiki.automation.narrative_evidence_view import NarrativeEvidenceViewQuery
+    from company_wiki.automation.narrative_transport import NarrativeTransportReader
+    from company_wiki.source_catalog.incremental_run_receipt import ReadingSummaryPort
+
+_T = TypeVar("_T")
+_Command = Callable[[Sequence[str] | None], int]
+_ListCommand = Callable[[list[str] | None], int]
+_BoundCommands = Mapping[str, Callable[[list[str]], int]]
+
+
+class _NarrativeRun(Protocol):
+    def __call__(
+        self, argv: Sequence[str] | None, *, loaded_model_options: dict | None,
+    ) -> int: ...
+
+
+class _WorkspaceRun(Protocol):
+    def __call__(self, argv: list[str] | None, *, bound_handlers: _BoundCommands) -> int: ...
+
+
+class _IncrementalRun(Protocol):
+    def __call__(self, argv: Sequence[str] | None, *, summary_owner: ReadingSummaryPort) -> int: ...
+
+
+class _NarrativeDispatch(Protocol):
+    def __call__(
+        self, operation: str, request: object, reader: NarrativeTransportReader, *,
+        view_query: NarrativeEvidenceViewQuery | None,
+    ) -> tuple[bytes, dict[str, Any]]: ...
+
+
+@dataclass(frozen=True)
+class _Target(Generic[_T]):
+    """An explicit in-package entry point connected only after run ownership."""
+
+    reference: str
+
+    def load(self) -> _T:
+        return cast(_T, EntryPoint("company-wiki-app", self.reference, "company_wiki.app").load())
+
+
+def _load(operation: str, target: _Target[_T]) -> _T:
+    try:
+        return target.load()
+    except Exception as exc:
+        runtime_feedback.record(operation, "unavailable", reason="command_initialization_failed", error=exc)
+        raise
+
 
 __all__ = [
-    "company_sources", "narrative_batch", "narrative_read", "source_catalog",
-    "source_export_v2", "source_query", "transcript_import",
-    "canonical_browser", "document_browser", "financial_statements", "legacy_source_link",
-    "legacy_source_recovery", "local_prepare", "official_source", "processed_document",
-    "scheduled_reading", "source_citation", "source_readiness", "source_stream", "t3_workspace",
+    "canonical_browser",
+    "company_sources",
+    "dispatch_transport_request",
+    "document_browser",
+    "financial_statements",
+    "legacy_source_link",
+    "legacy_source_recovery",
+    "local_prepare",
+    "narrative_batch",
+    "narrative_read",
+    "official_source",
+    "processed_document",
+    "run_incremental",
+    "scheduled_reading",
+    "source_catalog",
+    "source_citation",
+    "source_export_v2",
+    "source_query",
+    "source_read",
+    "source_readiness",
+    "source_stream",
+    "t3_workspace",
+    "transcript_import",
 ]
 
 _INCREMENTAL_COMMANDS = {
@@ -21,16 +93,77 @@ _INCREMENTAL_COMMANDS = {
     "read-incremental-status", "read-incremental-result",
 }
 
-
-
-@contextmanager
-def _loading(operation: str) -> Iterator[None]:
-    """Retain the original startup failure before rendering the CLI exit."""
-    try:
-        yield
-    except Exception as exc:
-        runtime_feedback.record(operation, "unavailable", reason="command_initialization_failed", error=exc)
-        raise
+# The application connects only these declared owner ports. External inputs
+# cannot supply or change the module and callable names.
+_SOURCE_CATALOG: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.catalog_command:execute"
+)
+_SOURCE_QUERY: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.source_query_command:execute"
+)
+_COMPANY_SOURCES: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.company_sources_command:execute"
+)
+_SOURCE_EXPORT_V2: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.source_export_command:execute"
+)
+_TRANSCRIPT_IMPORT: _Target[_ListCommand] = _Target(
+    "company_wiki.source_catalog.transcript_import_command:execute"
+)
+_NARRATIVE_READ: _Target[_Command] = _Target(
+    "company_wiki.automation.narrative_read_command:execute"
+)
+_NARRATIVE_BATCH: _Target[_NarrativeRun] = _Target(
+    "company_wiki.automation.narrative_batch_command:execute"
+)
+_LOCAL_PREPARE: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.local_prepare_command:execute"
+)
+_OFFICIAL_SOURCE: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.official_source_command:execute"
+)
+_PROCESSED_DOCUMENT: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.processed_document_command:execute"
+)
+_CANONICAL_BROWSER: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.canonical_browser_command:execute"
+)
+_DOCUMENT_BROWSER: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.document_browser_command:execute"
+)
+_LEGACY_SOURCE_LINK: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.legacy_source_link_command:execute"
+)
+_LEGACY_SOURCE_RECOVERY: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.legacy_source_recovery_command:execute"
+)
+_SOURCE_CITATION: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.source_citation_command:execute"
+)
+_SOURCE_READINESS: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.source_readiness_command:execute"
+)
+_SOURCE_STREAM: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.source_stream_command:execute"
+)
+_FINANCIAL_STATEMENTS: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.financial_statements.command:execute"
+)
+_T3_WORKSPACE: _Target[_WorkspaceRun] = _Target(
+    "company_wiki.source_catalog.t3_workspace_command:execute"
+)
+_SCHEDULED_READING: _Target[_IncrementalRun] = _Target(
+    "company_wiki.source_catalog.incremental_command:run_incremental"
+)
+_SOURCE_READ: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.source_read_command:execute"
+)
+_SCHEDULED_SUMMARY: _Target[Callable[[], ReadingSummaryPort]] = _Target(
+    "company_wiki.automation.scheduled_summary:ConfiguredReadingSummaries"
+)
+_NARRATIVE_DISPATCH: _Target[_NarrativeDispatch] = _Target(
+    "company_wiki.automation.narrative_read_command:dispatch_transport_request"
+)
 
 
 @runtime_feedback.command("source-catalog", machine_stderr=True)
@@ -43,165 +176,133 @@ def source_catalog(argv: Sequence[str] | None = None) -> int:
         command_index = 1
     if len(effective_argv) > command_index and effective_argv[command_index] in _INCREMENTAL_COMMANDS:
         return scheduled_reading([*effective_argv[:command_index], *effective_argv[command_index + 1:]])
-    with _loading("source-catalog"):
-        from company_wiki.source_catalog.catalog_command import execute
-
-    return execute(argv)
+    return _load("source-catalog", _SOURCE_CATALOG)(argv)
 
 
 @runtime_feedback.command("source-query")
 def source_query(argv: Sequence[str] | None = None) -> int:
-    with _loading("source-query"):
-        from company_wiki.source_catalog.source_query_command import execute
-
-    return execute(argv)
+    return _load("source-query", _SOURCE_QUERY)(argv)
 
 
 @runtime_feedback.command("company-sources", machine_stderr=True)
 def company_sources(argv: Sequence[str] | None = None) -> int:
-    with _loading("company-sources"):
-        from company_wiki.source_catalog.company_sources_command import execute
-
-    return execute(argv)
+    return _load("company-sources", _COMPANY_SOURCES)(argv)
 
 
 @runtime_feedback.command("source-export-v2", machine_stderr=True)
 def source_export_v2(argv: Sequence[str] | None = None) -> int:
-    with _loading("source-export-v2"):
-        from company_wiki.source_catalog.source_export_command import execute
-
-    return execute(argv)
+    return _load("source-export-v2", _SOURCE_EXPORT_V2)(argv)
 
 
 @runtime_feedback.command("transcript-import", machine_stderr=True)
 def transcript_import(argv: list[str] | None = None) -> int:
-    with _loading("transcript-import"):
-        from company_wiki.source_catalog.transcript_import_command import execute
-
-    return execute(argv)
+    return _load("transcript-import", _TRANSCRIPT_IMPORT)(argv)
 
 
 @runtime_feedback.command("narrative-read", machine_stderr=True)
 def narrative_read(argv: Sequence[str] | None = None) -> int:
-    with _loading("narrative-read"):
-        from company_wiki.automation.narrative_read_command import execute
-
-    return execute(argv)
+    return _load("narrative-read", _NARRATIVE_READ)(argv)
 
 
 @runtime_feedback.command("narrative-batch")
 def narrative_batch(
     argv: Sequence[str] | None = None, *, loaded_model_options: dict | None = None,
 ) -> int:
-    with _loading("narrative-batch"):
-        from company_wiki.automation.narrative_batch_command import execute
-
-    return execute(argv, loaded_model_options=loaded_model_options)
+    return _load("narrative-batch", _NARRATIVE_BATCH)(argv, loaded_model_options=loaded_model_options)
 
 
 @runtime_feedback.entry("local-source-prepare")
 def local_prepare(argv: Sequence[str] | None = None) -> int:
-    with _loading("local-source-prepare"):
-        from company_wiki.source_catalog.local_prepare_command import execute
-
-    return execute(argv)
+    return _load("local-source-prepare", _LOCAL_PREPARE)(argv)
 
 
 @runtime_feedback.entry("official-source", machine_stderr=True)
 def official_source(argv: Sequence[str] | None = None) -> int:
-    with _loading("official-source"):
-        from company_wiki.source_catalog.official_source_command import execute
-
-    return execute(argv)
+    return _load("official-source", _OFFICIAL_SOURCE)(argv)
 
 
 @runtime_feedback.entry("processed-document", machine_stderr=True)
 def processed_document(argv: Sequence[str] | None = None) -> int:
-    with _loading("processed-document"):
-        from company_wiki.source_catalog.processed_document_command import execute
-
-    return execute(argv)
+    return _load("processed-document", _PROCESSED_DOCUMENT)(argv)
 
 
 @runtime_feedback.entry("canonical-browser", machine_stderr=True)
 def canonical_browser(argv: Sequence[str] | None = None) -> int:
-    with _loading("canonical-browser"):
-        from company_wiki.source_catalog.canonical_browser_command import execute
-
-    return execute(argv)
+    return _load("canonical-browser", _CANONICAL_BROWSER)(argv)
 
 
 @runtime_feedback.entry("document-browser", machine_stderr=True)
 def document_browser(argv: Sequence[str] | None = None) -> int:
-    with _loading("document-browser"):
-        from company_wiki.source_catalog.document_browser_command import execute
-
-    return execute(argv)
+    return _load("document-browser", _DOCUMENT_BROWSER)(argv)
 
 
 @runtime_feedback.entry("legacy-source-link", machine_stderr=True)
 def legacy_source_link(argv: Sequence[str] | None = None) -> int:
-    with _loading("legacy-source-link"):
-        from company_wiki.source_catalog.legacy_source_link_command import execute
-
-    return execute(argv)
+    return _load("legacy-source-link", _LEGACY_SOURCE_LINK)(argv)
 
 
 @runtime_feedback.entry("legacy-source-recovery", machine_stderr=True)
 def legacy_source_recovery(argv: Sequence[str] | None = None) -> int:
-    with _loading("legacy-source-recovery"):
-        from company_wiki.source_catalog.legacy_source_recovery_command import execute
-
-    return execute(argv)
+    return _load("legacy-source-recovery", _LEGACY_SOURCE_RECOVERY)(argv)
 
 
 @runtime_feedback.entry("source-citation", machine_stderr=True)
 def source_citation(argv: Sequence[str] | None = None) -> int:
-    with _loading("source-citation"):
-        from company_wiki.source_catalog.source_citation_command import execute
-
-    return execute(argv)
+    return _load("source-citation", _SOURCE_CITATION)(argv)
 
 
 @runtime_feedback.entry("source-readiness", machine_stderr=True)
 def source_readiness(argv: Sequence[str] | None = None) -> int:
-    with _loading("source-readiness"):
-        from company_wiki.source_catalog.source_readiness_command import execute
-
-    return execute(argv)
+    return _load("source-readiness", _SOURCE_READINESS)(argv)
 
 
 @runtime_feedback.entry("source-stream", machine_stderr=True)
 def source_stream(argv: Sequence[str] | None = None) -> int:
-    with _loading("source-stream"):
-        from company_wiki.source_catalog.source_stream_command import execute
-
-    return execute(argv)
+    return _load("source-stream", _SOURCE_STREAM)(argv)
 
 
 @runtime_feedback.entry("financial-statements")
 def financial_statements(argv: Sequence[str] | None = None) -> int:
-    with _loading("financial-statements"):
-        from company_wiki.source_catalog.financial_statements.command import execute
-
-    return execute(argv)
+    return _load("financial-statements", _FINANCIAL_STATEMENTS)(argv)
 
 
 @runtime_feedback.entry("t3-workspace", quiet_success=True)
 def t3_workspace(argv: list[str] | None = None) -> int:
-    with _loading("t3-workspace"):
-        from company_wiki.source_catalog.t3_workspace_command import execute
-        from company_wiki.source_catalog.source_reader_cli import main as source_read
-
-    return execute(argv, bound_handlers={
+    return _load("t3-workspace", _T3_WORKSPACE)(argv, bound_handlers={
         "catalog": source_catalog, "query": source_query,
         "local_prepare": local_prepare, "open": source_read,
     })
 
+
 @runtime_feedback.entry("scheduled-reading")
 def scheduled_reading(argv: Sequence[str] | None = None) -> int:
-    with _loading("scheduled-reading"):
-        from company_wiki.automation.scheduled_summary import ConfiguredReadingSummaries
-        from company_wiki.source_catalog.incremental_command import run_incremental
+    execute = _load("scheduled-reading", _SCHEDULED_READING)
+    summary_owner = _load("scheduled-reading", _SCHEDULED_SUMMARY)()
+    return execute(argv, summary_owner=summary_owner)
 
-    return run_incremental(argv, summary_owner=ConfiguredReadingSummaries())
+
+@runtime_feedback.command("source-read", machine_stderr=True)
+def source_read(argv: Sequence[str] | None = None) -> int:
+    try:
+        execute = _SOURCE_READ.load()
+    except ImportError as exc:
+        runtime_feedback.checkpoint("initialize-reader")
+        runtime_feedback.record("source-read", "unavailable", reason="reader_initialization_failed", error=exc)
+        receipt = {"schema_version": SOURCE_READ_RECEIPT_SCHEMA_VERSION, "status": "unavailable",
+                   "reason": "reader_unavailable"}
+        sys.stderr.write(json.dumps(receipt, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n")
+        sys.stderr.flush()
+        return 1
+    return execute(argv)
+
+
+
+def dispatch_transport_request(
+    operation: str, request: object, reader: NarrativeTransportReader, *,
+    view_query: NarrativeEvidenceViewQuery | None = None,
+) -> tuple[bytes, dict[str, Any]]:
+    return _load("narrative-read", _NARRATIVE_DISPATCH)(operation, request, reader, view_query=view_query)
+
+
+def run_incremental(argv: Sequence[str] | None, *, summary_owner: ReadingSummaryPort) -> int:
+    return _load("incremental", _SCHEDULED_READING)(argv, summary_owner=summary_owner)

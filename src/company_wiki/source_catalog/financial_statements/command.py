@@ -37,6 +37,8 @@ from .provider_contracts import StatementProviderError
 from .sina_provider import SinaStatementsProvider
 
 from .fixture_transport import FixtureFileTransport
+from ..bounded_http import BudgetedHTTPTransport
+from .service import handle_reuse_only_request
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -82,7 +84,6 @@ def _provider(fixture_root: Path | None) -> SinaStatementsProvider:
     def factory(budget):
         import httpx
 
-        from ..bounded_http import BudgetedHTTPTransport
 
         return httpx.Client(
             transport=BudgetedHTTPTransport(
@@ -192,7 +193,6 @@ def execute(argv: Sequence[str] | None = None) -> int:
     # Read-only requests never open the writable store: no database is
     # created or migrated on a reuse-only path.
     if request.intent == "reuse_only":
-        from .service import handle_reuse_only_request
 
         response = handle_reuse_only_request(request, config)
         json.dump(response, sys.stdout, ensure_ascii=False, indent=1)

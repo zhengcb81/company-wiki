@@ -52,7 +52,9 @@ def test_current_source_catalog_has_no_research_imports():
 @pytest.mark.parametrize("script", ["copy_docs.py", "clean_watermarks.py"])
 def test_obsolete_copy_and_cleanup_cli_retired_before_arguments(tmp_path, script):
     result = subprocess.run([sys.executable, "-B", str(ROOT / "scripts" / script), "--help"],
-                            cwd=tmp_path, capture_output=True, text=True, timeout=10)
+                            cwd=tmp_path, capture_output=True, text=True, timeout=10,
+                            stdin=subprocess.DEVNULL,
+                            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
     assert result.returncode == 78
     assert "RETIRED" in result.stdout
     assert not list(tmp_path.iterdir())
@@ -109,11 +111,13 @@ def test_reader_bad_arguments_are_invalid_request(capsys):
 
 
 def test_reader_bad_digest_is_invalid_before_database_access(tmp_path, capsys, monkeypatch):
+    from company_wiki.source_catalog import source_read_command
     from company_wiki.source_catalog import source_reader_cli as cli
-    from company_wiki.source_catalog.models import CatalogConfig, RootSpec
-    config = CatalogConfig(project_root=tmp_path, catalog_dir=tmp_path / "catalog",
-                           roots=(RootSpec("lake", tmp_path / "raw", "company_raw"),))
-    monkeypatch.setattr(cli, "load_catalog_config", lambda path: config)
+
+    def configuration_must_not_open(path):
+        pytest.fail("a malformed source digest must be rejected before configuration is read")
+
+    monkeypatch.setattr(source_read_command, "load_catalog_config", configuration_must_not_open)
     assert cli.main(["--config", "not-opened", "--document-id", "d", "--source-id", "s",
                      "--content-sha256", "bad"]) == 2
     result = capsys.readouterr()

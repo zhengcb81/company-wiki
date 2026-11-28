@@ -16,6 +16,18 @@ from .official_source_flow import (
     recover_official_source, list_retained_official_captures,
 )
 from .official_discovery import discover_official_documents, fetch_official_indexes
+from .official_json_import import import_official_json_source
+from .official_json_projection import (
+    ProjectionError,
+    build_projection_export,
+    build_projection_from_refs,
+    load_projection,
+    persist_projection,
+    projection_from_dict,
+    replay_projection,
+)
+from .source_reader import SourceRef, SourceVersionReader
+
 
 def _pairs(items):
     result = {}
@@ -39,11 +51,6 @@ def _read_json(path):
 
 
 def _load_projection_argument(catalog, request):
-    from company_wiki.source_catalog.official_json_projection import (
-        ProjectionError,
-        load_projection,
-        projection_from_dict,
-    )
     if request.get("projection_id") is not None:
         return load_projection(catalog, request["projection_id"])
     if request.get("projection") is not None:
@@ -52,13 +59,6 @@ def _load_projection_argument(catalog, request):
 
 
 def _json_projection_operation(catalog, operation, request) -> dict | bytes:
-    from company_wiki.source_catalog.official_json_projection import (
-        ProjectionError,
-        build_projection_export,
-        build_projection_from_refs,
-        persist_projection,
-        replay_projection,
-    )
     if operation == "project":
         if request.get("schema_version") != "official-json-projection-request/1":
             raise ProjectionError("invalid_projection_request_schema")
@@ -90,7 +90,6 @@ def _json_projection_operation(catalog, operation, request) -> dict | bytes:
         ref = request.get("source_ref")
         if not isinstance(ref, dict):
             raise ValueError("invalid_read_request")
-        from company_wiki.source_catalog.source_reader import SourceRef, SourceVersionReader
         content = SourceVersionReader(catalog).open_version(
             SourceRef(**ref), purpose="source_export")
         return content.data
@@ -140,7 +139,6 @@ def execute(argv=None):
             root = args.project_root or args.config.resolve().parents[1]
             catalog = SourceCatalog(load_catalog_config(args.config, project_root=root))
             if request.get("schema_version") == "official-source-import-request/2":
-                from .official_json_import import import_official_json_source
                 result = import_official_json_source(
                     catalog, original=original, request=request)
             else:

@@ -43,6 +43,7 @@ from company_wiki.source_catalog.reader import CatalogReaderUnavailable
 from company_wiki.source_catalog.service import SourceCatalog
 from company_wiki.source_contract import SourceReadError
 from company_wiki.source_catalog.source_reader import SourceVersionReader
+from company_wiki.source_catalog.narrative_official_json import bind_projection_loader
 
 
 __all__ = ["dispatch_transport_request", "execute", "main"]
@@ -181,7 +182,6 @@ def execute(argv: Sequence[str] | None = None) -> int:
         config = load_catalog_config(args.config)
         catalog = SourceCatalog(config)
         artifacts = catalog.open_narrative_artifact_reader()
-        from company_wiki.source_catalog.narrative_official_json import bind_projection_loader
 
         # The composition root owns the OCR configuration location.  The
         # transport only consumes the normalization port it is given, so a

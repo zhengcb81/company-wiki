@@ -632,7 +632,13 @@ if __name__ == "__main__":
     assert ast.dump(tree) == ast.dump(forwarding)
 
     project = SOURCE_ROOT.parents[1] / "pyproject.toml"
-    assert 'company-wiki-narrative-read = "company_wiki.app.cli:narrative_read"' in project.read_text(encoding="utf-8")
+    assert 'company-wiki-narrative-read = "company_wiki.automation.narrative_transport_cli:main"' in project.read_text(
+        encoding="utf-8",
+    )
+    from company_wiki.app.cli import narrative_read
+    from company_wiki.automation.narrative_transport_cli import main
+
+    assert main is narrative_read
 
 
 def test_historical_inventory_path_is_only_a_public_reexport():
@@ -774,3 +780,27 @@ def test_profile_registry_exposes_isolated_public_catalog_views():
         "generic_navigation_titles", ()
     )
     assert registry.normalize_form_type("20-F/A") == "20-f"
+
+def test_app_loader_connects_only_literal_public_owner_ports():
+    path = SOURCE_ROOT / "app" / "cli.py"
+    tree = ast.parse(path.read_bytes())
+    declared = {
+        node.targets[0].id if isinstance(node, ast.Assign) else node.target.id: node.value.args[0].value
+        for node in tree.body
+        if isinstance(node, (ast.Assign, ast.AnnAssign))
+        and isinstance(node.value, ast.Call)
+        and isinstance(node.value.func, ast.Name) and node.value.func.id == "_Target"
+    }
+    targets = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+               and isinstance(node.func, ast.Name) and node.func.id == "_Target"]
+    assert declared and len(declared) == len(targets)
+    for reference in declared.values():
+        module, member = reference.split(":")
+        package, owner_layer, *module_path = module.split(".")
+        assert package == "company_wiki" and owner_layer in {"source_catalog", "automation"}
+        assert module_path and member.isidentifier() and not member.startswith("_")
+        owner_path = SOURCE_ROOT.joinpath(owner_layer, *module_path).with_suffix(".py")
+        assert member in (_literal_exports(owner_path) or ()), reference
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef):
+            assert not any(isinstance(item, (ast.Import, ast.ImportFrom)) for item in ast.walk(node)), node.name
