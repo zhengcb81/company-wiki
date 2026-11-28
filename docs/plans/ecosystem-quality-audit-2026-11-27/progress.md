@@ -1,6 +1,6 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
-**当前节点**　Phase 2 的原 12 个基线已并线。追加的失败留痕回归覆盖 12 个模块，12 个修复版本均已进入各自主线。StockWiki 本地 master 为 51816f59，包含留痕修复与首批只读存储解耦。Phase 3 已启动，Phase 4、Phase 5 和正式部署版本复验仍待完成，W12 继续停在原作业。
+**当前节点**　Phase 2 的原 12 个基线已并线。追加的失败留痕回归覆盖 12 个模块，12 个修复版本均已进入各自主线。StockWiki 本地 master 为 e458bea，包含评估证据只读存储与缺损数据库的原始错误留痕。Phase 3 已启动，Phase 4、Phase 5 和正式部署版本复验仍待完成，W12 继续停在原作业。
 
 ## 2026-11-28　发布后严查失败复现
 
@@ -29,8 +29,8 @@
 | earnings-transcripts | 真实入口缺配置和期次非法时先退出，原作业无法冷读。 | f9710873 已推 main。 |
 | StockInfoDLSimple | 损坏头遮住可读事件，旧 run/attempt 拼接命名可碰撞。 | 6c12c1cc 已推实际 v2-clean-rewrite 分支。 |
 | revenue-forecast | 五条入口装载前漏记。历史数据库、归档与原原因的不同字段可能互相遮住。 | 7e030569 已推 main。旧 W20 墙钟测速受并发环境影响，现按真实字段访问次数判断增长，保留原资源上限。确定性反例复现二次方增长，真实 Linux 四并发 42 项及[完整 Windows/Linux](https://github.com/zhengcb81/revenue-forecast/actions/runs/46189856296)通过。 |
-| revenue-forecast-audit | 子进程启动前异常被当成已发送但状态未知。 | 0f2eaa76 已入本地 main，保留真实原异常与费用不适用。 |
-| StockWiki | 旁路被阻、强停以及损坏旁路遮挡原日志。 | 615dcc51 已入本地 master。当前 master 含后续只读架构提交 51816f59。 |
+| revenue-forecast-audit | 子进程启动前异常被当成已发送但状态未知。 | 0f2eaa76 已入本地 main，保留真实原异常与费用不适用。后续角色日志修复 7bf1035 也已并入。 |
+| StockWiki | 旁路被阻、强停以及损坏旁路遮挡原日志。 | 615dcc51 已入本地 master。当前 master 含两批只读和诊断改造，版本为 e458bea。 |
 | invest-quick-scan | 宿主 session 与不同重试混用。旁路失效时还漏读仍完整的持久日志。 | 788f8d0e 已推 master。 |
 | investment-dashboard | 业务拒绝后的传输发送失败被遗漏。ASGI 取消异常可能将未脱敏参数送框架日志。 | 73c06879 已推 main。 |
 | StockQAbyLLM | 两条 LLM 入口在装载实际依赖之前没有作用域，无法按原作业恢复。 | 639b2446 已推 master，[双平台 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46187377960)通过。 |
@@ -42,12 +42,29 @@
 ### 当前架构与部署进度
 
 - FF P3-07。通过原公开入口复现两个并行回告互相串写。由当前调用显式持有目的地，作业、直接调用、定时槽三个既有 owner 都沿用本次路由。a2c2fc5cb70d40f95cbd563f57efe74521d6bf50 已推 main，18 项 Windows、独立复核及[托管 7 个作业](https://github.com/zhengcb81/filing-fetch/actions/runs/46189747465)通过。
-- CWP P3-02。两份独审过的只读存储补丁组合到最新日志版，精确候选 da8cc05213cace7fbf83452ec124863fae107ae3。136 项定向，来源组合已通过，候选完整 CI 按[同一提交](https://github.com/zhengcb81/company-wiki/pull/6)验收。
-- StockQA P3-01。确切候选 19366505aa1d1fed56892ee71cd02d9c93840753。只读租约对父能力做全链校验，避免子游标绕过关闭，真实 SQLite 阴性、44 项原生和20 项兼容回归及独审通过，等待[同版 CI](https://github.com/zhengcb81/StockQAbyLLM/pull/5)。
-- RF P3-04。隔离安装测试替身的精确候选 6a581b128b55eb97ae9effdc194de9ab140306fc。相对已独审版本补丁一致，在最新日志版验证 88 项，后续持久索引的独立工作正在复现真实断行。
-- StockWiki P3-03。第二切片由真实 native CLI 复现一个损坏的可选资格收据使整个已验证评估拒绝。隔离补丁体验证有效原材料、冷读和故障边界，待源码冻结后独审。
+- CWP P3-02。只读存储切片 cfcbf49668057453b4370e9aa9a2942505d82bf3 已快进 master。真实 WAL 快照 136 项、实际 SQLite 超时和公有层边界 111 项、27 个完整托管作业和公开来源组合均通过。独立审查及发布引用均核对。
+- StockQA P3-01。确切候选 b66f3eff0549200d2c668096473ebb98ad7430b9。只读租约对父能力做全链校验，避免子游标绕过关闭，真实 SQLite 阴性、44 项原生和20 项兼容回归及独审通过，等待[同版 CI](https://github.com/zhengcb81/StockQAbyLLM/pull/5)。
+- RF P3-04。正式包不再安装测试替身，原作业索引从同一个 JSONL owner 读写。之前遗留半行时，下一任务虽成功返回，冷读列表却漏掉它。按实际记录分帧，保留断行原字节、已有任务顺序、原费用和重复派发的原约束。88 项安装和原行为组合、索引 57 项与独审、[双平台最终](https://github.com/zhengcb81/revenue-forecast/actions/runs/46191144348)通过，732e871d2ba5494046fbee65acc74e92b529bbfb 已推 main。
+- StockWiki P3-03。真实 CLI 按原号和尝试保留损坏资格收据以及底层 DatabaseError，健康评估证据仍可用。真实只读、坏数据、应属拒绝、正常缺库控制共 14 项通过，已独审并快进本地 master e458beaac0b039bed743f82e90e56f190e6c716c，11 个并行修改的字节复核一致。
 - [T3 安装态和实际宿主](review/t3-installed-binding-20261128.md)。已发布的 CWP wheel 和 FF 完成四个零派发开关、第二次关闭无新工作区、原选择器历史缺失仍为缺失。正式调用绑定仍未切换，保留现用调度。
+- ET P3-08 候选 9d16cf5c。真实 Windows HTTP 复现正文截断与无头原件误判，统一原文元信息和正文解析。87 项与独审通过，托管验收待完成。
+- SID P3-09 候选 e9c93d6。两条公开冷读曾接受整份异动作的有效原旧回执，现由 SQLite owner 核对原动作身份。排版不同的历史回执仍可用，原费用和重复调用保护不变。24 项与独审通过，托管验收待完成。
+- IQS P3-06 候选 5439217。两种无邻仓进程正确读取 C04 纯值策略，保持同一回收准则。Windows 53 项、Linux 16 组参考样例与独审通过，托管验收待完成。
+- IR P3-11 与 MC P3-12 在各仓隔离实施，分别检查本地读取对在线配置的依赖以及并行原作业诊断归属。
 - Phase 3 需要完成各自产物中的其余架构约束，Phase 4 和 Phase 5 退出项仍待完成。W12 保留原检查点。日志修复源码已进各自主线，正式宿主逐一复验的工作保持登记。
+
+### 本轮远端失败的实际原因
+
+| 仓 | 失败所暴露的机制 | 修复与复验 |
+|---|---|---|
+| RF | W20 以墙钟耗时比判定复杂度。托管并发足以让正常索引工作超出硬阈值。 | 用真实字段读次数验证增长，在同样输出的故意二次方扫描中确实报错；原限制与执行覆盖保留。当前 RF main 732e871 同版双平台通过。 |
+| CWP | 目录状态测试只看到直接执行的超时 SQL，新 SQLite owner 用原生连接参数设置。 | 从实际唯一的只读连接读取生效的 30,000 毫秒。111 项原生用例和独审通过。已推 master。[修复版 27 个作业](https://github.com/zhengcb81/company-wiki/actions/runs/46191531255) 与[公开组合](https://github.com/zhengcb81/company-wiki/actions/runs/46191531131)均通过。 |
+| StockQA | 两个坏控制/世代用例仍修改写入类，迁出的只读路径从未收到被篡改的数据。 | 从真实只读类注入并断言只命中确切后继，保持错误拒绝和 4 组普通/对照。当前 [修复版 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46192313178)。 |
+| Dashboard | Windows 结束子进程时，stderr 读取把协议队列拒绝继续入队当成结束读取，造成尾部和 EOF 遗失。 | 两个 Windows 原生管道反例确认读者过早退出及持锁管道关闭。修正版维持现有上限，18 项通过，精确 1fc3aad3 已推原 PR，[同版托管](https://github.com/zhengcb81/investment-dashboard/actions/runs/46193019477)在验收。 |
+
+维护同一模拟故障，先确认真实入口确实收到它，再确认业务拒绝、恢复或结果。行为检查核对实际状态与执行事实，省掉对某条私有调用或某种设置语句的依赖。短提交钩子维持原静态用途。远端仍按原工作流运行，未删任何失败用例。
+
+Audit 角色日志原生测试发现，先前截断行会吞掉下一次真实捕获的开始。存储追加复用原诊断日志的二进制分帧，使用同一作用域文件锁，保留残留行与原错误退出码。四个原生并行写入在原号冷读全部齐全。36 项、19 子例、原静态检查与独审通过，7bf1035e4bc0f20f18da855f5d581f5c25415aa5 已合并本地 main。3 个在途修改的字节保持。
 
 ### 施工和返工历史
 

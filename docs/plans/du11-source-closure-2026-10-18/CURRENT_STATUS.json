@@ -77,13 +77,19 @@
         "revenue-forecast": "7e0305696ec4c1a97d3dff532b8bea5f54c1095c"
       },
       "failure_replay_progress": "../ecosystem-quality-audit-2026-11-27/progress.md#当前验收与发布",
-      "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-04", "P3-05", "P3-07"],
+      "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-04", "P3-05", "P3-06", "P3-07", "P3-08", "P3-09", "P3-10", "P3-11", "P3-12"],
       "phase_3_initial_slices": {
-        "company-wiki_read_owner_candidate": "da8cc05213cace7fbf83452ec124863fae107ae3",
+        "company-wiki_read_owner_released": "cfcbf49668057453b4370e9aa9a2942505d82bf3",
         "StockWiki_receipt_owner_released_local": "51816f59e06ecdfd5e67252ab2b136971507a426",
-        "revenue-forecast_installed_doubles_candidate": "6a581b128b55eb97ae9effdc194de9ab140306fc",
+        "StockWiki_assessment_cause_released_local": "e458beaac0b039bed743f82e90e56f190e6c716c",
+        "revenue-forecast-audit_role_events_released_local": "7bf1035e4bc0f20f18da855f5d581f5c25415aa5",
+        "revenue-forecast_install_and_index_released": "732e871d2ba5494046fbee65acc74e92b529bbfb",
         "filing-fetch_feedback_routing_released": "a2c2fc5cb70d40f95cbd563f57efe74521d6bf50",
-        "StockQAbyLLM_read_owner_candidate": "19366505aa1d1fed56892ee71cd02d9c93840753"
+        "StockQAbyLLM_read_owner_candidate": "b66f3eff0549200d2c668096473ebb98ad7430b9",
+        "investment-dashboard_identity_and_diagnostic_candidate": "1fc3aad3c50d6e6eb5deeeb24893969c9bd26137",
+        "earnings-transcripts_reader_candidate": "9d16cf5c8f308f10c8043cd3afb3c6a886079c50",
+        "invest-quick-scan_c04_candidate": "543921748d268195fa6304e0fed8d1406a7a9889",
+        "StockInfoDLSimple_action_ledger_candidate": "e9c93d6aa41c3e46fb59a2db34c570263f916593"
       },
       "p0_07_t3_installed_binding_evidence": "../ecosystem-quality-audit-2026-11-27/review/t3-installed-binding-20261128.md",
       "p0_12_readonly_inventory": "../ecosystem-quality-audit-2026-11-27/review/worktree-inventory-20261128.md",
