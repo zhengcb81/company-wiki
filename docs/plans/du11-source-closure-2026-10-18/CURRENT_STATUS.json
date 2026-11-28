@@ -66,7 +66,10 @@
         "StockWiki_local": "615dcc5110a14d1fe1699e35ef8fa6769ecec651",
         "filing-fetch": "7159e68063a754ab2d1519ea7187f32334c1512a",
         "revenue-forecast-audit_local": "0f2eaa761a62445105670491556aad233c7edd2c",
-        "earnings-transcripts": "f971087324849bb1b6bf7c178f970866f01ba05f"
+        "earnings-transcripts": "f971087324849bb1b6bf7c178f970866f01ba05f",
+        "StockInfoDLSimple": "6c12c1cc62e4ca2ff8a97fc9d2bdbc2ba8ed0dc1",
+        "investment-dashboard": "73c06879655082fa2f96134bc8db0ab0e257aea4",
+        "industry-research": "55071cd8458507fe0f2d2ae4545e132b10700b2d"
       },
       "failure_replay_progress": "../ecosystem-quality-audit-2026-11-27/progress.md#第二轮复验与发布",
       "phase_3_active_cards": ["P3-02"],
