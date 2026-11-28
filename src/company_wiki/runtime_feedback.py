@@ -286,17 +286,23 @@ def record(operation: str, status: str, *, reason: str = "", error: BaseExceptio
         if error is not None or status in _FAILED or status.startswith("exit:"):
             failure = f"operation outcome {row['actual']} {json.dumps(details, ensure_ascii=True)}"
             retained = retain_local_text(failure)
+            observation = {
+                "details_ref": row["details_ref"],
+                "observation_attempt_id": context["attempt_id"],
+                "observation_step_id": context["step_id"],
+                "source_id": source_id,
+            }
             if caller is not None:
                 caller.recoverable_failure |= retained
                 caller.local_log_lost |= not retained
                 _invocation_trace(
                     caller, "failure", status, related_run_id=run if caller.run != run else None,
-                    details_ref=row["details_ref"], source_id=source_id,
+                    **observation,
                 )
             else:
                 runtime_journal.write_event(
                     operation, run, attempt, "failure", status, source_file=__file__,
-                    details_ref=row["details_ref"], source_id=source_id, diagnostic_root=scope.diagnostic_root,
+                    diagnostic_root=scope.diagnostic_root, **observation,
                 )
         details_name = row["details_ref"]
 

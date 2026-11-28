@@ -25,7 +25,9 @@ __all__ = [
 
 _PREFIX = "runtime-event "
 _DIAGNOSTIC = re.compile(r"feedback-[a-f0-9]{32}\.diagnostic\.json")
-_REFERENCE_FIELDS = frozenset({"run_id", "attempt_id", "related_run_id", "input_ref", "source_id"})
+_REFERENCE_FIELDS = frozenset({
+    "run_id", "attempt_id", "observation_attempt_id", "related_run_id", "input_ref", "source_id",
+})
 
 
 def delivery_overrides(root: Path | None = None) -> tuple[Path | None, Path | None]:
@@ -94,6 +96,8 @@ def write_event(
     source_id: str | None = None,
     related_run_id: str | None = None,
     details_ref: str | None = None,
+    observation_attempt_id: str | None = None,
+    observation_step_id: str | None = None,
     exit_code: int | None = None,
 ) -> bool:
     """Append a safe owner event without projecting normal work into the F4 inbox."""
@@ -107,8 +111,11 @@ def write_event(
     optional = {
         "input_ref": input_ref, "source_id": source_id,
         "related_run_id": related_run_id, "details_ref": details_ref,
+        "observation_attempt_id": observation_attempt_id,
     }
     event.update({key: logical_observation_ref(value) for key, value in optional.items() if value})
+    if observation_step_id:
+        event["observation_step_id"] = redact_text(observation_step_id)
     if exit_code is not None:
         event["exit_code"] = exit_code
     text = _PREFIX + json.dumps(event, sort_keys=True, ensure_ascii=True)
@@ -203,14 +210,14 @@ def _matches_owner_run(
 
 
 def _read_bound_detail(
-    path: Path, *, run_id: str, attempt_id: str | None, status: str,
+    path: Path, *, run_id: str, attempt_id: str | None, status: str, step_id: str | None = None,
 ) -> dict[str, Any] | None:
     detail = _read_object(path)
     if detail is None or not _matches_owner_run(detail, run_id, attempt_id):
         return None
     step = detail.get("step_id")
-    if (not isinstance(step, str) or not step or not isinstance(detail.get("reason"), str)
-            or not isinstance(detail.get("exceptions"), list)):
+    if (not isinstance(step, str) or not step or (step_id is not None and step != step_id)
+            or not isinstance(detail.get("reason"), str) or not isinstance(detail.get("exceptions"), list)):
         return None
     if path.name != observation_stem(run_id, detail["attempt_id"], step, status) + ".diagnostic.json":
         return None
@@ -240,8 +247,28 @@ def _recover_observation(
     ):
         return
     if (detail := _read_bound_detail(folder / ref, run_id=run_id, attempt_id=row["attempt_id"],
-                                     status=status)) is not None:
+                                     status=status, step_id=step)) is not None:
         known[ref] = detail
+
+
+def _event_binding(event: dict[str, Any]) -> tuple[str, str, str | None, str | None] | None:
+    original_run = event.get("related_run_id", event["run_id"])
+    if not isinstance(original_run, str):
+        return None
+    if "observation_attempt_id" in event or "observation_step_id" in event:
+        attempt, step = event.get("observation_attempt_id"), event.get("observation_step_id")
+        if not isinstance(attempt, str) or not attempt or not isinstance(step, str) or not step:
+            return None
+        # Independent occurrence coordinates can recover a missing or misdirected pointer.
+        ref = observation_stem(original_run, attempt, step, event["status"]) + ".diagnostic.json"
+        return ref, original_run, attempt, step
+
+    # Older events can refer to a different business attempt. Their original
+    # occurrence was kept in the stable sidecar locator, with no separate IDs.
+    legacy_ref = event.get("details_ref")
+    if isinstance(legacy_ref, str) and _DIAGNOSTIC.fullmatch(legacy_ref):
+        return legacy_ref, original_run, None, None
+    return None
 
 
 def _details(
@@ -250,17 +277,15 @@ def _details(
     folders = _observation_folders()
     known: dict[str, dict[str, Any]] = {}
     for event in events:
-        ref = event.get("details_ref")
-        if not isinstance(ref, str) or not _DIAGNOSTIC.fullmatch(ref) or ref in known:
+        binding = _event_binding(event)
+        if binding is None:
             continue
-        # An invocation may report a business attempt with its own correlation.
-        # The owner's stable detail locator binds that attempt and step.
-        original_run = event.get("related_run_id", event["run_id"])
-        if not isinstance(original_run, str):
+        ref, original_run, original_attempt, original_step = binding
+        if ref in known:
             continue
         for folder in folders:
-            detail = _read_bound_detail(folder / ref, run_id=original_run, attempt_id=None,
-                                        status=event["status"])
+            detail = _read_bound_detail(folder / ref, run_id=original_run, attempt_id=original_attempt,
+                                        status=event["status"], step_id=original_step)
             if detail is not None:
                 known[ref] = detail
                 break
