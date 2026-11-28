@@ -1,10 +1,10 @@
 # 当前交接
 
-从 [S6 实施计划](../ecosystem-quality-audit-2026-11-27/task_plan.md) 的 Phase 2 和[逐仓证据](../ecosystem-quality-audit-2026-11-27/progress.md#phase-2-验收与发布)接续。11 张止血卡和 Phase 1 已完成。Phase 2 已发布 CWP、FF、ET、SID、RF、Audit；StockWiki、MC 验收候选，IQS、IR 继续原生回归。Dashboard、StockQA 待开工。完成 Phase 2 后暂停。
+先读 [S6 Phase 2](../ecosystem-quality-audit-2026-11-27/task_plan.md#phase-2--全-12-仓统一双层可追溯日志与错误传播体系闭合) 和[最新各仓证据](../ecosystem-quality-audit-2026-11-27/progress.md#phase-2-后续候选和组合证据)。S6 Phase 2 已并线 8/12。CWP、FF、ET、SID、RF、Audit、MeetingConverter 和行业研究的精确版本通过独审及双平台验证。StockWiki 双平台正式全量通过，正在补齐 C06 联调。IQS、Dashboard、StockQA 正做最后候选的复验。完成本阶段后暂停。
 
 **F4 已验收，S6 Phase 2 进行中，W12 停在原检查点。** 按 S6 保留原入口、双平台、独审和真实证据，使用隔离工区与无窗启动。正式 T3 绑定另行验收。原 W12 `/8` 作业身份和未知费用依原回执保留。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [W12 检查点](review/w12-wuxi-resume-20261120/README.md#w04-正式请求与原作业查证)。
 
-2026-11-26 历史部署检查点。先读 [当前状态](CURRENT_STATUS.md) 和 [F4 正式部署](../feedback-loop-2026-11-17/deployment-acceptance-20261126.md)。共享恢复及本轮 33 份分诊回执已从原任务验证。正式验收剩两个私有 CI 和 RF 两个 SYSTEM 任务的证据。业务目标仍停在 W12。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md)
+2026-11-26 历史部署检查点。先读 [当前状态](CURRENT_STATUS.md) 和 [F4 正式部署](../feedback-loop-2026-11-17/deployment-acceptance-20261126.md)。共享恢复及本轮 33 份分诊回执已从原任务验证。当时剩两个私有 CI 和 RF 两个 SYSTEM 任务的证据，后续回执见本页顶部及 F4 收尾。业务目标仍停在 W12。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md)
 
 2026-11-20 历史检查点。W12 正式执行、四路独审和专家归因已封存。Audit W03 和 FF W06 已接收。RF W01、W02 源码 `cbb523a` 已独审推主线，后续 `7d682a6` 更新本仓计划。CWP `/8` 首个正式请求超时，原作业查证可读，费用保留未知且不重发。新版正式摘要、缓存和 RF 实际采用待复验。Akebia 合同原件和两份同行已走 RF 草案对照，按原截止日准备新尝试。 [W12 整改接收](review/w12-wuxi-resume-20261120/README.md#w12-整改接收) · [正式请求与反馈](review/w12-wuxi-resume-20261120/README.md#w04-正式请求与原作业查证)
 

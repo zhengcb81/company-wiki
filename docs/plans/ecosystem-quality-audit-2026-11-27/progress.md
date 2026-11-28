@@ -1,6 +1,6 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
-**当前节点**　11 项止血和 Phase 1 已完成。S6 Phase 2 已发布 6/12：CWP、FF、ET、SID、RF、Audit。StockWiki、MC 已冻结实施候选，跑精确双平台与独审。IQS、IR 正从真实故障实施。Dashboard、StockQA 仍待开工。只收尾 Phase 2，完成后停在 Phase 3 前。W12 保留原检查点。
+**当前节点**　S6 Phase 2 已并线 8/12。CWP、FF、ET、SID、RF、Audit、MeetingConverter 和行业研究的精确版本通过独审及双平台验证。StockWiki 双平台正式全量通过，正在补齐 C06 联调。IQS、Dashboard、StockQA 正做最后候选的复验。完成本阶段后暂停。
 
 ## 2026-11-28　恢复 Phase 2 验收
 
@@ -17,6 +17,27 @@
 - CWP 精确 `ddcd41a566e252950d619b5f9c57407f9c05af67` 已快进远端 `master`，正常 push smoke 23 项。定向 16/16、独立源码棘轮 531 文件及原生 T3 来源、子进程、关闭后冷读通过。沿用唯一调用作用域，显式 owner 缺配置保留原错误，日志全失保留原 stdout、退出码并报告一次 stderr。 [双平台](https://github.com/zhengcb81/company-wiki/actions/runs/46139835201) · [公开组合](https://github.com/zhengcb81/company-wiki/actions/runs/46139835204)。
 - Audit 运行源码 `18b176ad0e0b2ad52df80a4366a706135dd73d86`，本地 `main` 已快进验收文档 tip `242de27774d94b7beabf765b2fda664c1e94971b`。同版 Windows、Ubuntu 各 909 项，加参考 26 项和 7 子项。真实 CWP 接收器 23 态复验，无假 ACK 和误搁置，拒收不删原 pending，已持久提交不重发，凭据、长路径清理和四个无窗进程均验证。原三份并行文档 diff 保持字节一致。
 - StockWiki 候选 `496c090c`：从 20 项原生 RED（含 HTTP 泄漏和真实强停后重派）实现相同 owner 诊断边界，Windows 定向 86 项与源码棘轮通过，精确原生两平台及 C06 已启动。IQS 原 Port 0 复现四个启动诊断缺口及 HTTP 坏正文无原因，正在同仓修复。MC `8cc6ccb8`：库复用、跨进程轮转、普通反馈 CLI 缺日志已修，19 项实跑通过，[草稿验收](https://github.com/zhengcb81/MeetingConverter/pull/3) 双平台、独审进行中。IR 从正式 `208d6a1` 启动 P2-11，隔离原生 RED。Dashboard、StockQA 正式基线和并行改动已盘点。
+
+
+### Phase 2 后续候选和组合证据
+
+- CWP `26c392edfe376af52c5310e63df2df5be70616f1` 已快进远端 `master`。[同版 Windows、Ubuntu、覆盖与契约 27 项](https://github.com/zhengcb81/company-wiki/actions/runs/46144978237)及正常 push smoke 23 项通过。宿主消费旧完整原请求或同一完整请求的紧凑指纹，并用冻结请求保证两种收据都指向原作业。真实组合用上一版 MC 找回已保存原件，新版提交后宿主真实丢回包，公开 recover 和 lookup 均回到同一结果。派发计数 1，音频与旁路文件 SHA 未变，零外部调用和新增费用。只把旧 1 微秒测试改为确定的截止时刻，实际退休和失败理由继续由同一业务路径验证。
+- MC `f1d90c4f774343247c71de47142f93ae55004c69` 已快进远端 `master`。[精确双平台](https://github.com/zhengcb81/MeetingConverter/actions/runs/46145658229)及独立原生 7 案通过。同版组合见 `C:/Temp/s6a/mc-cwp-p2-proof/compose-final.stdout.log`，三个自有夹具目录已清理。保留旧回执与原始资料字节。
+- 行业研究 `244bf4009f38261adad96999b54307fa721f52d0` 已快进远端 `main`。用公开 CLI 复现双落点不可用、历史残件和轮转，固定参数本体与 `--参数=值` 是同一个解析入口。诊断保留原错误选项、引号和退出码，折行的合成凭据均隐藏。最后定向 20 项及 7 子例，增量独审和[同版 Windows、Ubuntu](https://github.com/zhengcb81/industry-research/actions/runs/46147681380)通过。
+- StockWiki `334980aa3af745877dda5cd4fd6d2a6cc5c47fd1` 正式 Windows 2,426 项、Ubuntu 2,420 项全过，覆盖核对无缺项。真实 CWP 接收器独审 16 案通过，旧 C06 Windows 在外层 900 秒截断，Ubuntu 只有失败计数和提前清理报错。新隔离的首个历史失败已通过。按完整 C06 集合拆成互补分组，保持原例、原时限和固定消费者，两个平台进行中。StockWiki 没有远端，主目录仍有并行修改，先保留隔离候选。
+- IQS `1f221751` [同版全矩阵](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46146123676)通过。独审再用原 CLI 复现两种合法跨行的合成凭据仍有残留。此外已证正常错误、空 stdout、退出码和双平台真轮转保持。`iq2` 按同一脱敏入口返修，候选未并线。
+- Dashboard 原生 200/206 和真浏览器已验证。`f939e95` 修复首个响应头发送失败后的第二次发送。增量独审复现正文已送完后后台错误仍被错报为断流，[精确 hosted](https://github.com/zhengcb81/investment-dashboard/actions/runs/46147680306)另发现前端整模块 mock 隐藏了真实提示 helper。分别修传输状态与测试外部边界，正式 48766 未动。
+- StockQA `52296988042bd076a7987d376b354440227ba9ee` 增量独审通过，退役历史包须同实际接收器的已发布名称及完整内容匹配，旧已付工作仍按原作业与原账本取回。加坏名称和有效历史双向对照，6 项原生；[精确正式双平台](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46147732074)进行中。
+
+#### 早期候选记录（后续状态以上方为准）
+
+- CWP 宿主读取紧凑的 `request_sha256`，与冻结的完整原请求绑定，历史完整收据沿原规则。组合用发布旧 MC 制造已保存原件，新 MC 接收，真实宿主丢回包后通过公开 recover 找回。发送一次、回查一致、原本两文件 SHA 不变、零外部调用和费用。此前完整双平台只有一个旧 CWP 测试以现实 1 微秒赌超时。在边界时钟确定超过截止时间后，实际退休状态、错误理由、计量阈值保留，相关定向 Windows 89 项通过。最后 26c392ed 的生产源码与组合版本 4d7beb47 相同，等待最终同版 CI。 [最终 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46144978237)。
+- StockWiki 初版全量 Windows 2413 项和 Ubuntu 2407 项已过，但独审不得据此通过。真实 CWP 已拒绝的截尾、重复键、活动保留或错误编码不能结算原 pending。最终 334980aa 已通过 68 项定向，原包范围复验含原生两个编码对照。旧 C06 的 15 分钟包装运行没有最终验收，已将 Ubuntu 失败组定位到 qualified pool，先跑最小原生对照。
+- IQS 已验证原生 Port 0 的启动和 HTTP 诊断、实际 Windows 文件轮转、provider 读断流。本仓 323 文件 AT-11 为零。测试同时安排真实 POSIX 开句柄。因此仍须按原集合证明验证最新 1f221751。 [草稿](https://github.com/zhengcb81/invest-quick-scan/pull/2)。
+- Dashboard 7d573cc 原生 Windows 93 项、浏览器两个真实场景和前端 41 项通过；随后发现已配置的次级 F4 读取入口未接相同日志边界，继续补原入口后冻结最终候选。 [草稿](https://github.com/zhengcb81/investment-dashboard/pull/2)。
+- StockQA 9577d9f 的真实 GET/POST 强停、原费用、双历史号与原账不变已确认。独审发现 argparse 渲染折行与旧 ready-only 的错误原号绑定，当前在同仓短路径隔离返修。原业务与保持可信的历史登记路径照旧。
+- IR 初版独审发现渲染折行和损坏原 pending 的静默丢失。15bb7fd 定向 23 项通过，保留普通事件、完整原包和既有机器协议，失败的旧 pending 留在本地。 [草稿](https://github.com/zhengcb81/industry-research/pull/2)。
+- MC 最终 f1d90c4 双平台正式 CI 通过，独审 7 个真实原生入口对照通过。普通收据仍返回原请求，含敏感旧请求只返回同一完整原请求指纹，旧证据字节不改。待 CWP 读取端发布后正式快进。 [双平台 CI](https://github.com/zhengcb81/MeetingConverter/actions/runs/46145658229)。
 
 ## 2026-11-27 22:54 UTC — P0-01 至 P0-11 分批派工
 

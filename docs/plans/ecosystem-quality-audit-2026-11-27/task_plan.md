@@ -1,7 +1,7 @@
 # S6 · 12 个模块的架构、日志和端到端测试整改
 
 > **主线位置：`S6`（已接入 PWF 主线，作为 `feedback-loop-2026-11-17` S5-10 / F4 收尾线的直接后续，排在 W12 业务摘要恢复之前）**
-> **当前状态** `IN_PROGRESS`。11 张止血卡已进入各仓发布线，P1-00 已独审发布。Phase 1 的 12 路运行源码均已发布到各自实际分支。Phase 1 逐仓验收及并线完成。StockWiki 原生 Windows 最终版本 2,390 项和独审通过并快进本地。Phase 2 首批已开工。正式 T3 部署绑定仍待核对。见 [progress.md](progress.md)。
+> **当前状态** `IN_PROGRESS`。11 张止血卡已进入各仓发布线，P1-00 已独审发布。Phase 1 的 12 路运行源码均已发布到各自实际分支。Phase 1 逐仓验收及并线完成。StockWiki 原生 Windows 最终版本 2,390 项和独审通过并快进本地。Phase 2 目前并线 8/12，另四仓处在联调及最终独审。正式 T3 部署绑定仍待核对。见 [progress.md](progress.md)。
 > [前序 F4 正式回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [后续 W12 业务检查点](../du11-source-closure-2026-10-18/CURRENT_STATUS.md)
 > **配套核心文档**：
 > - **审查发现与逐仓 `file:line` 证据**：[findings.md](findings.md)
@@ -82,7 +82,7 @@ CWP 已完成父进程回收临时目录的同版全量和组合验收，已并�
 ---
 
 ### Phase 1 — 防偷懒机械安全网落地、CI 假绿清零、Windows 矩阵与历史缺陷 100% 锁定
-- **Status:** P1-00 独审完成并发布。P1-03 ET、P1-04 SID 发布版双平台 CI 通过。P1-02 FF 精确主线双平台通过。P1-07 StockWiki 在独审及 Windows 全量与 C06 通过后快进本地主线，Linux 未实跑。CWP 的精确双平台 27 项和公开组合均通过，已快进 `master`。IQS 同版正式 CI、覆盖聚合和历史组合已验，已推远端 `master`。RF 独审及修正版双平台通过并推远端 `main`，发布跑次已通过。Audit 隔离分片后 Windows、Ubuntu 各 869 项和独审通过，快进本地主线。MC 已独审及快进发布，精确发布版双平台通过。IR 首轮 Windows 的 8.3 别名差异已复验，精确候选双平台通过和独审完成，已推 `main`。Dashboard 已通过独审及 Windows、Ubuntu 同版验收，已推远端 `main`。StockQA 检查点及附件冷恢复同版双平台和独审通过，已推实际 `master`，历史委托测试集成也已双平台通过并推送。StockWiki 无远端，已通过最终原生 Windows 本地全量 2,390 项、Ubuntu 全量 2,385 项及最终修改测试的 Ubuntu 8 项复验，独审后快进本地 `master`。Phase 1 完成。
+- **Status:** P1-00 独审完成并发布。P1-03 ET、P1-04 SID 发布版双平台 CI 通过。P1-02 FF 精确主线双平台通过。P1-07 StockWiki 的双平台、独审、本地并线记录见下文。CWP 的精确双平台 27 项和公开组合均通过，已快进 `master`。IQS 同版正式 CI、覆盖聚合和历史组合已验，已推远端 `master`。RF 独审及修正版双平台通过并推远端 `main`，发布跑次已通过。Audit 隔离分片后 Windows、Ubuntu 各 869 项和独审通过，快进本地主线。MC 已独审及快进发布，精确发布版双平台通过。IR 首轮 Windows 的 8.3 别名差异已复验，精确候选双平台通过和独审完成，已推 `main`。Dashboard 已通过独审及 Windows、Ubuntu 同版验收，已推远端 `main`。StockQA 检查点及附件冷恢复同版双平台和独审通过，已推实际 `master`，历史委托测试集成也已双平台通过并推送。StockWiki 无远端，已通过最终原生 Windows 本地全量 2,390 项、Ubuntu 全量 2,385 项及最终修改测试的 Ubuntu 8 项复验，独审后快进本地 `master`。Phase 1 完成。
 - P1-00 与止血并行。后续各仓将适用规则接入本仓现有 CI；见上表的汇合条件。
 
 | 卡号 | 范围 | 具体施工细节 | 退出硬指标 |
@@ -93,7 +93,7 @@ CWP 已完成父进程回收临时目录的同版全量和组合验收，已并�
 ---
 
 ### Phase 2 — 全 12 仓统一双层可追溯日志与错误传播体系闭合
-- **Status:** 已发布 6/12：CWP `P2-01`、FF `P2-02`、ET `P2-03`、SID `P2-04`、RF `P2-05`、Audit `P2-06`，均双平台和独审。StockWiki、MC 实施候选验证中，IQS、IR 按原生 RED 实施，Dashboard、StockQA 待开工。完成 Phase 2 后暂停，Phase 3 不启动。
+- **Status:** 已发布 8/12（CWP、FF、ET、SID、RF、Audit、MeetingConverter、行业研究）。StockWiki、IQS、Dashboard、StockQA 进行最后验收。最新分仓状态、真实组合和复验见 [progress.md](progress.md#phase-2-后续候选和组合证据)。完成 Phase 2 后暂停，Phase 3 不启动。
 - **前置**：每仓开工前须提交 100% 入口盘点表（Step 0），严禁“只改 1 个试点入口就宣称完成”（AP-10）。
 
 首批独审固定了两条共用行为，放进每仓已有关键验收。原作业号经过脱敏映射后仍能由原调用坐标查回，兼容历史已保存记录，重复调用不能因此生成新作业或新费用。坏可选诊断、无法读取的实现指纹，以及日志目的地失效都属于诊断状态。已提交的业务结果和原机器协议应保持一致，提示只走已有可读通道。独立审查核对真实结果与冷读，应用入口无需新增许可或检查。
