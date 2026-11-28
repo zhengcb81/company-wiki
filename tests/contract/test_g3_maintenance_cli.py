@@ -2,7 +2,7 @@
 import json
 
 import pytest
-from company_wiki.source_catalog import cli
+from company_wiki.source_catalog import catalog_command as cli
 
 RETIRED = ('focus-cleanup', 'archive-retired-evidence', 'prune-retired-evidence',
            'duplicate-preview', 'duplicate-recycle')

@@ -451,7 +451,7 @@ def test_cross_market_identify_refuses_an_incomplete_master(tmp_path, capsys):
 
 
 def test_source_resolve_identifies_company_before_opening_catalog(tmp_path, capsys):
-    from company_wiki.source_catalog import cli
+    from company_wiki.source_catalog import catalog_command as cli
 
     project = tmp_path / "project"
     root = project / "companies"

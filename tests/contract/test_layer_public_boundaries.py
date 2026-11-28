@@ -424,10 +424,9 @@ def test_cross_package_names_are_declared_by_the_provider_public_api():
 # Old public command and import paths delegate to their current owners. Only
 # the recorded target and its public members are authorized for each caller.
 _COMPATIBILITY_PORTS = {
-    ("source_catalog/cli.py", "company_wiki.scheduled_reading", ("main",)),
+
     ("source_catalog/incremental_cli.py", "company_wiki.scheduled_reading", ("main",)),
-    ("source_catalog/narrative_transport_cli.py", "company_wiki.automation.narrative_transport_cli",
-     ("main",)),
+
     ("source_contract/announcement_cli.py", "company_wiki.source_catalog.announcement_cli",
      ("main",)),
     ("source_contract/announcement_cli.py", "company_wiki.source_catalog.announcement_cli",
@@ -615,7 +614,7 @@ def test_pdf_identity_ports_keep_the_native_component_keys_and_hashes():
 
 
 def test_narrative_read_cli_is_owned_by_application_layer():
-    cli_path = SOURCE_ROOT / "automation" / "narrative_transport_cli.py"
+    cli_path = SOURCE_ROOT / "automation" / "narrative_read_command.py"
     source_path = SOURCE_ROOT / "source_catalog" / "narrative_transport_cli.py"
     assert cli_path.is_file(), "cross-package narrative transport belongs at the application edge"
     exports = _literal_exports(cli_path)
@@ -628,13 +627,13 @@ def test_narrative_read_cli_is_owned_by_application_layer():
         del tree.body[0]
     forwarding = ast.parse("""
 if __name__ == "__main__":
-    from company_wiki.automation.narrative_transport_cli import main
+    from company_wiki.app.cli import narrative_read as main
     raise SystemExit(main())
 """)
     assert ast.dump(tree) == ast.dump(forwarding)
 
     project = SOURCE_ROOT.parents[1] / "pyproject.toml"
-    assert 'company-wiki-narrative-read = "company_wiki.automation.narrative_transport_cli:main"' in project.read_text(encoding="utf-8")
+    assert 'company-wiki-narrative-read = "company_wiki.app.cli:narrative_read"' in project.read_text(encoding="utf-8")
 
 
 def test_historical_inventory_path_is_only_a_public_reexport():

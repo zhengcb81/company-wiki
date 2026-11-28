@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from company_wiki.automation import narrative_batch_cli as cli
+from company_wiki.automation import narrative_batch_command as cli
 from company_wiki.automation.models import canonical_json
 from company_wiki.source_contract import source_id_for_sha256
 

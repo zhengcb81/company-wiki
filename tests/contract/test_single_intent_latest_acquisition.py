@@ -431,7 +431,8 @@ def test_close_gap_cli_uses_one_intent_and_optional_scope_file(
 ):
     import json
     from types import SimpleNamespace
-    from company_wiki.source_catalog import AdapterRegistry, cli
+    from company_wiki.source_catalog import catalog_command as cli
+    from company_wiki.source_catalog import AdapterRegistry
     from test_source_catalog_ensure_paused_guard import _write_configs
 
     project = tmp_path / "project"

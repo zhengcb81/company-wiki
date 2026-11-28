@@ -265,7 +265,7 @@ def test_focus_cleanup_retirement_keeps_rescan_state_stable(tmp_path: Path):
 
 
 def test_focus_cleanup_cli_fails_closed_as_retired(tmp_path: Path, capsys):
-    import company_wiki.source_catalog.cli as cli
+    from company_wiki.source_catalog import catalog_command as cli
 
     fixture = _legacy_catalog(tmp_path)
     catalog = fixture["catalog"]

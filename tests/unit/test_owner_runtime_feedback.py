@@ -257,8 +257,12 @@ def test_native_feedback_in_deep_state_root(tmp_path, monkeypatch):
 
 
 def _native_cli(module, args, work, env):
+    return _native_launch(["-m", module, *args], work, env)
+
+
+def _native_launch(arguments, work, env):
     return subprocess.run(
-        [sys.executable, "-B", "-m", module, *args], cwd=work, env=env,
+        [sys.executable, "-B", *arguments], cwd=work, env=env,
         capture_output=True, stdin=subprocess.DEVNULL, timeout=25, check=False,
         creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
     )
@@ -441,3 +445,100 @@ def test_trace_uses_only_original_event_bound_details(tmp_path, monkeypatch, dam
     assert preferred.read_bytes() == corrupt
     assert backup.read_bytes() == source
     assert not read_trace("outer-invocation", attempt_id="foreign-attempt")["diagnostics"]
+
+
+# The public Python -m locations predate packaging and remain deployed.
+_STARTUP_CLI_CASES = [
+    ("source-export", "source_contract.cli", "source-export", False),
+    ("collect-announcement", "source_catalog.announcement_cli", "collect-announcement", False),
+    ("source-catalog", "source_catalog.cli", "source-catalog", True),
+    ("source-read", "source_catalog.source_reader_cli", "source-read", True),
+    ("source-query", "source_catalog.source_query_cli", "source-query", True),
+    ("company-sources", "source_catalog.company_source_index_cli", "company-sources", True),
+    ("source-export-v2", "source_catalog.source_export_v2_cli", "source-export-v2", True),
+    ("identify", "source_catalog.identity_cli", "source-identity", False),
+    ("transcript-import", "source_catalog.transcript_import_cli", "transcript-import", True),
+    ("narrative-read", "automation.narrative_transport_cli", "narrative-read", True),
+    ("narrative-batch", "automation.narrative_batch_cli", "narrative-batch", True),
+    (None, "source_catalog.narrative_transport_cli", "narrative-read", True),
+]
+
+# Import metadata resolves module:callable exactly as an installed launcher.
+_ENTRYPOINT_LAUNCH = (
+    "from importlib.metadata import EntryPoint; import sys; "
+    "name, target = sys.argv[1:3]; sys.argv = [name, *sys.argv[3:]]; "
+    "raise SystemExit(EntryPoint(name, target, 'console_scripts').load()())"
+)
+
+
+@pytest.mark.parametrize(
+    ("command", "module", "operation", "uses_yaml", "route"),
+    [(*case, route) for case in _STARTUP_CLI_CASES for route in ("module", "console")
+     if case[0] is not None or route == "module"],
+)
+def test_public_cli_owns_startup_failure(tmp_path, monkeypatch, route, command, module, operation, uses_yaml):
+    import re
+
+    from company_wiki.runtime_journal import read_trace
+
+    root = Path(__file__).resolve().parents[2]
+    if route == "module":
+        arguments = ["-m", "company_wiki." + module]
+    else:
+        command = "company-wiki-" + command
+        manifest = (root / "pyproject.toml").read_text(encoding="utf-8")
+        block = manifest.split("[project.scripts]", 1)[1].split("[", 1)[0]
+        (target,) = re.findall(r'^' + re.escape(command) + r' = "([^"]+)"$', block, re.MULTILINE)
+        arguments = ["-c", _ENTRYPOINT_LAUNCH, command, target]
+
+    state = tmp_path / "private-state"
+    env = {
+        **_native_cli_env(),
+        "LOCALAPPDATA": str(state),
+        "XDG_STATE_HOME": str(state),
+        "PYTHONPATH": str(root / "src"),
+        "PYTHONUTF8": "1",
+        "RESEARCH_FEEDBACK_RUN_ID": "isolated-startup",
+        "RESEARCH_FEEDBACK_ATTEMPT_ID": "startup-attempt",
+    }
+    healthy = _native_launch([*arguments, "--help"], tmp_path, env)
+    assert healthy.returncode == 0 and b"usage:" in healthy.stdout
+    assert healthy.stderr == b""
+    assert not state.exists()
+
+    stub = tmp_path / "fault"
+    stub.mkdir()
+    cause = "fixture yaml dependency is unavailable"
+    sensitive = "s6-synthetic-token-value"
+    failure_message = f"{cause} token={sensitive}"
+    (stub / "yaml.py").write_text(
+        f"raise ModuleNotFoundError({failure_message!r}, name='yaml')\n", encoding="utf-8",
+    )
+    failed = _native_launch(
+        [*arguments, "--help"], tmp_path,
+        {**env, "PYTHONPATH": os.pathsep.join((str(stub), env["PYTHONPATH"]))},
+    )
+    if not uses_yaml:
+        assert (failed.returncode, failed.stdout, failed.stderr) == (0, healthy.stdout, healthy.stderr)
+        assert not state.exists()
+        return
+
+    assert (failed.returncode, failed.stdout) == (1, b"")
+    assert sensitive.encode() not in failed.stderr
+    for key in ("RESEARCH_FEEDBACK_OUT", "RESEARCH_FEEDBACK_DIR"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(state))
+    monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    trace = read_trace("isolated-startup", attempt_id="startup-attempt")
+    assert trace["status"] == "available"
+    assert {event["operation"] for event in trace["events"]} == {operation}
+    steps = ["invocation", "failure", "invocation"]
+    if operation == "source-read":
+        steps.insert(1, "initialize-reader")
+    assert [event["step"] for event in trace["events"]] == steps
+    assert trace["events"][-1]["exit_code"] == 1
+    details, = trace["diagnostics"]
+    reason = "reader_initialization_failed" if operation == "source-read" else "command_initialization_failed"
+    assert details["reason"] == reason
+    assert details["exceptions"][0]["type"] == "ModuleNotFoundError"
+    assert details["exceptions"][0]["messages"] == [cause + " token=<redacted>"]

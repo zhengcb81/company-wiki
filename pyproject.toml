@@ -20,15 +20,15 @@ dependencies = [
 [project.scripts]
 company-wiki-source-export = "company_wiki.source_contract.cli:main"
 company-wiki-collect-announcement = "company_wiki.source_catalog.announcement_cli:main"
-company-wiki-source-catalog = "company_wiki.source_catalog.cli:main"
+company-wiki-source-catalog = "company_wiki.app.cli:source_catalog"
 company-wiki-source-read = "company_wiki.source_catalog.source_reader_cli:main"
-company-wiki-source-query = "company_wiki.source_catalog.source_query_cli:main"
-company-wiki-company-sources = "company_wiki.source_catalog.company_source_index_cli:main"
-company-wiki-source-export-v2 = "company_wiki.source_catalog.source_export_v2_cli:main"
+company-wiki-source-query = "company_wiki.app.cli:source_query"
+company-wiki-company-sources = "company_wiki.app.cli:company_sources"
+company-wiki-source-export-v2 = "company_wiki.app.cli:source_export_v2"
 company-wiki-identify = "company_wiki.source_catalog.identity_cli:main"
-company-wiki-transcript-import = "company_wiki.source_catalog.transcript_import_cli:main"
-company-wiki-narrative-read = "company_wiki.automation.narrative_transport_cli:main"
-company-wiki-narrative-batch = "company_wiki.automation.narrative_batch_cli:main"
+company-wiki-transcript-import = "company_wiki.app.cli:transcript_import"
+company-wiki-narrative-read = "company_wiki.app.cli:narrative_read"
+company-wiki-narrative-batch = "company_wiki.app.cli:narrative_batch"
 
 [project.optional-dependencies]
 pdf = ["PyMuPDF>=1.23.0,<2.0"]
@@ -113,4 +113,3 @@ check_untyped_defs = true
 [[tool.mypy.overrides]]
 module = ["yaml", "fitz", "pymupdf", "openpyxl", "xlrd", "lxml", "dayu", "dayu.*", "dayu.fins.*", "rapidocr", "onnxruntime", "nltk", "nltk.*", "jieba", "jieba.*"]
 ignore_missing_imports = true
-

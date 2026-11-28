@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from company_wiki.source_catalog import cli  # noqa: E402
+from company_wiki.source_catalog import catalog_command as cli  # noqa: E402
 
 
 def _config_path(tmp_path: Path, *, include_dayu: bool = True) -> Path:

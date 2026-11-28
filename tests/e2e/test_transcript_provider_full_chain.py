@@ -23,7 +23,7 @@ from company_wiki.source_catalog.narrative_evidence import (
 )
 from company_wiki.source_catalog.resolver import SourceRequest
 from company_wiki.source_catalog.source_reader import SourceReadError, SourceVersionReader
-from company_wiki.source_catalog.transcript_import_cli import (
+from company_wiki.source_catalog.transcript_import_command import (
     CANDIDATE_WIRE_FIELDS,
     SOURCE_REQUEST_WIRE_FIELDS,
 )

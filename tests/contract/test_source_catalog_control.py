@@ -468,7 +468,7 @@ def test_stop_refuses_to_terminate_a_reused_pid(tmp_path):
 def test_cli_worker_status_is_lightweight_and_reports_startup_state(
     tmp_path, monkeypatch, capsys
 ):
-    import company_wiki.source_catalog.cli as cli
+    from company_wiki.source_catalog import catalog_command as cli
 
     project = tmp_path / "project"
     config_path = project / "config" / "source_catalog.yaml"

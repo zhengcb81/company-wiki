@@ -121,7 +121,7 @@ def test_acquisition_config_builds_market_adapters_and_cli_is_read_only_by_defau
     tmp_path: Path,
 ):
     from company_wiki.source_catalog import load_acquisition_config
-    from company_wiki.source_catalog.cli import _parser
+    from company_wiki.source_catalog.catalog_command import _parser
 
     project = tmp_path / "project"
     project.mkdir()
@@ -197,7 +197,7 @@ def test_json_command_adapter_uses_owner_scratch_parent_for_child_runtime(tmp_pa
 
 
 def test_ensure_cli_requires_complete_budget_for_provider_access():
-    from company_wiki.source_catalog.cli import (
+    from company_wiki.source_catalog.catalog_command import (
         _acquisition_budget_from_args,
         _parser,
     )
@@ -230,7 +230,7 @@ def test_ensure_cli_requires_complete_budget_for_provider_access():
 def test_ensure_cli_rejects_partial_or_missing_download_budgets():
     import pytest
 
-    from company_wiki.source_catalog.cli import (
+    from company_wiki.source_catalog.catalog_command import (
         _acquisition_budget_from_args,
         _parser,
     )
@@ -256,7 +256,7 @@ def test_ensure_cli_rejects_partial_or_missing_download_budgets():
 
 
 def test_close_gap_cli_accepts_download_budget_flags():
-    from company_wiki.source_catalog.cli import _parser
+    from company_wiki.source_catalog.catalog_command import _parser
 
     args = _parser().parse_args(
         [

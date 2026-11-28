@@ -36,7 +36,7 @@ BODY_GZ = gzip.compress(BODY_ENTITY, mtime=0)
 
 _RUNNER = '''
 import company_wiki.source_catalog.error_taxonomy as et
-import company_wiki.source_catalog.cli as cli
+from company_wiki.source_catalog import catalog_command as cli
 
 _original = et.structured_error
 

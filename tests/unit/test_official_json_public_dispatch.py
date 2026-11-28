@@ -3,7 +3,9 @@ import sys
 
 import pytest
 
-from company_wiki.source_catalog import cli, official_source_cli
+from company_wiki.source_catalog import catalog_command as cli
+
+from company_wiki.source_catalog import official_source_cli
 
 
 @pytest.mark.parametrize("implicit", [False, True])

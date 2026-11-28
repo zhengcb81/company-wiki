@@ -176,7 +176,7 @@ def test_configuration_identity_includes_real_generation_parameters():
 
 
 def test_configured_composition_preserves_explicit_transport_caps(tmp_path, monkeypatch):
-    from company_wiki.automation import narrative_batch_cli as cli
+    from company_wiki.automation import narrative_batch_command as cli
     raw = {"schema_version": "narrative-batch-request/1", "run_id": "transport-fixture",
            "sources": [_selection().source_ref.to_dict()], "profile": "P1",
            "max_seconds": 30, "max_tokens": 60000, "max_cost_usd": "0.10",

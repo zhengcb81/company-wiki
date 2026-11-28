@@ -198,7 +198,7 @@ def test_recycle_bin_helper_and_journal_record_retire(tmp_path):
 
 
 def test_duplicate_cli_lists_inventory_but_write_entries_retire(tmp_path, capsys):
-    import company_wiki.source_catalog.cli as cli
+    from company_wiki.source_catalog import catalog_command as cli
 
     _module, catalog, paths = _catalog_with_three_copies(tmp_path)
     config_path = catalog.config.project_root / "config" / "source_catalog.yaml"

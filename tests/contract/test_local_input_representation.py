@@ -7,7 +7,8 @@ from unittest.mock import patch
 
 import pytest
 
-from company_wiki.source_catalog import source_export_v2_cli, official_source_cli
+from company_wiki.source_catalog import source_export_command as source_export_v2_cli
+from company_wiki.source_catalog import official_source_cli
 from company_wiki.source_catalog.official_source_flow import _byte_cap
 
 

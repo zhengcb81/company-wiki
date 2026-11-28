@@ -253,7 +253,7 @@ def test_bad_narrative_transport_has_cold_original_parse_error(tmp_path, environ
 
 def test_native_parser_diagnostics_are_retained_without_using_binary_protocol_streams(tmp_path, environment):
     program = """import os, sys
-from company_wiki.automation.narrative_transport_cli import _quiet_transport_operation
+from company_wiki.automation.narrative_read_command import _quiet_transport_operation
 with _quiet_transport_operation():
     os.write(1, b'native layout parser diagnostic\\n')
     sys.stdout.buffer.write(b'native binary diagnostic\\n')

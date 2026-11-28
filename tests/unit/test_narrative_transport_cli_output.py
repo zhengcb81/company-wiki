@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from company_wiki.automation import narrative_transport_cli as cli
+from company_wiki.automation import narrative_read_command as cli
 
 
 def test_parser_console_output_does_not_corrupt_bundle_or_json_receipt(
@@ -65,7 +65,7 @@ import sys
 from types import SimpleNamespace
 
 sys.path.insert(0, sys.argv[1])
-from company_wiki.automation import narrative_transport_cli as cli
+from company_wiki.automation import narrative_read_command as cli
 from company_wiki.automation.narrative_transport_contracts import NarrativeTransportError
 
 cli.load_catalog_config = lambda path: SimpleNamespace(project_root='')

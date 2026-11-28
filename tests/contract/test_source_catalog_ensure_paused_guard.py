@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from company_wiki.source_catalog import cli
+from company_wiki.source_catalog import catalog_command as cli
 
 
 def _write_configs(project: Path) -> Path:

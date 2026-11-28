@@ -10,7 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from company_wiki.source_catalog.cli import _parser
+from company_wiki.source_catalog.catalog_command import _parser
 
 
 @pytest.mark.parametrize(

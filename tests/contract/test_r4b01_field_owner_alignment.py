@@ -318,7 +318,7 @@ def test_r4b01_shipped_policy_hash_is_frozen(tmp_path):
         item["root_id"] for item in policy["roots"] if item["reusable_for_filing"]
     } == {"company_raw", "dayu_portfolio", "dropbox_stock", "future_lake"}
 
-    from company_wiki.source_catalog.cli import _policy_export_payload
+    from company_wiki.source_catalog.catalog_command import _policy_export_payload
 
     consumer = _policy_export_payload(config)
     assert consumer["schema_version"] == CONSUMER_PAYLOAD_SCHEMA_VERSION, consumer
@@ -383,7 +383,7 @@ def test_r4b01_consumer_export_agrees_with_the_resolver_on_contradicting_flags(t
     compares the CONSUMER payload (the ``policy_2x`` copy filing-fetch pins)
     with the resolver's observable behaviour; a one-line revert of that copy to
     the kind-only rule makes the two disagree (review B-VR01-01)."""
-    from company_wiki.source_catalog.cli import _policy_export_payload
+    from company_wiki.source_catalog.catalog_command import _policy_export_payload
 
     cases = [
         (("company_raw", "directory"), "company_raw", False),

@@ -6,9 +6,10 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from company_wiki.automation import narrative_batch_cli
+from company_wiki.automation import narrative_batch_command as narrative_batch_cli
 from company_wiki.automation.narrative_batch_request import NarrativeBatchRequest
-from company_wiki.source_catalog import cli, local_prepare_cli
+from company_wiki.source_catalog import catalog_command as cli
+from company_wiki.source_catalog import local_prepare_cli
 from company_wiki.source_catalog.local_inventory import (
     LocalPrepareLimits, LocalReadBudget, observe_document,
     read_registered_sidecar, verify_registered_original,

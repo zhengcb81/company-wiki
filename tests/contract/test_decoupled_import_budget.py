@@ -9,7 +9,7 @@ import pytest
 
 from company_wiki.source_catalog.canonical_writer import CanonicalSourceWriter
 from company_wiki.source_catalog.transcript_import import import_transcript_tool_result
-from company_wiki.source_catalog.transcript_import_cli import _read_envelope
+from company_wiki.source_catalog.transcript_import_command import _read_envelope
 from company_wiki.source_catalog.transcript_tool_contract import (
     TranscriptToolContractError, parse_transcript_tool_result,
 )

@@ -7,7 +7,7 @@ import os
 import stat
 from pathlib import Path
 
-from company_wiki.source_catalog import cli
+from company_wiki.source_catalog import catalog_command as cli
 from company_wiki.source_catalog.service import SourceCatalog
 from company_wiki.source_catalog.store import CatalogStore
 

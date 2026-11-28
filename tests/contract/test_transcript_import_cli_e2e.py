@@ -24,11 +24,11 @@ import sys
 
 import pytest
 
-from company_wiki.source_catalog import transcript_import_cli
+from company_wiki.source_catalog import transcript_import_command as transcript_import_cli
 from company_wiki.source_catalog.acquisition import DownloadCandidate
 from company_wiki.source_catalog.resolver import SourceRequest
 from company_wiki.source_contract.source_version import SourceRef
-from company_wiki.source_catalog.transcript_import_cli import TranscriptImportCliError
+from company_wiki.source_catalog.transcript_import_command import TranscriptImportCliError
 from company_wiki.source_catalog.transcript_material import extract_transcript_material
 
 

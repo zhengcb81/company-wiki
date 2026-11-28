@@ -94,7 +94,7 @@ def test_actual_discovery_and_three_fetch_attempts_are_one_operation_total(tmp_p
 
 
 def test_post_ensure_envelope_failure_retains_already_accounted_provider_usage(tmp_path, monkeypatch):
-    import company_wiki.source_catalog.cli as cli
+    from company_wiki.source_catalog import catalog_command as cli
     import company_wiki.source_catalog.resolver as resolver
     from company_wiki.source_catalog.acquisition_failure import attach_acquisition_failure
     txn, service = _service(tmp_path, BoundedAdapter())
