@@ -4,6 +4,10 @@ the original binder, with every ref re-sliced back to the original text."""
 from __future__ import annotations
 
 import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 
@@ -86,3 +90,74 @@ def test_real_parse_produces_observations_that_bind_and_slice_back():
         ] == "16"
     ]
     assert sorted(m["column_id"] for m in ones) == ["col-1", "col-2"]
+
+_PROJECTION_PROBE = r"""
+import importlib
+import json
+import sys
+
+sys.path.insert(0, sys.argv[1])
+
+
+class RefuseDocumentUnderstanding:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "company_wiki.document_understanding" or fullname.startswith(
+            "company_wiki.document_understanding."
+        ):
+            raise ModuleNotFoundError("projection requested document understanding: " + fullname)
+        return None
+
+
+sys.meta_path.insert(0, RefuseDocumentUnderstanding())
+
+from company_wiki.document_normalization.pdf_table_observations import SCHEMA_OUT, build_pdf_table_observations
+from company_wiki.resource_budget import WorkBudget
+
+adapter = importlib.import_module("company_wiki.document_normalization.pdf_table_observations.adapter")
+assert SCHEMA_OUT == adapter.SCHEMA_OUT == "du4-table-observation/1"
+assert build_pdf_table_observations is adapter.build_pdf_table_observations
+
+observation, hints, limit, used = json.load(sys.stdin)
+budget = WorkBudget(limit, used=used)
+result = build_pdf_table_observations(observation, hints, work_budget=budget)
+print(json.dumps({"result": result, "total_used": budget.used}, ensure_ascii=True))
+"""
+
+
+def test_legacy_pdf_projection_reads_real_observations_without_understanding():
+    from company_wiki.document_normalization.pdf_table_observations import build_pdf_table_observations
+
+    raw = real_pdf_bytes(pages=[_grid()])
+    before = PARSE_COUNT["n"]
+    parsed, observation, hints, budget = parse_and_observe(raw, table_pages=(1,))
+    assert PARSE_COUNT["n"] == before + 1
+    wire = json.dumps((observation, hints, budget.max_work_units, budget.used))
+    expected = build_pdf_table_observations(observation, hints, work_budget=budget)
+    assert expected["work_used"] > 0
+    assert expected["tables"]
+
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", _PROJECTION_PROBE, str(Path(__file__).resolve().parents[3] / "src")],
+        input=wire,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=20,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert result.returncode == 0, result.stderr
+    isolated = json.loads(result.stdout)
+    assert isolated == {"result": expected, "total_used": budget.used}
+
+    table, = isolated["result"]["tables"]
+    original_text = {unit.unit_id: unit.raw_text for unit in parsed.units}
+    bound = bind_operating_table(table, work_budget=budget)
+    selected = []
+    for item in bound["measurements"]:
+        ref = item["value_ref"]
+        unit_id = ref["unit_id"]
+        start, end = ref["char_start"], ref["char_end"]
+        text = original_text[unit_id][start:end]
+        assert text == table["units"][unit_id]["text"][start:end]
+        if text in {"16", "-1,200", "N/A"}:
+            selected.append((text, item["column_id"]))
+    assert sorted(selected) == [("-1,200", "col-1"), ("16", "col-1"), ("16", "col-2"), ("N/A", "col-2")]

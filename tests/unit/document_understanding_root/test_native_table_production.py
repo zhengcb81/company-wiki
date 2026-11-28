@@ -11,7 +11,7 @@ from company_wiki.source_catalog.narrative_normalization import NarrativeNormali
 from company_wiki.source_catalog.narrative_reading import _understand
 
 
-def _html(year=2025, value=18, *, observed_headers=True):
+def _html(year=2025, value=18, *, observed_headers=True, complete_document=False):
     raw = (f'<h1>Operating capacity</h1><table><thead><tr>'
            f'<th>Capacity (units)</th><th>As of December 31, {year}</th></tr></thead>'
            f'<tbody><tr><th scope="row">Overseas plants</th><td>{value}</td></tr>'
@@ -20,6 +20,8 @@ def _html(year=2025, value=18, *, observed_headers=True):
         raw = (raw.replace(b'<th>', b'<td>').replace(b'<th scope="row">', b'<td>')
                .replace(b'</th>', b'</td>').replace(b'<thead>', b'<tbody>')
                .replace(b'</thead>', b'</tbody>'))
+    if complete_document:
+        raw = b"<html><body>" + raw + b"</body></html>"
     digest = sha256(raw).hexdigest()
     normalized = normalize_document(raw, source_id='urn:company-wiki:source:sha256:' + digest,
                                     source_sha256=digest, mime_type='text/html')
@@ -37,7 +39,7 @@ def _text(parsed, ref):
 
 
 def test_actual_html_pipeline_exposes_same_native_value_period_and_row_label(monkeypatch):
-    from company_wiki.document_understanding import pdf_table_observations
+    from company_wiki.document_model import pdf_table_observations
 
     def reject_pdf_projection(*args, **kwargs):
         pytest.fail('native HTML tables do not require the PDF layout adapter')
@@ -115,7 +117,7 @@ def test_actual_multi_parent_pipeline_retains_independent_table_bindings():
                    == table['scope']['parent_id'] for item in table['measurements'])
 
 
-def test_real_pdf_parser_fine_cells_reach_existing_binder_through_pipeline():
+def _pdf(value="18"):
     from company_wiki.source_catalog.narrative_evidence import parse_pdf_bytes
 
     with fitz.open() as document:
@@ -128,12 +130,16 @@ def test_real_pdf_parser_fine_cells_reach_existing_binder_through_pipeline():
         page.insert_text((55, 85), 'Capacity (units)')
         page.insert_text((295, 85), 'As of December 31, 2025')
         page.insert_text((55, 115), 'Overseas plants')
-        page.insert_text((295, 115), '18')
+        page.insert_text((295, 115), value)
         raw = document.tobytes()
     digest = sha256(raw).hexdigest()
-    parsed = parse_pdf_bytes(raw, source_id='urn:company-wiki:source:sha256:' + digest,
-                             source_sha256=digest, language='en', full_table_scan=True,
-                             selector_version='0.9.0')
+    return parse_pdf_bytes(raw, source_id='urn:company-wiki:source:sha256:' + digest,
+                           source_sha256=digest, language='en', full_table_scan=True,
+                           selector_version='0.9.0')
+
+
+def test_real_pdf_parser_fine_cells_reach_existing_binder_through_pipeline():
+    parsed = _pdf()
     assert any(unit.metadata.get('reading_layout', {}).get('upstream_hints', {}).get('cells')
                for unit in parsed.units)
     result = _read(parsed)
@@ -144,6 +150,35 @@ def test_real_pdf_parser_fine_cells_reach_existing_binder_through_pipeline():
     # PDF's unobserved row role/span remains unknown, never copied from HTML.
     assert all(ref['unit_id'] in {unit.unit_id for unit in parsed.units}
                for item in values for ref in [item['value_ref'], *item['row_label_refs']])
+
+
+def test_incomplete_mixed_selection_still_observes_pdf_tables_without_caching(monkeypatch):
+    from company_wiki.automation.narrative_generation import current_reading_decision_matches
+    from company_wiki.document_model import pdf_table_observations
+    from company_wiki.source_catalog.narrative_reading import select_reading_evidence
+
+    html, pdf = _html(complete_document=True), _pdf("27")
+    assert html.coverage_complete and pdf.coverage_complete, (html.errors, pdf.errors)
+    mixed = replace(html, units=html.units + pdf.units, mime_type="text/html")
+    calls = []
+    build = pdf_table_observations.build_pdf_table_observations
+
+    def observed(*args, **kwargs):
+        answer = build(*args, **kwargs)
+        calls.extend(answer["tables"])
+        return answer
+
+    monkeypatch.setattr(pdf_table_observations, "build_pdf_table_observations", observed)
+    selected = select_reading_evidence(mixed, title="Operating capacity update", max_selected=96)
+    assert any(table["scope"]["parent_id"] == pdf.source_id for table in calls), calls
+    assert not selected.reading_context["source_processing_complete"]
+    assert any(item["reason"] == "INCOMPLETE_NATIVE_CONTINUITY"
+               for item in selected.reading_context["deferred"])
+    frozen = selected.reading_dependencies
+    assert frozen["status"] == "partial"
+    manifest = {"reading_dependencies": frozen,
+                "selection_generation": {"decision_digest": frozen["decision_digest"]}}
+    assert not current_reading_decision_matches(manifest)
 
 
 def test_unproven_table_mapping_remains_visible_in_real_selected_material():

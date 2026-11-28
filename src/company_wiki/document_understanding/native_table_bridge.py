@@ -7,9 +7,10 @@ not instructions to distribute values across a merged cell's columns.
 from collections.abc import Mapping
 from typing import Any
 
-from . import pdf_table_observations
+from company_wiki.document_model import pdf_table_observations
+from company_wiki.document_model.native_table_rows import observes_pdf_table_row
+
 from .layout_hints.contract import WorkBudget, WorkBudgetExceeded
-from .observation_adapter import observes_pdf_table_row
 from .table_measurements import bind_operating_table
 
 NATIVE_TABLE_BRIDGE_VERSION = '2.1.1'

@@ -112,7 +112,9 @@ print("DU_RESULT:" + sha256(canonical.encode()).hexdigest())
 def _probe(mode: str) -> str:
     completed = subprocess.run(
         [sys.executable, "-I", "-B", "-c", PROBE, str(SOURCE_ROOT), mode],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         encoding="utf-8",
         errors="replace",
         timeout=60,
@@ -127,7 +129,8 @@ def test_understanding_with_fine_table_observations_needs_no_parser_runtime():
 
 
 def test_existing_observation_imports_forward_to_the_public_owners():
-    from company_wiki.document_model import form_fields, table_shapes, text_matching
+    from company_wiki.document_model import form_fields, native_table_rows, pdf_table_observations, table_shapes
+    from company_wiki.document_model import text_matching
     from company_wiki.document_model.reading_identity import reading_algorithm_hashes
     from company_wiki.document_normalization import (
         form_fields as previous_fields,
@@ -139,7 +142,8 @@ def test_existing_observation_imports_forward_to_the_public_owners():
     from company_wiki.document_normalization.reading_identity import (
         reading_algorithm_hashes as previous_hashes,
     )
-    from company_wiki.document_understanding import pdf_table_observations
+    from company_wiki.document_understanding import observation_adapter
+    from company_wiki.document_understanding import pdf_table_observations as previous_understanding
 
     shared = (
         (form_fields, previous_fields),
@@ -155,3 +159,5 @@ def test_existing_observation_imports_forward_to_the_public_owners():
     active_builder = pdf_table_observations.build_pdf_table_observations
     assert previous_pdf_tables.build_pdf_table_observations is active_builder
     assert adapter.build_pdf_table_observations is active_builder
+    assert previous_understanding.build_pdf_table_observations is active_builder
+    assert observation_adapter.observes_pdf_table_row is native_table_rows.observes_pdf_table_row

@@ -133,28 +133,39 @@ def test_pdf_projection_helper_follows_actual_carrier(monkeypatch):
     assert decision_inventory.decision_versions(mime_type="text/plain") == before_text
 
 
-def test_pdf_table_observation_change_invalidates_real_pdf_cache_only(monkeypatch):
+@pytest.mark.parametrize("module_name, invalidates_pdf, invalidates_text", [
+    ("company_wiki.document_model.pdf_table_observations", True, False),
+    ("company_wiki.document_model.native_table_rows", True, True),
+    ("company_wiki.document_understanding.pdf_table_observations", False, False),
+    ("company_wiki.document_normalization.pdf_table_observations.adapter", False, False),
+])
+def test_table_observation_code_changes_invalidate_the_affected_carrier_cache(
+    monkeypatch, module_name, invalidates_pdf, invalidates_text,
+):
     from company_wiki.source_catalog import narrative_decision_inventory as inventory
     from company_wiki.automation.narrative_generation import current_reading_decision_matches
     from company_wiki.document_understanding.decision_dependencies import freeze_decision_dependencies
-    from company_wiki.document_understanding import pdf_table_observations
     from company_wiki.source_catalog.narrative_pdf_layout import PDF_READING_LAYOUT_FEATURE_VERSION
 
-    pipeline = _real_interim_pipeline()
-    pipeline['observation']['metadata'].update(
-        mime_type='application/pdf', native_layout_frontend_version=PDF_READING_LAYOUT_FEATURE_VERSION)
-    frozen = freeze_decision_dependencies(inventory.build_decision_trace(pipeline))
-    manifest = {'reading_dependencies': frozen,
-                'selection_generation': {'decision_digest': frozen['decision_digest']}}
-    assert frozen['status'] == 'complete'
-    assert current_reading_decision_matches(manifest)
-    before_text = inventory.decision_versions(mime_type='text/plain')
-    target = Path(pdf_table_observations.__file__).resolve()
+    cases = []
+    for mime_type, invalidates in (("application/pdf", invalidates_pdf), ("text/plain", invalidates_text)):
+        pipeline = _real_interim_pipeline()
+        metadata = pipeline["observation"]["metadata"]
+        metadata["mime_type"] = mime_type
+        if mime_type == "application/pdf":
+            metadata["native_layout_frontend_version"] = PDF_READING_LAYOUT_FEATURE_VERSION
+        frozen = freeze_decision_dependencies(inventory.build_decision_trace(pipeline))
+        manifest = {"reading_dependencies": frozen,
+                    "selection_generation": {"decision_digest": frozen["decision_digest"]}}
+        assert frozen["status"] == "complete"
+        assert current_reading_decision_matches(manifest)
+        cases.append((manifest, invalidates))
+    target = Path(importlib.import_module(module_name).__file__).resolve()
     original = Path.read_bytes
     monkeypatch.setattr(Path, 'read_bytes', lambda path: original(path) + b'\n# next table algorithm\n'
                         if path.resolve() == target else original(path))
-    assert not current_reading_decision_matches(manifest)
-    assert inventory.decision_versions(mime_type='text/plain') == before_text
+    for manifest, invalidates in cases:
+        assert current_reading_decision_matches(manifest) is (not invalidates)
 
 
 @pytest.mark.parametrize('changed_component', ('resource', 'package'))

@@ -8,7 +8,8 @@ document*, independent of where that document came from:
 * :mod:`company_wiki.document_model.turns` — the bounded natural call-heading,
   speaker-label and end-control grammar shared by the transcript readers;
 * :mod:`company_wiki.document_model.form_fields`,
-  :mod:`company_wiki.document_model.table_shapes` and
+  :mod:`company_wiki.document_model.table_shapes`,
+  :mod:`company_wiki.document_model.pdf_table_observations` and
   :mod:`company_wiki.document_model.text_matching` — literal source shapes and
   transient text matching shared by parsers and readers.
 
@@ -21,7 +22,12 @@ paths re-export these exact objects for existing consumers.
 
 from __future__ import annotations
 
-from . import form_fields as form_fields, table_shapes as table_shapes, text_matching as text_matching
+from . import (
+    form_fields as form_fields,
+    pdf_table_observations as pdf_table_observations,
+    table_shapes as table_shapes,
+    text_matching as text_matching,
+)
 from .narrative import (
     DocumentStructure,
     NarrativeEvidencePackage,
@@ -52,6 +58,7 @@ __all__ = [
     "body_start",
     "form_fields",
     "legacy_speaker_fields",
+    "pdf_table_observations",
     "selected_summary_input",
     "speaker_fields",
     "table_shapes",

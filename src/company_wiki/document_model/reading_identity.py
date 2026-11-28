@@ -6,7 +6,7 @@ from pathlib import Path
 
 from company_wiki.implementation_identity import code_sha256, owned_algorithm_hashes
 
-from . import table_shapes, text_matching, turns
+from . import native_table_rows, pdf_table_observations, table_shapes, text_matching, turns
 
 
 _OWNER = "company_wiki.document_model"
@@ -36,4 +36,21 @@ def turn_grammar_sha256() -> str:
     return code_sha256(turns.__file__)
 
 
-__all__ = ["reading_algorithm_hashes", "table_shapes_sha256", "text_matching_sha256", "turn_grammar_sha256"]
+def native_table_rows_sha256() -> str:
+    """Identify the row classification used across document carriers."""
+    return code_sha256(native_table_rows.__file__)
+
+
+def pdf_table_observation_sha256() -> str:
+    """Identify the projection of observed PDF slots and locators."""
+    return code_sha256(pdf_table_observations.__file__)
+
+
+__all__ = [
+    "native_table_rows_sha256",
+    "pdf_table_observation_sha256",
+    "reading_algorithm_hashes",
+    "table_shapes_sha256",
+    "text_matching_sha256",
+    "turn_grammar_sha256",
+]

@@ -432,9 +432,6 @@ _COMPATIBILITY_PORTS = {
      ("build_parser",)),
     ("source_contract/announcement_collector.py", "company_wiki.source_catalog.announcement_collector",
      ("collect_announcement", "download_announcement")),
-    ("document_normalization/pdf_table_observations/adapter.py",
-     "company_wiki.document_understanding.pdf_table_observations",
-     ("SCHEMA_OUT", "build_pdf_table_observations")),
     ("document_understanding/decision_inventory.py",
      "company_wiki.source_catalog.narrative_decision_inventory",
      ("build_decision_trace", "current_decision_trace", "decision_versions")),
@@ -474,6 +471,7 @@ def test_production_uses_canonical_owners_instead_of_upward_compatibility_shims(
         "company_wiki.source_contract.announcement_cli": set(),
         "company_wiki.source_contract.announcement_collector": {"source_contract/__init__.py"},
         "company_wiki.document_understanding.decision_inventory": set(),
+        "company_wiki.document_understanding.pdf_table_observations": set(),
         "company_wiki.document_normalization.pdf_table_observations": set(),
         "company_wiki.document_normalization.pdf_table_observations.adapter": {
             "document_normalization/pdf_table_observations/__init__.py",
@@ -704,6 +702,9 @@ def test_cross_layer_symbols_are_listed_in_their_owner_public_exports():
         "resource_budget.py": {
             "BudgetPolicy", "WorkBudget", "WorkBudgetExceeded", "load_budget_policy",
         },
+        "document_model/native_table_rows.py": {"observes_pdf_table_row"},
+        "document_model/pdf_table_observations.py": {"SCHEMA_OUT", "build_pdf_table_observations"},
+        "document_model/reading_identity.py": {"native_table_rows_sha256", "pdf_table_observation_sha256"},
         "document_normalization/pdf_table_observations/__init__.py": {
             "build_pdf_table_observations",
         },

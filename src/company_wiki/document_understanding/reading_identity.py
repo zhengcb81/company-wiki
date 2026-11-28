@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from company_wiki.document_model.reading_identity import native_table_rows_sha256, pdf_table_observation_sha256
 from company_wiki.implementation_identity import code_sha256, owned_algorithm_hashes
 
 
 _OWNER = "company_wiki.document_understanding"
 _ROOT = Path(__file__).resolve().parent
 _READING_ROOTS = ("operating_states", "statement_grammar")
-_PDF_ROOTS = ("geometry_intent", "geometry_intent.reading", "profiles.geometry_policy", "pdf_table_observations")
+_PDF_ROOTS = ("geometry_intent", "geometry_intent.reading", "profiles.geometry_policy")
 
 
 def reading_algorithm_hashes(*, pdf_frontend: bool) -> dict[str, str]:
@@ -19,7 +20,7 @@ def reading_algorithm_hashes(*, pdf_frontend: bool) -> dict[str, str]:
 
     def includes(name: str) -> bool:
         relative = name.removeprefix(_OWNER + ".")
-        return (not relative.startswith("decision_")
+        return (relative != "pdf_table_observations" and not relative.startswith("decision_")
                 and (pdf_frontend or not relative.startswith(_PDF_ROOTS)))
 
     entries = (*_READING_ROOTS, *_PDF_ROOTS) if pdf_frontend else _READING_ROOTS
@@ -28,10 +29,10 @@ def reading_algorithm_hashes(*, pdf_frontend: bool) -> dict[str, str]:
     hashes = owned_algorithm_hashes(
         _OWNER, _ROOT, (_OWNER, *(f"{_OWNER}.{name}" for name in entries)), includes=includes,
     )
+    hashes["company_wiki.document_model.native_table_rows"] = native_table_rows_sha256()
     if pdf_frontend:
-        hashes["company_wiki.document_normalization.pdf_table_observations.adapter"] = hashes.pop(
-            f"{_OWNER}.pdf_table_observations",
-        )
+        # Keep the published recipe key with the shared implementation's actual hash.
+        hashes["company_wiki.document_normalization.pdf_table_observations.adapter"] = pdf_table_observation_sha256()
     from .structure import structure_algorithm_hashes
     hashes.update(structure_algorithm_hashes())
     hashes["statement_grammar_resources"] = resource_identity()

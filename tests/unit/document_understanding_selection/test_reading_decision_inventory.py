@@ -205,7 +205,8 @@ def test_actual_business_version_import_chain_is_safe_from_fresh_entry_points(fi
     result = subprocess.run([sys.executable, "-c", script, json.dumps(ordered)],
                             cwd=repo, env={**os.environ, "PYTHONPATH": str(repo / "src"),
                                            "PYTHONDONTWRITEBYTECODE": "1"},
-                            capture_output=True, text=True, timeout=20, check=False)
+                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20, check=False,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     assert result.returncode == 0, result.stderr
 
 
