@@ -3,7 +3,7 @@
   "canonical_entry": "CURRENT_STATUS.md",
   "plan_id": "du11-source-closure-2026-10-18",
   "plan_root": "docs/plans",
-  "execution_mode": "s6_paused_after_phase_2_verification_w12_paused",
+  "execution_mode": "s6_failure_replay_audit_w12_paused",
   "architecture_rollout": {
     "s2_status": "accepted_scoped_owner_scenarios",
     "s2_receipt": "../feedback-loop-2026-11-17/s2-closeout-20261125.md",
@@ -55,14 +55,14 @@
     "resume_f4_after_s3_s4_acceptance": "../feedback-loop-2026-11-17/task_plan.md#s3s4-收口后的-f4-接续",
     "s6_ecosystem_quality_audit": {
       "plan_id": "ecosystem-quality-audit-2026-11-27",
-      "mainline_position": "paused_at_phase_2_after_s5_10_and_f4_before_w12",
+      "mainline_position": "failure_replay_audit_after_phase_2_before_w12",
       "predecessor": "../feedback-loop-2026-11-17/deployment-acceptance-20261126.md",
       "precedes": "W12 business summary and company-pool mainline resumption",
-      "status": "PHASE_2_VERIFIED_STOCKWIKI_LOCAL_MERGE_PENDING",
+      "status": "PHASE_2_RELEASED_FAILURE_REPLAY_AUDIT_ACTIVE",
       "phase_1_active_cards": [],
       "phase_2_active_cards": [],
-      "phase_2_published": {"company-wiki":"26c392edfe376af52c5310e63df2df5be70616f1","filing-fetch":"19a031b35e18bf88f468a5b6d586e0ad547a0e1c","earnings-transcripts":"8001a41528768d32cb61f17a36e27b41b1b0bea0","StockInfoDLSimple":"65f58708642857d8a520c130d17bbf8273ddb955","revenue-forecast":"ac3b9a45c5fd5ec4e33a884de0f650b752d4842d","revenue-forecast-audit_local":"242de27774d94b7beabf765b2fda664c1e94971b","MeetingConverter":"f1d90c4f774343247c71de47142f93ae55004c69","industry-research":"244bf4009f38261adad96999b54307fa721f52d0","StockQAbyLLM":"52296988042bd076a7987d376b354440227ba9ee","invest-quick-scan":"325c02d7e3770d1d2ab60bfa1047eddb8164abaf","investment-dashboard":"69678ed3ae4c4d8078aff8b389f7931fad63110b"},
-      "phase_2_candidate_status": {"P2-07":"c8ff3bc514c5e4fd81c2fa76f3758ddf54b7b1dc_verified_dual_platform_and_C06_local_master_pending_parallel_overlap"},
+      "phase_2_published": {"company-wiki":"26c392edfe376af52c5310e63df2df5be70616f1","filing-fetch":"19a031b35e18bf88f468a5b6d586e0ad547a0e1c","earnings-transcripts":"8001a41528768d32cb61f17a36e27b41b1b0bea0","StockInfoDLSimple":"65f58708642857d8a520c130d17bbf8273ddb955","revenue-forecast":"ac3b9a45c5fd5ec4e33a884de0f650b752d4842d","revenue-forecast-audit_local":"242de27774d94b7beabf765b2fda664c1e94971b","MeetingConverter":"f1d90c4f774343247c71de47142f93ae55004c69","industry-research":"244bf4009f38261adad96999b54307fa721f52d0","StockQAbyLLM":"52296988042bd076a7987d376b354440227ba9ee","invest-quick-scan":"325c02d7e3770d1d2ab60bfa1047eddb8164abaf","investment-dashboard":"69678ed3ae4c4d8078aff8b389f7931fad63110b","StockWiki_local":"c8ff3bc514c5e4fd81c2fa76f3758ddf54b7b1dc"},
+      "phase_2_candidate_status": {},
       "phase_1_released": {"StockQAbyLLM": "75da3590522a806f09cb34c9db07161abad8a7f7", "invest-quick-scan": "18811363957b3cc5014c21f7f79f85fe797ef71a", "investment-dashboard": "d0f5f1331c0902a286410f01476d00e89d4f5da6", "company-wiki": "f334cf33e65c9f11eeff7ce5c130f9007a87ad6c", "earnings-transcripts": "b0d8394ea0983d0c0c6ebc39d5be1da0151c3ffb", "StockInfoDLSimple": "33377928b928cfcb92457c2e49a57eacd8391201", "filing-fetch": "c72c3a12995dec3b5acd462d805ab344f35f2712", "StockWiki_local": "ec6297b096418c79743c8e318ed6a27dfda7fb61", "revenue-forecast": "d147758bff9eee63decc3ae9063fe3aaa1501c3f", "revenue-forecast-audit_local": "e0e2b0feb65d3c8650ff05afba7d7f6cebff24ea", "MeetingConverter": "6955b49ad8b5ec327a2260d65401b6ed2e570c88", "industry-research": "208d6a1b10bcc06e3a0ed404d5b9ddb8dd88169e"},
       "phase_1_followup_evidence": {"filing_fetch_push_run": 46096589886, "filing_fetch_push_run_passed": true, "stockwiki_linux": "dfbb399_2385_of_2385_passed_ec6297b_changed_ledger_8_passed", "stockwiki_windows": "ec6297b_2390_of_2390_passed_and_promoted_local", "rf_candidate_pr_run": 46099650739, "rf_push_run": 46100063790, "rf_push_run_passed": true, "audit_linux": "869_of_869_executed", "audit_windows": "869_of_869_executed", "audit_doc_tip": "9a6d4a8f2e212182e29058a331ee9b89b11e34bc", "mc_candidate_pr_run": 46099708180, "mc_push_run": 46101904058, "mc_push_run_passed": true, "ir_private_run": 46102140560, "ir_offline_first_linux": "passed", "ir_offline_first_windows": "failed_path_alias_assertions", "ir_candidate_exact_run": 46102700730, "ir_candidate_exact_run_passed": true, "sid_headless_push_run": 46107181725, "sid_headless_push_run_passed": true, "dashboard_previous_failed_run": 46106571261, "dashboard_exact_private_run": 46110656593, "dashboard_exact_private_run_passed": true, "dashboard_candidate_windows_focused_passed": 74, "dashboard_installed_cwp_wheel_interop_passed": true, "cwp_candidate_full_run": 46108246973, "cwp_candidate_composition_run": 46108246971, "cwp_exact_matrix_passed": true, "cwp_release_push_run": 46109776696, "cwp_release_push_run_passed": true, "cwp_release_composition_run": 46109776718, "iqs_exact_matrix_passed": 46111195318, "iqs_release_push_run": 46112107953, "iqs_release_push_run_passed": true, "iqs_scoped_replay_matrix_passed": 46108302262, "iqs_c06_twelve_recovery_passed": true, "iqs_prior_matrix_passed": 46106295054, "iqs_c06_five_cases_native_passed": true, "ff_t3_recovery_push_run": 46105280791, "ff_t3_recovery_push_run_passed": true, "stockqa_previous_full_run": 46106479728, "stockqa_previous_full_result": "9 checkpoint boundary failures on both systems", "stockqa_owner_evidence_windows_passed": 125, "stockqa_runtime_exact_matrix": 46110536413, "stockqa_runtime_push_run": 46112387858, "stockqa_fixture_integrated_run": 46112910355, "stockqa_fixture_integrated_run_passed": true, "stockqa_final_release_run": 46114909472, "stockqa_final_release_run_passed": true, "stockqa_previous_direct_recovery_matrix_passed": 46108509964},
       "phase_1_first_exact_matrix": {"card": "P1-03", "sha": "b0d8394ea0983d0c0c6ebc39d5be1da0151c3ffb", "run": 46089171631, "state": "accepted_independent_review_and_released"},
@@ -162,7 +162,7 @@
     "event_number_issuer": "each remains original separate binding owner; no promotion from scope alone",
     "consumer": "source cards uncertain/needs_review; RF rationale_support does not modify parameter values"
   },
-  "project_status": "M3_AND_F4_ACCEPTED; S6_PHASE_2_VERIFIED_STOCKWIKI_LOCAL_MERGE_PENDING; W12_PAUSED",
+  "project_status": "M3_AND_F4_ACCEPTED; S6_PHASE_2_RELEASED_FAILURE_REPLAY_AUDIT_ACTIVE; W12_PAUSED",
   "as_of_date": "2026-11-28",
   "observed_at_utc": "2026-11-28T00:10:00Z",
   "cwp_saved_response_repair": {
@@ -245,7 +245,7 @@
     "ci_python_312_local": "unavailable; CI is the authoritative exact-environment check",
     "full_github_ci": "passed on exact follow-up SHA 1391ae81d8126b5026209e26ae56a7d9bb0a9f0c; run 43757282611 / #537 / job 132944030549, 7m52s"
   },
-  "next_action": "Paused by the user at S6 Phase 2. On resumption, reconcile the verified StockWiki candidate with its parallel local changes before merging. Phase 3 is unstarted. Keep W12 at its original checkpoint and formal T3 binding separate.",
+  "next_action": "Repair and verify reproducibility gaps against the Phase 2 releases, then complete the remaining S6 phases. StockWiki Phase 2 is on local master. Keep W12 at its original checkpoint and formal T3 binding separate.",
   "w12_attempt": {
     "status": "root_causes_recorded_owner_remediation_in_progress",
     "receipt": "review/w12-wuxi-resume-20261120/README.md",

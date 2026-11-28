@@ -1,7 +1,7 @@
 # S6 · 12 个模块的架构、日志和端到端测试整改
 
 > **主线位置：`S6`（已接入 PWF 主线，作为 `feedback-loop-2026-11-17` S5-10 / F4 收尾线的直接后续，排在 W12 业务摘要恢复之前）**
-> **当前状态** `PAUSED`。11 张止血卡已进入各仓发布线，P1-00 已独审发布。Phase 1 的 12 路运行源码均已发布到各自实际分支。Phase 1 逐仓验收及并线完成。StockWiki 原生 Windows 最终版本 2,390 项和独审通过并快进本地。Phase 2 的 12 仓已通过验收，11 仓已并线。StockWiki 隔离候选已验收，暂缓本地并线。正式 T3 部署绑定仍待核对。见 [progress.md](progress.md)。
+> **当前状态** `IN_PROGRESS`。11 张止血卡已进入各仓发布线，P1-00 已独审发布。Phase 1 的 12 路运行源码均已发布到各自实际分支。Phase 1 逐仓验收及并线完成。StockWiki 原生 Windows 最终版本 2,390 项和独审通过并快进本地。Phase 2 的 12 仓已通过验收并并线。已开始按失败复现要求复查发布路径，Phase 3–5 仍待完成。正式 T3 部署绑定仍待核对。见 [progress.md](progress.md)。
 > [前序 F4 正式回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [后续 W12 业务检查点](../du11-source-closure-2026-10-18/CURRENT_STATUS.md)
 > **配套核心文档**：
 > - **审查发现与逐仓 `file:line` 证据**：[findings.md](findings.md)
@@ -93,7 +93,7 @@ CWP 已完成父进程回收临时目录的同版全量和组合验收，已并�
 ---
 
 ### Phase 2 — 全 12 仓统一双层可追溯日志与错误传播体系闭合
-- **Status:** 12 仓的测试和独审已通过，11 仓已并线。StockWiki 双平台及 C06 完成，重叠的并行改动使本地 `master` 快进暂缓。最新分仓状态、真实组合和复验见 [progress.md](progress.md#phase-2-后续候选和组合证据)。已暂停，Phase 3 尚未开始。
+- **Status:** 12 仓的测试和独审已通过并并线。StockWiki 双平台及 C06 完成，本地 `master` 已快进至同一版本。最新分仓状态、真实组合和复验见 [progress.md](progress.md#phase-2-后续候选和组合证据)。发布后继续核对实际漏记场景。验证、根因和修复以各仓直接证据为准，Phase 3–5 保留原验收范围。
 - **前置**：每仓开工前须提交 100% 入口盘点表（Step 0），严禁“只改 1 个试点入口就宣称完成”（AP-10）。
 
 首批独审固定了两条共用行为，放进每仓已有关键验收。原作业号经过脱敏映射后仍能由原调用坐标查回，兼容历史已保存记录，重复调用不能因此生成新作业或新费用。坏可选诊断、无法读取的实现指纹，以及日志目的地失效都属于诊断状态。已提交的业务结果和原机器协议应保持一致，提示只走已有可读通道。独立审查核对真实结果与冷读，应用入口无需新增许可或检查。
@@ -107,6 +107,8 @@ CWP 已完成父进程回收临时目录的同版全量和组合验收，已并�
 | **P2-01 ~ P2-12** | **12 仓全入口轮转日志与错误链闭合（每仓 1 卡，可按仓并行）** | 按 [module-blueprints.md](module-blueprints.md) 逐仓落地统一双层日志规范：<br>1. **100% 入口覆盖**：所有 CLI、HTTP、Worker、Scheduler、`feedback_owner`（补齐 CWP 3 console scripts+`scheduled_reading`、FF `JobStore.append_log`、ET 4/6 入口、SID `feedback_owner`/`main` 早期启动、RF 16+ CLI、Audit 11+ CLI、StockWiki 5 入口、IQS `open_dashboard`、Dashboard `main`/uvicorn/adapters、StockQA 11 二级 CLI+`feedback_owner`、IR 10 业务文件+`feedback_owner`、MC `feedback_owner`/库模式）；<br>2. **并发轮转 + 写入点强脱敏**：跨进程文件锁（`msvcrt`/`fcntl`）+ Windows `PermissionError` rollover 保护（重点修复 Dashboard `_RuntimeLog`、IR `native_feedback`、Audit `doRollover`、FF `JobStore`）；统一覆盖 `Authorization: Bearer/Basic`、多行折行凭据、URL userinfo、`sk-`/`tvly-`/`ghp_`/`AIza`；<br>3. **绝不静默丢日志、绝不污染 `stdout`**：撤销 CWP `warn_on_stderr=False`、ET `warn_on_failure=False` 与 FF/RF/StockWiki/IR 静默吞错；将 StockQA `logger.py:588`、MC `transcribe.py:127`/`core/feedback.py`、IR `deepseek_client.py` 日志与告警写入所属诊断通道；已用 stderr 承载整份 JSON 回执的入口按原协议保留机器输出；<br>4. **根治堆栈自毁**：StockQA `logger.py:407` 改为**尾段截断**保留异常类与最后栈帧；CWP `triage_diagnostic.py` 与 ET `retrieval_diagnostics.py` 保留自定义异常类；IQS `runtime_feedback` 开放脱敏诊断摘要；Dashboard 消除 `http.py:317`/`main.py:89` 幽灵 `correlation_id`、给 `adapters/common.py:fail()` 补 `cause`、给 `cwp_stream.py` 补 `child_result()`、前端 `OriginalPreview.tsx`/`<Load>`/`api.ts`/`capabilities.ts` 全透传展示 `correlationId`；清零全生态 **256 处无日志 `from None`**、**146 处缺 `exc_info=True`** 与静默 `except Exception`；<br>5. **日志活性门禁（L1–L4 / B-04）**：每仓固化“坏输入带合成凭据落盘脱敏尾栈”与“双只读目录保原退出码+stderr 告警”真实子进程回归。 | 12 仓入口轮转日志覆盖率 **100%**；`AT-11` 日志项清零；`B-04(a)(b)` 全部真实子进程通过；Dashboard 前后端真实浏览验证失败页可见可查 `correlationId`。 |
 
 ---
+
+增量复验要校验可直接重现的原因。原调用方收到失败但原号查不到证据、或只有模糊的结束状态，都要从正常入口复现。进程来不及写日志时，验收恢复入口按原作业保留已观察的终止状态、最后实际阶段与不确定的副作用。可选日志损坏不能遮住另一份有效的原始证据。
 
 ### Phase 3 — 架构级真正解耦、封装收口与 PEP 621 标准化打包（清零 AP-01..AP-10）
 - **Status:** pending

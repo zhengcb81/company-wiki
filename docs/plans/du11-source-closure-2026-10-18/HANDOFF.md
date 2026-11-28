@@ -1,8 +1,8 @@
 # 当前交接
 
-先读 [S6 Phase 2](../ecosystem-quality-audit-2026-11-27/task_plan.md#phase-2--全-12-仓统一双层可追溯日志与错误传播体系闭合) 和[最新各仓证据](../ecosystem-quality-audit-2026-11-27/progress.md#phase-2-后续候选和组合证据)。S6 Phase 2 的 12 仓测试和独审已完成，11 仓已并入各自主线。StockWiki 隔离候选已验收，本地主目录的并行改动与候选重叠，暂缓并入。按要求停在 Phase 2 收尾，Phase 3 和 W12 均未启动。
+先读 [S6 Phase 2](../ecosystem-quality-audit-2026-11-27/task_plan.md#phase-2--全-12-仓统一双层可追溯日志与错误传播体系闭合) 和[最新各仓证据](../ecosystem-quality-audit-2026-11-27/progress.md#phase-2-后续候选和组合证据)。S6 Phase 2 的 12 仓已并入各自主线，并以发布版本复查失败能否冷读和复现。StockWiki 本地 `master` 已快进到 `c8ff3bc5`，保留原工作区的并行改动。Phase 3–5 按计划继续，W12 仍停在原检查点。
 
-**F4 已验收，S6 停在 Phase 2，W12 停在原检查点。** 后续恢复时先核对 StockWiki 并行工作和已验候选 `c8ff3bc514c5e4fd81c2fa76f3758ddf54b7b1dc` 再并线。原入口、双平台、独审和无窗隔离证据见 S6 台账。正式 T3 绑定另行验收。原 W12 `/8` 作业身份和未知费用依原回执保留。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [W12 检查点](review/w12-wuxi-resume-20261120/README.md#w04-正式请求与原作业查证)。
+**F4 已验收，S6 正在复查失败记录，W12 停在原检查点。** StockWiki `master` 已快进同一候选 `c8ff3bc514c5e4fd81c2fa76f3758ddf54b7b1dc`。其他 S6 阶段按总计划执行。原入口、双平台、独审和无窗隔离证据见 S6 台账。正式 T3 绑定另行验收。原 W12 `/8` 作业身份和未知费用依原回执保留。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [W12 检查点](review/w12-wuxi-resume-20261120/README.md#w04-正式请求与原作业查证)。
 
 2026-11-26 历史部署检查点。先读 [当前状态](CURRENT_STATUS.md) 和 [F4 正式部署](../feedback-loop-2026-11-17/deployment-acceptance-20261126.md)。共享恢复及本轮 33 份分诊回执已从原任务验证。当时剩两个私有 CI 和 RF 两个 SYSTEM 任务的证据，后续回执见本页顶部及 F4 收尾。业务目标仍停在 W12。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md)
 
