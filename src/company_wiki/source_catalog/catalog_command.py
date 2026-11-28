@@ -784,7 +784,7 @@ def execute(argv: Sequence[str] | None = None) -> int:
     # Delegate before configuring streams or opening the generic catalog.
     effective_argv = sys.argv[1:] if argv is None else argv
     if effective_argv and effective_argv[0] == "official":
-        from .official_source_cli import main as official_main
+        from .official_source_command import main as official_main
 
         return official_main(effective_argv[1:])
     if hasattr(sys.stdout, "reconfigure"):

@@ -1,19 +1,24 @@
 """Compatibility entry for the original incremental-reading module."""
 
+from __future__ import annotations
+
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
-from company_wiki import runtime_feedback
+from company_wiki.app.cli import scheduled_reading as main
+from company_wiki.runtime_feedback import run_cli
 
-from .incremental_command import run_incremental as run_incremental
+if TYPE_CHECKING:
+    from .incremental_command import ReadingSummaryPort
 
 __all__ = ["main", "run_incremental"]
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    from company_wiki.scheduled_reading import main as scheduled_main
+def run_incremental(argv: Sequence[str] | None, *, summary_owner: ReadingSummaryPort) -> int:
+    from .incremental_command import run_incremental as execute
 
-    return scheduled_main(argv)
+    return execute(argv, summary_owner=summary_owner)
 
 
 if __name__ == "__main__":
-    raise SystemExit(runtime_feedback.run_cli(main))
+    raise SystemExit(run_cli(main))

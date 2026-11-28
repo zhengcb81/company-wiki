@@ -21,6 +21,9 @@ from typing import Any, NoReturn, Sequence, cast
 from company_wiki.source_contract.source_version import SOURCE_READ_RECEIPT_SCHEMA_VERSION, SourceReadError
 
 
+__all__ = ["main"]
+
+
 class _JsonArgumentParser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
         raise ValueError(message)

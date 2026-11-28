@@ -1,15 +1,5 @@
-"""Compose catalog requests with the automation owner's scheduled summary port."""
+"""Compatibility entry for scheduled reading composition."""
 
-from collections.abc import Sequence
-
-from company_wiki import runtime_feedback
-from company_wiki.source_catalog.incremental_command import run_incremental
+from company_wiki.app.cli import scheduled_reading as main
 
 __all__ = ["main"]
-
-
-@runtime_feedback.entry("scheduled-reading")
-def main(argv: Sequence[str] | None = None) -> int:
-    from company_wiki.automation.scheduled_summary import ConfiguredReadingSummaries
-
-    return run_incremental(argv, summary_owner=ConfiguredReadingSummaries())

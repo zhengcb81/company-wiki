@@ -11,6 +11,9 @@ from company_wiki import runtime_feedback
 __all__ = [
     "company_sources", "narrative_batch", "narrative_read", "source_catalog",
     "source_export_v2", "source_query", "transcript_import",
+    "canonical_browser", "document_browser", "financial_statements", "legacy_source_link",
+    "legacy_source_recovery", "local_prepare", "official_source", "processed_document",
+    "scheduled_reading", "source_citation", "source_readiness", "source_stream", "t3_workspace",
 ]
 
 _INCREMENTAL_COMMANDS = {
@@ -39,10 +42,7 @@ def source_catalog(argv: Sequence[str] | None = None) -> int:
     elif effective_argv and effective_argv[0].startswith("--config="):
         command_index = 1
     if len(effective_argv) > command_index and effective_argv[command_index] in _INCREMENTAL_COMMANDS:
-        with _loading("source-catalog"):
-            from company_wiki.scheduled_reading import main
-
-        return main([*effective_argv[:command_index], *effective_argv[command_index + 1:]])
+        return scheduled_reading([*effective_argv[:command_index], *effective_argv[command_index + 1:]])
     with _loading("source-catalog"):
         from company_wiki.source_catalog.catalog_command import execute
 
@@ -97,3 +97,111 @@ def narrative_batch(
         from company_wiki.automation.narrative_batch_command import execute
 
     return execute(argv, loaded_model_options=loaded_model_options)
+
+
+@runtime_feedback.entry("local-source-prepare")
+def local_prepare(argv: Sequence[str] | None = None) -> int:
+    with _loading("local-source-prepare"):
+        from company_wiki.source_catalog.local_prepare_command import execute
+
+    return execute(argv)
+
+
+@runtime_feedback.entry("official-source", machine_stderr=True)
+def official_source(argv: Sequence[str] | None = None) -> int:
+    with _loading("official-source"):
+        from company_wiki.source_catalog.official_source_command import execute
+
+    return execute(argv)
+
+
+@runtime_feedback.entry("processed-document", machine_stderr=True)
+def processed_document(argv: Sequence[str] | None = None) -> int:
+    with _loading("processed-document"):
+        from company_wiki.source_catalog.processed_document_command import execute
+
+    return execute(argv)
+
+
+@runtime_feedback.entry("canonical-browser", machine_stderr=True)
+def canonical_browser(argv: Sequence[str] | None = None) -> int:
+    with _loading("canonical-browser"):
+        from company_wiki.source_catalog.canonical_browser_command import execute
+
+    return execute(argv)
+
+
+@runtime_feedback.entry("document-browser", machine_stderr=True)
+def document_browser(argv: Sequence[str] | None = None) -> int:
+    with _loading("document-browser"):
+        from company_wiki.source_catalog.document_browser_command import execute
+
+    return execute(argv)
+
+
+@runtime_feedback.entry("legacy-source-link", machine_stderr=True)
+def legacy_source_link(argv: Sequence[str] | None = None) -> int:
+    with _loading("legacy-source-link"):
+        from company_wiki.source_catalog.legacy_source_link_command import execute
+
+    return execute(argv)
+
+
+@runtime_feedback.entry("legacy-source-recovery", machine_stderr=True)
+def legacy_source_recovery(argv: Sequence[str] | None = None) -> int:
+    with _loading("legacy-source-recovery"):
+        from company_wiki.source_catalog.legacy_source_recovery_command import execute
+
+    return execute(argv)
+
+
+@runtime_feedback.entry("source-citation", machine_stderr=True)
+def source_citation(argv: Sequence[str] | None = None) -> int:
+    with _loading("source-citation"):
+        from company_wiki.source_catalog.source_citation_command import execute
+
+    return execute(argv)
+
+
+@runtime_feedback.entry("source-readiness", machine_stderr=True)
+def source_readiness(argv: Sequence[str] | None = None) -> int:
+    with _loading("source-readiness"):
+        from company_wiki.source_catalog.source_readiness_command import execute
+
+    return execute(argv)
+
+
+@runtime_feedback.entry("source-stream", machine_stderr=True)
+def source_stream(argv: Sequence[str] | None = None) -> int:
+    with _loading("source-stream"):
+        from company_wiki.source_catalog.source_stream_command import execute
+
+    return execute(argv)
+
+
+@runtime_feedback.entry("financial-statements")
+def financial_statements(argv: Sequence[str] | None = None) -> int:
+    with _loading("financial-statements"):
+        from company_wiki.source_catalog.financial_statements.command import execute
+
+    return execute(argv)
+
+
+@runtime_feedback.entry("t3-workspace", quiet_success=True)
+def t3_workspace(argv: list[str] | None = None) -> int:
+    with _loading("t3-workspace"):
+        from company_wiki.source_catalog.t3_workspace_command import execute
+        from company_wiki.source_catalog.source_reader_cli import main as source_read
+
+    return execute(argv, bound_handlers={
+        "catalog": source_catalog, "query": source_query,
+        "local_prepare": local_prepare, "open": source_read,
+    })
+
+@runtime_feedback.entry("scheduled-reading")
+def scheduled_reading(argv: Sequence[str] | None = None) -> int:
+    with _loading("scheduled-reading"):
+        from company_wiki.automation.scheduled_summary import ConfiguredReadingSummaries
+        from company_wiki.source_catalog.incremental_command import run_incremental
+
+    return run_incremental(argv, summary_owner=ConfiguredReadingSummaries())

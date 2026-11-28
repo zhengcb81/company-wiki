@@ -425,7 +425,6 @@ def test_cross_package_names_are_declared_by_the_provider_public_api():
 # the recorded target and its public members are authorized for each caller.
 _COMPATIBILITY_PORTS = {
 
-    ("source_catalog/incremental_cli.py", "company_wiki.scheduled_reading", ("main",)),
 
     ("source_contract/announcement_cli.py", "company_wiki.source_catalog.announcement_cli",
      ("main",)),
