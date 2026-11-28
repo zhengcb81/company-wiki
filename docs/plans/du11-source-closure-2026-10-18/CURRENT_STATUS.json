@@ -85,11 +85,13 @@
         "revenue-forecast-audit_role_events_released_local": "7bf1035e4bc0f20f18da855f5d581f5c25415aa5",
         "revenue-forecast_install_and_index_released": "732e871d2ba5494046fbee65acc74e92b529bbfb",
         "filing-fetch_feedback_routing_released": "a2c2fc5cb70d40f95cbd563f57efe74521d6bf50",
-        "StockQAbyLLM_read_owner_candidate": "b66f3eff0549200d2c668096473ebb98ad7430b9",
-        "investment-dashboard_identity_and_diagnostic_candidate": "1fc3aad3c50d6e6eb5deeeb24893969c9bd26137",
-        "earnings-transcripts_reader_candidate": "9d16cf5c8f308f10c8043cd3afb3c6a886079c50",
-        "invest-quick-scan_c04_candidate": "543921748d268195fa6304e0fed8d1406a7a9889",
-        "StockInfoDLSimple_action_ledger_candidate": "e9c93d6aa41c3e46fb59a2db34c570263f916593"
+        "StockQAbyLLM_read_owner_released": "b66f3eff0549200d2c668096473ebb98ad7430b9",
+        "investment-dashboard_identity_and_diagnostic_candidate": "c25c899bd75b2bf88fecceb6681847dc88a5b531",
+        "earnings-transcripts_reader_released": "9d16cf5c8f308f10c8043cd3afb3c6a886079c50",
+        "invest-quick-scan_c04_released": "773dd5f0c577603f3ff199d0710d2490f54f0fee",
+        "StockInfoDLSimple_action_ledger_released": "e9c93d6aa41c3e46fb59a2db34c570263f916593",
+        "MeetingConverter_invocation_feedback_released": "305c3d5f8f26e141cac287f2eb91855a72339b61",
+        "industry-research_owned_sinks_released": "f1adeb17b3a64c57ad1a39be45e9be6fa35d5260"
       },
       "p0_07_t3_installed_binding_evidence": "../ecosystem-quality-audit-2026-11-27/review/t3-installed-binding-20261128.md",
       "p0_12_readonly_inventory": "../ecosystem-quality-audit-2026-11-27/review/worktree-inventory-20261128.md",
