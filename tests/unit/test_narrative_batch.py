@@ -314,18 +314,18 @@ def test_cli_error_is_static_and_does_not_echo_request_secrets(tmp_path, capsys)
 ])
 def test_cli_preserves_closed_language_failure_reason(tmp_path, capsys, monkeypatch, reason, expected):
     import json
+    from company_wiki.automation import narrative_batch_command
+    from company_wiki.automation import narrative_batch_cli as cli
     from company_wiki.source_catalog.narrative_language import NarrativeLanguageError
-
-    cli = importlib.import_module("company_wiki.automation.narrative_batch_cli")
     request = tmp_path / "request.json"
     request.write_text("{}", encoding="utf-8")
     parsed = _request()
-    monkeypatch.setattr(cli.NarrativeBatchRequest, "from_dict", lambda raw: parsed)
+    monkeypatch.setattr(narrative_batch_command.NarrativeBatchRequest, "from_dict", lambda raw: parsed)
 
     def fail(*args, **kwargs):
         raise NarrativeLanguageError(reason)
 
-    monkeypatch.setattr(cli, "run_batch", fail)
+    monkeypatch.setattr(narrative_batch_command, "run_batch", fail)
     code = cli.main(["--project-root", str(tmp_path), "--catalog-config", str(tmp_path / "c.json"),
                     "--automation-db", str(tmp_path / "auto.db"), "--work-dir", str(tmp_path / "work"),
                     "--request", str(request)])

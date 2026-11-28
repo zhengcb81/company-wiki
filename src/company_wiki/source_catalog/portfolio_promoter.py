@@ -24,11 +24,20 @@ from typing import Any
 
 from .acquisition_contracts import DownloadCandidate, DownloadReceipt
 from .canonical_writer import CanonicalSourceWriter
+from .models import CatalogConfig
 from .source_request import SourceRequest
 
 
 class PortfolioPromotionError(RuntimeError):
     """Raised when a portfolio document cannot be promoted."""
+
+
+def configured_portfolio_root(config: CatalogConfig) -> Path:
+    """Resolve the declared portfolio root in catalog configuration order."""
+    for root in config.roots:
+        if root.kind == "dayu_portfolio":
+            return root.path
+    raise RuntimeError("no dayu_portfolio root configured")
 
 
 # form_type -> catalog document_kind (portfolio meta.json carries form_type,

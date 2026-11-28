@@ -20,7 +20,7 @@ _SHARED_OWNER = "<shared>"
 _SHARED_CONTRACTS = {"document_model", "resource_budget", "source_contract"}
 # This executable composes the catalogue and automation owners. Other root
 # helpers depend on value contracts without reaching their runtime owners.
-_ASSEMBLY_OWNERS = {"scheduled_reading": "automation"}
+_ASSEMBLY_OWNERS = {"scheduled_reading": "app"}
 _LAYERS = {
     "app", "automation", "document_model", "document_normalization", "document_understanding",
     "narrative_subject", "parser_adapters", "resource_budget", "source_catalog", "source_contract",

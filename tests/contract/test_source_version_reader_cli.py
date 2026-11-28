@@ -126,6 +126,14 @@ def _contains_physical_key(value: object) -> bool:
     return False
 
 
+def _run_without_terminal(command, **kwargs):
+    """Exercise the real child with explicit pipes on GUI and console runners."""
+    if "input" not in kwargs:
+        kwargs["stdin"] = subprocess.DEVNULL
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    return subprocess.run(command, creationflags=flags, **kwargs)
+
+
 def _run_cli(
     config_path: Path, ids: dict[str, str], cwd: Path,
     *, expected_read_policy_sha256: str | None = None,
@@ -145,7 +153,7 @@ def _run_cli(
         command.extend(("--expected-read-policy-sha256", expected_read_policy_sha256))
     if include_availability_evidence:
         command.append("--include-availability-evidence")
-    return subprocess.run(
+    return _run_without_terminal(
         command,
         cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         check=False, timeout=30,
@@ -208,7 +216,7 @@ def _run_query_cli(config_path: Path, cwd: Path) -> subprocess.CompletedProcess[
         "provider": "sec", "provider_document_id": "doc-cli-1",
         "mode": "exact",
     }
-    return subprocess.run(
+    return _run_without_terminal(
         [sys.executable, "-m", "company_wiki.source_catalog.source_query_cli",
          "--config", str(config_path)],
         input=json.dumps(request).encode("utf-8"), cwd=cwd, env=env,
@@ -256,7 +264,7 @@ def _run_ensure_cli(
         command.extend(("--max-download-cost-usd", max_download_cost_usd))
     if source_ref_v2:
         command.append("--source-ref-v2")
-    return subprocess.run(
+    return _run_without_terminal(
         command, cwd=cwd, env=env, stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, check=False, timeout=30,
     )
@@ -651,7 +659,7 @@ def test_resolve_cli_advertises_separate_read_policy_pin(tmp_path: Path):
     env = os.environ.copy()
     env["PYTHONPATH"] = str(ROOT / "src") + os.pathsep + env.get("PYTHONPATH", "")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    proc = subprocess.run(
+    proc = _run_without_terminal(
         [
             sys.executable, "-m", "company_wiki.source_catalog.cli",
             "--config", str(config_path), "resolve", "--entity", "Acme",
@@ -762,7 +770,7 @@ def test_query_cli_returns_only_pathless_local_refs_without_download(tmp_path: P
         "mode": "exact",
         "allow_download": True,
     }
-    proc = subprocess.run(
+    proc = _run_without_terminal(
         [sys.executable, "-m", "company_wiki.source_catalog.source_query_cli",
          "--config", str(config_path)],
         input=json.dumps(request).encode("utf-8"),
@@ -827,7 +835,7 @@ def test_both_clis_resolve_project_root_from_production_config_layout(tmp_path: 
     env = os.environ.copy()
     env["PYTHONPATH"] = str(ROOT / "src") + os.pathsep + env.get("PYTHONPATH", "")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    query = subprocess.run(
+    query = _run_without_terminal(
         [sys.executable, "-m", "company_wiki.source_catalog.source_query_cli",
          "--config", str(config_path)],
         input=json.dumps({

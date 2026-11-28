@@ -47,6 +47,9 @@ def _publish_json(path: Path, payload: dict) -> None:
             temp_path.unlink(missing_ok=True)
 
 
+__all__ = ["IncrementalRunReceipts", "ReadingSummaryPort"]
+
+
 class ReadingSummaryPort(Protocol):
     """The catalog reads the summary owner's existing attempt through this port."""
 

@@ -17,6 +17,7 @@ from company_wiki.source_catalog import CatalogConfig, RootSpec, SourceCatalog
 from company_wiki.source_catalog.canonical_writer import CanonicalSourceWriter
 from company_wiki.source_catalog.portfolio_promoter import (
     PortfolioPromotionError,
+    configured_portfolio_root,
     PromotionIdentity,
     promote_all_for_entity,
     promote_from_portfolio,
@@ -276,3 +277,13 @@ def test_non_https_source_url_fails_fast(tmp_path):
     except PortfolioPromotionError:
         return
     raise AssertionError("expected PortfolioPromotionError for non-HTTPS url")
+
+def test_promotion_selects_configured_layout_instead_of_folder_name(tmp_path):
+    unrelated = RootSpec("ordinary", tmp_path / "dayu_portfolio", "directory")
+    first = RootSpec("configured", tmp_path / "a relocated portfolio", "dayu_portfolio")
+    second = RootSpec("other", tmp_path / "second portfolio", "dayu_portfolio")
+    config = CatalogConfig(project_root=tmp_path, catalog_dir=tmp_path / "index",
+                           roots=(unrelated, first, second))
+
+    assert configured_portfolio_root(config) == first.path
+    assert not list(tmp_path.iterdir())

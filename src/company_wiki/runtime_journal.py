@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from functools import lru_cache
 from hashlib import sha256
@@ -24,6 +25,9 @@ __all__ = [
 ]
 
 _PREFIX = "runtime-event "
+_ERROR_FRAME = re.compile(
+    rb"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z ERROR company_wiki\.feedback_host operation outcome ([^ ]+) "
+)
 _DIAGNOSTIC = re.compile(r"feedback-[a-f0-9]{32}\.diagnostic\.json")
 _REFERENCE_FIELDS = frozenset({
     "run_id", "attempt_id", "observation_attempt_id", "related_run_id", "input_ref", "source_id",
@@ -209,19 +213,33 @@ def _matches_owner_run(
             and (attempt_id is None or attempt == attempt_id))
 
 
-def _read_bound_detail(
-    path: Path, *, run_id: str, attempt_id: str | None, status: str, step_id: str | None = None,
-) -> dict[str, Any] | None:
-    detail = _read_object(path)
-    if detail is None or not _matches_owner_run(detail, run_id, attempt_id):
-        return None
-    step = detail.get("step_id")
-    if (not isinstance(step, str) or not step or (step_id is not None and step != step_id)
+def _detail_reference(detail: dict[str, Any], status: str) -> str | None:
+    run, attempt, step = (detail.get(key) for key in ("run_id", "attempt_id", "step_id"))
+    if (detail.get("owner") != OWNER or not isinstance(run, str) or not run
+            or not isinstance(attempt, str) or not attempt or not isinstance(step, str) or not step
             or not isinstance(detail.get("reason"), str) or not isinstance(detail.get("exceptions"), list)):
         return None
-    if path.name != observation_stem(run_id, detail["attempt_id"], step, status) + ".diagnostic.json":
+    return observation_stem(run, attempt, step, status) + ".diagnostic.json"
+
+
+def _read_bound_detail(
+    path: Path, *, run_id: str, attempt_id: str | None, status: str, step_id: str | None = None,
+    legacy_event: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    detail = _read_object(path)
+    if detail is None or (reference := _detail_reference(detail, status)) is None:
         return None
-    return _project_record(detail)
+    if (reference == path.name and _matches_owner_run(detail, run_id, attempt_id)
+            and (step_id is None or detail["step_id"] == step_id)):
+        return _project_record(detail)
+    # Older invocation records can use their own caller coordinates and
+    # opaque detail locator. Verify the original caller, attempt and step.
+    if (legacy_event is not None
+            and logical_observation_ref(detail["run_id"]) == legacy_event["run_id"]
+            and logical_observation_ref(detail["attempt_id"]) == legacy_event["attempt_id"]
+            and detail["step_id"] == legacy_event["operation"]):
+        return _project_record(detail)
+    return None
 
 
 def _recover_observation(
@@ -271,21 +289,58 @@ def _event_binding(event: dict[str, Any]) -> tuple[str, str, str | None, str | N
     return None
 
 
+def _native_error_records(path: Path) -> Iterator[tuple[str, dict[str, Any]]]:
+    try:
+        with path.open("rb") as stream:
+            for line in stream:
+                match = _ERROR_FRAME.match(line)
+                if match is None or not line.endswith(b"\n"):
+                    continue
+                if (detail := _record_object(line[match.end():])) is not None:
+                    status = match.group(1).decode("ascii", errors="replace")
+                    if (ref := _detail_reference(detail, status)) is not None:
+                        yield ref, detail
+    except OSError:
+        return
+
+
+def _add_native_error_records(
+    run_id: str, attempt_id: str | None, event_refs: set[str], known: dict[str, dict[str, Any]],
+) -> None:
+    for current in diagnostic_paths("runtime_errors.log"):
+        for path in (current.with_name(current.name + ".1"), current):
+            for ref, detail in _native_error_records(path):
+                invocation_run = detail.pop("invocation_run_id", None)
+                invocation_attempt = detail.pop("invocation_attempt_id", None)
+                matches_invocation = invocation_run == run_id and (
+                    attempt_id is None or invocation_attempt == attempt_id
+                )
+                if (ref not in known and (ref in event_refs or matches_invocation
+                                          or _matches_owner_run(detail, run_id, attempt_id))
+                        and (projected := _project_record(detail)) is not None):
+                    known[ref] = projected
+
+
 def _details(
     events: list[dict[str, Any]], run_id: str, attempt_id: str | None,
 ) -> list[dict[str, Any]]:
     folders = _observation_folders()
     known: dict[str, dict[str, Any]] = {}
+    event_refs: set[str] = set()
     for event in events:
         binding = _event_binding(event)
         if binding is None:
             continue
         ref, original_run, original_attempt, original_step = binding
+        event_refs.add(ref)
         if ref in known:
             continue
         for folder in folders:
-            detail = _read_bound_detail(folder / ref, run_id=original_run, attempt_id=original_attempt,
-                                        status=event["status"], step_id=original_step)
+            detail = _read_bound_detail(
+                folder / ref, run_id=original_run, attempt_id=original_attempt,
+                status=event["status"], step_id=original_step,
+                legacy_event=event if original_attempt is None and original_step is None else None,
+            )
             if detail is not None:
                 known[ref] = detail
                 break
@@ -312,6 +367,7 @@ def _details(
                                          marker_path=path, marker=marker)
         except OSError:
             continue
+    _add_native_error_records(run_id, attempt_id, event_refs, known)
     return list(known.values())
 
 

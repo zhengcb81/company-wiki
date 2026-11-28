@@ -28,6 +28,8 @@
 
 ### 本仓原生入口与恢复复验
 
+[11 月 28 日 CompanyWiki 公开命令启动故障覆盖](review/cwp-startup-coverage-20261128.md)列出控制台、Dashboard、定时读取及 T3 已声明的入口，记录复现方法和宿主负责的故障边界。
+
 普通 source-read 进程读取损坏夹具后按原协议退出 2，重启后可读其真实类型、原因及来源。incremental-read 的单个失败成员、worker 的原始作业与尝试、摘要的执行失败及未知费用各有独立留证。总控 `recover` 也读取各 owner 配置的原生收件目录，记录缺数据的 marker 并在同一标识上续接，回收不重启业务。
 
 11 月 23 日验收补到实际 Worker 强停。新进程按三份 F4 收件和原尝试读回 `LEASE_EXPIRED`，成功重试和同级作业保持独立。回收进程也在账本提交后、反馈落盘前终止时，原尝试仍可从 CWP 账本冷读，F4 旁路缺该次投递。[强停与复验](f4-interruption-20261123.md#cwp-worker-强停)

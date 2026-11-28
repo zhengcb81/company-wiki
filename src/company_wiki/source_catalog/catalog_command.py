@@ -33,6 +33,7 @@ from .extraction_quality import ExtractionQualityService
 from .maintenance_retirement import RetiredMaintenanceError
 from .portfolio_promoter import (
     PromotionIdentity,
+    configured_portfolio_root,
     promote_all_for_entity,
     promote_from_portfolio,
 )
@@ -62,6 +63,25 @@ from .startup import (
     uninstall_startup_task,
 )
 from .lock import CatalogOperationLockedError
+from .acquisition_failure import attach_acquisition_failure, published_acquisition_failure
+from .acquisition_failure import failure_from_result
+from .acquisition_journal import AcquisitionJournal
+from .assertion_service import preview_assertion, verify_assertion, reject_assertion
+from .catalog_size_report import catalog_size_report
+from .close_gap import CloseGapBinding
+from .close_gap import CloseGapTransaction
+from .download_budget import AcquisitionBudget
+from .error_taxonomy import structured_error
+from . import official_source_command
+from .policy_2x import export_policy_2x
+from .reconciliation import reconcile_artifacts
+from .registration_scope import register_groups
+from .resolver import build_resolution_envelope
+from .source_operation import project_operation_result
+from .source_reader import SourceRef
+from .source_reader import SourceVersionReader
+from .store import restore_document
+from .store import retire_document
 
 
 def _retry_on_catalog_lock(
@@ -604,7 +624,6 @@ def _acquisition_budget_from_args(
     *,
     required: bool,
 ) -> Any:
-    from .download_budget import AcquisitionBudget
 
     values = (
         getattr(args, "max_download_bytes", None),
@@ -635,7 +654,6 @@ def _acquisition_budget_from_args(
 
 def _acquisition_binding_from_args(args, request, budget, project_root):
     """Read optional legacy target/cap data shared by both CLI wrappers."""
-    from .close_gap import CloseGapBinding
 
     binding_path = args.binding_file
     if binding_path is None:
@@ -694,8 +712,6 @@ def _run_ensure_command(
     acquisition_config = load_acquisition_config(
         acquisition_config_path.resolve(strict=True), project_root=project_root
     )
-    from .acquisition_journal import AcquisitionJournal
-    from .resolver import build_resolution_envelope
 
     ensured = _retry_on_catalog_lock(
         lambda: SourceAcquisitionService(
@@ -757,7 +773,6 @@ def _policy_export_payload(config) -> dict[str, Any]:
     subprocess; the RESOLUTION ENVELOPE carries the redacted copies for
     any external output).
     """
-    from .policy_2x import export_policy_2x
 
     policy_hash, policy = export_policy_2x(config)
     return {
@@ -769,7 +784,6 @@ def _policy_export_payload(config) -> dict[str, Any]:
 
 
 def _report_error(exc: Exception) -> int:
-    from .error_taxonomy import structured_error
 
     diagnostic = structured_error(exc)
     runtime_feedback.record(
@@ -784,9 +798,8 @@ def execute(argv: Sequence[str] | None = None) -> int:
     # Delegate before configuring streams or opening the generic catalog.
     effective_argv = sys.argv[1:] if argv is None else argv
     if effective_argv and effective_argv[0] == "official":
-        from .official_source_cli import main as official_main
 
-        return official_main(effective_argv[1:])
+        return official_source_command.main(effective_argv[1:])
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if hasattr(sys.stderr, "reconfigure"):
@@ -912,13 +925,11 @@ def execute(argv: Sequence[str] | None = None) -> int:
                 root_ids=set(args.root_id) if args.root_id else None,
             )
         elif args.command == "register":
-            from .registration_scope import register_groups
 
             result = register_groups(
                 get_catalog(), args.root_id, set(args.relative_path),
             )
         elif args.command == "source-facts":
-            from .source_reader import SourceRef
 
             with args.request.open("rb") as source_facts_stream:
                 payload = source_facts_stream.read()
@@ -934,7 +945,6 @@ def execute(argv: Sequence[str] | None = None) -> int:
         elif args.command in ("export", "policy-export"):
             result = _run_export_command(args.command, config, get_catalog)
         elif args.command == "derived-audit":
-            from .reconciliation import reconcile_artifacts
 
             derived_dir = config.catalog_dir / "derived"
             result = reconcile_artifacts(
@@ -946,7 +956,6 @@ def execute(argv: Sequence[str] | None = None) -> int:
             result = get_catalog().status()
         elif args.command == "documents":
             if getattr(args, "document_action", None) == "retire":
-                from .store import retire_document
 
                 result = retire_document(
                     get_catalog().store,
@@ -955,7 +964,6 @@ def execute(argv: Sequence[str] | None = None) -> int:
                     created_by=getattr(args, "created_by", "cli"),
                 )
             elif getattr(args, "document_action", None) == "restore":
-                from .store import restore_document
 
                 result = restore_document(
                     get_catalog().store,
@@ -966,11 +974,6 @@ def execute(argv: Sequence[str] | None = None) -> int:
             else:
                 return 2
         elif args.command == "identity-enrichment":
-            from .assertion_service import (
-                preview_assertion,
-                verify_assertion,
-                reject_assertion,
-            )
 
             store = get_catalog().store
             if args.enrichment_action == "preview":
@@ -1046,7 +1049,6 @@ def execute(argv: Sequence[str] | None = None) -> int:
                 apply=args.apply
             )
         elif args.command == "size-report":
-            from .catalog_size_report import catalog_size_report
 
             result = catalog_size_report(config.database_path)
         elif args.command == "extraction-quality":
@@ -1063,8 +1065,6 @@ def execute(argv: Sequence[str] | None = None) -> int:
                 include_semantic=args.include_semantic,
             )
         elif args.command == "resolve":
-            from .acquisition_journal import AcquisitionJournal
-            from .resolver import build_resolution_envelope
             request, identity = source_request()
             policy = None  # Legacy runtime snapshots require an explicit compatibility caller.
             resolution = SourceResolver(get_catalog(), runtime_policy=policy).resolve(
@@ -1105,8 +1105,6 @@ def execute(argv: Sequence[str] | None = None) -> int:
                 source_request,
             )
         elif args.command == "close-gap":
-            from .acquisition_journal import AcquisitionJournal
-            from .close_gap import CloseGapTransaction
 
             request, identity = source_request()
             budget = _acquisition_budget_from_args(args, required=True)
@@ -1168,12 +1166,7 @@ def execute(argv: Sequence[str] | None = None) -> int:
                 get_catalog(),
                 staging_root=acquisition_config.staging_root,
             )
-            portfolio_root = next(
-                (root.path for root in config.roots if root.kind == "dayu_portfolio"),
-                None,
-            )
-            if portfolio_root is None:
-                raise RuntimeError("no dayu_portfolio root configured")
+            portfolio_root = configured_portfolio_root(config)
             as_of_date = args.as_of_date or time.strftime("%Y-%m-%d")
 
             def _run_promotions() -> list:
@@ -1298,24 +1291,19 @@ def execute(argv: Sequence[str] | None = None) -> int:
             raise RuntimeError(f"unsupported source-catalog command: {args.command}")
     except Exception as exc:
         if hasattr(args, "_acquisition_budget"):
-            from .acquisition_failure import attach_acquisition_failure, published_acquisition_failure
             if published_acquisition_failure(exc) is None:
                 attach_acquisition_failure(exc, budget=args._acquisition_budget, code="acquisition_validation_failed")
         return _report_error(exc)
-    from .acquisition_failure import failure_from_result
     diagnostic = failure_from_result(result)
     if diagnostic is not None:
         result["acquisition_failure"] = diagnostic
     if getattr(args, "source_ref_v2", False):
         try:
-            from .source_operation import project_operation_result
-            from .source_reader import SourceVersionReader
             result = project_operation_result(
                 result, operation=args.command,
                 reader=SourceVersionReader(get_catalog()),
             )
         except Exception as exc:
-            from .acquisition_failure import attach_acquisition_failure
             if diagnostic is not None:
                 setattr(exc, "acquisition_failure", diagnostic)
             elif hasattr(args, "_acquisition_budget"):

@@ -768,7 +768,7 @@ def test_cli_reports_json_decoder_stack_failure_without_traceback(tmp_path, monk
     from types import SimpleNamespace
 
     from company_wiki import wire_json
-    from company_wiki.source_catalog import public_document_browser_cli as cli
+    from company_wiki.source_catalog import document_browser_command as cli
 
     catalog = _build(tmp_path)
     catalog.close()

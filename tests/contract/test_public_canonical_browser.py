@@ -1548,7 +1548,7 @@ def test_source_read_budget_refusal_is_named_and_pathless(
         workspace, monkeypatch, capsys):
     import io
     from types import SimpleNamespace
-    import company_wiki.source_catalog.public_canonical_browser_cli as cli
+    from company_wiki.source_catalog import canonical_browser_command as cli
     from company_wiki.source_catalog.public_canonical_browser import (
         PublicCanonicalBrowser,
     )
