@@ -18,13 +18,16 @@ def configure_tolerant_sqlite_text_decoding(connection: sqlite3.Connection) -> N
 class ReadOnlyCatalogSession:
     """Keep the native handle private and enforce read-only I/O over live catalogs."""
 
-    def __init__(self, database_path: Path, *, timeout: float) -> None:
+    def __init__(self, database_path: Path, *, timeout: float, snapshot: bool = False) -> None:
         uri = database_path.resolve().as_uri() + "?mode=ro"
         connection = sqlite3.connect(uri, uri=True, timeout=timeout, check_same_thread=False)
         try:
             connection.row_factory = sqlite3.Row
             configure_tolerant_sqlite_text_decoding(connection)
             connection.execute("PRAGMA query_only=ON")
+            if snapshot:
+                # Keep related SELECTs on one generation until this session closes.
+                connection.execute("BEGIN")
         except BaseException:
             connection.close()
             raise

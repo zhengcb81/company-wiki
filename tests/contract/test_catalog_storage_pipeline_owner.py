@@ -7,6 +7,7 @@ import sys
 
 import pytest
 
+from company_wiki.catalog_storage.reader import ReadOnlyCatalogSession
 from company_wiki.source_catalog.reader import ReadOnlyCatalogReader
 from company_wiki.source_catalog.store import CatalogStore, read_pipeline_status
 
@@ -80,6 +81,43 @@ def test_pipeline_and_existing_read_port_share_the_storage_open_with_live_wal(tm
     assert all(uri == database.resolve().as_uri() + "?mode=ro" and options["uri"]
                for _, uri, options in origins)
 
+
+def test_pipeline_inventory_uses_one_wal_snapshot_and_releases_it(tmp_path, monkeypatch):
+    database = tmp_path / "catalog.sqlite3"
+    CatalogStore(database)
+    fetchone = ReadOnlyCatalogSession.fetchone
+
+    with closing(sqlite3.connect(database, timeout=1.0)) as producer:
+        assert producer.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        _insert_completed_scan(producer, b"{}")
+        committed_between_queries = False
+
+        def commit_after_last_scan(reader, sql, params=()):
+            nonlocal committed_between_queries
+            row = fetchone(reader, sql, params)
+            if not committed_between_queries and "FROM scan_runs WHERE completed_at IS NOT NULL" in sql:
+                assert row["run_id"] == "latest"
+                producer.execute(
+                    "INSERT INTO scan_runs VALUES (?, ?, ?, ?, ?)",
+                    ("newer", "2026-11-26T00:00:00Z", "2026-11-26T00:01:00Z", "completed", "{}"),
+                )
+                producer.commit()
+                committed_between_queries = True
+            return row
+
+        monkeypatch.setattr(ReadOnlyCatalogSession, "fetchone", commit_after_last_scan)
+        with ReadOnlyCatalogReader(database) as ordinary:
+            assert ordinary.fetchone("SELECT run_id FROM scan_runs")["run_id"] == "latest"
+            first = read_pipeline_status(database)
+            assert committed_between_queries
+            next_status = read_pipeline_status(database)
+            assert first["available"] and first["schema_version"] == "1.0"
+            assert first["last_scan"]["run_id"] == first["health"]["scan"]["last_completed_scan"]["run_id"] == "latest"
+            assert next_status["last_scan"]["run_id"] == "newer"
+            assert next_status["health"]["scan"]["last_completed_scan"]["run_id"] == "newer"
+            assert ordinary.fetchone("SELECT run_id FROM scan_runs ORDER BY started_at DESC")["run_id"] == "newer"
+            busy, _, _ = producer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            assert busy == 0
 
 def test_pipeline_probe_of_missing_database_has_no_side_effect(tmp_path):
     database = tmp_path / "absent" / "catalog.sqlite3"

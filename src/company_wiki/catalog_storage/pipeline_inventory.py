@@ -46,18 +46,19 @@ def read_pipeline_inventory(
     if not database_path.is_file():
         return None
     try:
-        with ReadOnlyCatalogSession(database_path, timeout=30.0) as reader:
-            return _inventory(reader, database_path, normalizer, summary_generator, observed_at)
+        derived_file_count = _derived_file_count(database_path)
+        with ReadOnlyCatalogSession(database_path, timeout=30.0, snapshot=True) as reader:
+            return _inventory(reader, normalizer, summary_generator, observed_at, derived_file_count)
     except (OSError, sqlite3.Error, ValueError) as exc:
         raise PipelineInventoryUnavailable(f"{type(exc).__name__}: {str(exc)[:500]}") from exc
 
 
 def _inventory(
     reader: ReadOnlyCatalogSession,
-    database_path: Path,
     normalizer: tuple[str, str],
     summary_generator: str,
     observed_at: float,
+    derived_file_count: int,
 ) -> PipelineInventory:
     index = _index_counts(reader)
     summary_counts, summary_failures = _summary_facts(reader, summary_generator, observed_at)
@@ -69,7 +70,7 @@ def _inventory(
         summary_failures=summary_failures,
         scan_health=_scan_health(reader),
         artifact_rows=_count(reader, "SELECT COUNT(*) FROM artifacts"),
-        derived_file_count=_derived_file_count(database_path),
+        derived_file_count=derived_file_count,
     )
 
 
