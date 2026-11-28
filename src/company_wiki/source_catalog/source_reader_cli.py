@@ -18,19 +18,7 @@ import sys
 from pathlib import Path
 from typing import Any, NoReturn, Sequence, cast
 
-from .config import CatalogConfigError, load_catalog_config
-from .reader import CatalogReaderUnavailable
-from .service import SourceCatalog
-from .security_code import canonical_security_code
-from .source_availability import (
-    AVAILABILITY_RECEIPT_SCHEMA_VERSION,
-    verified_availability_evidence,
-)
-from .source_reader import (
-    SOURCE_READ_RECEIPT_SCHEMA_VERSION,
-    SourceReadError,
-    SourceVersionReader,
-)
+from company_wiki.source_contract.source_version import SOURCE_READ_RECEIPT_SCHEMA_VERSION, SourceReadError
 
 
 class _JsonArgumentParser(argparse.ArgumentParser):
@@ -55,6 +43,24 @@ def _emit_receipt(payload: dict[str, object], *, include_runtime_trace: bool) ->
 
 @runtime_feedback.command("source-read", machine_stderr=True)
 def main(argv: Sequence[str] | None = None) -> int:
+    # Import the reader under its owning invocation so loading a dependency
+    # can fail with the same durable context and machine receipt as other errors.
+    try:
+        from .config import CatalogConfigError, load_catalog_config
+        from .reader import CatalogReaderUnavailable
+        from .security_code import canonical_security_code
+        from .service import SourceCatalog
+        from .source_availability import AVAILABILITY_RECEIPT_SCHEMA_VERSION, verified_availability_evidence
+        from .source_reader import SourceVersionReader
+    except ImportError as exc:
+        runtime_feedback.checkpoint("initialize-reader")
+        runtime_feedback.record("source-read", "unavailable", reason="reader_initialization_failed", error=exc)
+        _emit_receipt(
+            {"schema_version": SOURCE_READ_RECEIPT_SCHEMA_VERSION, "status": "unavailable",
+             "reason": "reader_unavailable"},
+            include_runtime_trace=False,
+        )
+        return 1
     parser = _JsonArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--document-id", required=True)

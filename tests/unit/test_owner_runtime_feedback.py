@@ -19,10 +19,9 @@ def test_unconfigured_public_source_read_keeps_its_cause_after_exit(tmp_path):
     env = {k: v for k, v in os.environ.items() if not k.startswith("RESEARCH_FEEDBACK_")}
     env.update(LOCALAPPDATA=str(tmp_path / "state"), XDG_STATE_HOME=str(tmp_path / "state"),
                PYTHONPATH=str(Path(__file__).resolve().parents[2] / "src"))
-    args = [sys.executable, "-B", "-m", "company_wiki.source_catalog.source_reader_cli", "--config",
-            str(tmp_path / "config/catalog.json"), "--document-id", ref["document_id"],
+    args = ["--config", str(tmp_path / "config/catalog.json"), "--document-id", ref["document_id"],
             "--source-id", ref["source_id"], "--content-sha256", ref["content_sha256"]]
-    run = subprocess.run(args, cwd=tmp_path, env=env, capture_output=True, check=False)
+    run = _native_cli("company_wiki.source_catalog.source_reader_cli", args, tmp_path, env)
     assert (run.returncode, run.stdout) == (2, b"")
     reason = json.loads(run.stderr)["reason"]
     ready, = (tmp_path / "state").rglob("feedback-*.ready")
@@ -50,10 +49,7 @@ def test_source_catalog_status_returns_owned_reason_and_logs_original_cause(tmp_
     env = {k: v for k, v in os.environ.items() if not k.startswith("RESEARCH_FEEDBACK_")}
     env.update(LOCALAPPDATA=str(tmp_path / "state"), XDG_STATE_HOME=str(tmp_path / "state"),
                PYTHONPATH=str(Path(__file__).resolve().parents[2] / "src"))
-    result = subprocess.run(
-        [sys.executable, "-B", "-m", "company_wiki.source_catalog.cli", "--config", str(config), "status"],
-        cwd=tmp_path, env=env, capture_output=True, timeout=20, check=False,
-    )
+    result = _native_cli("company_wiki.source_catalog.cli", ["--config", str(config), "status"], tmp_path, env)
     assert (result.returncode, result.stdout) == (1, b"")
     assert json.loads(result.stderr)["reason"] == "catalog_missing"
     assert not (tmp_path / "catalog").exists()
@@ -268,6 +264,12 @@ def _native_cli(module, args, work, env):
     )
 
 
+def _native_cli_env():
+    return {key: value for key, value in os.environ.items() if key.upper() in {
+        "PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP",
+    }}
+
+
 @pytest.mark.parametrize("delivery", ("inbox", "sidecar"))
 def test_original_failure_cold_read_survives_unwritable_timeline(tmp_path, monkeypatch, delivery):
     from company_wiki.runtime_journal import read_trace
@@ -289,9 +291,7 @@ def test_original_failure_cold_read_survives_unwritable_timeline(tmp_path, monke
     }
     if delivery == "sidecar":
         owner_env["RESEARCH_FEEDBACK_OUT"] = str(sidecar)
-    env = {key: value for key, value in os.environ.items() if key.upper() in {
-        "PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP",
-    }}
+    env = _native_cli_env()
     run_id = "failed-source-read"
     attempt_id = "original-attempt"
     result = _native_cli("company_wiki.source_catalog.source_reader_cli", [
@@ -345,3 +345,42 @@ def test_original_failure_cold_read_survives_unwritable_timeline(tmp_path, monke
         assert result["status"] in {"not_found", "unavailable"}
         assert result["events"] == result["diagnostics"] == []
         path.write_bytes(preserved[path])
+
+def test_native_source_reader_startup_records_unavailable_dependency(tmp_path):
+    substitute = tmp_path / "isolated-imports"
+    substitute.mkdir()
+    (substitute / "yaml.py").write_text(
+        'raise ModuleNotFoundError("fixture yaml dependency is unavailable", name="yaml")\n',
+        encoding="utf-8",
+    )
+    src = Path(__file__).resolve().parents[2] / "src"
+    state = tmp_path / "state"
+    env = _native_cli_env()
+    owner_env = {
+        **env, "LOCALAPPDATA": str(state), "XDG_STATE_HOME": str(state), "PYTHONUTF8": "1",
+        "PYTHONPATH": os.pathsep.join((str(substitute), str(src))),
+    }
+    run_id = "reader-startup-fixture"
+    result = _native_cli("company_wiki.source_catalog.source_reader_cli", [
+        "--config", str(tmp_path / "never-opened.json"), "--document-id", "doc",
+        "--source-id", "source", "--content-sha256", "a" * 64,
+    ], tmp_path, {**owner_env, "RESEARCH_FEEDBACK_RUN_ID": run_id})
+    assert (result.returncode, result.stdout) == (1, b"")
+    assert len(result.stderr.splitlines()) == 1
+    assert json.loads(result.stderr) == {
+        "schema_version": "2.1", "status": "unavailable", "reason": "reader_unavailable",
+    }
+
+    cold = _native_cli("company_wiki.runtime_trace", ["--run-id", run_id], tmp_path, owner_env)
+    assert (cold.returncode, cold.stderr) == (0, b"")
+    trace = json.loads(cold.stdout)
+    assert trace["status"] == "available"
+    assert [event["step"] for event in trace["events"]] == [
+        "invocation", "initialize-reader", "failure", "invocation",
+    ]
+    assert trace["events"][-1]["exit_code"] == 1
+    details, = trace["diagnostics"]
+    assert details["reason"] == "reader_initialization_failed"
+    assert details["exceptions"][0]["type"] == "ModuleNotFoundError"
+    assert details["exceptions"][0]["messages"] == ["fixture yaml dependency is unavailable"]
+    assert not (tmp_path / "never-opened.json").exists()

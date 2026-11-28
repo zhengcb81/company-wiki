@@ -43,7 +43,10 @@ from company_wiki.source_contract import (
     SourceChunkSinkError, SourceExportPort, SourceProcessingDescriptor, SourceReadBudgetPort,
     SourceReadError, SourceRef, SourceVersionPort, VerifiedContent, VerifiedVersionReceipt,
 )
-SOURCE_READ_RECEIPT_SCHEMA_VERSION = "2.1"
+from company_wiki.source_contract.source_version import (
+    SOURCE_READ_RECEIPT_SCHEMA_VERSION as SOURCE_READ_RECEIPT_SCHEMA_VERSION,
+)
+
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _SUPPORTED_READ_PURPOSES = frozenset(
     {"preview", "filing_reuse", "source_export", "narrative_derivation"}

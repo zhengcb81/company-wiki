@@ -9,6 +9,7 @@ from typing import ClassVar, Protocol, runtime_checkable
 from .source_manifest import SourceManifestError, source_id_for_sha256
 
 SOURCE_REF_SCHEMA_VERSION = "2.0"
+SOURCE_READ_RECEIPT_SCHEMA_VERSION = "2.1"
 _ERROR_STATUSES = frozenset({"not_found", "not_indexed", "unavailable", "blocked", "ambiguous"})
 
 class SourceReadError(RuntimeError):
@@ -324,6 +325,7 @@ class SourceVersionPort(SourceExportPort, Protocol):
 __all__ = [
     'ReviewSnapshot',
     'SOURCE_REF_SCHEMA_VERSION',
+    'SOURCE_READ_RECEIPT_SCHEMA_VERSION',
     'SourceByteObservation',
     'SourceByteVerifier',
     'SourceReadError',
