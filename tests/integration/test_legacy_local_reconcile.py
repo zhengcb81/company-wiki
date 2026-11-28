@@ -421,9 +421,21 @@ def test_local_read_failure_preserves_retirement(lake, monkeypatch, failure):
     elif failure == "byte_cap":
         limits = LocalPrepareLimits(max_bytes=10)
     elif failure == "deadline":
-        limits = LocalPrepareLimits(timeout_seconds=0.000001)
+        from types import SimpleNamespace
+        from company_wiki.source_catalog import local_inventory
+
+        # Drive the real owner budget beyond its deadline without depending on
+        # the host clock's tick size or how fast an isolated fixture completes.
+        stamps = iter((100.0,))
+        monkeypatch.setattr(
+            local_inventory, "time", SimpleNamespace(monotonic=lambda: next(stamps, 102.0))
+        )
+        limits = LocalPrepareLimits(timeout_seconds=1.0)
     result = prepare_local_source(lake, business(), limits=limits)
     assert result["status"] != "ready" and result["blocks_download"]
+    if failure == "deadline":
+        assert result["reason"] == "local_prepare_deadline"
+        assert result["operations"][-1]["triggered_bound"] == "timeout_seconds"
     assert (
         counts(lake) == before
         and lake.reader.exact_source_version(ref.document_id)["source_status"]
