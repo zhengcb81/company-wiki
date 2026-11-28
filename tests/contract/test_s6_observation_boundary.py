@@ -1,6 +1,7 @@
 """Live subprocess checks at company-wiki's diagnostic boundary."""
 from __future__ import annotations
 
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -94,10 +95,17 @@ def test_t3_preserves_failure_and_original_identity(tmp_path, layout):
     assert trace["events"][0]["status"] == "started"
     assert trace["events"][-1]["status"] == "failed" and trace["events"][-1]["exit_code"] == 2
     assert all(len(event["implementation_sha256"]) == 64 for event in trace["events"])
+    assert {event["operation"] for event in trace["events"]} == {"t3-workspace"}
+    failure, = (event for event in trace["events"] if event["step"] == "failure")
+    handler = _SRC / "company_wiki/source_catalog/t3_workspace_command.py"
+    assert failure["implementation_sha256"] == sha256(handler.read_bytes()).hexdigest()
     original, = trace["diagnostics"]
-    assert original["reason"] == "invalid_request"
-    assert original["exceptions"][0]["type"] == "WorkspaceError"
-    assert original["exceptions"][0]["locations"][-1][0] == "t3_workspace_cli.py"
+    assert (original["step_id"], original["reason"]) == ("t3-workspace", "invalid_request")
+    cause, = original["exceptions"]
+    assert cause["type"] == "WorkspaceError"
+    filename, function, line = cause["locations"][-1]
+    assert (filename, function) == (handler.name, "_workspace_response")
+    assert line > 0
 
 
 def test_original_machine_stderr_survives_lost_diagnostic_sinks(tmp_path):

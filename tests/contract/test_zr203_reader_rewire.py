@@ -226,7 +226,7 @@ def test_read_entrypoints_never_construct_catalog_store() -> None:
 
 
 def test_cli_resolve_command_uses_reader() -> None:
-    text = (SRC / "cli.py").read_text(encoding="utf-8")
+    text = (SRC / "catalog_command.py").read_text(encoding="utf-8")
     # the RESOLVE command (read path) was rewired to the reader...
     assert "store=get_catalog().reader" in text
     # ...while write commands (ensure/close-gap) keep the writable store.

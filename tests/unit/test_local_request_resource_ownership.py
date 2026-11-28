@@ -9,7 +9,7 @@ import yaml
 from company_wiki.automation import narrative_batch_command as narrative_batch_cli
 from company_wiki.automation.narrative_batch_request import NarrativeBatchRequest
 from company_wiki.source_catalog import catalog_command as cli
-from company_wiki.source_catalog import local_prepare_cli
+from company_wiki.source_catalog import local_prepare_cli, local_prepare_command
 from company_wiki.source_catalog.local_inventory import (
     LocalPrepareLimits, LocalReadBudget, observe_document,
     read_registered_sidecar, verify_registered_original,
@@ -71,8 +71,8 @@ def test_local_prepare_cli_uses_same_schema_and_declared_limits(tmp_path, monkey
     config.write_text(yaml.safe_dump({"schema_version": "1.0", "catalog_dir": str(tmp_path / "catalog"),
         "roots": [{"root_id": "synthetic", "kind": "company_raw", "path": str(tmp_path)}]}), encoding="utf-8")
     calls = []
-    monkeypatch.setattr(local_prepare_cli, "SourceCatalog", lambda *_: SimpleNamespace(close=lambda: None))
-    monkeypatch.setattr(local_prepare_cli, "prepare_local_source", lambda *args, **kwargs: calls.append(kwargs["limits"]) or {"status": "not_found"})
+    monkeypatch.setattr(local_prepare_command, "SourceCatalog", lambda *_: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(local_prepare_command, "prepare_local_source", lambda *args, **kwargs: calls.append(kwargs["limits"]) or {"status": "not_found"})
     assert local_prepare_cli.main(["--config", str(config), "--request", str(path)]) == 0
     assert calls == [LocalPrepareLimits(**value["limits"])]
 

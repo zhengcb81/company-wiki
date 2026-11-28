@@ -1369,7 +1369,7 @@ def test_encoding_header_refusal_preserves_actual_headers_and_no_canonical_origi
 def test_public_cli_keeps_completed_capture_http_diagnostics_on_import_refusal(monkeypatch, capsys, failure):
     import gzip
     import httpx
-    from company_wiki.source_catalog import official_source_cli as cli
+    from company_wiki.source_catalog import official_source_cli, official_source_command
     from company_wiki.source_catalog.official_source_flow import capture_official_source
     from company_wiki.source_catalog.canonical_writer import CanonicalSourceWriter, CanonicalImportError
     _mock_local_pair(monkeypatch)
@@ -1385,8 +1385,8 @@ def test_public_cli_keeps_completed_capture_http_diagnostics_on_import_refusal(m
                 stream=EncodedBody())
         def capture(current, **kwargs):
             return capture_official_source(current, transport=httpx.MockTransport(provider), **kwargs)
-        monkeypatch.setattr(cli, "load_catalog_config", lambda *a, **k: catalog.config)
-        monkeypatch.setattr(cli, "capture_official_source", capture)
+        monkeypatch.setattr(official_source_command, "load_catalog_config", lambda *a, **k: catalog.config)
+        monkeypatch.setattr(official_source_command, "capture_official_source", capture)
         if failure == "storage":
             def refuse(*args, **kwargs):
                 raise CanonicalImportError("fixture_storage_refused")
@@ -1396,7 +1396,7 @@ def test_public_cli_keeps_completed_capture_http_diagnostics_on_import_refusal(m
             req["expected_content_sha256"] = "0" * 64
         path = root / "request.json"
         path.write_text(json.dumps(req), encoding="utf-8")
-        assert cli.main(["--config", str(root / "fixture.yaml"), "--project-root", str(root),
+        assert official_source_cli.main(["--config", str(root / "fixture.yaml"), "--project-root", str(root),
                          "--operation", "capture", "--request", str(path)]) == 2
         encoded_error = capsys.readouterr().err
         out = json.loads(encoded_error)

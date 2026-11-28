@@ -95,7 +95,6 @@ def test_actual_discovery_and_three_fetch_attempts_are_one_operation_total(tmp_p
 
 def test_post_ensure_envelope_failure_retains_already_accounted_provider_usage(tmp_path, monkeypatch):
     from company_wiki.source_catalog import catalog_command as cli
-    import company_wiki.source_catalog.resolver as resolver
     from company_wiki.source_catalog.acquisition_failure import attach_acquisition_failure
     txn, service = _service(tmp_path, BoundedAdapter())
     args = cli._parser().parse_args(["ensure", "--entity", "ACME", "--document-kind", "annual_report",
@@ -106,16 +105,24 @@ def test_post_ensure_envelope_failure_retains_already_accounted_provider_usage(t
     args.acquisition_config = config_path
     monkeypatch.setattr(cli, "load_acquisition_config", lambda *a, **k: SimpleNamespace(
         build_registry=lambda: txn.coordinator.adapters, staging_root=txn.coordinator.staging_root))
-    monkeypatch.setattr(resolver, "build_resolution_envelope", lambda *a, **k: (_ for _ in ()).throw(OSError("after import")))
+    original = OSError("after import")
+
+    def refuse_envelope(*args, **kwargs):
+        raise original
+
+    monkeypatch.setattr(cli, "build_resolution_envelope", refuse_envelope)
     try:
-        with pytest.raises(OSError) as caught:
+        with pytest.raises(OSError, match="after import") as caught:
             cli._run_ensure_command(args, txn.catalog.config, txn.catalog.config.project_root,
                                     lambda: txn.catalog, lambda **k: (replace(_request(), allow_download=True), None))
+        assert caught.value is original
         attach_acquisition_failure(caught.value, budget=args._acquisition_budget,
                                    code="acquisition_validation_failed")
         dto = structured_error(caught.value)["acquisition_failure"]
         assert dto["provider_started"] is True and dto["usage_complete"] is True
-        assert dto["acquisition_usage"]["response_bytes"] == 7+len(b"%PDF-2025")
+        assert dto["acquisition_usage"] == {
+            "schema_version": "1.0", "response_bytes": 7 + len(b"%PDF-2025"), "cost_usd": "0",
+        }
         assert len(list(txn.catalog.config.roots[0].path.rglob("*.pdf"))) == 1
     finally:
         txn.catalog.close()
