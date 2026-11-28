@@ -1,7 +1,7 @@
 # S6 · 12 个模块的架构、日志和端到端测试整改
 
 > **主线位置：`S6`（已接入 PWF 主线，作为 `feedback-loop-2026-11-17` S5-10 / F4 收尾线的直接后续，排在 W12 业务摘要恢复之前）**
-> **当前状态** `IN_PROGRESS`。11 张止血卡已进入各仓发布线，P1-00 已独审发布。Phase 1 的 12 路运行源码均已发布到各自实际分支。Phase 1 逐仓验收及并线完成。StockWiki 原生 Windows 最终版本 2,390 项和独审通过并快进本地。Phase 2 的 12 仓已通过验收并并线。追加日志冷读修复已发布 11 仓，RF 待定向修复同版 Linux CI。Phase 3 正常实施，Phase 4–5 仍待完成。正式 T3 部署绑定仍待核对。见 [progress.md](progress.md)。
+> **当前状态** `IN_PROGRESS`。11 张止血卡已进入各仓发布线，P1-00 已独审发布。Phase 1 的 12 路运行源码均已发布到各自实际分支。Phase 1 逐仓验收及并线完成。StockWiki 原生 Windows 最终版本 2,390 项和独审通过并快进本地。Phase 2 的 12 仓已通过验收并并线。追加日志冷读修复已发布全部 12 仓。Phase 3 正常实施，Phase 4–5 仍待完成。正式 T3 部署绑定仍待核对。见 [progress.md](progress.md)。
 > [前序 F4 正式回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [后续 W12 业务检查点](../du11-source-closure-2026-10-18/CURRENT_STATUS.md)
 > **配套核心文档**：
 > - **审查发现与逐仓 `file:line` 证据**：[findings.md](findings.md)
