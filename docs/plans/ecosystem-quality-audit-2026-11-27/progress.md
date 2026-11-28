@@ -1,6 +1,6 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
-**当前节点**　S6 Phase 2 已并线 8/12。CWP、FF、ET、SID、RF、Audit、MeetingConverter 和行业研究的精确版本通过独审及双平台验证。StockWiki 双平台正式全量通过，正在补齐 C06 联调。IQS、Dashboard、StockQA 正做最后候选的复验。完成本阶段后暂停。
+**当前节点**　S6 Phase 2 的 12 仓测试和独审已完成，11 仓已并入各自主线。StockWiki 隔离候选已验收，本地主目录的并行改动与候选重叠，暂缓并入。按要求停在 Phase 2 收尾，Phase 3 和 W12 均未启动。
 
 ## 2026-11-28　恢复 Phase 2 验收
 
@@ -21,13 +21,15 @@
 
 ### Phase 2 后续候选和组合证据
 
+**暂停点**　12 仓通过同版双平台测试及独立审查。远端发布 10 仓，本地 Audit 主线 1 仓。StockWiki 完成验收，未合并本地主线。其 `master@ec6297b096` 无远端，重叠的并行改动继续由原工作维护，待工作现场可安全交接后处理并线。正式 T3 运行绑定按原计划另列。
+
 - CWP `26c392edfe376af52c5310e63df2df5be70616f1` 已快进远端 `master`。[同版 Windows、Ubuntu、覆盖与契约 27 项](https://github.com/zhengcb81/company-wiki/actions/runs/46144978237)及正常 push smoke 23 项通过。宿主消费旧完整原请求或同一完整请求的紧凑指纹，并用冻结请求保证两种收据都指向原作业。真实组合用上一版 MC 找回已保存原件，新版提交后宿主真实丢回包，公开 recover 和 lookup 均回到同一结果。派发计数 1，音频与旁路文件 SHA 未变，零外部调用和新增费用。只把旧 1 微秒测试改为确定的截止时刻，实际退休和失败理由继续由同一业务路径验证。
 - MC `f1d90c4f774343247c71de47142f93ae55004c69` 已快进远端 `master`。[精确双平台](https://github.com/zhengcb81/MeetingConverter/actions/runs/46145658229)及独立原生 7 案通过。同版组合见 `C:/Temp/s6a/mc-cwp-p2-proof/compose-final.stdout.log`，三个自有夹具目录已清理。保留旧回执与原始资料字节。
 - 行业研究 `244bf4009f38261adad96999b54307fa721f52d0` 已快进远端 `main`。用公开 CLI 复现双落点不可用、历史残件和轮转，固定参数本体与 `--参数=值` 是同一个解析入口。诊断保留原错误选项、引号和退出码，折行的合成凭据均隐藏。最后定向 20 项及 7 子例，增量独审和[同版 Windows、Ubuntu](https://github.com/zhengcb81/industry-research/actions/runs/46147681380)通过。
-- StockWiki `334980aa3af745877dda5cd4fd6d2a6cc5c47fd1` 正式 Windows 2,426 项、Ubuntu 2,420 项全过，覆盖核对无缺项。真实 CWP 接收器独审 16 案通过，旧 C06 Windows 在外层 900 秒截断，Ubuntu 只有失败计数和提前清理报错。新隔离的首个历史失败已通过。按完整 C06 集合拆成互补分组，保持原例、原时限和固定消费者，两个平台进行中。StockWiki 没有远端，主目录仍有并行修改，先保留隔离候选。
-- IQS `1f221751` [同版全矩阵](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46146123676)通过。独审再用原 CLI 复现两种合法跨行的合成凭据仍有残留。此外已证正常错误、空 stdout、退出码和双平台真轮转保持。`iq2` 按同一脱敏入口返修，候选未并线。
-- Dashboard 原生 200/206 和真浏览器已验证。`f939e95` 修复首个响应头发送失败后的第二次发送。增量独审复现正文已送完后后台错误仍被错报为断流，[精确 hosted](https://github.com/zhengcb81/investment-dashboard/actions/runs/46147680306)另发现前端整模块 mock 隐藏了真实提示 helper。分别修传输状态与测试外部边界，正式 48766 未动。
-- StockQA `52296988042bd076a7987d376b354440227ba9ee` 增量独审通过，退役历史包须同实际接收器的已发布名称及完整内容匹配，旧已付工作仍按原作业与原账本取回。加坏名称和有效历史双向对照，6 项原生；[精确正式双平台](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46147732074)进行中。
+- StockWiki 正式运行源码 `334980aa3af745877dda5cd4fd6d2a6cc5c47fd1` 原生 Windows 2,426、Ubuntu 2,420 项全过，真实 CWP 接收器独审 16 案。Windows C06 在完整互补两组中 513/513 通过。Ubuntu 初轮四个历史发布夹具在 IQS 原 SHA 核验处失败，历史 Git blob 保存 LF，信任根绑定原 Windows CRLF 输出。测试提交 `c8ff3bc514c5e4fd81c2fa76f3758ddf54b7b1dc` 仅显式保存历史导出元数据，保留固定旧提交、正式校验和所有用例。独立核对两套 Windows 原归档与新归档逐字节相同，已发布的新 IQS 的 48 项封存文件原 SHA 不受 Git 配置影响。Ubuntu 完整 C06 510 项通过，原有 3 个 Windows junction 用例按平台跳过，所有分组退出码为零。StockWiki 无远端，主目录的 `dashboard_identity_bridge_cli.py` 与待合并版本重叠。已将完整候选留在 `codex/s6-p2-07-receive-binding`，未更新本地 `master`。
+- IQS `325c02d7e3770d1d2ab60bfa1047eddb8164abaf` 已快进远端 `master`，正式 Windows、Ubuntu 和覆盖聚合均通过。Basic、Bearer 首行只有类型、实际值在后续行的情况已由同一个本仓诊断渲染器覆盖。独立 4 个实际 CLI 场景和对应原文字节形态通过，原错误、退出码和可冷读异常不丢；新旧持有轮转日志路径均实跑。 [同版全矩阵](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46148341265)。
+- Dashboard 最终源码 `bbea76a47086b626bb26cfc55dc12a73fb8b7305` 独立 7 个 ASGI 发送/完成态和本机同连接真实 Uvicorn 测试通过。正文完整后后台失败单独留痕，不再伪作断流；首个发送失败不会再发送第二次响应头。真 Chromium 3 项、前端 371 项、类型检查和构建通过。最终 `69678ed3ae4c4d8078aff8b389f7931fad63110b` 只修 3 个全量旧夹具，保留 503 原错误、真实冷读确实不存在及两种队列状态的真进程唤醒和回收，定向 Windows、Ubuntu 各 57 项与独审通过。[精确正式全量 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46149242044) Windows 1,857 项、Ubuntu 1,851 项和每平台 383 个子例均通过，前端 29 个测试文件全过。已用同一提交快进远端 `main`。
+- StockQA `52296988042bd076a7987d376b354440227ba9ee` 已快进远端 `master`。历史包沿实际接收器的已发布名称与完整内容绑定原作业。旧已付工作按原账本取回，未重复请求。增量独审 6 项原生定向与[同版双平台全量](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46147732074)通过。
 
 #### 早期候选记录（后续状态以上方为准）
 
