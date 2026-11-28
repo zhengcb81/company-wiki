@@ -444,10 +444,12 @@ _COMPATIBILITY_PORTS = {
 @pytest.mark.parametrize(
     "layer,forbidden",
     [
-        ("source_contract", {"document_model", "document_normalization", "document_understanding",
+        ("source_contract", {"catalog_storage", "document_model", "document_normalization", "document_understanding",
                              "parser_adapters", "source_catalog", "automation"}),
-        ("document_model", {"document_normalization", "document_understanding", "parser_adapters",
+        ("document_model", {"catalog_storage", "document_normalization", "document_understanding", "parser_adapters",
                             "source_catalog", "automation"}),
+        ("catalog_storage", {"app", "automation", "source_catalog", "parser_adapters",
+                             "document_normalization", "document_understanding"}),
         ("document_normalization", {"document_understanding", "source_catalog", "automation"}),
         ("document_understanding", {"document_normalization", "parser_adapters", "source_catalog", "automation"}),
         ("parser_adapters", {"document_understanding", "source_catalog", "automation"}),

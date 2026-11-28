@@ -56,7 +56,7 @@ from .security_identity import (
     SecurityMasterStore,
     load_identity_master,
 )
-from .store import read_pipeline_status
+from .pipeline_status import read_pipeline_status
 from .startup import (
     DEFAULT_TASK_NAME,
     startup_task_status,

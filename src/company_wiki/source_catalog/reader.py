@@ -34,10 +34,11 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Protocol, Sequence, runtime_checkable
 
+from company_wiki.catalog_storage import ReadOnlyCatalogSession
+
 from .assertion_records import AssertionRecords
 from .error_taxonomy import CatalogReaderUnavailable as CatalogReaderUnavailable
 from .models import CATALOG_SCHEMA_VERSION
-from .sqlite_support import configure_tolerant_sqlite_text_decoding
 
 SUPPORTED_SCHEMA_VERSIONS = frozenset({CATALOG_SCHEMA_VERSION})
 
@@ -196,30 +197,19 @@ class ReadOnlyCatalogReader:
             raise CatalogReaderUnavailable(
                 f"catalog does not exist (not created, not touched): {database_path}", missing=True,
             ) from exc
-        uri = database_path.resolve().as_uri() + "?mode=ro"
         try:
-            # check_same_thread=False is safe here: mode=ro + query_only mean
-            # there is no transaction state to corrupt, and SQLite serializes
-            # the underlying reads itself.  Long-lived reader instances are
-            # shared across worker threads.
-            self._connection = sqlite3.connect(
-                uri, uri=True, timeout=5.0, check_same_thread=False
-            )
+            self._session = ReadOnlyCatalogSession(database_path, timeout=5.0)
         except sqlite3.Error as exc:
             raise CatalogReaderUnavailable(
                 f"cannot open catalog read-only: {database_path}: {exc}"
             ) from exc
-        self._connection.row_factory = sqlite3.Row
-        # B-VR05M-03: the driver must not be the thing that crashes on undecodable TEXT.
-        # Without this the read path raised `sqlite3.OperationalError: Could not decode
-        # to UTF-8 column ...` from inside the fetch, i.e. before any caller guard - so
-        # the envelope was fixed first and the read side still died on the same row.
-        configure_tolerant_sqlite_text_decoding(self._connection)
-        from .identity_candidates import register_identity_read_functions
-        register_identity_read_functions(self._connection)
-        # The connection can only ever read; a write attempt raises
-        # sqlite3.OperationalError('attempt to write a readonly database').
-        self._connection.execute("PRAGMA query_only=ON")
+        try:
+            from .identity_candidates import register_identity_read_functions
+
+            register_identity_read_functions(self._session)
+        except BaseException:
+            self._session.close()
+            raise
 
     @property
     def query_only(self) -> bool:
@@ -230,10 +220,10 @@ class ReadOnlyCatalogReader:
         return AssertionRecords(self)
 
     def fetchone(self, sql: str, params: Sequence[Any] = ()) -> sqlite3.Row | None:
-        return self._connection.execute(sql, tuple(params)).fetchone()
+        return self._session.fetchone(sql, params)
 
     def fetchall(self, sql: str, params: Sequence[Any] = ()) -> list[sqlite3.Row]:
-        return list(self._connection.execute(sql, tuple(params)).fetchall())
+        return self._session.fetchall(sql, params)
 
     def schema_version(self) -> str:
         row = self.fetchone("SELECT value FROM catalog_meta WHERE key='schema_version'")
@@ -504,7 +494,7 @@ class ReadOnlyCatalogReader:
         }
 
     def close(self) -> None:
-        self._connection.close()
+        self._session.close()
 
     def __enter__(self) -> "ReadOnlyCatalogReader":
         return self

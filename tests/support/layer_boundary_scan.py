@@ -22,7 +22,7 @@ _SHARED_CONTRACTS = {"document_model", "resource_budget", "source_contract"}
 # helpers depend on value contracts without reaching their runtime owners.
 _ASSEMBLY_OWNERS = {"scheduled_reading": "app"}
 _LAYERS = {
-    "app", "automation", "document_model", "document_normalization", "document_understanding",
+    "app", "automation", "catalog_storage", "document_model", "document_normalization", "document_understanding",
     "narrative_subject", "parser_adapters", "resource_budget", "source_catalog", "source_contract",
 }
 _RUNTIME_OWNERS = (_LAYERS - _SHARED_CONTRACTS) | {"feedback_loop"}

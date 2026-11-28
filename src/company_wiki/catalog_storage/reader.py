@@ -1,0 +1,50 @@
+"""Owner of SQLite read handles for the source catalog."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from pathlib import Path
+import sqlite3
+from typing import Any
+
+__all__ = ["ReadOnlyCatalogSession", "configure_tolerant_sqlite_text_decoding"]
+
+
+def configure_tolerant_sqlite_text_decoding(connection: sqlite3.Connection) -> None:
+    """Keep historical invalid UTF-8 visible as replacement characters."""
+    connection.text_factory = lambda raw: raw.decode("utf-8", "replace")
+
+
+class ReadOnlyCatalogSession:
+    """Keep the native handle private and enforce read-only I/O over live catalogs."""
+
+    def __init__(self, database_path: Path, *, timeout: float) -> None:
+        uri = database_path.resolve().as_uri() + "?mode=ro"
+        connection = sqlite3.connect(uri, uri=True, timeout=timeout, check_same_thread=False)
+        try:
+            connection.row_factory = sqlite3.Row
+            configure_tolerant_sqlite_text_decoding(connection)
+            connection.execute("PRAGMA query_only=ON")
+        except BaseException:
+            connection.close()
+            raise
+        self.__connection = connection
+
+    def fetchone(self, sql: str, params: Sequence[Any] = ()) -> sqlite3.Row | None:
+        return self.__connection.execute(sql, tuple(params)).fetchone()
+
+    def fetchall(self, sql: str, params: Sequence[Any] = ()) -> list[sqlite3.Row]:
+        return list(self.__connection.execute(sql, tuple(params)).fetchall())
+
+    def create_function(self, name: str, arity: int, function: Callable[..., Any], *, deterministic: bool) -> None:
+        """Register an in-memory legacy query helper without exposing the connection."""
+        self.__connection.create_function(name, arity, function, deterministic=deterministic)
+
+    def close(self) -> None:
+        self.__connection.close()
+
+    def __enter__(self) -> ReadOnlyCatalogSession:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
