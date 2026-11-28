@@ -708,7 +708,6 @@ def test_read_pipeline_status_uses_long_busy_timeout_read_connection(
     import sqlite3
 
     from company_wiki.source_catalog import CatalogConfig, RootSpec, SourceCatalog
-    from company_wiki.source_catalog import store
     from company_wiki.source_catalog.store import read_pipeline_status
 
     project = tmp_path / "project"
@@ -724,19 +723,25 @@ def test_read_pipeline_status_uses_long_busy_timeout_read_connection(
     )
     catalog.scan()
 
-    statements: list[str] = []
+    busy_timeouts: list[int] = []
     real_connect = sqlite3.connect
 
-    def traced_connect(database, *args, **kwargs):
-        connection = real_connect(database, *args, **kwargs)
-        connection.set_trace_callback(statements.append)
-        return connection
+    class ObservedReadConnection(sqlite3.Connection):
+        def close(self):
+            try:
+                busy_timeouts.append(self.execute("PRAGMA busy_timeout").fetchone()[0])
+            finally:
+                super().close()
 
-    monkeypatch.setattr(store.sqlite3, "connect", traced_connect)
+    def connect_with_observation(database, *args, **kwargs):
+        assert str(database).endswith("?mode=ro")
+        return real_connect(database, *args, **kwargs, factory=ObservedReadConnection)
+
+    monkeypatch.setattr(sqlite3, "connect", connect_with_observation)
     status = read_pipeline_status(catalog.config.database_path)
 
     assert status["available"] is True
-    assert any("busy_timeout=30000" in s for s in statements)
+    assert busy_timeouts == [30_000]
 
 
 def test_pipeline_status_includes_explanations_and_health(tmp_path):

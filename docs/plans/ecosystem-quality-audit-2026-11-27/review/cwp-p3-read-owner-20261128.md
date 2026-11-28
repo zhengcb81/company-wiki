@@ -18,3 +18,5 @@ python -m pytest tests/unit/test_catalog_reader.py tests/unit/test_catalog_reade
 ```
 
 此工作验收限于状态与普通目录读取。其他写库入口、AUTO 仓储拆分、跨层环和其余 P3-02 蓝图仍在总计划。
+
+发布候选 Linux CI 的旧检查寻找显式设置超时的 SQL 文本。新 owner 通过 SQLite 原生连接参数设置 30 秒。验收现在在实际只读连接关闭前读取生效的 busy_timeout，明确要求 30000 毫秒。111 项原生目录控制与边界用例通过。
