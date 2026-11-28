@@ -465,7 +465,8 @@ def test_corrupt_optional_manifest_keeps_per_document_outcome_and_local_cause(tm
     assert not list(tmp_path.rglob("*.ready"))
 
 
-def test_cold_trace_resolves_legacy_coordinates_without_writing_or_exposing_them(tmp_path):
+@pytest.mark.parametrize("mismatched_coordinate", [None, "attempt_id", "step_id", "lifecycle_step"])
+def test_cold_trace_resolves_legacy_coordinates_without_writing_or_exposing_them(tmp_path, mismatched_coordinate):
     env = _environment(tmp_path)
     state = tmp_path / "state/company-wiki"
     logs = state / "logs"
@@ -484,14 +485,19 @@ def test_cold_trace_resolves_legacy_coordinates_without_writing_or_exposing_them
         "related_run_id": related, "details_ref": diagnostic,
     }
     trace_file.write_text("runtime-event " + json.dumps(event) + "\n", encoding="utf-8")
-    (observations / diagnostic).write_text(json.dumps({
+    packet = {
         "owner": "company-wiki", "run_id": caller, "attempt_id": attempt,
         "step_id": "source-identity", "reason": "identity_failed",
         "exceptions": [{
             "type": "OSError", "messages": [related, "original diagnostic message"],
             "locations": [["identity_cli.py", "main", 90]],
         }],
-    }), encoding="utf-8")
+    }
+    if mismatched_coordinate == "lifecycle_step":
+        packet["step_id"] = event["step"]
+    elif mismatched_coordinate:
+        packet[mismatched_coordinate] = "other-original-occurrence"
+    (observations / diagnostic).write_text(json.dumps(packet), encoding="utf-8")
     original_files = _artifacts(tmp_path)
     for ref in (caller, related):
         result = _run(
@@ -502,6 +508,9 @@ def test_cold_trace_resolves_legacy_coordinates_without_writing_or_exposing_them
         trace = json.loads(result.stdout)
         assert trace["status"] == "available"
         entry, = trace["events"]
+        if mismatched_coordinate:
+            assert trace["diagnostics"] == []
+            continue
         detail, = trace["diagnostics"]
         assert entry["run_id"] == detail["run_id"]
         assert entry["attempt_id"] == detail["attempt_id"] == trace["attempt_id"]

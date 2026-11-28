@@ -224,13 +224,22 @@ def _detail_reference(detail: dict[str, Any], status: str) -> str | None:
 
 def _read_bound_detail(
     path: Path, *, run_id: str, attempt_id: str | None, status: str, step_id: str | None = None,
+    legacy_event: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     detail = _read_object(path)
-    if detail is None or not _matches_owner_run(detail, run_id, attempt_id):
+    if detail is None or (reference := _detail_reference(detail, status)) is None:
         return None
-    if (step_id is not None and detail.get("step_id") != step_id) or _detail_reference(detail, status) != path.name:
-        return None
-    return _project_record(detail)
+    if (reference == path.name and _matches_owner_run(detail, run_id, attempt_id)
+            and (step_id is None or detail["step_id"] == step_id)):
+        return _project_record(detail)
+    # Older invocation records can use their own caller coordinates and
+    # opaque detail locator. Verify the original caller, attempt and step.
+    if (legacy_event is not None
+            and logical_observation_ref(detail["run_id"]) == legacy_event["run_id"]
+            and logical_observation_ref(detail["attempt_id"]) == legacy_event["attempt_id"]
+            and detail["step_id"] == legacy_event["operation"]):
+        return _project_record(detail)
+    return None
 
 
 def _recover_observation(
@@ -327,8 +336,11 @@ def _details(
         if ref in known:
             continue
         for folder in folders:
-            detail = _read_bound_detail(folder / ref, run_id=original_run, attempt_id=original_attempt,
-                                        status=event["status"], step_id=original_step)
+            detail = _read_bound_detail(
+                folder / ref, run_id=original_run, attempt_id=original_attempt,
+                status=event["status"], step_id=original_step,
+                legacy_event=event if original_attempt is None and original_step is None else None,
+            )
             if detail is not None:
                 known[ref] = detail
                 break
