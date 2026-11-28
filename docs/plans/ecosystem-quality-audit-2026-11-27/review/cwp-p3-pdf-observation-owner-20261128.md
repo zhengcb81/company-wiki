@@ -21,3 +21,9 @@
 
 - `red.xml` 的 SHA-256 为 **e62230151cbb8f65cacfdc45ee2b523c8205e8eb3074ed8fb55bf8b325c45d20**。
 - `accepted.xml` 的 SHA-256 为 **371b3177bc95bf5e705338db04b3542829565cd97df78b9b9695c28f45a174a8**。
+
+## 完整托管和启动问题复验
+
+原候选的完整 Windows 与 Linux 各在两块分片暴露相同旧注入错误。测试现在在实际文档模型投影处注入，确认原观测、工作预算及过滤后的原文定位确实送给真实 binder。缺损定位继续由实际 binder 拒绝。预算耗尽用例确认进入实际投影边界且不遍历槽位。受影响及相邻组原生 Windows 1070 项全部通过，独审通过。原始失败见 [首次准确 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46199340458)。
+
+原生 pytest 启动取证确认环境自动加载未被 CWP 使用的 pytest-benchmark，在开始测试前直接派发六条未设无窗标志的 Git。默认项目配置只除去这一插件，原 pytest 条目继续可收集。实际预推送 Git 范围探测同时使用空标准输入和 Windows 无窗。原失败转绿，31 项原预推送组全部通过，真实 Git 范围返回 17 个变动路径，独审通过。实际 CWP 工作区同版两项修改已经生效。

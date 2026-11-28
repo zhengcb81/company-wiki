@@ -2,8 +2,8 @@
 from copy import deepcopy
 import pytest
 
+from company_wiki.document_model import pdf_table_observations as pdf
 from company_wiki.document_understanding import native_table_bridge as bridge
-from company_wiki.document_understanding import pdf_table_observations as pdf
 from company_wiki.resource_budget import WorkBudget
 from unit.du4_table_measurements.builders import cell, observation, text_ref, unit
 
@@ -21,21 +21,37 @@ def test_pdf_eligible_rows_keep_only_their_original_cell_provenance(monkeypatch,
     if invalid is not None:
         table['provenance'].append(invalid)
     original = deepcopy(table)
-    monkeypatch.setattr(pdf, 'build_pdf_table_observations', lambda *a, **kw:
-        {'tables':[table], 'diagnostics':[], 'status':'complete'})
-    source = {'source_ref':{'source_id':'parent-1'}, 'units':[
-        {'unit_id':uid, 'text':text, 'kind':'table_row', 'hints':{'pdf_table_row': True}}
-        for uid,text in texts.items()]}
+    source = {'schema_version': 'du-input/1', 'source_ref': {'source_id': 'parent-1'}, 'units': [
+        {'unit_id': uid, 'text': text, 'kind': 'table_row', 'hints': {'pdf_table_row': True}}
+        for uid, text in texts.items()]}
+    budget = WorkBudget(100_000)
+    projection_calls = []
+    bound_tables = []
+    bind_operating_table = bridge.bind_operating_table
+
+    def project(observed, layout_hints, *, work_budget):
+        assert observed is source and layout_hints is None and work_budget is budget
+        projection_calls.append(observed)
+        return {'tables': [table], 'diagnostics': [], 'status': 'complete'}
+
+    def observe_binding(observation, *, work_budget):
+        bound_tables.append(observation)
+        return bind_operating_table(observation, work_budget=work_budget)
+
+    monkeypatch.setattr(pdf, 'build_pdf_table_observations', project)
+    monkeypatch.setattr(bridge, 'bind_operating_table', observe_binding)
     if invalid is not None:
         with pytest.raises(ValueError, match='provenance points at unknown cell'):
-            bridge.bind_native_tables(source, work_budget=WorkBudget(100_000), eligible_unit_ids={'a'})
-        assert table == original
-        return
-    result = bridge.bind_native_tables(source, work_budget=WorkBudget(100_000), eligible_unit_ids={'a'})
-    assert result['tables']
-    for measurement in result['tables'][0]['measurements']:
-        assert measurement['value_ref']['unit_id'] != 'b'
-    projected = bridge._eligible_cells(table, {'a'}, WorkBudget(100_000))
+            bridge.bind_native_tables(source, work_budget=budget, eligible_unit_ids={'a'})
+    else:
+        result = bridge.bind_native_tables(source, work_budget=budget, eligible_unit_ids={'a'})
+        assert result['tables']
+        for measurement in result['tables'][0]['measurements']:
+            assert measurement['value_ref']['unit_id'] != 'b'
+    projected, = bound_tables
     assert {c['cell_id'] for c in projected['cells']} == {'r0c0', 'r1c0'}
-    assert {p['cell_id'] for p in projected['provenance']} == {'r0c0', 'r1c0'}
+    assert {p['cell_id'] for p in projected['provenance'] if p != invalid} == {'r0c0', 'r1c0'}
+    if invalid is not None:
+        assert invalid in projected['provenance']
+    assert projection_calls == [source]
     assert table == original

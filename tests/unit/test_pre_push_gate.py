@@ -233,3 +233,26 @@ def test_real_ci_runs_the_owner_inventory_on_both_operating_systems():
     hook = (root / ".githooks/pre-push").read_text(encoding="utf-8")
     assert "--push-checks" in hook and "--fast-contracts-only" not in hook
     assert "SKIP" not in hook.upper().replace("SKIPPING", "")
+
+def test_push_range_git_reads_do_not_request_a_console(monkeypatch, tmp_path):
+    import os
+    import subprocess
+
+    from tools import changed_unit_tests
+
+    # Inspect the real git dispatch boundary without opening a window on RED.
+    invocations = []
+
+    def completed(command, **kwargs):
+        invocations.append((command, kwargs))
+        return subprocess.CompletedProcess(command, 0, "src/company_wiki/module.py\n", "")
+
+    monkeypatch.setattr(changed_unit_tests.subprocess, "run", completed)
+    old, new = "a" * 40, "b" * 40
+    assert changed_unit_tests.changed_paths(tmp_path, f"local {new} remote {old}") == {
+        "src/company_wiki/module.py",
+    }
+    (command, options), = invocations
+    assert command == ["git", "diff", "--no-renames", "--name-only", old, new, "--"]
+    assert options["stdin"] == subprocess.DEVNULL
+    assert options["creationflags"] == (subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)

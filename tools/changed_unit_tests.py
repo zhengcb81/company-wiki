@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 from collections import deque
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -33,7 +34,8 @@ def changed_paths(root: Path, push_input: str) -> set[str] | None:
             result = subprocess.run(
                 ["git", "diff", "--no-renames", "--name-only", old, new, "--"],
                 cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=15, check=False,
+                stdin=subprocess.DEVNULL, timeout=15, check=False,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
             )
         except (OSError, subprocess.TimeoutExpired):
             return None

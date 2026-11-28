@@ -1,7 +1,7 @@
 """Independent scope/value/budget controls for ROOT's PDF table projection repair."""
 from copy import deepcopy
 import pytest
-from company_wiki.document_understanding import pdf_table_observations as adapter
+from company_wiki.document_model import pdf_table_observations as adapter
 from company_wiki.document_understanding.layout_hints.contract import WorkBudget
 from company_wiki.document_understanding.table_measurements import bind_operating_table
 
@@ -91,19 +91,25 @@ def test_pdf_synthetic_row_zero_kind_is_not_observed_header_role():
     assert 'HEADER_ROLE_UNCONFIRMED' in {d['code'] for d in result['diagnostics']}
 
 def test_zero_remaining_work_never_iterates_slots_after_index(monkeypatch):
-    budget=WorkBudget(4)
-    original=adapter._build_table
+    budget = WorkBudget(4)
+    original = adapter._build_table
+    materialization_budget = []
+
     class Trap(list):
         def __iter__(self):
-            assert budget.used<budget.max_work_units,'slot traversal with no work remaining'
+            assert budget.used < budget.max_work_units, 'slot traversal with no work remaining'
             return super().__iter__()
-    def guarded(scope,*args):
-        scope.order=Trap(scope.order)
-        return original(scope,*args)
-    monkeypatch.setattr(adapter,'_build_table',guarded)
-    result=project([row('r',['a','b'],0)],budget=budget)
-    assert result['status']=='partial' and result['tables']==[]
-    assert budget.used==4
+
+    def guarded(scope, *args):
+        materialization_budget.append(budget.used)
+        scope.order = Trap(scope.order)
+        return original(scope, *args)
+
+    monkeypatch.setattr(adapter, '_build_table', guarded)
+    result = project([row('r', ['a', 'b'], 0)], budget=budget)
+    assert materialization_budget == [budget.max_work_units]
+    assert result['status'] == 'partial' and result['tables'] == []
+    assert budget.used == 4
 
 def test_rows_are_prepared_once_not_quadratic_and_inputs_are_readonly():
     consumed=[]
