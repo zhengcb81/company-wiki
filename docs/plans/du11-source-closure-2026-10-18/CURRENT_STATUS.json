@@ -55,10 +55,10 @@
     "resume_f4_after_s3_s4_acceptance": "../feedback-loop-2026-11-17/task_plan.md#s3s4-收口后的-f4-接续",
     "s6_ecosystem_quality_audit": {
       "plan_id": "ecosystem-quality-audit-2026-11-27",
-      "mainline_position": "failure_replay_audit_after_phase_2_before_w12",
+      "mainline_position": "phase_3_after_published_failure_replay_before_w12",
       "predecessor": "../feedback-loop-2026-11-17/deployment-acceptance-20261126.md",
       "precedes": "W12 business summary and company-pool mainline resumption",
-      "status": "PHASE_2_RELEASED_FAILURE_REPLAY_AUDIT_AND_PHASE_3_ACTIVE",
+      "status": "PHASE_2_AND_FAILURE_REPLAY_RELEASED_PHASE_3_ACTIVE",
       "phase_1_active_cards": [],
       "phase_2_active_cards": [],
       "phase_2_published": {"company-wiki":"26c392edfe376af52c5310e63df2df5be70616f1","filing-fetch":"19a031b35e18bf88f468a5b6d586e0ad547a0e1c","earnings-transcripts":"8001a41528768d32cb61f17a36e27b41b1b0bea0","StockInfoDLSimple":"65f58708642857d8a520c130d17bbf8273ddb955","revenue-forecast":"ac3b9a45c5fd5ec4e33a884de0f650b752d4842d","revenue-forecast-audit_local":"242de27774d94b7beabf765b2fda664c1e94971b","MeetingConverter":"f1d90c4f774343247c71de47142f93ae55004c69","industry-research":"244bf4009f38261adad96999b54307fa721f52d0","StockQAbyLLM":"52296988042bd076a7987d376b354440227ba9ee","invest-quick-scan":"325c02d7e3770d1d2ab60bfa1047eddb8164abaf","investment-dashboard":"69678ed3ae4c4d8078aff8b389f7931fad63110b","StockWiki_local":"c8ff3bc514c5e4fd81c2fa76f3758ddf54b7b1dc"},
@@ -73,15 +73,19 @@
         "invest-quick-scan": "788f8d0ec8abff0a3f68af40bfd0960ce940991b",
         "MeetingConverter": "72a5feda7fd5cd6238fde399cc2ab5641b6ea78c",
         "company-wiki": "c070ea8f10a9a764165f47c5b87999a4bcae998d",
-        "StockQAbyLLM": "639b2446b2e39c20a6ddc05cf4fba641810322dd"
+        "StockQAbyLLM": "639b2446b2e39c20a6ddc05cf4fba641810322dd",
+        "revenue-forecast": "7e0305696ec4c1a97d3dff532b8bea5f54c1095c"
       },
       "failure_replay_progress": "../ecosystem-quality-audit-2026-11-27/progress.md#当前验收与发布",
-      "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-04"],
+      "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-04", "P3-05", "P3-07"],
       "phase_3_initial_slices": {
-        "company-wiki_read_owner_candidate": "890bbedd93151fbab650c272ff75a54a239ca7c5",
+        "company-wiki_read_owner_candidate": "da8cc05213cace7fbf83452ec124863fae107ae3",
         "StockWiki_receipt_owner_released_local": "51816f59e06ecdfd5e67252ab2b136971507a426",
-        "revenue-forecast_installed_doubles_candidate": "5ba4824080549348ace66802fed3725cf2f48113"
+        "revenue-forecast_installed_doubles_candidate": "6a581b128b55eb97ae9effdc194de9ab140306fc",
+        "filing-fetch_feedback_routing_released": "a2c2fc5cb70d40f95cbd563f57efe74521d6bf50",
+        "StockQAbyLLM_read_owner_candidate": "19366505aa1d1fed56892ee71cd02d9c93840753"
       },
+      "p0_07_t3_installed_binding_evidence": "../ecosystem-quality-audit-2026-11-27/review/t3-installed-binding-20261128.md",
       "p0_12_readonly_inventory": "../ecosystem-quality-audit-2026-11-27/review/worktree-inventory-20261128.md",
       "phase_2_candidate_status": {},
       "phase_1_released": {"StockQAbyLLM": "75da3590522a806f09cb34c9db07161abad8a7f7", "invest-quick-scan": "18811363957b3cc5014c21f7f79f85fe797ef71a", "investment-dashboard": "d0f5f1331c0902a286410f01476d00e89d4f5da6", "company-wiki": "f334cf33e65c9f11eeff7ce5c130f9007a87ad6c", "earnings-transcripts": "b0d8394ea0983d0c0c6ebc39d5be1da0151c3ffb", "StockInfoDLSimple": "33377928b928cfcb92457c2e49a57eacd8391201", "filing-fetch": "c72c3a12995dec3b5acd462d805ab344f35f2712", "StockWiki_local": "ec6297b096418c79743c8e318ed6a27dfda7fb61", "revenue-forecast": "d147758bff9eee63decc3ae9063fe3aaa1501c3f", "revenue-forecast-audit_local": "e0e2b0feb65d3c8650ff05afba7d7f6cebff24ea", "MeetingConverter": "6955b49ad8b5ec327a2260d65401b6ed2e570c88", "industry-research": "208d6a1b10bcc06e3a0ed404d5b9ddb8dd88169e"},
