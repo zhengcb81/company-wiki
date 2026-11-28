@@ -139,6 +139,14 @@ def _safe_record(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _project_record(record: dict[str, Any]) -> dict[str, Any] | None:
+    try:
+        return _safe_record(record)
+    except RecursionError:
+        # A malformed retained record must not hide other verified evidence.
+        return None
+
+
 def _retained_events(path: Path) -> list[dict[str, Any]]:
     items = []
     with path.open(encoding="utf-8", errors="replace") as trace:
@@ -153,9 +161,9 @@ def _retained_events(path: Path) -> list[dict[str, Any]]:
             if (isinstance(event, dict) and event.get("owner") == OWNER
                     and all(isinstance(event.get(key), str)
                             for key in ("at_utc", "run_id", "attempt_id", "operation", "step", "status"))):
-                items.append(_safe_record(event))
+                if (projected := _project_record(event)) is not None:
+                    items.append(projected)
     return items
-
 
 
 def _observation_folders() -> tuple[Path, ...]:
@@ -194,6 +202,21 @@ def _matches_owner_run(
             and (attempt_id is None or attempt == attempt_id))
 
 
+def _read_bound_detail(
+    path: Path, *, run_id: str, attempt_id: str | None, status: str,
+) -> dict[str, Any] | None:
+    detail = _read_object(path)
+    if detail is None or not _matches_owner_run(detail, run_id, attempt_id):
+        return None
+    step = detail.get("step_id")
+    if (not isinstance(step, str) or not step or not isinstance(detail.get("reason"), str)
+            or not isinstance(detail.get("exceptions"), list)):
+        return None
+    if path.name != observation_stem(run_id, detail["attempt_id"], step, status) + ".diagnostic.json":
+        return None
+    return _project_record(detail)
+
+
 def _recover_observation(
     row: dict[str, Any] | None, folder: Path, run_id: str, attempt_id: str | None,
     known: dict[str, dict[str, Any]], *, marker_path: Path | None = None,
@@ -216,28 +239,30 @@ def _recover_observation(
         or any(marker.get(key) != value for key, value in identity.items())
     ):
         return
-    detail = _read_object(folder / ref)
-    if (detail is None or any(detail.get(key) != value for key, value in identity.items())
-            or not isinstance(detail.get("reason"), str) or not isinstance(detail.get("exceptions"), list)):
-        return
-    try:
-        known[ref] = _safe_record(detail)
-    except RecursionError:
-        return
+    if (detail := _read_bound_detail(folder / ref, run_id=run_id, attempt_id=row["attempt_id"],
+                                     status=status)) is not None:
+        known[ref] = detail
 
 
 def _details(
     events: list[dict[str, Any]], run_id: str, attempt_id: str | None,
 ) -> list[dict[str, Any]]:
-    references = {ref for event in events if isinstance(ref := event.get("details_ref"), str)
-                  and _DIAGNOSTIC.fullmatch(ref)}
     folders = _observation_folders()
     known: dict[str, dict[str, Any]] = {}
-    for ref in sorted(references):
+    for event in events:
+        ref = event.get("details_ref")
+        if not isinstance(ref, str) or not _DIAGNOSTIC.fullmatch(ref) or ref in known:
+            continue
+        # An invocation may report a business attempt with its own correlation.
+        # The owner's stable detail locator binds that attempt and step.
+        original_run = event.get("related_run_id", event["run_id"])
+        if not isinstance(original_run, str):
+            continue
         for folder in folders:
-            packet = _read_object(folder / ref)
-            if packet is not None and packet.get("owner") == OWNER:
-                known[ref] = _safe_record(packet)
+            detail = _read_bound_detail(folder / ref, run_id=original_run, attempt_id=None,
+                                        status=event["status"])
+            if detail is not None:
+                known[ref] = detail
                 break
 
     # A surviving owner observation is independent of the local event journal.

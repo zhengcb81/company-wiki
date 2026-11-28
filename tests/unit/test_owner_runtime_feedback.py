@@ -384,3 +384,60 @@ def test_native_source_reader_startup_records_unavailable_dependency(tmp_path):
     assert details["exceptions"][0]["type"] == "ModuleNotFoundError"
     assert details["exceptions"][0]["messages"] == ["fixture yaml dependency is unavailable"]
     assert not (tmp_path / "never-opened.json").exists()
+
+
+@pytest.mark.parametrize("damage", ("run_id", "attempt_id", "step_id", "nested"))
+def test_trace_uses_only_original_event_bound_details(tmp_path, monkeypatch, damage):
+    from company_wiki import runtime_feedback
+    from company_wiki.runtime_journal import read_trace
+
+    inbox = tmp_path / "routed" / "observations"
+    sidecar = tmp_path / "supervisor" / "records.jsonl"
+    env = {
+        "LOCALAPPDATA": str(tmp_path / "state"),
+        "XDG_STATE_HOME": str(tmp_path / "state"),
+        "RESEARCH_FEEDBACK_OUT": str(sidecar),
+        "RESEARCH_FEEDBACK_DIR": str(inbox),
+        "RESEARCH_FEEDBACK_RUN_ID": "outer-invocation",
+        "RESEARCH_FEEDBACK_ATTEMPT_ID": "outer-attempt",
+    }
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+
+    @runtime_feedback.entry("outer-source-read")
+    def invocation():
+        try:
+            (tmp_path / "absent.conf").read_bytes()
+        except FileNotFoundError as exc:
+            runtime_feedback.record("read-config", "unavailable", reason="reader_unavailable",
+                                    run="original-job", attempt="owner-attempt", error=exc)
+        return 2
+
+    assert invocation() == 2
+    row = json.loads(sidecar.read_bytes())
+    preferred = sidecar.parent / row["details_ref"]
+    source = preferred.read_bytes()
+    details = json.loads(source)
+    assert (details["run_id"], details["attempt_id"], details["step_id"]) == (
+        "original-job", "owner-attempt", "read-config",
+    )
+    inbox.mkdir(parents=True)
+    backup = inbox / preferred.name
+    backup.write_bytes(source)
+    unrelated = inbox / ("feedback-" + "0" * 32 + ".ready")
+    unrelated.write_bytes(b"[" * 1500 + b"null" + b"]" * 1500)
+
+    if damage == "nested":
+        # A valid decoded object can still be too deep to project recursively.
+        corrupt = source.rstrip()[:-1] + b',"optional":' + b'{"nested":' * 620 + b"null" + b"}" * 620 + b"}"
+    else:
+        corrupt = json.dumps({**details, damage: "different"}).encode()
+    preferred.write_bytes(corrupt)
+    for run_id in ("outer-invocation", "original-job"):
+        trace = read_trace(run_id, attempt_id="outer-attempt")
+        assert trace["status"] == "available"
+        assert trace["diagnostics"] == [details]
+        assert [event["step"] for event in trace["events"]] == ["invocation", "failure", "invocation"]
+    assert preferred.read_bytes() == corrupt
+    assert backup.read_bytes() == source
+    assert not read_trace("outer-invocation", attempt_id="foreign-attempt")["diagnostics"]
