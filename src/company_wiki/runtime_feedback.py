@@ -284,7 +284,11 @@ def record(operation: str, status: str, *, reason: str = "", error: BaseExceptio
                 caller.reported_errors.append(error)
 
         if error is not None or status in _FAILED or status.startswith("exit:"):
-            failure = f"operation outcome {row['actual']} {json.dumps(details, ensure_ascii=True)}"
+            local_details = dict(details)
+            if caller is not None:
+                local_details["invocation_run_id"] = logical_observation_ref(caller.run)
+                local_details["invocation_attempt_id"] = logical_observation_ref(caller.attempt)
+            failure = f"operation outcome {row['actual']} {json.dumps(local_details, ensure_ascii=True)}"
             retained = retain_local_text(failure)
             observation = {
                 "details_ref": row["details_ref"],

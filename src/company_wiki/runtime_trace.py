@@ -27,8 +27,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--attempt-id")
     args = parser.parse_args(argv)
     result = read_trace(args.run_id, attempt_id=args.attempt_id)
-    if result["status"] == "unavailable":
-        runtime_feedback.record("runtime-trace", "unavailable", reason="runtime_history_unavailable")
     print(json.dumps(result, ensure_ascii=True, sort_keys=True))
     return 0
 
