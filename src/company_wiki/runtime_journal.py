@@ -15,7 +15,8 @@ from . import __version__
 from .diagnostic_logging import append_diagnostic
 from .diagnostic_redaction import redact_text
 from .file_mutex import win32_filesystem_path
-from .runtime_feedback_values import OWNER, logical_observation_ref
+from .runtime_feedback_values import OWNER, logical_observation_ref, observation_stem
+from .wire_json import parse_json
 
 __all__ = [
     "default_state_root", "delivery_overrides", "diagnostic_paths", "implementation_digest", "input_reference",
@@ -156,30 +157,112 @@ def _retained_events(path: Path) -> list[dict[str, Any]]:
     return items
 
 
-def _details(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    references = {ref for event in events if isinstance(ref := event.get("details_ref"), str)
-                  and _DIAGNOSTIC.fullmatch(ref)}
-    paths: list[Path] = []
+
+def _observation_folders() -> tuple[Path, ...]:
     sidecar, inbox = delivery_overrides()
-    if sidecar is not None:
-        paths.append(sidecar.parent)
-    if inbox is not None:
-        paths.append(inbox)
+    paths = [path for path in (sidecar.parent if sidecar else None, inbox) if path is not None]
     try:
         paths.append(default_state_root() / "observations")
     except (OSError, RuntimeError, ValueError):
         pass
-    details = []
+    return tuple(dict.fromkeys(win32_filesystem_path(path) for path in paths))
+
+
+def _record_object(data: bytes, *, encoding: str = "utf-8") -> dict[str, Any] | None:
+    try:
+        value = parse_json(data.decode(encoding))
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _read_object(path: Path, *, jsonl: bool = False) -> dict[str, Any] | None:
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if jsonl and not data.endswith(b"\n"):
+        return None
+    return _record_object(data, encoding="utf-8" if jsonl else "utf-8-sig")
+
+
+def _matches_owner_run(
+    packet: dict[str, Any] | None, run_id: str, attempt_id: str | None,
+) -> bool:
+    return (packet is not None and packet.get("owner") == OWNER and packet.get("run_id") == run_id
+            and isinstance(attempt := packet.get("attempt_id"), str) and bool(attempt)
+            and (attempt_id is None or attempt == attempt_id))
+
+
+def _recover_observation(
+    row: dict[str, Any] | None, folder: Path, run_id: str, attempt_id: str | None,
+    known: dict[str, dict[str, Any]], *, marker_path: Path | None = None,
+    marker: dict[str, Any] | None = None,
+) -> None:
+    if row is None or not _matches_owner_run(row, run_id, attempt_id):
+        return
+    if row.get("schema_version") != "feedback-observation/1" or row.get("check_id") != "operation-outcome":
+        return
+    step, status = row.get("step_id"), row.get("actual")
+    if not isinstance(step, str) or not step or not isinstance(status, str) or not status:
+        return
+    stem = observation_stem(run_id, row["attempt_id"], step, status)
+    ref = stem + ".diagnostic.json"
+    if row.get("details_ref") != ref or ref in known:
+        return
+    identity = {key: row[key] for key in ("owner", "run_id", "attempt_id", "step_id")}
+    if marker_path is not None and (
+        marker_path.stem != stem or marker is None or "host_process" in marker
+        or any(marker.get(key) != value for key, value in identity.items())
+    ):
+        return
+    detail = _read_object(folder / ref)
+    if (detail is None or any(detail.get(key) != value for key, value in identity.items())
+            or not isinstance(detail.get("reason"), str) or not isinstance(detail.get("exceptions"), list)):
+        return
+    try:
+        known[ref] = _safe_record(detail)
+    except RecursionError:
+        return
+
+
+def _details(
+    events: list[dict[str, Any]], run_id: str, attempt_id: str | None,
+) -> list[dict[str, Any]]:
+    references = {ref for event in events if isinstance(ref := event.get("details_ref"), str)
+                  and _DIAGNOSTIC.fullmatch(ref)}
+    folders = _observation_folders()
+    known: dict[str, dict[str, Any]] = {}
     for ref in sorted(references):
-        for path in paths:
-            try:
-                packet = json.loads(win32_filesystem_path(path / ref).read_bytes())
-                if isinstance(packet, dict) and packet.get("owner") == OWNER:
-                    details.append(_safe_record(packet))
-                    break
-            except (OSError, ValueError, RecursionError):
-                continue
-    return details
+        for folder in folders:
+            packet = _read_object(folder / ref)
+            if packet is not None and packet.get("owner") == OWNER:
+                known[ref] = _safe_record(packet)
+                break
+
+    # A surviving owner observation is independent of the local event journal.
+    # Read it without fabricating lifecycle events or acknowledging delivery.
+    sidecar, _ = delivery_overrides()
+    if sidecar is not None:
+        sidecar = win32_filesystem_path(sidecar)
+        try:
+            with sidecar.open("rb") as stream:
+                for line in stream:
+                    if line.endswith(b"\n"):
+                        _recover_observation(_record_object(line), sidecar.parent, run_id, attempt_id, known)
+        except OSError:
+            pass
+    for folder in folders:
+        try:
+            for path in folder.glob("feedback-*.ready"):
+                marker = _read_object(path)
+                if _matches_owner_run(marker, run_id, attempt_id):
+                    row = _read_object(path.with_suffix(".jsonl"), jsonl=True)
+                    _recover_observation(row, folder, run_id, attempt_id, known,
+                                         marker_path=path, marker=marker)
+        except OSError:
+            continue
+    return list(known.values())
 
 
 def read_trace(run_id: str, *, attempt_id: str | None = None) -> dict[str, Any]:
@@ -202,7 +285,8 @@ def read_trace(run_id: str, *, attempt_id: str | None = None) -> dict[str, Any]:
               if (record.get("run_id"), record.get("attempt_id")) in related
               and (attempt_id is None or record.get("attempt_id") == attempt_id)]
     events.sort(key=lambda record: record["at_utc"])
+    diagnostics = _details(events, run_id, attempt_id)
     return {
-        "status": "available" if events else "unavailable" if unreachable else "not_found",
-        "run_id": run_id, "attempt_id": attempt_id, "events": events, "diagnostics": _details(events),
+        "status": "available" if events or diagnostics else "unavailable" if unreachable else "not_found",
+        "run_id": run_id, "attempt_id": attempt_id, "events": events, "diagnostics": diagnostics,
     }

@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
 
 def test_unconfigured_public_source_read_keeps_its_cause_after_exit(tmp_path):
     from support.sr_cwp_fixtures import build_catalog
@@ -255,3 +257,91 @@ def test_native_feedback_in_deep_state_root(tmp_path, monkeypatch):
                 break
             if win32_filesystem_path(parent).is_dir():
                 win32_filesystem_path(parent).rmdir()
+
+
+
+def _native_cli(module, args, work, env):
+    return subprocess.run(
+        [sys.executable, "-B", "-m", module, *args], cwd=work, env=env,
+        capture_output=True, stdin=subprocess.DEVNULL, timeout=25, check=False,
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+    )
+
+
+@pytest.mark.parametrize("delivery", ("inbox", "sidecar"))
+def test_original_failure_cold_read_survives_unwritable_timeline(tmp_path, monkeypatch, delivery):
+    from company_wiki.runtime_journal import read_trace
+
+    state = tmp_path / "state"
+    transfer = tmp_path / "transfer"
+    inbox = transfer / "observations"
+    sidecar = transfer / "supervised.jsonl"
+    for logs in (state / "company-wiki" / "logs", transfer / "logs"):
+        logs.parent.mkdir(parents=True)
+        logs.write_bytes(b"occupied")
+
+    owner_env = {
+        "LOCALAPPDATA": str(state),
+        "XDG_STATE_HOME": str(state),
+        "PYTHONPATH": str(Path(__file__).resolve().parents[2] / "src"),
+        "PYTHONUTF8": "1",
+        "RESEARCH_FEEDBACK_DIR": str(inbox),
+    }
+    if delivery == "sidecar":
+        owner_env["RESEARCH_FEEDBACK_OUT"] = str(sidecar)
+    env = {key: value for key, value in os.environ.items() if key.upper() in {
+        "PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP",
+    }}
+    run_id = "failed-source-read"
+    attempt_id = "original-attempt"
+    result = _native_cli("company_wiki.source_catalog.source_reader_cli", [
+        "--config", str(tmp_path / "missing.json"), "--document-id", "document",
+        "--source-id", "source", "--content-sha256", "a" * 64,
+    ], tmp_path, {**env, **owner_env, "RESEARCH_FEEDBACK_RUN_ID": run_id,
+                  "RESEARCH_FEEDBACK_ATTEMPT_ID": attempt_id})
+    assert (result.returncode, result.stdout) == (2, b"")
+    assert len(result.stderr.splitlines()) == 1
+    assert json.loads(result.stderr)["reason"] == "reader_unavailable"
+
+    marker_path = next(inbox.glob("feedback-*.ready")) if delivery == "inbox" else None
+    row_path = marker_path.with_suffix(".jsonl") if marker_path else sidecar
+    row = json.loads(row_path.read_bytes())
+    detail_path = row_path.parent / row["details_ref"]
+    preserved = {path: path.read_bytes() for path in (row_path, detail_path)}
+    if marker_path:
+        preserved[marker_path] = marker_path.read_bytes()
+    assert (row["owner"], row["run_id"], row["attempt_id"]) == ("company-wiki", run_id, attempt_id)
+
+    cold = _native_cli("company_wiki.runtime_trace", [
+        "--run-id", run_id, "--attempt-id", attempt_id,
+    ], tmp_path, {**env, **owner_env})
+    assert (cold.returncode, cold.stderr) == (0, b"")
+    trace = json.loads(cold.stdout)
+    assert trace["status"] == "available"
+    assert trace["events"] == []
+    details, = trace["diagnostics"]
+    assert details["reason"] == "reader_unavailable"
+    assert details["exceptions"][0]["type"] == "FileNotFoundError"
+    assert {path: path.read_bytes() for path in preserved} == preserved
+
+    monkeypatch.delenv("RESEARCH_FEEDBACK_OUT", raising=False)
+    for key, value in owner_env.items():
+        monkeypatch.setenv(key, value)
+    assert read_trace(run_id, attempt_id="other-attempt")["diagnostics"] == []
+    assert read_trace("other-run", attempt_id=attempt_id)["diagnostics"] == []
+
+    invalid_artifacts = [
+        (row_path, preserved[row_path].rstrip(b"\n")),
+        (detail_path, json.dumps({**details, "attempt_id": "other-attempt"}).encode()),
+        (row_path, b'{"actual":"error","actual":"unavailable"}\n'),
+        (row_path, json.dumps({**row, "details_ref": "../../outside.json"}).encode() + b"\n"),
+    ]
+    if marker_path:
+        marker = json.loads(preserved[marker_path])
+        invalid_artifacts.append((marker_path, json.dumps({**marker, "run_id": "other-run"}).encode()))
+    for path, invalid in invalid_artifacts:
+        path.write_bytes(invalid)
+        result = read_trace(run_id, attempt_id=attempt_id)
+        assert result["status"] in {"not_found", "unavailable"}
+        assert result["events"] == result["diagnostics"] == []
+        path.write_bytes(preserved[path])
