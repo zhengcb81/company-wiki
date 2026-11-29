@@ -1,10 +1,13 @@
 """Offline demonstration of equivalent paid work after a real code fingerprint change."""
 
+from contextlib import closing
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from hashlib import sha256
 import json
 from pathlib import Path
+
+import pytest
 
 from company_wiki.automation.models import canonical_json_hash
 from company_wiki.automation.narrative_run_store import NarrativeRunStore
@@ -222,3 +225,61 @@ def test_model_implementation_comment_must_keep_one_paid_wire(loopback_model_ser
         assert new_charge.request_sha256 == binding_hash(different) != old_charge.request_sha256
         assert changed_result["documents"][0]["artifact_ref"] != before_ref
         assert [asdict(row) for row in origin.reservations_for_run(old)] == [old_charge_before]
+
+
+@pytest.mark.parametrize("case", ("known-auto", "unlocated-auto", "changed-wire"))
+def test_legacy_completed_output_reuses_only_proven_local_auto(
+    loopback_model_server, monkeypatch, case,
+):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", fixture.official.batch_fixtures.KEY)
+    runtime = Path(fixture.__file__).resolve().parents[2] / "src/company_wiki/automation/narrative_model_runtime.py"
+    with fixture.setup_source(loopback_model_server.endpoint, "application/pdf") as (
+        root, catalog, config, llm, imported, _,
+    ):
+        original, candidate = "legacy-completed", "current-implementation"
+        old_launch, _, _ = bootstrap(root, "legacy", runtime, change=False)
+        bootstrap_code = old_launch / "sitecustomize.py"
+        with bootstrap_code.open("a", encoding="utf-8") as stream:
+            stream.write(
+                "\nfrom company_wiki.automation.narrative_projection import NarrativeEffectDispatcher\n"
+                "# Pre-upgrade publication bytes had no paid-origin metadata.\n"
+                "NarrativeEffectDispatcher._paid_reuse_proof = lambda *args: None\n"
+            )
+        new_launch, marks, _ = bootstrap(
+            root, "current", runtime, change=True, change_wire=case == "changed-wire",
+        )
+        original_db = root / "original.sqlite"
+        current_db = root / "current.sqlite" if case == "unlocated-auto" else original_db
+        first = fixture.request_path(root, imported, loopback_model_server.endpoint, original, selector_version="0.9.0")
+        child, first_result = fixture.invoke(root, config, first, llm, original,
+                                             database=original_db, bootstrap=old_launch)
+        assert (child.returncode, first_result["status"]) == (0, "completed")
+        original_pin = first_result["documents"][0]["artifact_ref"]
+        with closing(catalog.open_narrative_artifact_reader()) as reader:
+            published, _ = reader.read_exact(
+                artifact_version_id=original_pin["artifact_version_id"], document_id=original_pin["document_id"],
+                source_id=original_pin["source_id"], source_sha256=original_pin["source_sha256"],
+            )
+        assert "paid_model_reuse" not in json.loads(published.metadata_json)
+        assert not list(catalog.legacy_narrative_generation_directory().glob("*.json"))
+        prior_charges = NarrativeRunStore(original_db).reservations_for_run(original)
+        assert len(prior_charges) == len(loopback_model_server.requests) == 1
+
+        second = fixture.request_path(root, imported, loopback_model_server.endpoint, candidate, selector_version="0.9.0")
+        child, second_result = fixture.invoke(root, config, second, llm, candidate,
+                                              database=current_db, bootstrap=new_launch)
+        assert (child.returncode, second_result["status"]) == (0, "completed")
+        assert not loopback_model_server.errors
+        candidate_charges = NarrativeRunStore(current_db).reservations_for_run(candidate)
+        assert NarrativeRunStore(original_db).reservations_for_run(original) == prior_charges
+        if case != "known-auto":
+            assert len(loopback_model_server.requests) == 2
+            [new_charge] = candidate_charges
+            [actual] = [json.loads(line) for line in marks.read_text(encoding="utf-8").splitlines()]
+            assert new_charge.request_sha256 == binding_hash(actual)
+            assert (new_charge.request_sha256 != prior_charges[0].request_sha256) == (case == "changed-wire")
+            assert second_result["documents"][0]["artifact_ref"] != original_pin
+        else:
+            assert len(loopback_model_server.requests) == 1
+            assert not candidate_charges
+            assert second_result["documents"][0]["artifact_ref"] == original_pin

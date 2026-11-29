@@ -33,6 +33,7 @@ from .narrative_accounting_values import (
     RunOwnershipError as RunOwnershipError,
     RunRecord as RunRecord,
     StorageBudgetExceeded as StorageBudgetExceeded,
+    VerifiedModelPublication,
     require_sqlite_integer as _integer,
 )
 from .narrative_run_transactions import (
@@ -42,6 +43,8 @@ from .narrative_run_transactions import (
     final_generations as _final_generation_rows,
     freeze_select_generation_in_transaction as freeze_select_generation_in_transaction,
     price_usage as _price,
+    published_model_request,
+    verified_model_publications,
     read_budget as _budget,
     read_reservation as _reservation,
     read_run as _run,
@@ -320,37 +323,11 @@ class NarrativeRunStore:
         """
         require_sha256(response_sha256, field_name="response_sha256")
 
-        def read(connection):
-            rows = connection.execute("""
-                SELECT reservation.request_sha256
-                FROM jobs verification
-                JOIN narrative_run_jobs verify_binding
-                  ON verify_binding.job_id=verification.job_id
-                 AND verify_binding.input_hash=verification.input_hash
-                 AND verify_binding.handler_version=verification.handler_version
-                JOIN narrative_run_jobs summary_binding
-                  ON summary_binding.run_id=verify_binding.run_id
-                JOIN jobs summary ON summary.job_id=summary_binding.job_id
-                 AND summary.input_hash=summary_binding.input_hash
-                 AND summary.handler_version=summary_binding.handler_version
-                 AND summary.subject_id=verification.subject_id
-                 AND summary.created_from_event_id=verification.created_from_event_id
-                JOIN narrative_model_reservations reservation
-                  ON reservation.job_id=summary.job_id
-                 AND reservation.run_id=verify_binding.run_id
-                WHERE verification.job_id=? AND verification.job_type='source.narrative_verify'
-                  AND summary.job_type='source.narrative_summarize' AND summary.status='succeeded'
-                  AND reservation.response_sha256=? AND reservation.error_code IS NULL
-                  AND reservation.usage_settled_at IS NOT NULL
-                LIMIT 2
-            """, (verify_job_id, response_sha256)).fetchall()
-            if len(rows) != 1:
-                return None
-            digest = rows[0]["request_sha256"]
-            require_sha256(digest, field_name="request_sha256")
-            return digest
+        return self._read(lambda connection: published_model_request(connection, verify_job_id, response_sha256))
 
-        return self._read(read)
+    def verified_model_publications(self, item_key: str) -> tuple[VerifiedModelPublication, ...]:
+        """List existing published response bindings for one source in this AUTO."""
+        return self._read(lambda connection: verified_model_publications(connection, item_key))
 
     def activate_run(
         self, run_id: str, *, expected_generation: int, updated_at: str,

@@ -189,6 +189,42 @@ def find_paid_reading_reuse(artifacts, subject, manifest, *, reselect, request_d
             return pin, base
     return None
 
+def find_local_auto_publication(artifacts, subject, manifest, *, runs, reselect, request_digest, read):
+    """Recover a historical effect using only the AUTO already selected for this batch."""
+    scope = paid_reuse_scope_sha256(manifest)
+    if runs is None or scope is None:
+        return None
+    try:
+        publications = runs.verified_model_publications(subject.item_key)
+    except _OWNER_READ_ERRORS as exc:
+        runtime_feedback.record_optional_failure("LEGACY_PAID_PUBLICATION_UNPROVEN", exc)
+        return None
+    if not publications or (digest := request_digest()) is None:
+        return None
+    for receipt in publications:
+        if receipt.request_sha256 != digest:
+            continue
+        try:
+            run = runs.get_run(receipt.run_id)
+            if run is None:
+                continue
+            base = runs.bound_item_generation(run, subject.item_key)
+            if base is None or paid_reuse_scope_sha256(base) != scope:
+                continue
+            version = artifacts.visible_version_for_effect(receipt.effect_id)
+            if version.content_sha256 != receipt.artifact_sha256:
+                raise ValueError("BATCH_REUSE_PAID_ORIGIN_MISMATCH")
+            require_sha256(receipt.response_sha256, field_name="response_sha256")
+            effective = reading_candidate_manifest(version, base)
+            verify_reading_bundle_generation(reselect(), effective)
+        except _OWNER_READ_ERRORS as exc:
+            runtime_feedback.record_optional_failure("LEGACY_PAID_PUBLICATION_UNPROVEN", exc)
+            continue
+        if pin := discovered_cache_read(lambda: read(version, effective, receipt.response_sha256)):
+            return pin, base
+    return None
+
+
 def find_legacy_publication(artifacts, subject, *, matches, reselect, read):
     """Recover proof from a retained pre-upgrade AUTO, if its artifact is visible."""
     if not matches:

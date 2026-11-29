@@ -164,6 +164,17 @@ class ReservationRecord:
 
 
 @dataclass(frozen=True)
+class VerifiedModelPublication:
+    """An existing AUTO verify effect bound to its original charged response."""
+
+    run_id: str
+    effect_id: str
+    artifact_sha256: str
+    request_sha256: str
+    response_sha256: str
+
+
+@dataclass(frozen=True)
 class ReservationAdmission:
     record: ReservationRecord
     created: bool

@@ -50,6 +50,7 @@ from company_wiki.source_catalog.narrative_formats import source_class_for
 from .narrative_paid_reuse import (
     GenerationOwner,
     find_legacy_publication,
+    find_local_auto_publication,
     find_paid_reading_reuse,
     legacy_generation_owners,
     matching_legacy_owner,
@@ -1135,7 +1136,7 @@ def _reselection_for_reuse(payload, reader, manifest, *, projection_loader, norm
 
 
 def _find_item_reuse_pin(
-    artifacts, reader, payload, manifest, facts, *, reselect, request_digest, legacy_matches,
+    artifacts, reader, payload, manifest, facts, *, reselect, request_digest, legacy_matches, runs,
     projection_loader: ProjectionLoader | None = None, normalization=None,
 ):
     from .narrative_generation import artifact_pin, discovered_cache_read
@@ -1196,6 +1197,11 @@ def _find_item_reuse_pin(
 
     if candidate := find_paid_reading_reuse(
         artifacts, payload.subject, manifest, reselect=reselect,
+        request_digest=request_digest, read=read_candidate,
+    ):
+        return candidate
+    if candidate := find_local_auto_publication(
+        artifacts, payload.subject, manifest, runs=runs, reselect=reselect,
         request_digest=request_digest, read=read_candidate,
     ):
         return candidate
@@ -1524,6 +1530,7 @@ def _run_prepared(
                             reselect=reselect,
                             request_digest=request_digest,
                             legacy_matches=legacy_matches,
+                            runs=runs,
                             projection_loader=projection_loader,
                             normalization=normalization,
                         )
