@@ -21,6 +21,31 @@ def generation_sha256(manifest):
     return canonical_json_hash(manifest)
 
 
+def paid_reuse_scope_sha256(manifest):
+    """Locate one paid reading scope independently of local model executable SHAs.
+
+    Manifests and artifact pins retain full implementation identities. Matching
+    this locator alone never proves two model requests or outputs equivalent.
+    """
+    boundary = manifest.get("reading_model_boundary")
+    if not isinstance(boundary, dict):
+        return None
+    base = {key: value for key, value in manifest.items()
+            if key not in {"selection_generation", "reading_dependencies"}}
+    base["reading_model_boundary"] = {
+        key: value for key, value in boundary.items()
+        if key not in {"implementation_dependencies", "decoder_sha256"}
+    }
+    validation = base.get("summary_validation")
+    if isinstance(validation, dict):
+        base["summary_validation"] = {
+            key: value for key, value in validation.items()
+            if key not in {"summary_handler_sha256", "observer_sha256"}
+        }
+    return canonical_json_hash({"schema_version": "narrative-paid-reuse-scope/1",
+                                "source_recipe": base})
+
+
 def freeze_generation_manifests(manifests):
     """Store common settings once and preserve every source-specific binding."""
     settings, records = {}, {}

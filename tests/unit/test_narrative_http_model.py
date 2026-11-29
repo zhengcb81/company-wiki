@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -37,6 +39,21 @@ def _model(**options):
         api_key_env=KEY_ENV,
         **options,
     )
+
+
+def test_exact_wire_binding_also_binds_local_citations_without_a_transport_cap():
+    from company_wiki.automation.narrative_http_model import (
+        ModelRequestTooLargeError,
+        metered_request_sha256,
+    )
+
+    adapter = _model(endpoint="https://provider.example/v1/chat/completions", max_request_bytes=1)
+    relinked = replace(REQUEST, input_sha256="b" * 64)
+    wire = adapter.encode_wire(REQUEST)
+    assert wire == adapter.encode_wire(relinked)
+    assert metered_request_sha256(REQUEST, wire) != metered_request_sha256(relinked, wire)
+    with pytest.raises(ModelRequestTooLargeError):
+        adapter.request_bytes(REQUEST)
 
 
 def _response(**overrides):

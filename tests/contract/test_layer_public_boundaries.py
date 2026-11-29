@@ -801,3 +801,15 @@ def test_normalization_and_replay_have_no_runtime_import_cycle():
         if any(member == package or member.startswith(package + ".") for member in group)
     )
     assert not cycles, cycles
+
+
+def test_model_protocols_and_neutral_document_values_have_no_runtime_cycles():
+    owners = {
+        "company_wiki.automation.narrative_model_runtime",
+        "company_wiki.automation.narrative_model_scoped",
+        "company_wiki.automation.narrative_model_extractive",
+        "company_wiki.automation.narrative_summary_execution",
+        "company_wiki.document_model",
+    }
+    loops = tuple(group for group in _BOUNDARIES.runtime_import_cycles() if owners.intersection(group))
+    assert loops == ()

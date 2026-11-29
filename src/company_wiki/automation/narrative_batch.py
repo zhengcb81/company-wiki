@@ -6,12 +6,14 @@ from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
+from functools import cache
 import json
 from pathlib import Path
 import re
 import time
 from typing import Any
 
+from company_wiki import runtime_feedback
 from company_wiki.file_mutex import FileMutexLockedError, os_file_mutex
 from company_wiki.file_usage import database_file_sizes
 from company_wiki.narrative_subject import NarrativeSubjectRef
@@ -39,11 +41,21 @@ from .narrative_generation import generation_manifest, projection_generation_man
 from .narrative_generation_binding import (
     FrozenGenerationBindingError,
     freeze_generation_manifests as _freeze_generations,
+    paid_reuse_scope_sha256,
     thaw_generation_manifests,
 )
 from company_wiki.source_catalog.narrative_official_json import ProjectionLoader, bind_projection_loader
 from .narrative_verify import BUNDLE_PRODUCER_VERSION
 from company_wiki.source_catalog.narrative_formats import source_class_for
+from .narrative_paid_reuse import (
+    GenerationOwner,
+    find_legacy_publication,
+    find_local_auto_publication,
+    find_paid_reading_reuse,
+    legacy_generation_owners,
+    matching_legacy_owner,
+    selected_metered_request_sha256,
+)
 from .narrative_projection import NarrativeEffectDispatcher
 from .narrative_run_store import (
     NarrativeRunError, NarrativeRunStore, RunConflictError, StorageBudgetExceeded,
@@ -1034,7 +1046,8 @@ def _resume_item_binding(
 
 
 def _read_projected_pin(
-    artifacts, reader, payload, pin, manifest, *, projection_loader: ProjectionLoader | None, normalization=None,
+    artifacts, reader, payload, pin, manifest, *, projection_loader: ProjectionLoader | None,
+    normalization=None, expected_model_response_sha256=None,
 ):
     from .narrative_transport import NarrativeTransportReader
     from .narrative_transport_contracts import NarrativeReadRequest
@@ -1061,6 +1074,11 @@ def _read_projected_pin(
         )
     )
     bundle = NarrativeBundle.from_dict(json.loads(result.data))
+    if expected_model_response_sha256 is not None and (
+        bundle.summary.model is None
+        or bundle.summary.model.response_sha256 != expected_model_response_sha256
+    ):
+        raise ValueError("BATCH_REUSE_MODEL_RESPONSE_MISMATCH")
     if "selection_generation" in manifest:
         from .narrative_generation import verify_reading_bundle_generation
         verify_reading_bundle_generation(bundle, manifest)
@@ -1094,10 +1112,9 @@ def _read_projected_pin(
     )
 
 
-def _find_item_reuse_pin(
-    artifacts, reader, payload, manifest, facts, *, projection_loader: ProjectionLoader | None = None, normalization=None,
-    work_budget_factory=None, deadline=None,
-):
+def _reselection_for_reuse(payload, reader, manifest, *, projection_loader, normalization,
+                           work_budget_factory, deadline):
+    @cache
     def reselect():
         from .narrative_select import NarrativeSelectHandler
 
@@ -1115,45 +1132,82 @@ def _find_item_reuse_pin(
         except Exception as exc:
             raise BatchResumeError("BATCH_REUSE_RESELECT_FAILED") from exc
 
+    return reselect
+
+
+def _find_item_reuse_pin(
+    artifacts, reader, payload, manifest, facts, *, reselect, request_digest, legacy_matches, runs,
+    projection_loader: ProjectionLoader | None = None, normalization=None,
+):
+    from .narrative_generation import artifact_pin, discovered_cache_read
+
+    def read_candidate(version, effective, response_sha256=None):
+        if payload.subject.kind == "raw":
+            pin = artifact_pin(version)
+            if read_reuse_pin(
+                artifacts, reader, payload, pin, facts, effective, normalization=normalization,
+                expected_model_response_sha256=response_sha256,
+            ):
+                return pin
+        else:
+            pin = {
+                "schema_version": "narrative-ref/2",
+                "artifact_version_id": version.artifact_version_id,
+                "artifact_sha256": version.content_sha256,
+                "byte_size": version.byte_size,
+                "subject_binding": payload.subject.to_dict(),
+                "generation_sha256": generation_sha256(effective),
+            }
+            if _read_projected_pin(
+                artifacts, reader, payload, pin, effective, projection_loader=projection_loader,
+                normalization=normalization, expected_model_response_sha256=response_sha256,
+            ):
+                return pin
+        return None
+
     if payload.subject.kind == "raw":
-        return find_reuse_pin(
+        if pin := find_reuse_pin(
             artifacts, reader, payload, manifest, facts, normalization=normalization, reselect=reselect,
-        )
-    reading = manifest.get("execution_versions", {}).get("selector") == "0.9.0"
-    from .narrative_generation import ReadingReuseVerifier, invalid_cache_candidate, discovered_cache_read
-    verification = ReadingReuseVerifier(reselect)
-    versions = (artifacts.visible_base_generation_candidates(subject=payload.subject,
-                base_generation_sha256=generation_sha256(manifest)) if reading else
-                artifacts.visible_subject_generation_candidates(subject=payload.subject,
-                    generation_sha256=generation_sha256(manifest)))
-    for version in versions:
-        effective = manifest
-        try:
-            metadata = json.loads(version.metadata_json)
-            if reading:
-                from .narrative_generation import reading_candidate_manifest
-                effective = reading_candidate_manifest(version, manifest)
-            elif not isinstance(metadata, dict) or metadata.get("generation_manifest") != manifest:
-                raise ValueError("BATCH_REUSE_MANIFEST_INVALID")
-        except (ValueError, KeyError, TypeError) as error:
-            invalid_cache_candidate(error)
-            continue
-        if reading and not verification.matches(effective):
-            continue
-        pin = {
-            "schema_version": "narrative-ref/2",
-            "artifact_version_id": version.artifact_version_id,
-            "artifact_sha256": version.content_sha256,
-            "byte_size": version.byte_size,
-            "subject_binding": payload.subject.to_dict(),
-            "generation_sha256": generation_sha256(effective),
-        }
-        if discovered_cache_read(lambda: _read_projected_pin(
-            artifacts, reader, payload, pin, effective, projection_loader=projection_loader,
-            normalization=normalization,
-        )):
-            return pin
-    return None
+        ):
+            return pin, manifest
+    else:
+        from .narrative_generation import ReadingReuseVerifier, invalid_cache_candidate, reading_candidate_manifest
+
+        reading = manifest.get("execution_versions", {}).get("selector") == "0.9.0"
+        verification = ReadingReuseVerifier(reselect)
+        versions = (artifacts.visible_base_generation_candidates(subject=payload.subject,
+                    base_generation_sha256=generation_sha256(manifest)) if reading else
+                    artifacts.visible_subject_generation_candidates(subject=payload.subject,
+                        generation_sha256=generation_sha256(manifest)))
+        for version in versions:
+            effective = manifest
+            try:
+                metadata = json.loads(version.metadata_json)
+                if reading:
+                    effective = reading_candidate_manifest(version, manifest)
+                elif not isinstance(metadata, dict) or metadata.get("generation_manifest") != manifest:
+                    raise ValueError("BATCH_REUSE_MANIFEST_INVALID")
+            except (ValueError, KeyError, TypeError) as error:
+                invalid_cache_candidate(error)
+                continue
+            if reading and not verification.matches(effective):
+                continue
+            if pin := discovered_cache_read(lambda: read_candidate(version, effective)):
+                return pin, manifest
+
+    if candidate := find_paid_reading_reuse(
+        artifacts, payload.subject, manifest, reselect=reselect,
+        request_digest=request_digest, read=read_candidate,
+    ):
+        return candidate
+    if candidate := find_local_auto_publication(
+        artifacts, payload.subject, manifest, runs=runs, reselect=reselect,
+        request_digest=request_digest, read=read_candidate,
+    ):
+        return candidate
+    return find_legacy_publication(
+        artifacts, payload.subject, matches=legacy_matches(), reselect=reselect, read=read_candidate,
+    )
 
 
 def _now() -> str:
@@ -1314,19 +1368,28 @@ def _run_owned(
     lock_dir = catalog.legacy_narrative_generation_directory()
     lock_dir.mkdir(parents=True, exist_ok=True)
     with ExitStack() as locks:
-        for digest in sorted(
-            {generation_sha256(value) for value in manifests.values()}
-        ):
+        def acquire(path):
             _check_preparation_deadline(deadline)
             try:
                 locks.enter_context(
-                    os_file_mutex(
-                        lock_dir / (digest + ".lock"),
-                        timeout_seconds=max(0.001, deadline - time.monotonic()),
-                    )
+                    os_file_mutex(path, timeout_seconds=max(0.001, deadline - time.monotonic()))
                 )
             except FileMutexLockedError as exc:
                 raise BatchResumeError("BATCH_GENERATION_BUSY") from exc
+
+        # All modern coordinators enter same-source scope before discovering
+        # old owner files. Each original exact lock remains usable by older code.
+        scopes = {scope for manifest in manifests.values()
+                  if (scope := paid_reuse_scope_sha256(manifest)) is not None}
+        for scope in sorted(scopes):
+            acquire(lock_dir / ("paid-" + scope + ".lock"))
+        legacy_owners = legacy_generation_owners(
+            lock_dir, manifests, checkpoint=lambda: _check_preparation_deadline(deadline),
+        ) if previous is None else {}
+        owner_paths = {_generation_pointer(catalog, manifest) for manifest in manifests.values()}
+        owner_paths.update(pointer for paths in legacy_owners.values() for pointer in paths)
+        for pointer in sorted(owner_paths):
+            acquire(pointer.with_suffix(".lock"))
         return _run_prepared(
             request,
             catalog,
@@ -1337,6 +1400,7 @@ def _run_owned(
             deadline=deadline,
             prepared_sources=prepared_sources,
             manifests=manifests,
+            legacy_owners=legacy_owners,
             normalization=normalization,
             projection_loader=projection_loader,
             work_budget_factory=work_budget_factory,
@@ -1352,7 +1416,7 @@ def _paid_summary_recovery_candidates(binding, run, jobs, runs):
     existing caller checks those bytes and exact request binding before use;
     any mismatch stays failed without acquiring another provider allowance.
     """
-    from .narrative_model_extractive import EXTRACTIVE_MODEL_PROJECTION_VERSION, EXTRACTIVE_PROMPT_VERSION
+    from .narrative_summary_protocols import EXTRACTIVE_MODEL_PROJECTION_VERSION, EXTRACTIVE_PROMPT_VERSION
     from .narrative_summary_protocols import SCOPED_PROTOCOLS
     from .narrative_paid_response import PaidResponsePin, PaidResponseError
     recoverable_protocols = {
@@ -1398,6 +1462,7 @@ def _run_prepared(
     deadline,
     prepared_sources,
     manifests,
+    legacy_owners,
     normalization,
     projection_loader: ProjectionLoader,
     work_budget_factory,
@@ -1436,7 +1501,24 @@ def _run_prepared(
             for payload in prepared_sources[0]:
                 _check_preparation_deadline(deadline)
                 document = payload.item_key
-                pointer = _generation_pointer(catalog, manifests[document])
+                manifest = manifests[document]
+                reselect = _reselection_for_reuse(
+                    payload, reader, manifest, projection_loader=projection_loader,
+                    normalization=normalization, work_budget_factory=work_budget_factory, deadline=deadline,
+                )
+
+                @cache
+                def request_digest():
+                    return selected_metered_request_sha256(reselect(), manifest, request.model_options)
+
+                @cache
+                def legacy_matches():
+                    owner_paths = legacy_owners.get(document, ())
+                    if not owner_paths or (digest := request_digest()) is None:
+                        return ()
+                    return tuple(match for path in owner_paths
+                                 if (match := matching_legacy_owner(path, document, manifest, digest)) is not None)
+
                 try:
                     candidate = (
                         _find_item_reuse_pin(
@@ -1445,10 +1527,12 @@ def _run_prepared(
                             payload,
                             manifests[document],
                             facts[document],
+                            reselect=reselect,
+                            request_digest=request_digest,
+                            legacy_matches=legacy_matches,
+                            runs=runs,
                             projection_loader=projection_loader,
                             normalization=normalization,
-                            work_budget_factory=work_budget_factory,
-                            deadline=deadline,
                         )
                         if not request.refresh
                         else None
@@ -1462,12 +1546,17 @@ def _run_prepared(
                 # recovery pointer. Reads leave that owner intact; an explicit
                 # refresh must check it before making a new request.
                 if candidate is not None:
-                    pins[document] = candidate
+                    pins[document], manifests[document] = candidate
                 else:
                     _check_generation_owner(
-                        pointer, db_path, request.run_id,
+                        _generation_pointer(catalog, manifest), db_path, request.run_id,
                         unconfirmed_item_key=None if request.refresh else document,
                     )
+                    for match in legacy_matches():
+                        _check_generation_owner(
+                            match.pointer, db_path, request.run_id,
+                            unconfirmed_item_key=None if request.refresh else document,
+                        )
         finally:
             readonly_artifacts.close()
         binding = BatchEvents(
@@ -1817,6 +1906,7 @@ def _generation_pointer(catalog, manifest):
     return catalog.legacy_narrative_generation_directory() / (generation_sha256(manifest) + ".json")
 
 
+
 def _generation_owner_finished(db_path, run_id, unconfirmed_item_key=None):
     if not db_path.is_file():
         return False
@@ -1829,15 +1919,13 @@ def _check_generation_owner(pointer, db_path, run_id, *, unconfirmed_item_key):
     if not pointer.exists():
         return
     try:
-        owner = json.loads(pointer.read_text(encoding="utf-8"))
-        if set(owner) != {"schema_version", "automation_db", "run_id"} or owner["schema_version"] != "narrative-generation-recovery/1":
-            raise ValueError("invalid recovery pointer")
-        origin_db = Path(owner["automation_db"])
-        if origin_db.resolve() == db_path.resolve() and owner["run_id"] == run_id:
+        owner = GenerationOwner.from_pointer(pointer)
+        if owner.database.resolve() == db_path.resolve() and owner.run_id == run_id:
             return
-        if _generation_owner_finished(origin_db, owner["run_id"], unconfirmed_item_key):
+        if _generation_owner_finished(owner.database, owner.run_id, unconfirmed_item_key):
             pointer.unlink()
             return
+        runtime_feedback.checkpoint("original-generation-owner-required", related_run_id=owner.run_id)
     except (OSError, KeyError, TypeError, ValueError, NarrativeRunError) as original_error:
         raise BatchResumeError("BATCH_GENERATION_RECOVERY_REQUIRED") from original_error
     raise BatchResumeError("BATCH_GENERATION_RECOVERY_REQUIRED")

@@ -5,13 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-import hashlib
 import sqlite3
 import time
 from typing import Protocol, TYPE_CHECKING
 
 from .execution_context import JobExecutionContext
-from .models import HandlerMetrics, HandlerOutcome, canonical_json_hash
+from .models import HandlerMetrics, HandlerOutcome
 from .narrative_accounting_values import (
     ModelUsage,
     ReservationAdmission,
@@ -27,6 +26,7 @@ from .narrative_http_model import (
     ModelOutputTruncatedError,
     ModelRequestTooLargeError,
     NarrativeHTTPModel,
+    metered_request_sha256,
 )
 from .narrative_model import (
     FailedFinalDiagnostic,
@@ -139,11 +139,7 @@ class BudgetedNarrativeCaller:
         context.checkpoint()
         attempt = context.attempt
         recovered = None
-        request_sha256 = canonical_json_hash({
-            "schema_version": "narrative-model-attempt/2",
-            "model_input_sha256": request.input_sha256,
-            "http_body_sha256": hashlib.sha256(body).hexdigest(),
-        })
+        request_sha256 = metered_request_sha256(request, body)
         try:
             run = self._store.get_run(self._run_id)
             if run is None:

@@ -5,10 +5,55 @@ import json
 
 import pytest
 
+from company_wiki import runtime_feedback
 from company_wiki.automation.models import HandlerError, HandlerMetrics, HandlerOutcome, HandlerResult
 from company_wiki.automation.narrative_batch import _check_generation_owner, _generation_owner_finished
 from company_wiki.automation.narrative_paid_response import PaidResponsePin
+from company_wiki.automation.narrative_paid_reuse import legacy_generation_owners
 from unit.test_narrative_run_store import REQUEST, RESPONSE, T1, T3, claim, reserve, setup_run
+
+
+def test_unrelated_malformed_auto_does_not_stop_legacy_discovery(tmp_path, monkeypatch):
+    database = tmp_path / "foreign.sqlite"
+    database.write_bytes(b"not a SQLite database")
+    pointer = tmp_path / ("1" * 64 + ".json")
+    pointer.write_text(json.dumps({
+        "schema_version": "narrative-generation-recovery/1",
+        "automation_db": str(database),
+        "run_id": "unrelated",
+    }), encoding="utf-8")
+    seen = []
+    monkeypatch.setattr(runtime_feedback, "record_optional_failure",
+                        lambda code, error: seen.append((code, type(error).__name__)))
+
+    assert legacy_generation_owners(
+        tmp_path, {"selected-source": {"reading_model_boundary": {}}},
+        checkpoint=lambda: None,
+    ) == {}
+    assert seen == [("LEGACY_PAID_OWNER_UNPROVEN", "InvalidDatabaseFileError")]
+    assert pointer.is_file()
+
+
+def test_unusable_prior_paid_bindings_are_diagnosed_without_blocking(monkeypatch):
+    from types import SimpleNamespace
+    from company_wiki.automation.narrative_accounting_values import VerifiedModelPublication
+    from company_wiki.automation.narrative_paid_reuse import find_local_auto_publication
+
+    missing_run = VerifiedModelPublication("missing-run", "effect/b", "a" * 64, REQUEST, RESPONSE)
+    malformed = VerifiedModelPublication("found-run", "effect/a", "b" * 64, "not-a-sha", RESPONSE)
+    selected_ledger = SimpleNamespace(
+        verified_model_publications=lambda item: (malformed, missing_run),
+        get_run=lambda key: None,
+    )
+    observations = []
+    monkeypatch.setattr(runtime_feedback, "record_optional_failure",
+                        lambda code, error: observations.append((code, type(error).__name__)))
+    found = find_local_auto_publication(
+        None, SimpleNamespace(item_key="selected-source"), {"reading_model_boundary": {}},
+        runs=selected_ledger, reselect=None, request_digest=lambda: REQUEST, read=None,
+    )
+    assert found is None
+    assert observations == [("LEGACY_PAID_PUBLICATION_UNPROVEN", "ValueError")] * 2
 
 
 def _finished_run(tmp_path, *, usage_settled=True, output_settled=True,

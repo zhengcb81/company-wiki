@@ -3,6 +3,10 @@ from dataclasses import dataclass
 from types import MappingProxyType
 
 
+EXTRACTIVE_MODEL_PROJECTION_VERSION = 'reading-model-input/5'
+EXTRACTIVE_PROMPT_VERSION = 'reading-source-extractive/5.0.0'
+EXTRACTIVE_REQUEST_SCHEMA = 'narrative-model-request/6'
+
 CLAUSE_SCOPE_ASSESSMENT_VERSION = 'source-summary-assessment/1.3.0'
 BUSINESS_SCOPE_ASSESSMENT_VERSION = 'source-summary-assessment/1.4.0'
 ASSERTION_ASSESSMENT_VERSION = 'source-summary-assessment/1.5.0'
@@ -96,7 +100,8 @@ def summary_protocols_sha256(*, universal_newlines: bool = False) -> str:
 __all__ = [
     "ASSESSED_BUNDLE", "ASSESSED_PROMPTS", "ASSERTION_ASSESSMENT_VERSION", "ASSERTION_SCOPED", "ATOMIC_SCOPED",
     "BUSINESS_SCOPE_ASSESSMENT_VERSION", "BUSINESS_SCOPE_ASSESSMENT_VERSIONS",
-    "CLAUSE_SCOPE_ASSESSMENT_VERSION", "FIDELITY_SCOPED",
+    "CLAUSE_SCOPE_ASSESSMENT_VERSION", "EXTRACTIVE_MODEL_PROJECTION_VERSION", "EXTRACTIVE_PROMPT_VERSION",
+    "EXTRACTIVE_REQUEST_SCHEMA", "FIDELITY_SCOPED",
     "LEGACY_BUNDLE", "LEGACY_SCOPED", "SCOPED_PROJECTIONS", "SCOPED_PROTOCOLS",
     "ScopedSummaryProtocol", "SummaryBundleFormat", "scoped_protocol_for_projection",
     "scoped_protocol_for_prompt", "scoped_protocol_for_request",

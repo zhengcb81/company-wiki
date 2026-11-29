@@ -33,6 +33,7 @@ from .narrative_accounting_values import (
     RunOwnershipError as RunOwnershipError,
     RunRecord as RunRecord,
     StorageBudgetExceeded as StorageBudgetExceeded,
+    VerifiedModelPublication,
     require_sqlite_integer as _integer,
 )
 from .narrative_run_transactions import (
@@ -42,6 +43,8 @@ from .narrative_run_transactions import (
     final_generations as _final_generation_rows,
     freeze_select_generation_in_transaction as freeze_select_generation_in_transaction,
     price_usage as _price,
+    published_model_request,
+    verified_model_publications,
     read_budget as _budget,
     read_reservation as _reservation,
     read_run as _run,
@@ -292,6 +295,40 @@ class NarrativeRunStore:
                                           item_key=row["subject_id"]).get(row["subject_id"])
         return self._read(read)
 
+    def verified_publication_job(
+        self, *, run_id: str, item_key: str, effect_id: str, artifact_sha256: str,
+    ) -> str | None:
+        """Bind a visible object's bytes to its original verified effect."""
+        def read(connection):
+            row = connection.execute("""
+                SELECT job.job_id FROM effects effect
+                JOIN jobs job ON job.job_id=effect.job_id
+                JOIN narrative_run_jobs member ON member.job_id=job.job_id
+                 AND member.input_hash=job.input_hash AND member.handler_version=job.handler_version
+                WHERE effect.effect_id=? AND effect.status='verified' AND effect.actual_after_hash=?
+                  AND member.run_id=? AND job.subject_id=? AND job.job_type='source.narrative_verify'
+            """, (effect_id, artifact_sha256, run_id, item_key)).fetchone()
+            return row["job_id"] if row else None
+
+        return self._read(read)
+
+    def published_model_request_sha256(
+        self, verify_job_id: str, response_sha256: str,
+    ) -> str | None:
+        """Read the metered response bound to a verified bundle's own run item.
+
+        The owner settles output storage only after activation. Here the
+        succeeded summary and publisher's independently verified effect
+        identify the final response, even during recovery before that ACK.
+        """
+        require_sha256(response_sha256, field_name="response_sha256")
+
+        return self._read(lambda connection: published_model_request(connection, verify_job_id, response_sha256))
+
+    def verified_model_publications(self, item_key: str) -> tuple[VerifiedModelPublication, ...]:
+        """List existing published response bindings for one source in this AUTO."""
+        return self._read(lambda connection: verified_model_publications(connection, item_key))
+
     def activate_run(
         self, run_id: str, *, expected_generation: int, updated_at: str,
     ) -> RuntimeGate:
@@ -332,6 +369,36 @@ class NarrativeRunStore:
                 "SELECT run_id FROM narrative_run_jobs WHERE job_id=?", (job_id,)
             ).fetchone()
             return _run(connection, row["run_id"]) if row else None
+
+        return self._read(read)
+
+    @staticmethod
+    def bound_item_generation(run: RunRecord, item_key: str) -> dict | None:
+        """Read causal source identity from a previously opened immutable run."""
+        return _base_generation(run, item_key, absent_item_ok=True)
+
+    def model_attempts_for_item(self, *, run_id: str, item_key: str) -> tuple[ReservationRecord, ...]:
+        """Read one frozen source item's original summarize reservations."""
+        def read(connection):
+            run = _required_run(connection, run_id)
+            if _base_generation(run, item_key) is None:
+                return ()
+            jobs = connection.execute("""
+                SELECT job.job_id FROM jobs job
+                JOIN narrative_run_jobs member ON member.job_id=job.job_id
+                 AND member.input_hash=job.input_hash AND member.handler_version=job.handler_version
+                WHERE member.run_id=? AND job.subject_id=?
+                  AND job.job_type='source.narrative_summarize'
+                LIMIT 2
+            """, (run_id, item_key)).fetchall()
+            if len(jobs) != 1:
+                return ()
+            rows = connection.execute(
+                f"SELECT {_RESERVATION_COLUMNS} FROM narrative_model_reservations "
+                "WHERE run_id=? AND job_id=? ORDER BY reserved_at,attempt_id",
+                (run_id, jobs[0]["job_id"]),
+            ).fetchall()
+            return tuple(ReservationRecord(**dict(row)) for row in rows)
 
         return self._read(read)
 
