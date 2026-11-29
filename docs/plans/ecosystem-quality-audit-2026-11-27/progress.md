@@ -1,6 +1,6 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
-**当前节点**　Phase 2 的原 12 个基线及追加失败留痕修复均已并线。StockWiki 本地主线已到 201cd6f，纳入 P3-03A 评估注册仓储。Phase 3 已验收并线 6/12。Phase 4、Phase 5 和正式部署版本复验仍待完成，W12 保留原作业。
+**当前节点**　Phase 2 的原 12 个基线及追加失败留痕修复均已并线。StockWiki 本地主线已到 e544c94，纳入评估注册、观察快照和发布可选故障冷读。Phase 3 已验收并线 6/12。Phase 4、Phase 5 和正式部署版本复验仍待完成，W12 保留原作业。
 
 ## 2026-11-29　Phase 3 逐仓收口
 
@@ -10,6 +10,12 @@
 
 - RF P3-04 正式源码 `a5d5444124252895cd157f848adbbf90e55ea5dd` 独审通过。公开门面不再交出可变作业仓储，原公开调用、预算、幂等和冷读保留。生产 184 个模块扫描无运行环、跨层私有引用或同包延迟导入。Windows 定向 83 项。Linux 实跑 5 个平台专属用例及 B01/B02，合计 8 项。洁净 wheel 18 条真实命令，旧 B34 回放、原收据和原费用保持。最终 [PR #7](https://github.com/zhengcb81/revenue-forecast/pull/7) 已合并，[同版双平台 CI](https://github.com/zhengcb81/revenue-forecast/actions/runs/46279600192) 绿色。远端 main 读回 `f7bf8b62cfbbfbbcbec0e3615ecef02289ec2aff`，后者仅补两份本仓 PWF。新版来源组合最后一条真实命令单独通过，新版 32 项整组首跑超时未得完整计数。后续跨仓正式组合、正式部署、日志广度和全树类型目标按 Phase 4/5 执行。
 - FF P3-07A 已收到冻结交接，作者暂存树 `fb5d640ea7afa4253306df9160e127b087e984b2`。此前提交被自动审查拦住。用户明确交由原 harness 提交。总控退出其工区的修改、测试和 Git 写入，保留原作者树和现有未暂存修复。收到正式提交后，以源码和收据同版验收。四张派发卡的作者交付与六张未闭环整卡状态分别记录。
+
+### CWP 两个公开边界与 StockWiki 复验
+
+- CWP 反馈账本 [PR #13](https://github.com/zhengcb81/company-wiki/pull/13) 独审通过。[双平台 27 作业](https://github.com/zhengcb81/company-wiki/actions/runs/46280295192)均绿。三个红例分开处理真实语义与测试假设。冷读正常缺库不创建状态，损坏仍记录。正式源码 `9b3b84b608885ef98a3b69efc4a08ec183a51ee0` 产品和测试与 `45f5da9d3efd8064890f33dcfa966b19eecf2475` 相同，已并入 master。
+- CWP 标准化、回放共享实际解析所有者 [PR #14](https://github.com/zhengcb81/company-wiki/pull/14) 独审通过。[双平台 27 作业](https://github.com/zhengcb81/company-wiki/actions/runs/46280286696)均绿，[公开来源链](https://github.com/zhengcb81/company-wiki/actions/runs/46280286722)对已发布 RF `764ce49` 实际 32 项通过，隔离业务临时根已清理。两候选各自产品和测试逐字节相同，组合 `d2cc61d4ffe7a54b0ec2e8dc9112e54335070107` 的 8 条定向、冷读与真实一次解析回归通过。另一次更宽本机组合达到墙钟限额，无完整计数。P3-02 剩余依赖图、兼容口和旧付费工件采用仍按原验收。
+- StockWiki 后续评估观察快照切片 `242a75d6e6a09184d4cc41614a2aa068f80fca2a` 独审确认读连接由存储 owner 管理，并保留原事务。独审发现发布继续时真实 SQLite 损坏原因被吞；新增真实 operator 入口复现并用已有零写观察诊断修正。原生 190 项观察快照回归，最终源码 173 项发布与留痕回归成功。正常缺库不出告警，损坏库的链按原 run/attempt 冷读，原件字节保持。已快进本地 master `e544c9470caa1cb80ffe87f552c8b54ba00d6ea5`，读回其它 11 处跟踪改动和未提交状态完全一致。P3-03 整卡仍开放。
 
 ### 远端 PR 回归和旧协议费用恢复
 

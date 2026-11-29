@@ -93,6 +93,9 @@
         "P3-12": {"module": "MeetingConverter", "released_source_sha": "3e3135ab309387d7905d30e3ad9c0ae66dde2971", "remote_doc_tip": "0cb9861f37478845b1023af8f16fd4583d1908e1", "ci_run": 46249545345, "windows_native_tests": 423, "installed_cli_commands": 4, "independent_review_passed": true}
       },
       "phase_3_initial_slices": {
+        "company-wiki_native_feedback_ledger_released": {"source_sha":"9b3b84b608885ef98a3b69efc4a08ec183a51ee0","master_merge":"45f5da9d3efd8064890f33dcfa966b19eecf2475","ci_run":46280295192,"jobs_passed":27},
+        "company-wiki_normalizer_replay_owner_released": {"source_sha":"89f877867c6dcb756ffaa675dc9c1cac1ef1b37b","master_merge":"d2cc61d4ffe7a54b0ec2e8dc9112e54335070107","ci_run":46280286696,"source_system_run":46280286722,"source_system_rf_sha":"764ce491404ab4ff0097b5ce52dc422847a1a40a","jobs_passed":27,"source_system_tests":32,"native_combination_tests":8},
+        "StockWiki_observation_snapshot_and_prepublication_trace_local": {"local_master":"e544c9470caa1cb80ffe87f552c8b54ba00d6ea5","windows_native_tests":173,"independent_review_passed":true,"preserved_tracked_paths":11},
         "company-wiki_catalog_ownership_released": {"source_sha": "486a99859c3b6d25ccfb230a165e064eb79cb4db", "master_merge": "960b5f0d77f3af863ff4bbce92b92c6c1b39d994", "ci_run": 46259080813, "source_system_run": 46259080805, "jobs_passed": 27, "independently_reviewed": true},
         "company-wiki_auto_repository_owner_released": "59d8aa7cc83d64cfded586ca30a512a18a2df9e3",
         "company-wiki_read_owner_released": "cfcbf49668057453b4370e9aa9a2942505d82bf3",
