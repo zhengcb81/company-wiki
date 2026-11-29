@@ -376,6 +376,14 @@ class BudgetedNarrativeCaller:
             return None
         record = charged[0]
         paid_responses = self._paid_responses
+        if (paid_responses is None and len(charged) == 1
+                and record.attempt_id == context.attempt.attempt_id
+                and record.request_sha256 == request_sha256):
+            raise NarrativeBudgetCallError(
+                "MODEL_REQUEST_ALREADY_RESERVED",
+                HandlerOutcome.TERMINAL_FAILURE,
+                _metrics(record, 0),
+            )
         try:
             if paid_responses is None:
                 raise ValueError("paid responses are not configured")

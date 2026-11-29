@@ -91,6 +91,9 @@ def test_atomic_hint_bytes_are_inside_actual_http_budget_and_attempt_identity():
         def get_run(self, run_id):
             return SimpleNamespace(pricing_version='synthetic-budget-only')
 
+        def model_attempts_for_job(self, *, run_id, job_id):
+            return ()
+
         def reserve_model_attempt(self, **kwargs):
             captured.update(kwargs)
             raise RuntimeError('owned refusal before HTTP')
