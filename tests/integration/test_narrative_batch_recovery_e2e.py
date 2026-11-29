@@ -163,7 +163,7 @@ class _ObservedProcess:
 def interrupted_model_server(monkeypatch, hermetic_runtime):
     """Withhold the first response until the caller has actually been killed."""
     state = SimpleNamespace(
-        requests=[], errors=[], first_received=Event(), release_first=Event(), fail_first_http=False
+        requests=[], errors=[], first_received=Event(), release_first=Event(), fail_first_http=False, block_at=1
     )
 
     class Handler(BaseHTTPRequestHandler):
@@ -188,7 +188,7 @@ def interrupted_model_server(monkeypatch, hermetic_runtime):
                 draft = response_draft(data)
                 assert draft is not None and draft["draft"]["language"] == "en"
                 state.requests.append(data)
-                if len(state.requests) == 1:
+                if len(state.requests) == state.block_at:
                     state.first_received.set()
                     assert state.release_first.wait(timeout=30)
                     if state.fail_first_http:
@@ -569,4 +569,69 @@ def test_terminal_unknown_charge_does_not_become_an_implicit_new_purchase(
             assert runs.reservations_for_run("parent-kill") == (reservation,)
             assert interrupted_model_server.errors == []
         finally:
+            state.catalog.close()
+
+
+def test_visible_publication_does_not_release_an_interrupted_new_refresh(
+    tmp_path_factory, interrupted_model_server,
+):
+    interrupted_model_server.block_at = 2
+    with isolated_batch_directory(tmp_path_factory) as root:
+        state = prepare_source_catalog(root, one_source=True)
+        coordinator = None
+        children = []
+        try:
+            state.store = AutomationStore(root / "automation.db")
+            command, env = _command(state, interrupted_model_server.endpoint)
+
+            def invoke(arguments):
+                process = subprocess.run(
+                    arguments, cwd=root, env=env, capture_output=True, text=True,
+                    encoding="utf-8", timeout=45,
+                )
+                assert KEY not in process.stdout + process.stderr
+                return process.returncode, json.loads(process.stdout)
+
+            code, published = invoke(command)
+            assert code == 0 and published["status"] == "completed", published
+            assert len(interrupted_model_server.requests) == 1
+
+            interrupted = _fresh_database_command(state, command, run_id="stuck-refresh", refresh=True)
+            coordinator = subprocess.Popen(
+                interrupted, cwd=root, env=env, stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            assert interrupted_model_server.first_received.wait(timeout=25)
+            assert coordinator.poll() is None
+            children = [_ObservedProcess(pid) for pid in _child_pids(coordinator.pid)]
+            assert children
+            coordinator.kill()
+            coordinator.communicate(timeout=5)
+            _wait_until(lambda: all(child.exited() for child in children), timeout=8)
+            assert len(interrupted_model_server.requests) == 2
+
+            pointer, = (state.catalog.config.catalog_dir / "narrative-generations").glob("*.json")
+            recovery = pointer.read_bytes()
+            assert json.loads(recovery)["run_id"] == "stuck-refresh"
+            _, cached = invoke(_fresh_database_command(state, command, run_id="cold-visible"))
+            artifact = published["documents"][0]["artifact_ref"]
+            assert cached["status"] == "completed" and cached["documents"][0]["artifact_ref"] == artifact
+            assert cached["budget"]["tokens"] == 0 and len(interrupted_model_server.requests) == 2
+            interrupted_model_server.release_first.set()
+
+            third = _fresh_database_command(state, command, run_id="second-refresh", refresh=True)
+            code, refused = invoke(third)
+            assert len(interrupted_model_server.requests) == 2, refused
+            assert code == 2 and refused["error"] == "BATCH_GENERATION_RECOVERY_REQUIRED"
+            assert pointer.read_bytes() == recovery
+            assert not (root / "second-refresh.db").exists()
+            assert interrupted_model_server.errors == []
+        finally:
+            if coordinator is not None and coordinator.poll() is None:
+                coordinator.kill()
+                coordinator.wait(timeout=5)
+            interrupted_model_server.release_first.set()
+            for child in children:
+                child.close()
             state.catalog.close()

@@ -1450,7 +1450,7 @@ def _run_prepared(
                             work_budget_factory=work_budget_factory,
                             deadline=deadline,
                         )
-                        if not request.refresh or pointer.exists()
+                        if not request.refresh
                         else None
                     )
                 except BatchResumeError:
@@ -1458,15 +1458,11 @@ def _run_prepared(
                 except ValueError as exc:
                     raise BatchResumeError("BATCH_REUSE_ARTIFACT_INVALID") from exc
                 _check_preparation_deadline(deadline)
-                # A visible verified publication completes the recovery locator,
-                # including a crash between activate and pointer cleanup. Refresh
-                # still creates its own new jobs and usage.
+                # A visible artifact can predate the execution named by the
+                # recovery pointer. Reads leave that owner intact; an explicit
+                # refresh must check it before making a new request.
                 if candidate is not None:
-                    pointer.unlink(missing_ok=True)
-                pin = None if request.refresh else candidate
-                if pin is not None:
-                    pins[document] = pin
-                    pointer.unlink(missing_ok=True)
+                    pins[document] = candidate
                 else:
                     _check_generation_owner(
                         pointer, db_path, request.run_id,
@@ -1783,6 +1779,8 @@ def _run_prepared(
     )
     for document in documents:
         item_key = document.get("item_key", document.get("document_id"))
+        if item_key in binding.reused_artifact_pins:
+            continue
         manifest = binding.generation_manifests.get(item_key)
         if manifest is not None:
             pointer = _generation_pointer(catalog, manifest)
