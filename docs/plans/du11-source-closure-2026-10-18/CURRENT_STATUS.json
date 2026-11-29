@@ -91,6 +91,7 @@
         "P3-12": {"module": "MeetingConverter", "released_source_sha": "3e3135ab309387d7905d30e3ad9c0ae66dde2971", "remote_doc_tip": "0cb9861f37478845b1023af8f16fd4583d1908e1", "ci_run": 46249545345, "windows_native_tests": 423, "installed_cli_commands": 4, "independent_review_passed": true}
       },
       "phase_3_initial_slices": {
+        "company-wiki_catalog_ownership_released": {"source_sha": "486a99859c3b6d25ccfb230a165e064eb79cb4db", "master_merge": "960b5f0d77f3af863ff4bbce92b92c6c1b39d994", "ci_run": 46259080813, "source_system_run": 46259080805, "jobs_passed": 27, "independently_reviewed": true},
         "company-wiki_auto_repository_owner_released": "59d8aa7cc83d64cfded586ca30a512a18a2df9e3",
         "company-wiki_read_owner_released": "cfcbf49668057453b4370e9aa9a2942505d82bf3",
         "company-wiki_pdf_projection_released": "13023f0707735c788475f41aaeb2d4d1cfee7a7f",
