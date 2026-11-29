@@ -357,16 +357,16 @@ def test_format_selection_replay_32_spans_parses_original_once(monkeypatch):
     )
     assert len(package.evidence_spans) == 32
     calls = []
-    from company_wiki import document_normalization as dn
+    from company_wiki.document_normalization import normalize as normalization_owner
     from company_wiki.source_catalog.narrative_normalization import NarrativeNormalization
     port = NarrativeNormalization()
-    original = dn._normalize_source
+    original = normalization_owner._parse_html
 
     def counted(*args, **kwargs):
         calls.append(1)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(dn, "_normalize_source", counted)
+    monkeypatch.setattr(normalization_owner, "_parse_html", counted)
     name, version = parser_component("text/html")
     selected = SimpleNamespace(
         source_ref=SimpleNamespace(

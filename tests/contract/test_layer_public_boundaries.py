@@ -792,3 +792,12 @@ def test_feedback_ingress_and_local_action_worker_have_no_runtime_import_cycle()
     }
     loops = tuple(group for group in _BOUNDARIES.runtime_import_cycles() if involved.intersection(group))
     assert not loops
+
+
+def test_normalization_and_replay_have_no_runtime_import_cycle():
+    package = "company_wiki.document_normalization"
+    cycles = tuple(
+        group for group in _BOUNDARIES.runtime_import_cycles()
+        if any(member == package or member.startswith(package + ".") for member in group)
+    )
+    assert not cycles, cycles
