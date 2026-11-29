@@ -147,5 +147,16 @@ def test_projected_candidates_use_the_same_current_material_fallback(monkeypatch
     monkeypatch.setattr(NarrativeSelectHandler, "select_source", lambda *a, **kw: calls.append("source") or selected)
     monkeypatch.setattr(batch, "_read_projected_pin", lambda *a, **kw: True)
     artifacts = SimpleNamespace(visible_base_generation_candidates=lambda **kw: (version,))
-    pin = batch._find_item_reuse_pin(artifacts, None, payload, base, {}, projection_loader=bind_projection_loader(catalog))
+    loader = bind_projection_loader(catalog)
+    reselect = batch._reselection_for_reuse(
+        payload, None, base, projection_loader=loader, normalization=None,
+        work_budget_factory=None, deadline=None,
+    )
+    pin, reused_generation = batch._find_item_reuse_pin(
+        artifacts, None, payload, base, {}, reselect=reselect, runs=None,
+        request_digest=lambda: pytest.fail("same-generation reuse must not reconstruct the model wire"),
+        legacy_matches=lambda: pytest.fail("same-generation reuse must not consult historical owners"),
+        projection_loader=loader,
+    )
+    assert reused_generation == base
     assert pin["artifact_version_id"] == "projected-paid" and calls == ["source"]

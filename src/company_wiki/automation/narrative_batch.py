@@ -10,6 +10,7 @@ from functools import cache
 import json
 from pathlib import Path
 import re
+import sqlite3
 import time
 from typing import Any
 
@@ -33,6 +34,7 @@ from company_wiki.source_catalog.source_read_policy import (
     EXACT_READ_POLICY_FINGERPRINT_SCHEMA_VERSION, READ_POLICY_FINGERPRINT_SCHEMA_VERSION,
 )
 
+from .migrations import AutomationMigrationError
 from .models import EffectStatus, Event, HandlerResult, Job, JobStatus, RuntimeGate, RuntimeState, canonical_json, canonical_json_hash
 from .narrative_batch_request import NarrativeBatchRequest
 from .narrative_contracts import SourceRevisionEventPayload
@@ -57,6 +59,10 @@ from .narrative_paid_reuse import (
     selected_metered_request_sha256,
 )
 from .narrative_projection import NarrativeEffectDispatcher
+from .narrative_run_reader import NarrativeRunReader
+from .narrative_summary_protocols import (
+    EXTRACTIVE_MODEL_PROJECTION_VERSION, EXTRACTIVE_PROMPT_VERSION, scoped_protocol_for_projection,
+)
 from .narrative_run_store import (
     NarrativeRunError, NarrativeRunStore, RunConflictError, StorageBudgetExceeded,
 )
@@ -1416,13 +1422,7 @@ def _paid_summary_recovery_candidates(binding, run, jobs, runs):
     existing caller checks those bytes and exact request binding before use;
     any mismatch stays failed without acquiring another provider allowance.
     """
-    from .narrative_summary_protocols import EXTRACTIVE_MODEL_PROJECTION_VERSION, EXTRACTIVE_PROMPT_VERSION
-    from .narrative_summary_protocols import SCOPED_PROTOCOLS
     from .narrative_paid_response import PaidResponsePin, PaidResponseError
-    recoverable_protocols = {
-        **{protocol.projection: protocol.prompt for protocol in SCOPED_PROTOCOLS},
-        EXTRACTIVE_MODEL_PROJECTION_VERSION: EXTRACTIVE_PROMPT_VERSION,
-    }
     if run is None or run.blocked:
         return ()
     records = runs.reservations_for_run(run.run_id)
@@ -1430,7 +1430,12 @@ def _paid_summary_recovery_candidates(binding, run, jobs, runs):
     for job in jobs:
         manifest = binding.generation_manifests.get(job.subject_id, {})
         projection = manifest.get('reading_model_projection')
-        expected_prompt = recoverable_protocols.get(projection)
+        expected_prompt: str | None
+        if projection == EXTRACTIVE_MODEL_PROJECTION_VERSION:
+            expected_prompt = EXTRACTIVE_PROMPT_VERSION
+        else:
+            protocol = scoped_protocol_for_projection(projection)
+            expected_prompt = protocol.prompt if protocol else None
         if (job.job_type != 'source.narrative_summarize'
                 or job.status not in {JobStatus.DEAD_LETTER, JobStatus.RETRY_WAIT}
                 or expected_prompt is None):
@@ -1910,9 +1915,8 @@ def _generation_pointer(catalog, manifest):
 def _generation_owner_finished(db_path, run_id, unconfirmed_item_key=None):
     if not db_path.is_file():
         return False
-    return NarrativeRunStore(db_path).generation_execution_finished(
-        run_id, unconfirmed_item_key=unconfirmed_item_key
-    )
+    with NarrativeRunReader.open(db_path) as reader:
+        return reader.generation_execution_finished(run_id, unconfirmed_item_key=unconfirmed_item_key)
 
 
 def _check_generation_owner(pointer, db_path, run_id, *, unconfirmed_item_key):
@@ -1926,7 +1930,8 @@ def _check_generation_owner(pointer, db_path, run_id, *, unconfirmed_item_key):
             pointer.unlink()
             return
         runtime_feedback.checkpoint("original-generation-owner-required", related_run_id=owner.run_id)
-    except (OSError, KeyError, TypeError, ValueError, NarrativeRunError) as original_error:
+    except (OSError, sqlite3.Error, KeyError, TypeError, ValueError,
+            NarrativeRunError, AutomationMigrationError) as original_error:
         raise BatchResumeError("BATCH_GENERATION_RECOVERY_REQUIRED") from original_error
     raise BatchResumeError("BATCH_GENERATION_RECOVERY_REQUIRED")
 

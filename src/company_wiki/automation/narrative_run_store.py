@@ -36,6 +36,7 @@ from .narrative_accounting_values import (
     VerifiedModelPublication,
     require_sqlite_integer as _integer,
 )
+from .narrative_run_reader import NarrativeRunReader
 from .narrative_run_transactions import (
     RESERVATION_COLUMNS as _RESERVATION_COLUMNS,
     base_generation as _base_generation,
@@ -79,21 +80,9 @@ class NarrativeRunStore:
 
     @classmethod
     def read_existing_run(cls, db_path: Path, run_id: str) -> RunRecord | None:
-        """Inspect the prior run before the coordinator's additive upgrade.
-
-        The v5 run/binding/accounting schema is unchanged by v6's nullable
-        selection column. Pure preparation therefore reads that history
-        without migrating or re-signing it. AutomationStore remains the sole
-        migration owner before any job or accounting mutation.
-        """
-        report = migrations.inspect_schema(db_path)
-        if report.user_version not in {5, 6, 7, migrations.SCHEMA_VERSION}:
-            raise NarrativeRunError("run history requires an explicitly migrated AUTO database")
-        connection = migrations.open_readonly_connection(db_path)
-        try:
-            return _run(connection, run_id)
-        finally:
-            connection.close()
+        """Inspect the frozen run before any additive upgrade by its writer."""
+        with NarrativeRunReader.open(db_path) as reader:
+            return reader.get_run(run_id)
 
     def _read(self, operation: Callable[[sqlite3.Connection], T]) -> T:
         return self._unit_of_work.read(operation)
@@ -216,55 +205,6 @@ class NarrativeRunStore:
             )
         self._write(operation)
 
-    def generation_execution_finished(
-        self, run_id: str, *, unconfirmed_item_key: str | None = None
-    ) -> bool:
-        """Read one snapshot before releasing a generation's execution owner.
-
-        Unfinished work and recoverable results retain the owner. For an
-        implicit run, the item key also protects that item's unknown charge
-        when the provider response never became verified output.
-        """
-        def read(connection):
-            run = _run(connection, run_id)
-            if run is None:
-                return False
-            rows = connection.execute("""SELECT j.status FROM jobs j JOIN narrative_run_jobs r
-                ON r.job_id=j.job_id WHERE r.run_id=?""", (run_id,)).fetchall()
-            if len(rows) != len(run.job_ids) or any(
-                row[0] not in {"succeeded", "dead_letter", "blocked_human", "cancelled"}
-                for row in rows
-            ):
-                return False
-            unfinished = connection.execute("""SELECT 1 FROM attempts a JOIN narrative_run_jobs r
-                ON r.job_id=a.job_id WHERE r.run_id=? AND a.finished_at IS NULL LIMIT 1""",
-                (run_id,)).fetchone()
-            if unfinished is not None:
-                return False
-            incomplete = connection.execute("""SELECT 1 FROM narrative_model_reservations m
-                JOIN attempts a ON a.attempt_id=m.attempt_id
-                JOIN jobs model_job ON model_job.job_id=m.job_id
-                WHERE m.run_id=? AND (
-                    m.usage_status='reserved' OR m.usage_settled_at IS NULL
-                    OR m.output_settled_at IS NULL
-                    OR (m.paid_response_json IS NOT NULL AND m.output_sha256 IS NULL)
-                    OR (m.output_bytes=0 AND a.result_json IS NULL)
-                    OR (m.usage_status='unknown' AND m.output_sha256 IS NULL
-                        AND model_job.subject_id=?)) LIMIT 1""",
-                (run_id, unconfirmed_item_key)).fetchone()
-            if incomplete is not None:
-                return False
-            pending = connection.execute("""SELECT 1 FROM effects e JOIN narrative_run_jobs r
-                ON r.job_id=e.job_id LEFT JOIN outbox o ON o.effect_id=e.effect_id
-                WHERE r.run_id=? AND (
-                    e.status NOT IN ('verified','failed','cancelled')
-                    OR (e.status='verified' AND o.outbox_id IS NULL)
-                    OR (o.outbox_id IS NOT NULL AND (
-                        o.status!='delivered' OR o.lease_token IS NOT NULL OR o.lease_until IS NOT NULL))) LIMIT 1""",
-                (run_id,)).fetchone()
-            return pending is None
-        return self._read(read)
-
     def job_bindings(self, run_id: str) -> dict[str, tuple[str, str]]:
         """Read the immutable execution membership captured on first creation."""
         def read(connection):
@@ -293,23 +233,6 @@ class NarrativeRunStore:
                 return None
             return _final_generation_rows(connection, run_id=row["run_id"],
                                           item_key=row["subject_id"]).get(row["subject_id"])
-        return self._read(read)
-
-    def verified_publication_job(
-        self, *, run_id: str, item_key: str, effect_id: str, artifact_sha256: str,
-    ) -> str | None:
-        """Bind a visible object's bytes to its original verified effect."""
-        def read(connection):
-            row = connection.execute("""
-                SELECT job.job_id FROM effects effect
-                JOIN jobs job ON job.job_id=effect.job_id
-                JOIN narrative_run_jobs member ON member.job_id=job.job_id
-                 AND member.input_hash=job.input_hash AND member.handler_version=job.handler_version
-                WHERE effect.effect_id=? AND effect.status='verified' AND effect.actual_after_hash=?
-                  AND member.run_id=? AND job.subject_id=? AND job.job_type='source.narrative_verify'
-            """, (effect_id, artifact_sha256, run_id, item_key)).fetchone()
-            return row["job_id"] if row else None
-
         return self._read(read)
 
     def published_model_request_sha256(
@@ -376,31 +299,6 @@ class NarrativeRunStore:
     def bound_item_generation(run: RunRecord, item_key: str) -> dict | None:
         """Read causal source identity from a previously opened immutable run."""
         return _base_generation(run, item_key, absent_item_ok=True)
-
-    def model_attempts_for_item(self, *, run_id: str, item_key: str) -> tuple[ReservationRecord, ...]:
-        """Read one frozen source item's original summarize reservations."""
-        def read(connection):
-            run = _required_run(connection, run_id)
-            if _base_generation(run, item_key) is None:
-                return ()
-            jobs = connection.execute("""
-                SELECT job.job_id FROM jobs job
-                JOIN narrative_run_jobs member ON member.job_id=job.job_id
-                 AND member.input_hash=job.input_hash AND member.handler_version=job.handler_version
-                WHERE member.run_id=? AND job.subject_id=?
-                  AND job.job_type='source.narrative_summarize'
-                LIMIT 2
-            """, (run_id, item_key)).fetchall()
-            if len(jobs) != 1:
-                return ()
-            rows = connection.execute(
-                f"SELECT {_RESERVATION_COLUMNS} FROM narrative_model_reservations "
-                "WHERE run_id=? AND job_id=? ORDER BY reserved_at,attempt_id",
-                (run_id, jobs[0]["job_id"]),
-            ).fetchall()
-            return tuple(ReservationRecord(**dict(row)) for row in rows)
-
-        return self._read(read)
 
     def get_reservation(self, run_id: str, attempt_id: str) -> ReservationRecord | None:
         return self._read(

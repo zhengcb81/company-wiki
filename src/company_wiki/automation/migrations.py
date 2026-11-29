@@ -28,6 +28,7 @@ import json
 import sqlite3
 import time
 from collections.abc import Callable
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -923,13 +924,17 @@ def _inspection_connection(db_path: Path) -> sqlite3.Connection:
     return open_readonly_connection(db_path)
 
 
+@contextmanager
+def read_schema_snapshot(db_path: Path):
+    """Read supported owner data and its validated schema in one transaction."""
+    with closing(_inspection_connection(db_path)) as connection:
+        yield connection, _inspect_schema(connection)
+
+
 def inspect_schema(db_path: Path) -> SchemaStructure:
     """Read-only version/structure inspection; never scans all stored rows."""
-    connection = _inspection_connection(db_path)
-    try:
-        return _inspect_schema(connection)
-    finally:
-        connection.close()
+    with read_schema_snapshot(db_path) as (_, structure):
+        return structure
 
 
 def validate_database(db_path: Path) -> SchemaReport:
@@ -968,5 +973,6 @@ __all__ = [
     "migrate_database",
     "open_readonly_connection",
     "open_writable_connection",
+    "read_schema_snapshot",
     "validate_database",
 ]

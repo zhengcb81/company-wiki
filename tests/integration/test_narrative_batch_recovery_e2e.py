@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from company_wiki._file_mutex import os_file_mutex
+from company_wiki.automation.migrations import inspect_schema
 from company_wiki.automation.models import RuntimeState
 from company_wiki.automation.narrative_batch_request import NarrativeBatchRequest
 from company_wiki.automation.narrative_run_store import NarrativeRunStore
@@ -30,6 +31,7 @@ from support.narrative_batch_fixtures import (
     T0,
     assert_originals_and_foreign_jobs_untouched,
     foreign_ready_jobs,
+    freeze_historical_auto,
     isolated_batch_directory,
     prepare_source_catalog,
 )
@@ -554,10 +556,12 @@ def test_killed_coordinator_recovers_the_original_unconfirmed_request_without_re
             state.catalog.close()
 
 
-@pytest.mark.parametrize("implementation_changed", [False, True], ids=["same", "upgraded"])
+@pytest.mark.parametrize("original_schema", [None, 5, 6, 7, 8], ids=["same", "v5", "v6", "v7", "v8"])
 def test_terminal_unknown_charge_does_not_become_an_implicit_new_purchase(
-    tmp_path_factory, interrupted_model_server, implementation_changed,
+    tmp_path_factory, interrupted_model_server, original_schema,
 ):
+    implementation_changed = original_schema is not None
+    historical = original_schema in {5, 6, 7}
     interrupted_model_server.fail_first_http = True
     interrupted_model_server.release_first.set()
     with isolated_batch_directory(tmp_path_factory) as root:
@@ -589,20 +593,44 @@ def test_terminal_unknown_charge_does_not_become_an_implicit_new_purchase(
             assert reservation.response_sha256 is None and reservation.paid_response_json is None
             original_attempt = state.store.get_attempt(reservation.attempt_id)
             assert original_attempt is not None and original_attempt.result_json
+            [original_pointer] = state.catalog.legacy_narrative_generation_directory().glob("*.json")
+            pointer_bytes = original_pointer.read_bytes()
+            if historical:
+                original_structure, original_bytes = freeze_historical_auto(state.store.db_path, original_schema)
 
             implicit = _fresh_database_command(state, command, run_id="implicit-recovery")
             retry_code, retry = invoke(implicit, proof[0] if proof else env)
             assert len(interrupted_model_server.requests) == 1, retry
             assert retry_code == 2 and retry["error"] == "BATCH_GENERATION_RECOVERY_REQUIRED"
             assert not (root / "implicit-recovery.db").exists()
-            assert runs.reservations_for_run("parent-kill") == (reservation,)
+            assert original_pointer.read_bytes() == pointer_bytes
+            if historical:
+                assert state.store.db_path.read_bytes() == original_bytes
+                assert inspect_schema(state.store.db_path) == original_structure
+                trace_cli = subprocess.run(
+                    [sys.executable, "-m", "company_wiki.runtime_trace", "--run-id", "parent-kill"],
+                    cwd=root, env=env, capture_output=True, check=True, timeout=20,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                trace = json.loads(trace_cli.stdout)
+                assert trace["status"] == "available"
+                assert any(row["step"] == "original-generation-owner-required"
+                           and row["related_run_id"] == "parent-kill" for row in trace["events"])
+                assert any(row.get("reason") == "BATCH_GENERATION_RECOVERY_REQUIRED"
+                           for row in trace["diagnostics"])
+            else:
+                assert runs.reservations_for_run("parent-kill") == (reservation,)
             _assert_no_upgraded_call(proof)
 
             refresh = _fresh_database_command(state, command, run_id="explicit-fresh", refresh=True)
             refresh_code, fresh = invoke(refresh, proof[0] if proof else env)
             assert refresh_code == 0 and fresh["status"] == "completed", fresh
             assert len(interrupted_model_server.requests) == 2
-            assert runs.reservations_for_run("parent-kill") == (reservation,)
+            if historical:
+                assert state.store.db_path.read_bytes() == original_bytes
+                assert inspect_schema(state.store.db_path) == original_structure
+            else:
+                assert runs.reservations_for_run("parent-kill") == (reservation,)
             assert interrupted_model_server.errors == []
         finally:
             state.catalog.close()

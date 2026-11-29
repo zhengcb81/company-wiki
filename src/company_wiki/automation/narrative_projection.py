@@ -33,6 +33,7 @@ from company_wiki.source_catalog.narrative_bundle_reader import (
     validate_projection_manifest,
 )
 
+from .migrations import AutomationMigrationError
 from .models import (
     Effect,
     EffectStatus,
@@ -333,9 +334,9 @@ class NarrativeEffectDispatcher:
             request_digest = NarrativeRunStore(self._automation.db_path).published_model_request_sha256(
                 effect.job_id, model.response_sha256,
             )
-        except (NarrativeRunError, ValueError, OSError, sqlite3.Error) as exc:
+        except (NarrativeRunError, ValueError, OSError, sqlite3.Error, AutomationMigrationError) as exc:
             # Optional cache evidence must not prevent publication of a verified result.
-            _logger.warning("PAID_REUSE_PROOF_UNAVAILABLE type=%s", type(exc).__name__)
+            runtime_feedback.record_optional_failure("PAID_REUSE_PROOF_UNAVAILABLE", exc)
             return None
         if request_digest is None:
             return None

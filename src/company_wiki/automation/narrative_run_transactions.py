@@ -58,8 +58,16 @@ def published_model_request(connection: sqlite3.Connection, job_id: str, respons
 
 
 def verified_model_publications(
-    connection: sqlite3.Connection, item_key: str,
+    connection: sqlite3.Connection, item_key: str, *,
+    run_id: str | None = None, request_sha256: str | None = None,
 ) -> tuple[VerifiedModelPublication, ...]:
+    owner = "AND verify_binding.run_id=?" if run_id is not None else ""
+    exact_wire = "AND reservation.request_sha256=?" if request_sha256 is not None else ""
+    parameters = [item_key]
+    if run_id is not None:
+        parameters.append(run_id)
+    if request_sha256 is not None:
+        parameters.append(request_sha256)
     rows = connection.execute(f"""
         SELECT verify_binding.run_id, effect.effect_id, effect.actual_after_hash AS artifact_sha256,
                reservation.request_sha256, reservation.response_sha256
@@ -67,11 +75,11 @@ def verified_model_publications(
         JOIN effects effect ON effect.job_id=verification.job_id
         WHERE {_MODEL_PUBLICATION_WHERE}
           AND verification.subject_id=? AND effect.status='verified'
-          AND effect.actual_after_hash IS NOT NULL
+          AND effect.actual_after_hash IS NOT NULL {owner}
         GROUP BY effect.effect_id, reservation.response_sha256
-        HAVING count(*)=1
+        HAVING count(*)=1 {exact_wire}
         ORDER BY effect.verified_at DESC, effect.effect_id
-    """, (item_key,))
+    """, parameters)
     return tuple(VerifiedModelPublication(**dict(row)) for row in rows)
 
 
@@ -87,6 +95,72 @@ def read_run(connection: sqlite3.Connection, run_id: str) -> RunRecord | None:
     ).fetchall()
     return RunRecord(**dict(row), job_ids=tuple(job["job_id"] for job in jobs))
 
+
+def has_metered_request(
+    connection: sqlite3.Connection, *, run_id: str, item_key: str, request_sha256: str,
+) -> bool:
+    """Match a request only to the frozen source item's unique summarize job."""
+    jobs = connection.execute("""
+        SELECT job.job_id FROM jobs job
+        JOIN narrative_run_jobs member ON member.job_id=job.job_id
+         AND member.input_hash=job.input_hash AND member.handler_version=job.handler_version
+        WHERE member.run_id=? AND job.subject_id=?
+          AND job.job_type='source.narrative_summarize'
+        LIMIT 2
+    """, (run_id, item_key)).fetchall()
+    if len(jobs) != 1:
+        return False
+    return connection.execute("""
+        SELECT 1 FROM narrative_model_reservations
+        WHERE run_id=? AND job_id=? AND request_sha256=? LIMIT 1
+    """, (run_id, jobs[0]["job_id"], request_sha256)).fetchone() is not None
+
+def generation_execution_finished(
+    connection: sqlite3.Connection, run_id: str, *,
+    has_paid_response: bool, unconfirmed_item_key: str | None,
+) -> bool:
+    """Inspect the whole execution in one read snapshot before releasing it."""
+    run = read_run(connection, run_id)
+    if run is None:
+        return False
+    rows = connection.execute("""SELECT j.status FROM jobs j JOIN narrative_run_jobs r
+        ON r.job_id=j.job_id WHERE r.run_id=?""", (run_id,)).fetchall()
+    if len(rows) != len(run.job_ids) or any(
+        row[0] not in {"succeeded", "dead_letter", "blocked_human", "cancelled"}
+        for row in rows
+    ):
+        return False
+    unfinished = connection.execute("""SELECT 1 FROM attempts a JOIN narrative_run_jobs r
+        ON r.job_id=a.job_id WHERE r.run_id=? AND a.finished_at IS NULL LIMIT 1""",
+        (run_id,)).fetchone()
+    if unfinished is not None:
+        return False
+    # v7 introduced durable paid-response pins. Older ledgers retain the
+    # wire and response hashes but do not store that separate pin.
+    pending_pin = ("OR (m.paid_response_json IS NOT NULL AND m.output_sha256 IS NULL)"
+                   if has_paid_response else "")
+    incomplete = connection.execute(f"""SELECT 1 FROM narrative_model_reservations m
+        JOIN attempts a ON a.attempt_id=m.attempt_id
+        JOIN jobs model_job ON model_job.job_id=m.job_id
+        WHERE m.run_id=? AND (
+            m.usage_status='reserved' OR m.usage_settled_at IS NULL
+            OR m.output_settled_at IS NULL
+            {pending_pin}
+            OR (m.output_bytes=0 AND a.result_json IS NULL)
+            OR (m.usage_status='unknown' AND m.output_sha256 IS NULL
+                AND model_job.subject_id=?)) LIMIT 1""",
+        (run_id, unconfirmed_item_key)).fetchone()
+    if incomplete is not None:
+        return False
+    pending = connection.execute("""SELECT 1 FROM effects e JOIN narrative_run_jobs r
+        ON r.job_id=e.job_id LEFT JOIN outbox o ON o.effect_id=e.effect_id
+        WHERE r.run_id=? AND (
+            e.status NOT IN ('verified','failed','cancelled')
+            OR (e.status='verified' AND o.outbox_id IS NULL)
+            OR (o.outbox_id IS NOT NULL AND (
+                o.status!='delivered' OR o.lease_token IS NOT NULL OR o.lease_until IS NOT NULL))) LIMIT 1""",
+        (run_id,)).fetchone()
+    return pending is None
 
 def require_run(connection: sqlite3.Connection, run_id: str) -> RunRecord:
     run = read_run(connection, run_id)

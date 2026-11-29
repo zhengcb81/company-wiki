@@ -9,10 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from company_wiki.automation.models import canonical_json_hash
+from company_wiki.automation.migrations import inspect_schema
+from company_wiki.automation.models import canonical_json, canonical_json_hash
+from company_wiki.automation.narrative_generation_binding import generation_sha256
 from company_wiki.automation.narrative_run_store import NarrativeRunStore
 from company_wiki.source_catalog.narrative_artifact_store import NarrativeArtifactDraft
 from integration import test_narrative_generation_reuse as fixture
+from support.narrative_batch_fixtures import freeze_historical_auto
 
 
 loopback_model_server = fixture.loopback_model_server
@@ -227,14 +230,14 @@ def test_model_implementation_comment_must_keep_one_paid_wire(loopback_model_ser
         assert [asdict(row) for row in origin.reservations_for_run(old)] == [old_charge_before]
 
 
-@pytest.mark.parametrize("case", ("known-auto", "unlocated-auto", "changed-wire"))
+@pytest.mark.parametrize("case", ("known-auto", "unlocated-auto", "changed-wire", 5, 6, 7))
 def test_legacy_completed_output_reuses_only_proven_local_auto(
     loopback_model_server, monkeypatch, case,
 ):
     monkeypatch.setenv("DEEPSEEK_API_KEY", fixture.official.batch_fixtures.KEY)
     runtime = Path(fixture.__file__).resolve().parents[2] / "src/company_wiki/automation/narrative_model_runtime.py"
     with fixture.setup_source(loopback_model_server.endpoint, "application/pdf") as (
-        root, catalog, config, llm, imported, _,
+        root, catalog, config, llm, imported, kind,
     ):
         original, candidate = "legacy-completed", "current-implementation"
         old_launch, _, _ = bootstrap(root, "legacy", runtime, change=False)
@@ -249,7 +252,8 @@ def test_legacy_completed_output_reuses_only_proven_local_auto(
             root, "current", runtime, change=True, change_wire=case == "changed-wire",
         )
         original_db = root / "original.sqlite"
-        current_db = root / "current.sqlite" if case == "unlocated-auto" else original_db
+        historical = isinstance(case, int)
+        current_db = root / "current.sqlite" if historical or case == "unlocated-auto" else original_db
         first = fixture.request_path(root, imported, loopback_model_server.endpoint, original, selector_version="0.9.0")
         child, first_result = fixture.invoke(root, config, first, llm, original,
                                              database=original_db, bootstrap=old_launch)
@@ -262,8 +266,17 @@ def test_legacy_completed_output_reuses_only_proven_local_auto(
             )
         assert "paid_model_reuse" not in json.loads(published.metadata_json)
         assert not list(catalog.legacy_narrative_generation_directory().glob("*.json"))
-        prior_charges = NarrativeRunStore(original_db).reservations_for_run(original)
+        original_store = NarrativeRunStore(original_db)
+        prior_charges = original_store.reservations_for_run(original)
         assert len(prior_charges) == len(loopback_model_server.requests) == 1
+        if historical:
+            item_key = imported["source_ref"]["document_id"]
+            base = original_store.bound_item_generation(original_store.get_run(original), item_key)
+            pointer_json = canonical_json({"schema_version": "narrative-generation-recovery/1",
+                                           "automation_db": str(original_db), "run_id": original})
+            pointer = catalog.legacy_narrative_generation_directory() / (generation_sha256(base) + ".json")
+            pointer.write_text(pointer_json, encoding="utf-8")
+            original_structure, original_bytes = freeze_historical_auto(original_db, case)
 
         second = fixture.request_path(root, imported, loopback_model_server.endpoint, candidate, selector_version="0.9.0")
         child, second_result = fixture.invoke(root, config, second, llm, candidate,
@@ -271,8 +284,13 @@ def test_legacy_completed_output_reuses_only_proven_local_auto(
         assert (child.returncode, second_result["status"]) == (0, "completed")
         assert not loopback_model_server.errors
         candidate_charges = NarrativeRunStore(current_db).reservations_for_run(candidate)
-        assert NarrativeRunStore(original_db).reservations_for_run(original) == prior_charges
-        if case != "known-auto":
+        if historical:
+            assert original_db.read_bytes() == original_bytes
+            assert inspect_schema(original_db) == original_structure
+            assert pointer.read_text(encoding="utf-8") == pointer_json
+        else:
+            assert NarrativeRunStore(original_db).reservations_for_run(original) == prior_charges
+        if case in {"unlocated-auto", "changed-wire"}:
             assert len(loopback_model_server.requests) == 2
             [new_charge] = candidate_charges
             [actual] = [json.loads(line) for line in marks.read_text(encoding="utf-8").splitlines()]
@@ -283,3 +301,8 @@ def test_legacy_completed_output_reuses_only_proven_local_auto(
             assert len(loopback_model_server.requests) == 1
             assert not candidate_charges
             assert second_result["documents"][0]["artifact_ref"] == original_pin
+            if historical:
+                _, _, cold_read = fixture.public_read(
+                    root, config, imported, kind, exact=fixture.exact_ref(imported, original_pin),
+                )
+                assert cold_read["replay_status"] == "verified"
