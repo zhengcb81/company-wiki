@@ -25,18 +25,6 @@ import sys
 import pytest
 
 
-sys.path.insert(0, str(Path(os.environ["RF_CODE_ROOT"]) / "scripts"))
-
-
-
-
-import source_preparation as prep
-
-
-
-
-
-
 def companion():
     return {
         "status": "not_run",
@@ -177,7 +165,7 @@ def test_real_cwp_ff_rf_cold_catalog_offline_contract(tmp_path):
     result = subprocess.run(
         [
             sys.executable,
-            str(Path(prep.__file__)),
+            str(Path(os.environ["RF_CODE_ROOT"]) / "scripts" / "source_preparation.py"),
             "--result-envelope",
             "--company-wiki-catalog-config",
             str(wiki / "config" / "source_catalog.yaml"),

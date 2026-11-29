@@ -362,8 +362,15 @@ def environment(
     d5_cwp_root: Path | None = None,
     d5_real_sample: Path | None = None,
 ) -> dict[str, str]:
-    env = {key: value for key, value in os.environ.items()
-        if not (key.upper().endswith(("API_KEY", "API_KEY_FILE")) or key.startswith("GIT_"))}
+    env = {
+        key: value for key, value in os.environ.items()
+        if not (
+            key.upper().endswith(("API_KEY", "API_KEY_FILE"))
+            or key.upper().startswith(("GIT_", "RESEARCH_FEEDBACK_"))
+            or key.upper() in {"RF_JOB_ACTIVE_RECORD", "REVENUE_PUBLICATION_REGISTRY"}
+        )
+    }
+    profile = str(scratch / "profile")
     env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1", PYTHONIOENCODING="utf-8",
         PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", PYTHON_DOTENV_DISABLED="1",
         COMPANY_WIKI_NETWORK="blocked", COMPANY_WIKI_REAL_LLM="0",
@@ -372,6 +379,8 @@ def environment(
         FILING_FETCH_V2_WIKI_SRC=str(roots["company-wiki"] / "src"),
         PYTHONPATH=str(roots["company-wiki"] / "src"),
         TEMP=str(scratch), TMP=str(scratch), TMPDIR=str(scratch),
+        HOME=profile, USERPROFILE=profile, LOCALAPPDATA=profile, APPDATA=profile,
+        XDG_STATE_HOME=profile,
         HTTP_PROXY="http://127.0.0.1:9", HTTPS_PROXY="http://127.0.0.1:9", NO_PROXY="127.0.0.1,localhost")
     if "StockWiki" in roots:
         env["STOCKWIKI_CODE_ROOT"] = str(roots["StockWiki"])

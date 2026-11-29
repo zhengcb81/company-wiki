@@ -6,22 +6,16 @@ never authorizes a download or writes into either source repository.
 
 from __future__ import annotations
 
-from datetime import date
 import hashlib
 import json
 import os
 from pathlib import Path
-import sys
 
 import pytest
 
 
 from _rf_system_paths import RF_CODE_ROOT  # noqa: E402
-RF_ROOT = RF_CODE_ROOT
-sys.path.insert(0, str(RF_ROOT / "scripts"))
-
-import source_preparation as preparation  # noqa: E402
-from revenue_core import validate_sources  # noqa: E402
+from e2e_support.rf_public_cli import run_rf  # noqa: E402
 
 
 def test_verified_source_reuses_without_review_through_all_three_repositories(
@@ -93,12 +87,15 @@ def test_verified_source_reuses_without_review_through_all_three_repositories(
         "market": "US", "document_kind": "annual_report",
         "fiscal_year": 2025, "as_of_date": "2026-09-27",
     }
-    record = preparation.prepare_source(
-        request, source_reader_v2=True, allow_download=False,
-        company_wiki_catalog_config=wiki.config_path,
-        company_wiki_config=wiki.root / "company_wiki.json",
-        filing_fetch_root=ff_root, timeout_seconds=60.0,
+    arguments = (
+        "--source-reader-v2", "--company-wiki-catalog-config", wiki.config_path,
+        "--company-wiki-config", wiki.root / "company_wiki.json",
+        "--filing-fetch-root", ff_root, "--timeout-seconds", "60",
     )
+    prepared = run_rf("source_preparation.py", cwd=tmp_path, arguments=arguments,
+                      request=request, pythonpath=cwp_src)
+    assert prepared.returncode == 0, prepared.stderr
+    record = json.loads(prepared.stdout)
     assert record["capture"]["snapshot_sha256"] == source_sha
     assert record["capture"]["prompt_injection_status"] == "not_reviewed"
     assert record["reuse_receipt"]["download_calls"] == 0
@@ -108,10 +105,18 @@ def test_verified_source_reuses_without_review_through_all_three_repositories(
     assert source.read_bytes() == source_bytes
     assert wiki.journal_outcomes() == []
 
-    validate_sources(
-        {"sources": [record]}, date.fromisoformat("2026-09-27"),
-        require_capture=True,
+    # RF's public draft validation verifies every supplied capture. Starting
+    # with an already valid owner fixture isolates the newly prepared record.
+    forecast_input = json.loads(
+        (RF_CODE_ROOT / "e2e" / "fixtures" / "biren_input.json").read_bytes()
     )
+    forecast_input["as_of_date"] = request["as_of_date"]
+    forecast_input["sources"].append(record)
+    input_file = tmp_path / "forecast-input.json"
+    input_file.write_text(json.dumps(forecast_input, ensure_ascii=False), encoding="utf-8")
+    validated = run_rf("revenue_forecast.py", cwd=tmp_path,
+                       arguments=(input_file, "--validate-only"))
+    assert validated.returncode == 0, validated.stderr
 
     # A same-size source corruption cannot be noticed by the DB-only FF
     # query, and must be refused by the one final verified CWP open. Restore
@@ -121,13 +126,11 @@ def test_verified_source_reuses_without_review_through_all_three_repositories(
         rc, out, err = wiki.run_fetch(request, extra_args=["--source-ref-v2"])
         assert rc == 0, err + out
         assert json.loads(out)["handle"]["source_ref"]["content_sha256"] == source_sha
-        with pytest.raises(RuntimeError, match="source reader refused"):
-            preparation.prepare_source(
-                request, source_reader_v2=True, allow_download=False,
-                company_wiki_catalog_config=wiki.config_path,
-                company_wiki_config=wiki.root / "company_wiki.json",
-                filing_fetch_root=ff_root, timeout_seconds=60.0,
-            )
+        refused = run_rf("source_preparation.py", cwd=tmp_path, arguments=arguments,
+                         request=request, pythonpath=cwp_src)
+        assert refused.returncode == 3 and not refused.stdout, refused.stderr
+        error = json.loads(refused.stderr)
+        assert "source reader refused" in error["error"]
     finally:
         source.write_bytes(source_bytes)
     assert source.read_bytes() == source_bytes
