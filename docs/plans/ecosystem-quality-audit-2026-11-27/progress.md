@@ -1,6 +1,6 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
-**当前节点**　Phase 2 的原 12 个基线及追加失败留痕修复均已并线。StockWiki 本地主线已到 e544c94，纳入评估注册、观察快照和发布可选故障冷读。Phase 3 已验收并线 6/12。Phase 4、Phase 5 和正式部署版本复验仍待完成，W12 保留原作业。
+**当前节点**　Phase 2 的原 12 个基线及追加失败留痕修复均已并线。StockWiki 本地主线已到 cb6facc，纳入评估注册、观察快照、可选故障冷读及 B34 重键查询封装。Phase 3 已验收并线 6/12。Phase 4、Phase 5 和正式部署版本复验仍待完成，W12 保留原作业。
 
 ## 2026-11-29　Phase 3 逐仓收口
 
@@ -16,6 +16,14 @@
 - CWP 反馈账本 [PR #13](https://github.com/zhengcb81/company-wiki/pull/13) 独审通过。[双平台 27 作业](https://github.com/zhengcb81/company-wiki/actions/runs/46280295192)均绿。三个红例分开处理真实语义与测试假设。冷读正常缺库不创建状态，损坏仍记录。正式源码 `9b3b84b608885ef98a3b69efc4a08ec183a51ee0` 产品和测试与 `45f5da9d3efd8064890f33dcfa966b19eecf2475` 相同，已并入 master。
 - CWP 标准化、回放共享实际解析所有者 [PR #14](https://github.com/zhengcb81/company-wiki/pull/14) 独审通过。[双平台 27 作业](https://github.com/zhengcb81/company-wiki/actions/runs/46280286696)均绿，[公开来源链](https://github.com/zhengcb81/company-wiki/actions/runs/46280286722)对已发布 RF `764ce49` 实际 32 项通过，隔离业务临时根已清理。两候选各自产品和测试逐字节相同，组合 `d2cc61d4ffe7a54b0ec2e8dc9112e54335070107` 的 8 条定向、冷读与真实一次解析回归通过。另一次更宽本机组合达到墙钟限额，无完整计数。P3-02 剩余依赖图、兼容口和旧付费工件采用仍按原验收。
 - StockWiki 后续评估观察快照切片 `242a75d6e6a09184d4cc41614a2aa068f80fca2a` 独审确认读连接由存储 owner 管理，并保留原事务。独审发现发布继续时真实 SQLite 损坏原因被吞；新增真实 operator 入口复现并用已有零写观察诊断修正。原生 190 项观察快照回归，最终源码 173 项发布与留痕回归成功。正常缺库不出告警，损坏库的链按原 run/attempt 冷读，原件字节保持。已快进本地 master `e544c9470caa1cb80ffe87f552c8b54ba00d6ea5`，读回其它 11 处跟踪改动和未提交状态完全一致。P3-03 整卡仍开放。
+
+### 追加隔离验收和失败归因
+
+- FF 原 harness 已提交源码 `a5545fe4c4f3efd660cb98ae3538644e6560dae8`，产品树经过 Git 比较与冻结 `fb5d640ea7afa4253306df9160e127b087e984b2` 一致。最终 `c14c8a54a1213aedbe0299c8205d8f3a0b7c0750` 增量只有计划和证据。远端 main 仍为 `a2c2fc5`。作者上轮 1957 个离线用例通过，Windows 其中一个分片临时长路径清理退出码非零，在相同基线也复现。原工区两个未暂存反馈文件来自另线。总控在短路径独立树核对已提交版本和应用层是否真正使用声明的 CatalogPort，再办理同版 CI。
+- StockWiki B34 预览和不存在的作业状态此前构造两个写仓储。真实 B34 反例先红。将身份和回执的共用查询归入原所有者，写仓储只在明确写入时使用。原生 78 项和独审通过，已快进本地 master `cb6faccec526712071619d9177f056260975845c`。原在途 11 处跟踪修改、未提交状态完全一致。独审指出已有完成作业经 Dashboard 身份桥仍可间接实例化写类，由隔离实施补足。
+- Dashboard [PR #6](https://github.com/zhengcb81/investment-dashboard/pull/6) 首版在双平台复现 12 个后端用例和 2 个浏览器流程失败。静态查找把动态提供的公开能力误判缺失，导致丢失真实结果与错误归因。执行时只解析所请求的公开能力，启动时不触发无关 owner。Windows 87 项后端和 4 项真实 Chromium 通过，另一批公开边界与无窗启动 104 项通过。修正版 `bfee1417210c656f28f458666940af7d55f4a85e` 已推候选，[同版 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46283869583)验收中。私有模块别名路径的扫描及启动失败清理不冒充已验收。
+- StockQA [PR #6](https://github.com/zhengcb81/StockQAbyLLM/pull/6) 的原迁移和归档独审通过。精确 `cdc041e5` 双平台首轮发现存储断言在优化模式中会丢失，Windows 全量收集又抓到两条测试仍导入已移动的私有帮助。继续按真实 owner 合同修正，不缩小测试。较大的 P3-01 依赖环、SQL 所有权和安装验收仍待实施。
+- IQS 真实 A/B 工作区切换加 TCP RST 复现日志错写；修后可从原作业定位两个原生错误，239 项原生通过。另一次独审复现同一工作区追加执行包时旧请求混用两个配置版本。正把请求执行清单快照与仍共享的原运行实例拆开。主线继续使用已发 A 切片，另线不重启服务。
 
 ### 远端 PR 回归和旧协议费用恢复
 
