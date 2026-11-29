@@ -16,7 +16,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 import re
 
-from . import patterns as p
+import company_wiki.document_understanding.operating_states.patterns as p
+from ..source_syntax import ISSUER_WORD
 
 SCHEMA = "du11-product-reference/1"
 
@@ -300,7 +301,7 @@ def _third_party_actor(prefix: str) -> bool:
     third = p.THIRD_PARTY.search(prefix)
     if third is None:
         return False
-    issuer = p.ISSUER_WORD.search(prefix[:third.start()])
+    issuer = ISSUER_WORD.search(prefix[:third.start()])
     if issuer is None:
         return True
     between = prefix[issuer.end():third.start()].strip()

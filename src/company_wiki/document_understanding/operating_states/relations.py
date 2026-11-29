@@ -32,7 +32,8 @@ from company_wiki.document_understanding.layout_hints.contract import (
     WorkBudgetExceeded,
 )
 
-from . import patterns as p
+import company_wiki.document_understanding.operating_states.patterns as p
+from ..source_syntax import COURTESY, ISSUER_WORD
 from .product_reference import (find_product_deictic, head_class,
                                 is_generic_reference, product_head_suffix, scan_product_declarations)
 from .text_view import (MatchingText, MatchingView, build_matching_view,
@@ -156,7 +157,7 @@ def closed_source_statement(text: str) -> bool:
 
 
 def source_courtesy_statement(text: str) -> bool:
-    return p.COURTESY.fullmatch(text.strip().rstrip('。.!！?？')) is not None
+    return COURTESY.fullmatch(text.strip().rstrip('。.!！?？')) is not None
 
 
 def independent_statement_start(text: str) -> bool:
@@ -167,7 +168,7 @@ def independent_statement_start(text: str) -> bool:
     predicate is a fresh clause. This decides a boundary, never event truth.
     """
     prepared = _STATEMENT_LEAD.sub("", prepare_matching_text(text).text, count=1)
-    issuer = p.ISSUER_WORD.match(prepared)
+    issuer = ISSUER_WORD.match(prepared)
     if issuer is None:
         return False
     if issuer.group().casefold() != "our":
@@ -475,7 +476,7 @@ def _observe_argument(view: MatchingView, span: tuple[int, int],
         return _ArgumentObservation(position, 'related_party', 'quoted_related_party')
     if p.THIRD_PARTY.search(text):
         return _ArgumentObservation(position, 'third_party', 'other')
-    if p.ISSUER_WORD.search(text):
+    if ISSUER_WORD.search(text):
         return _ArgumentObservation(position, 'issuer', 'issuer')
     if text in name_classes:
         return _ArgumentObservation(position, 'named_party', name_classes[text])

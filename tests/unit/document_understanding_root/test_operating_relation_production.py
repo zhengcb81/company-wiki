@@ -353,3 +353,36 @@ def test_production_admission_and_dropped_do_not_restart_financial_detector(monk
     monkeypatch.setattr(admission, "_financial_only", forbidden)
     result = reading.select_reading_evidence(parsed, title="2025 annual report", work_budget=WorkBudget(2000000))
     assert any("已量产" in span.raw_text for span in result.evidence_spans)
+
+
+def test_generic_source_syntax_does_not_initialize_operating_relations_or_scope():
+    import os
+    import subprocess
+    import sys
+
+    repo = Path(__file__).resolve().parents[3]
+    program = """
+import sys
+from company_wiki.document_understanding import observe_source_discourse
+from company_wiki.document_understanding.statement_grammar import english_question_start
+
+thank_you = observe_source_discourse("Thank you for your continued support.")
+assert thank_you.courtesy_only and thank_you.courtesy_start == 0
+assert english_question_start("When will the new plant begin operations?")
+assert not english_question_start("The plan remains subject to customer approval.")
+prefix = "company_wiki.document_understanding.operating_states"
+loaded = sorted(name for name in sys.modules if name.startswith(prefix))
+assert not loaded, loaded
+"""
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", program],
+        cwd=repo,
+        env={**os.environ, "PYTHONPATH": str(repo / "src")},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert result.returncode == 0, result.stderr

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from . import patterns as _patterns
+import company_wiki.document_understanding.operating_states.patterns as _patterns
 
 
 @dataclass(frozen=True, slots=True)

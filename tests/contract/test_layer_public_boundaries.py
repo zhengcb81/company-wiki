@@ -854,3 +854,12 @@ def test_source_reading_decisions_and_native_geometry_do_not_form_runtime_cycles
         )
     }
     assert not tuple(group for group in _BOUNDARIES.runtime_import_cycles() if owners.intersection(group))
+
+
+def test_operating_reading_owners_do_not_form_a_runtime_cycle():
+    package = "company_wiki.document_understanding.operating_states"
+    cycles = tuple(
+        group for group in _BOUNDARIES.runtime_import_cycles()
+        if any(member == package or member.startswith(package + ".") for member in group)
+    )
+    assert cycles == ()

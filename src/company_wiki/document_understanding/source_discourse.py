@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .operating_states import patterns as _patterns
+from .source_syntax import COURTESY, ISSUER_WORD
 
 
 _TRAILING_PUNCTUATION = " .。!?！?;；"
@@ -24,13 +24,13 @@ def observe_source_discourse(text: str) -> SourceDiscourseObservation:
     """Observe a courtesy marker without exposing the matching regex table."""
     if not isinstance(text, str):
         raise TypeError("text must be a string")
-    match = _patterns.COURTESY.search(text)
+    match = COURTESY.search(text)
     if match is None:
         return SourceDiscourseObservation(courtesy_start=None, courtesy_only=False)
 
     prefix = text[:match.start()].strip()
     courtesy_only = (
-        (not prefix or _patterns.ISSUER_WORD.fullmatch(prefix) is not None)
+        (not prefix or ISSUER_WORD.fullmatch(prefix) is not None)
         and not text[match.end():].strip(_TRAILING_PUNCTUATION)
     )
     return SourceDiscourseObservation(

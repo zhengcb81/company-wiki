@@ -16,7 +16,7 @@ from company_wiki.document_model.table_shapes import observe_value_cells
 from company_wiki.document_model.text_matching import matching_reading_text
 from company_wiki.document_understanding.structure.table_purpose import accounting_field, unbound_numeric_row_role
 from .product_reference import product_head_spans
-from . import patterns as source_grammar
+import company_wiki.document_understanding.operating_states.patterns as source_grammar
 
 if TYPE_CHECKING:
     from company_wiki.resource_budget import WorkBudget
