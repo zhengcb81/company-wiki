@@ -24,6 +24,7 @@ from company_wiki.narrative_subject import NarrativeSubject
 
 from .lock import CatalogOperationLock
 from .store import CatalogStore
+from company_wiki.catalog_storage import ReadOnlyCatalogSession
 from .reader import ReadOnlyCatalogReader
 
 
@@ -959,22 +960,19 @@ class NarrativeArtifactReader:
 
     def __init__(
         self, database_path: Path, objects: LocalNarrativeObjectStore,
-        *, connection: sqlite3.Connection | None = None,
+        *, session: ReadOnlyCatalogSession | None = None,
     ) -> None:
-        # A diagnostic can borrow its existing read-only session. The owner
-        # controls its lifetime; close() never closes a borrowed connection.
-        self._reader = ReadOnlyCatalogReader(database_path) if connection is None else None
-        self._connection = connection
+        # A diagnostic can borrow its existing read-only session.
+        # Its storage owner retains control of that transaction's lifetime.
+        self._owns_session = session is None
+        self._reader = ReadOnlyCatalogReader(database_path) if session is None else session
         self._objects = objects
 
     def close(self) -> None:
-        if self._reader is not None:
+        if self._owns_session:
             self._reader.close()
 
     def _fetchone(self, sql: str, params: tuple[str, ...]) -> sqlite3.Row | None:
-        if self._connection is not None:
-            return self._connection.execute(sql, params).fetchone()
-        assert self._reader is not None
         return self._reader.fetchone(sql, params)
 
     def _version(self, sql: str, params: tuple[str, ...]) -> NarrativeArtifactVersion:
@@ -1002,9 +1000,6 @@ class NarrativeArtifactReader:
         self._require_row_current(row, stored)
 
     def _fetchall(self, sql: str, params: tuple[object, ...]) -> list[sqlite3.Row]:
-        if self._connection is not None:
-            return self._connection.execute(sql, params).fetchall()
-        assert self._reader is not None
         return self._reader.fetchall(sql, params)
 
     def visible_subject_generation_candidates(
@@ -1165,11 +1160,7 @@ class NarrativeArtifactReader:
               AND {_RAW_SUBJECT_SQL} AND json_extract(metadata_json, '$.generation_sha256')=?
             ORDER BY activated_at DESC, created_at DESC, artifact_version_id DESC LIMIT ?"""
         params = (document_id, source_id, source_sha256, generation_sha256, limit)
-        if self._connection is not None:
-            rows = self._connection.execute(sql, params).fetchall()
-        else:
-            assert self._reader is not None
-            rows = self._reader.fetchall(sql, params)
+        rows = self._fetchall(sql, params)
         source = self._fetchone(_CURRENT_SOURCE_SQL, (document_id,))
         for row in rows:
             _require_current_identity(row, source)

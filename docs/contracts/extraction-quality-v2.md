@@ -52,10 +52,9 @@ Status counts, parser/version/quality flags and **locator references** contain n
 references are sorted and explicitly truncated. `locator_limit` is 1–500,
 default 100. A narrative query processes only the already bounded final object.
 
-The existing SQLite session uses `mode=ro` and `query_only=ON`; a static database
-also uses `immutable=1`. An active WAL requires an existing SHM. Bundle reads
-borrow this session, so they do not open a second connection or create sidecars.
-No DML/DDL, catalog initialization, raw file reads or quality-state writes occur.
+The existing SQLite session uses `mode=ro` and `query_only=ON`. SQLite owns the
+read transaction and coordinates the WAL shared read state. Bundle reads borrow
+the same read session. Only persisted catalog facts and bundle data are read.
 
 ```powershell
 python -m company_wiki.source_catalog.cli --config config/source_catalog.yaml extraction-quality --document-id <document-urn> --locator-limit 100

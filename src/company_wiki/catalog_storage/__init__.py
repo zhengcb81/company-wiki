@@ -1,5 +1,6 @@
 """Public storage ports for the company-wiki source catalog."""
 
+from .catalog_evidence import CatalogEvidenceSnapshot, read_section_artifact
 from .catalog_inventory import (
     ActiveContentLocations,
     CatalogCapacity,
@@ -7,6 +8,13 @@ from .catalog_inventory import (
     read_active_content_location_counts,
     read_catalog_capacity,
     read_catalog_object_counts,
+)
+from .catalog_quality_reads import (
+    current_normalized_artifacts,
+    has_narrative_artifacts,
+    quality_document_rows,
+    quality_evidence_rows,
+    quality_location_counts,
 )
 from .encoding import canonical_json
 from .pipeline_inventory import PipelineInventory, PipelineInventoryUnavailable, read_pipeline_inventory
@@ -16,5 +24,7 @@ __all__ = [
     "ActiveContentLocations", "CatalogCapacity", "PipelineInventory", "PipelineInventoryUnavailable", "ReadOnlyCatalogSession",
     "canonical_json", "configure_tolerant_sqlite_text_decoding", "has_active_content_in_roots",
     "read_active_content_location_counts", "read_catalog_capacity", "read_catalog_object_counts",
-    "read_pipeline_inventory",
+    "read_pipeline_inventory", "CatalogEvidenceSnapshot", "read_section_artifact",
+    "current_normalized_artifacts", "has_narrative_artifacts", "quality_document_rows",
+    "quality_evidence_rows", "quality_location_counts",
 ]

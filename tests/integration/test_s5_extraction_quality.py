@@ -30,6 +30,18 @@ def _identity(root: Path):
         for p in sorted(root.rglob("*")) if p.is_file()
     )
 
+def _assert_read_only_snapshot(root: Path, database: Path, before) -> None:
+    previous = dict((item[0], item[1:]) for item in before)
+    current = dict((item[0], item[1:]) for item in _identity(root))
+    database_name = database.relative_to(root).as_posix()
+    # Live SQLite readers may create or update only their own read marks.
+    previous.pop(database_name + "-shm", None)
+    current.pop(database_name + "-shm", None)
+    wal_name = database_name + "-wal"
+    if wal_name not in previous and wal_name in current:
+        assert current.pop(wal_name)[0] == 0
+    assert current == previous
+
 
 @contextmanager
 def _unprocessed(tmp_path: Path):
@@ -85,7 +97,7 @@ def test_unrequested_raw_is_metadata_only_without_conversion_or_writes(tmp_path)
         assert payload["extraction"]["raw_bytes_verified"] is False
         assert payload["counts"]["spans"] == 0
         assert not payload["locator_references"]
-        assert _identity(tmp_path) == before
+        _assert_read_only_snapshot(tmp_path, catalog.config.database_path, before)
         assert not (catalog.config.catalog_dir / "derived").exists()
 
 
@@ -103,7 +115,7 @@ def test_retired_extraction_ignores_unconsumable_old_spans(tmp_path):
         assert payload["reason_codes"] == ["legacy_extraction_retired"]
         assert payload["normalization"]["artifact_status"] == "retired"
         assert payload["counts"]["spans"] == 0
-        assert _identity(tmp_path) == before
+        _assert_read_only_snapshot(tmp_path, catalog.config.database_path, before)
 
 
 @pytest.mark.parametrize("legacy", [False, True])
@@ -147,7 +159,7 @@ def test_visible_selected_bundle_is_used_without_legacy_span_reads(
         assert not any(s.lstrip().upper().startswith(
             ("INSERT", "UPDATE", "DELETE", "CREATE", "REPLACE", "DROP", "ALTER"),
         ) for s in statements)
-        assert _identity(fixture.root) == before
+        _assert_read_only_snapshot(fixture.root, fixture.catalog.config.database_path, before)
         encoded = json.dumps(payload)
         for forbidden in ('"raw_text"', '"structured_value"', '"absolute_path"', '"summary"'):
             assert forbidden not in encoded
