@@ -14,7 +14,10 @@ path, which keeps this layer free of a second copy of the document.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
+
+from company_wiki.implementation_identity import owned_tree_hashes
 
 from ..layout_hints.contract import WorkBudget, WorkBudgetExceeded
 from ..narrative_continuity import NativeSourceContext
@@ -26,7 +29,7 @@ from .contract import (
     parse_observation,
     resolve_limits,
 )
-from . import layout as layout_mod
+from .layout import Ordering, order_units
 from .paragraphs import build_paragraph_units
 from .projects import build_projects
 from .qa import build_qa_exchanges, qa_available
@@ -38,6 +41,7 @@ from .relations import (
     question_answer_relations,
 )
 from .sections import build_sections
+from .table_purpose import attach_native_row_headers
 from .tables import build_operating_tables
 
 __all__ = [
@@ -51,9 +55,6 @@ _LANGUAGE_FAMILY_MAP = {"zh": "zh", "en": "en"}
 
 def structure_algorithm_hashes() -> dict[str, str]:
     """Expose the installed structure implementation without opening its modules."""
-    from pathlib import Path
-
-    from company_wiki.implementation_identity import owned_tree_hashes
 
     return owned_tree_hashes(__name__, (Path(root) for root in __path__))
 
@@ -155,7 +156,6 @@ def _build_structure(observation, *, limits=None, work_budget=None, state=None, 
     resolved = resolve_limits(limits)
     work = WorkPlan(work_budget) if work_budget is not None else None
     envelope, units = parse_observation(observation, work=work)
-    from .table_purpose import attach_native_row_headers
     attach_native_row_headers(envelope.get('native_tables', ()), units, work_budget=work_budget)
     diagnostics: list[dict] = []
 
@@ -164,7 +164,7 @@ def _build_structure(observation, *, limits=None, work_budget=None, state=None, 
 
     if work is not None:
         work.stage(passes=12, sorts=2)  # layout indexes, bounded counter formats/edge groups, ordering
-    ordering = layout_mod.order_units(units)
+    ordering = order_units(units)
     if "ordinal_only" in ordering.evidence:
         diagnostics.append(
             {
@@ -500,7 +500,7 @@ def _section_wire(section) -> dict:
 def _coverage(
     envelope: Mapping[str, Any],
     units,
-    ordering: layout_mod.Ordering,
+    ordering: Ordering,
     semantic_units,
     over_budget: bool,
     resolved: Mapping[str, int],
@@ -636,9 +636,3 @@ def _empty_result(envelope: Mapping[str, Any]) -> dict:
             }
         ],
     }
-
-
-__all__ = [
-    'build_structure',
-    'table_purpose',
-]

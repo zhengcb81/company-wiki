@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 import re
 
-from . import layout as layout_mod
+from .layout import Ordering, continues_visually, is_heading
 from .contract import ObservationUnit
 
 _RISK = re.compile(
@@ -69,7 +69,7 @@ def classify_paragraph(text: str, section_role: str) -> tuple[str, str]:
 
 def build_paragraph_units(
     units: Sequence[ObservationUnit],
-    ordering: layout_mod.Ordering,
+    ordering: Ordering,
     unit_section: dict[str, str],
     section_roles: dict[str, str],
     *,
@@ -114,7 +114,7 @@ def build_paragraph_units(
             continue
         if unit.unit_id in consumed or unit.is_table_furniture:
             continue
-        if layout_mod.is_heading(unit):
+        if is_heading(unit):
             flush()
             previous = unit
             current_section = None
@@ -161,10 +161,10 @@ def build_paragraph_units(
 
 def _continues(previous: ObservationUnit, current: ObservationUnit) -> bool:
     """Two prose units continue when the layout says so or the sentence does."""
-    if layout_mod.continues_visually(previous, current):
+    if continues_visually(previous, current):
         return True
     if previous.page != current.page:
-        return layout_mod.continues_visually(previous, current)
+        return continues_visually(previous, current)
     return False
 
 

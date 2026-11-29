@@ -813,3 +813,23 @@ def test_model_protocols_and_neutral_document_values_have_no_runtime_cycles():
     }
     loops = tuple(group for group in _BOUNDARIES.runtime_import_cycles() if owners.intersection(group))
     assert loops == ()
+
+
+def test_assessment_and_bundle_codec_do_not_form_a_runtime_cycle():
+    owners = {
+        "company_wiki.source_catalog.narrative_contracts",
+        "company_wiki.source_catalog.narrative_summary_assessment",
+    }
+    cycles = tuple(
+        group for group in _BOUNDARIES.runtime_import_cycles() if owners.intersection(group)
+    )
+    assert cycles == ()
+
+
+def test_structure_builder_and_layout_consumers_do_not_form_a_runtime_cycle():
+    package = "company_wiki.document_understanding.structure"
+    cycles = tuple(
+        group for group in _BOUNDARIES.runtime_import_cycles()
+        if any(member == package or member.startswith(package + ".") for member in group)
+    )
+    assert cycles == ()

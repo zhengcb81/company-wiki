@@ -13,6 +13,8 @@ from .narrative_claims import (
     validate_summary_draft,
     validate_summary_claim,
 )
+from .narrative_summary_assessment import validate_assessment_material, validate_assessment_quality
+from .narrative_summary_protocols import scoped_protocol_for_prompt, summary_bundle_format
 from company_wiki.source_contract import EvidenceSpan, source_id_for_sha256
 from company_wiki.document_model import (
     NarrativeLanguageError,
@@ -2114,7 +2116,6 @@ class NarrativeBundle:
         return result
 
     def _validate(self) -> None:
-        from .narrative_summary_protocols import summary_bundle_format, scoped_protocol_for_prompt
         prompt = self.summary.model.prompt_version if self.summary.model else self.versions.prompt
         recipe=summary_bundle_format(prompt)
         protocol = None
@@ -2131,7 +2132,6 @@ class NarrativeBundle:
                 raise NarrativeContractError('assessed skip bundle contains model or assessment')
         elif recipe.assessed:
             assert protocol is not None
-            from .narrative_summary_assessment import validate_assessment_material, validate_assessment_quality
             if (self.versions.bundle_producer!=recipe.producer or self.summary.draft is None
                     or self.summary.model is None):
                 raise NarrativeContractError('assessed bundle producer or summary is invalid')

@@ -1,5 +1,9 @@
 """Emission is observable; source replay never proves paraphrase semantics."""
+import json
+import subprocess
+import sys
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
@@ -7,6 +11,8 @@ from company_wiki.automation.narrative_summary_assessment import assess_summary,
 from company_wiki.automation.narrative_model_scoped import compile_scoped_model_view
 from company_wiki.automation.narrative_contracts import NarrativeSelectResult
 from company_wiki.source_catalog.narrative_evidence import summary_claim_type_for_roles
+from company_wiki.source_catalog.narrative_summary_assessment import validate_assessment_material
+from company_wiki.wire_json import canonical_json_hash
 from unit.test_scoped_source_admission import source_with_metadata
 
 
@@ -127,3 +133,68 @@ def test_no_known_violation_is_not_a_general_semantic_verdict():
     assert report['semantic_status']=='not_evaluated'
     assert report['requested_emission_complete']
     assert report['subfact_coverage_status']=='not_evaluated'
+
+
+def test_assessor_replays_source_material_without_importing_bundle_codec(tmp_path):
+    source = source_with_metadata({})
+    claims = [claim(source)]
+    selected = source.to_dict()
+    expected = assess_summary(source, claims, requested_task_keys=["t1"], plan_max_claims=20)
+    payload = {
+        "spans": selected["evidence_spans"],
+        "context": selected["reading_context"],
+        "claims": claims,
+    }
+    scripts = Path(__file__).resolve().parents[2] / "src"
+    driver = """
+import importlib.abc
+import json
+import sys
+from types import SimpleNamespace
+
+codec = "company_wiki.source_catalog.narrative_contracts"
+
+class NoBundleCodec(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == codec:
+            raise ImportError("quality reader reached the bundle codec")
+        return None
+
+sys.path.insert(0, sys.argv[1])
+sys.meta_path.insert(0, NoBundleCodec())
+from company_wiki.source_catalog.narrative_summary_assessment import assess_summary
+from company_wiki.source_contract import EvidenceSpan
+payload = json.load(sys.stdin)
+evidence = tuple(EvidenceSpan.from_dict(row) for row in payload["spans"])
+selected = SimpleNamespace(evidence_spans=evidence, reading_context=payload["context"])
+report = assess_summary(selected, payload["claims"], requested_task_keys=["t1"], plan_max_claims=20)
+assert codec not in sys.modules
+print(json.dumps({"report": report, "locators": [span.locator for span in evidence]}))
+"""
+    process = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", driver, str(scripts)],
+        input=json.dumps(payload), text=True, encoding="utf-8", capture_output=True,
+        cwd=tmp_path, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert process.returncode == 0, process.stderr
+    assert json.loads(process.stdout) == {
+        "report": expected,
+        "locators": [span.locator for span in source.evidence_spans],
+    }
+
+
+def test_historical_assessor_implementation_receipt_stays_replayable():
+    source = source_with_metadata({})
+    claims = [claim(source)]
+    report = assess_summary(source, claims, requested_task_keys=["t1"], plan_max_claims=20)
+    historical = deepcopy(report)
+    validator = historical["validator"]
+    validator["dependencies"]["assessment"] = "a" * 64
+    validator["implementation_sha256"] = canonical_json_hash(validator["dependencies"])
+
+    replayed = validate_assessment_material(
+        historical, source.evidence_spans, source.reading_context, claims,
+        plan_max_claims=20, assessor_version=report["validator"]["version"],
+    )
+    assert replayed == historical
+    assert replayed["validator"]["implementation_sha256"] != report["validator"]["implementation_sha256"]

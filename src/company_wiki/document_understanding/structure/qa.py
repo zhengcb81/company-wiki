@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 import re
 
-from . import layout as layout_mod
+from .layout import Ordering, is_heading, same_column, visual_overlap
 from .contract import ObservationUnit
 from ..source_turn_markers import explicit_qa_marker, ROLE_INVESTOR, ROLE_MANAGEMENT
 
@@ -82,7 +82,7 @@ def _ends_sentence(text: str) -> bool:
 
 def build_qa_exchanges(
     units: Sequence[ObservationUnit],
-    ordering: layout_mod.Ordering,
+    ordering: Ordering,
     unit_section: dict[str, str],
     *,
     limits: dict[str, int],
@@ -192,7 +192,7 @@ def build_qa_exchanges(
             and not is_question
             and not current.answer_ids
             and _tail_open(current, by_id)
-            and not layout_mod.is_heading(unit)
+            and not is_heading(unit)
             and not unit.is_table_furniture
         ):
             current.member_ids.append(unit.unit_id)
@@ -237,7 +237,7 @@ def build_qa_exchanges(
             continue
 
         if current is not None:
-            if layout_mod.is_heading(unit):
+            if is_heading(unit):
                 flush(current)
                 current = None
                 continue
@@ -245,9 +245,9 @@ def build_qa_exchanges(
                 continue
             if current.member_ids and unit.role == 'company_filing':
                 last_body = by_id[current.member_ids[-1]]
-                overlap = layout_mod.visual_overlap(last_body, unit)
+                overlap = visual_overlap(last_body, unit)
                 if ((unit.page == last_body.page and overlap is not None and overlap <= 0)
-                        or not layout_mod.same_column(last_body, unit)):
+                        or not same_column(last_body, unit)):
                     # Unmarked side-column text is not an answer continuation.
                     # Keep the source unit for its own structure/package owner;
                     # do not promote an IR form label or another lane to speech.

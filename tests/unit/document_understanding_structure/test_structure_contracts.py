@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -441,3 +442,42 @@ def test_overlapping_boxes_are_not_treated_as_separate_columns() -> None:
         relation for relation in result["relations"] if relation["kind"] == "language_parallel"
     ]
     assert not parallel, "overlapping boxes cannot be evidence of two lanes"
+
+
+def test_structure_stages_bind_the_layout_owner_without_the_package_router(tmp_path):
+    observation = load_observation("operating_table_units_years_footnote")
+    source = Path(__file__).resolve().parents[3] / "src"
+    driver = """
+import builtins
+import json
+import sys
+
+package = "company_wiki.document_understanding.structure"
+consumers = {package, *(f"{package}.{name}" for name in (
+    "paragraphs", "projects", "qa", "relations", "sections", "tables",
+))}
+resolved = set()
+original = builtins.__import__
+
+def observe(name, globals=None, locals=None, fromlist=(), level=0):
+    caller = (globals or {}).get("__name__", "")
+    if level == 1 and caller in consumers:
+        if name == "" and "layout" in fromlist:
+            raise ImportError(f"{caller} routed layout through the structure package")
+        if name == "layout":
+            resolved.add(caller)
+    return original(name, globals, locals, fromlist, level)
+
+sys.path.insert(0, sys.argv[1])
+builtins.__import__ = observe
+from company_wiki.document_understanding.structure import build_structure
+assert resolved == consumers, sorted(consumers - resolved)
+print(json.dumps(build_structure(json.load(sys.stdin))))
+"""
+    process = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", driver, str(source)],
+        input=json.dumps(observation), text=True, encoding="utf-8", capture_output=True,
+        cwd=tmp_path, timeout=25, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert process.returncode == 0, process.stderr
+    assert json.loads(process.stdout) == build_structure(observation)

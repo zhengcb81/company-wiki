@@ -16,8 +16,16 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 
 from ..layout_hints.contract import WorkBudget
+from ..text_boundaries import ends_complete_sentence
 from ._work import reserve
-from . import layout as layout_mod
+from .layout import (
+    Ordering,
+    continues_visually,
+    looks_like_footnote,
+    script_of,
+    side_by_side,
+    vertically_aligned,
+)
 from .contract import RELATION_KINDS, ObservationUnit
 
 # Cycle-prone kinds: these express "needs the other one first".
@@ -154,7 +162,7 @@ def _reachable(
 def continuation_relations(
     builder: RelationBuilder,
     units: Sequence[ObservationUnit],
-    ordering: layout_mod.Ordering,
+    ordering: Ordering,
     member_of: dict[str, str],
 ) -> None:
     """Link consecutive members of one semantic package across a break."""
@@ -163,7 +171,7 @@ def continuation_relations(
             continue
         if member_of[previous.unit_id] != member_of[current.unit_id]:
             continue
-        if layout_mod.continues_visually(previous, current):
+        if continues_visually(previous, current):
             builder.add(
                 from_ids=[previous.unit_id],
                 to_ids=[current.unit_id],
@@ -185,7 +193,6 @@ def _page_chain(previous: ObservationUnit, current: ObservationUnit) -> bool:
     text = previous.text.rstrip()
     if not text:
         return False
-    from ..text_boundaries import ends_complete_sentence
 
     if ends_complete_sentence(text) or text.endswith(("：", ":")):
         return False
@@ -197,7 +204,7 @@ def _page_chain(previous: ObservationUnit, current: ObservationUnit) -> bool:
 def header_and_footnote_relations(
     builder: RelationBuilder,
     units: Sequence[ObservationUnit],
-    ordering: layout_mod.Ordering,
+    ordering: Ordering,
 ) -> None:
     """Bind table headers to their rows and footnotes to what they annotate."""
     by_id = {unit.unit_id: unit for unit in units}
@@ -242,7 +249,7 @@ def header_and_footnote_relations(
             rows_by_page.setdefault(other.page, []).append(other)
 
     for unit in ordering.ordered:
-        if unit.table_id is not None or not layout_mod.looks_like_footnote(unit):
+        if unit.table_id is not None or not looks_like_footnote(unit):
             continue
         reserve(builder._budget, len(rows_by_page.get(unit.page, ())))
         candidates = [
@@ -287,7 +294,7 @@ def question_answer_relations(
 def language_lane_relations(
     builder: RelationBuilder,
     units: Sequence[ObservationUnit],
-    ordering: layout_mod.Ordering,
+    ordering: Ordering,
 ) -> None:
     """Emit ``language_parallel`` only with real lane/structural evidence.
 
@@ -347,7 +354,7 @@ def language_lane_relations(
 
 
 def _geometric_lane_pairs(
-    builder: RelationBuilder, ordering: layout_mod.Ordering
+    builder: RelationBuilder, ordering: Ordering
 ) -> None:
     """Pair side-by-side boxes with different writing systems.
 
@@ -370,7 +377,7 @@ def _geometric_lane_pairs(
         }:
             continue
         reserve(builder._budget, (len(unit.text) + 63) // 64)
-        script = layout_mod.script_of(unit.text)
+        script = script_of(unit.text)
         if script is None:
             continue
         scope = (unit.source_id, unit.page)
@@ -395,9 +402,9 @@ def _geometric_lane_pairs(
                     continue
                 if left.kind != right.kind:
                     continue
-                if not layout_mod.vertically_aligned(left, right):
+                if not vertically_aligned(left, right):
                     continue
-                if not layout_mod.side_by_side(left, right):
+                if not side_by_side(left, right):
                     continue
                 builder.add(
                     from_ids=[left.unit_id],

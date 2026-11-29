@@ -28,6 +28,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # CI prefers compatible wheels over newer native source archives.
+  PIP_PREFER_BINARY: "1"
   GIT_CONFIG_COUNT: "1"
   GIT_CONFIG_KEY_0: core.longpaths
   GIT_CONFIG_VALUE_0: "true"
@@ -82,11 +84,12 @@ jobs:
           python -m compileall -q src scripts tests
           python scripts/config_doctor.py --structure-only
       - name: Record canonical applicable and deferred nodes
+        id: collect_nodes
         run: >-
           python -m tools.run_ci_evidence --collect --revision "${{ env.CWP_CI_REVISION }}"
           --output "${{ runner.temp }}/cwp-evidence/${{ matrix.platform }}-inventory"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && (steps.collect_nodes.outcome == 'success' || steps.collect_nodes.outcome == 'failure')
         with:
           name: cwp-test-evidence-${{ matrix.platform }}-inventory
           path: ${{ runner.temp }}/cwp-evidence/
@@ -162,13 +165,14 @@ jobs:
           name: cwp-test-evidence-${{ matrix.platform }}-inventory
           path: inventory
       - name: Execute canonical native partition
+        id: run_partition
         run: >-
           python -m tools.run_ci_evidence --shard "${{ matrix.shard }}/8"
           --inventory "inventory/${{ matrix.platform }}-inventory/distribution.json"
           --revision "${{ env.CWP_CI_REVISION }}"
           --output "${{ runner.temp }}/cwp-evidence/${{ matrix.platform }}-${{ matrix.shard }}"
       - name: Keep executed node IDs and JUnit
-        if: always()
+        if: always() && (steps.run_partition.outcome == 'success' || steps.run_partition.outcome == 'failure')
         uses: actions/upload-artifact@v4
         with:
           name: cwp-test-evidence-${{ matrix.platform }}-${{ matrix.shard }}
@@ -263,6 +267,7 @@ jobs:
           name: cwp-test-evidence-${{ matrix.platform }}-inventory
           path: inventory
       - name: Execute selected offline fixtures
+        id: run_fixtures
         env:
           CWP_TEST_FF_ROOT: ${{ github.workspace }}/deps/ff
           CWP_TEST_FF_ENTRYPOINT: ${{ github.workspace }}/deps/ff/scripts/fetch_filing.py
@@ -289,7 +294,7 @@ jobs:
           --revision "${{ env.CWP_CI_REVISION }}"
           --output "${{ runner.temp }}/cwp-evidence/${{ matrix.platform }}-${{ matrix.suite }}"
       - name: Keep executed node IDs and JUnit
-        if: always()
+        if: always() && (steps.run_fixtures.outcome == 'success' || steps.run_fixtures.outcome == 'failure')
         uses: actions/upload-artifact@v4
         with:
           name: cwp-test-evidence-${{ matrix.platform }}-${{ matrix.suite }}

@@ -18,7 +18,13 @@ from ..filing_headings import is_item_heading, is_item_label, part_heading_level
 from ..narrative_continuity import NativeSourceContext
 from ..layout_hints.contract import WorkBudget
 
-from . import layout as layout_mod
+from .layout import (
+    Ordering,
+    heading_depth,
+    is_heading,
+    is_local_heading_numbering,
+    visual_overlap,
+)
 from .contract import (
     MAX_CONTINUATION_PAGES,
     MAX_CONTINUATION_UNITS,
@@ -183,7 +189,7 @@ _LIST_PARENT = re.compile(
 _INTERNAL_SENTENCE_BOUNDARY = re.compile(r"[。！？;；!?]\s*\S|(?<![\dA-Z])\.\s+\S")
 
 
-def _native_list_scopes(ordering: layout_mod.Ordering,
+def _native_list_scopes(ordering: Ordering,
                         native_context: NativeSourceContext | None = None,
                         *, work_budget: WorkBudget | None = None):
     """Discover a source-marked parent and its nested list with physical proof.
@@ -232,7 +238,7 @@ def _native_list_scopes(ordering: layout_mod.Ordering,
                 # local parent when the next item is a physically nested native
                 # bullet/roman child. A cross-page first child still needs an
                 # independent page-neighbour proof below.
-                overlap = layout_mod.visual_overlap(opener, intro)
+                overlap = visual_overlap(opener, intro)
                 same_page = intro.page == opener.page and intro.page is not None
                 adjacent_page = (
                     intro.page is not None and opener.page is not None
@@ -280,7 +286,7 @@ def _native_list_scopes(ordering: layout_mod.Ordering,
                     break
                 cursor += 1
                 continue
-            horizontal_overlap = layout_mod.visual_overlap(opener, unit)
+            horizontal_overlap = visual_overlap(opener, unit)
             if (unit.unit_id in excluded or unit.table_id or unit.is_table_furniture
                     or unit.is_footnote or unit.bbox is None or unit.dom_path is not None
                     or unit.source_id != opener.source_id or unit.role != opener.role
@@ -335,7 +341,7 @@ def _native_list_scopes(ordering: layout_mod.Ordering,
 
 def build_sections(
     units: Sequence[ObservationUnit],
-    ordering: layout_mod.Ordering,
+    ordering: Ordering,
     *,
     limits: dict[str, int],
     native_context: NativeSourceContext | None = None,
@@ -407,7 +413,7 @@ def build_sections(
             else (
                 depth_override
                 if depth_override is not None
-                else layout_mod.heading_depth(unit)
+                else heading_depth(unit)
             )
         )
         heading_units = heading_units or [unit]
@@ -525,15 +531,15 @@ def build_sections(
             carry_units = 0
             continue
         compound = display_headings.get(unit.unit_id)
-        is_heading = layout_mod.is_heading(unit, toc_ids=toc_ids)
+        heading_detected = is_heading(unit, toc_ids=toc_ids)
         if (
             unit.table_id
             and compound is None
             and unit.heading_level is None
             and unit.kind not in {"heading", "html_heading"}
         ):
-            is_heading = False  # numeric/TOC/multi-row tables are not display headings
-        if compound is not None or is_heading:
+            heading_detected = False  # numeric/TOC/multi-row tables are not display headings
+        if compound is not None or heading_detected:
             part = part_heading_level(unit.text)
             item = is_item_heading(unit.text)
             relative_outline = False
@@ -551,7 +557,7 @@ def build_sections(
                 if active_item is not None and active_item in stack:
                     numbered = copy(unit)
                     numbered.heading_level = None
-                    own_depth = layout_mod.heading_depth(numbered)
+                    own_depth = heading_depth(numbered)
                     if own_depth is not None and active_item.depth is not None:
                         override = active_item.depth + own_depth
                         relative_outline = True
@@ -726,7 +732,7 @@ def _source_note_parent_stack(
     """End the local outline at a new source note while keeping its outer headings."""
     frames = list(stack)
     for index, frame in enumerate(frames):
-        if any(layout_mod.is_local_heading_numbering(unit_index[uid]) for uid in frame.heading_ids):
+        if any(is_local_heading_numbering(unit_index[uid]) for uid in frame.heading_ids):
             return frames[:index]
     return frames
 
