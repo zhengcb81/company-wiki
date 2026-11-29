@@ -14,9 +14,16 @@ TOC while the business narrative sits far later.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+import re
+import unicodedata
 from typing import Any, Iterable, Mapping
 
-from . import vocabulary as v
+from .vocabulary import (
+    DEFAULT_MAX_CHILD_ROUTES,
+    DEFAULT_MAX_PROBE_CHARS,
+    DEFAULT_MAX_PROBE_UNITS,
+    SCHEMA_VERSION_INPUT,
+)
 
 
 class ObservationError(ValueError):
@@ -27,9 +34,9 @@ class ObservationError(ValueError):
 class Limits:
     """Probe budgets. Profiles cannot raise these; only the caller can lower them."""
 
-    max_probe_units: int = v.DEFAULT_MAX_PROBE_UNITS
-    max_probe_chars: int = v.DEFAULT_MAX_PROBE_CHARS
-    max_child_routes: int = v.DEFAULT_MAX_CHILD_ROUTES
+    max_probe_units: int = DEFAULT_MAX_PROBE_UNITS
+    max_probe_chars: int = DEFAULT_MAX_PROBE_CHARS
+    max_child_routes: int = DEFAULT_MAX_CHILD_ROUTES
 
     @classmethod
     def from_mapping(cls, raw: Mapping[str, Any] | None) -> "Limits":
@@ -104,6 +111,118 @@ class Observation:
             if unit.unit_id == unit_id:
                 return unit.text
         return None
+
+
+_WS = re.compile(r"[\s\u00a0\u3000]+")
+
+
+def normalize(text: str) -> str:
+    """Fold case, full-width forms and whitespace so aliases match reliably."""
+    if not text:
+        return ""
+    folded = unicodedata.normalize("NFKC", text).casefold()
+    return _WS.sub(" ", folded).strip()
+
+
+#: Cross-reference cues. A form or document name mentioned next to one of these is a
+#: pointer to another document, not evidence about this one. ``design.md`` section 5
+#: names this explicitly: "把目录/交叉引用当正文" is a must-avoid error.
+_CROSS_REFERENCE_CUES = (
+    "详见",
+    "参见",
+    "见本",
+    "根据",
+    "引用",
+    "提到",
+    "see ",
+    "refer to",
+    "referred to",
+    "as described in",
+    "for details",
+    "disclosed in",
+    "详见本公司",
+    "详见公司",
+)
+
+
+def looks_like_cross_reference(text: str) -> bool:
+    """True when a unit mentions another document rather than being one.
+
+    The test is deliberately conservative and evidence-based: the unit must both name a
+    document/form and contain an explicit pointing cue. Narrative prose that happens to
+    contain ``年度报告`` is not enough on its own; it must also be *pointing* somewhere.
+    """
+    folded = normalize(text)
+    if not folded:
+        return False
+    return any(normalize(cue) in folded for cue in _CROSS_REFERENCE_CUES)
+
+
+def is_title_evidence(unit: UnitRef) -> bool:
+    """True when a unit can serve as this document's *own* title/cover line.
+
+    Only heading-like or short standalone lines qualify, and a line that points at
+    another document never does. A long prose sentence that happens to embed a document
+    name is prose *about* a document, not a self-identification.
+    """
+    if not (unit.text or "").strip():
+        return False
+    if looks_like_cross_reference(unit.text):
+        return False
+    if unit.kind in {"heading", "title"} or unit.heading_level is not None:
+        return True
+    if unit.text_clipped:
+        return False
+    # A bare short line (a cover/letterhead fragment) also counts, but only when it does
+    # not read as a sentence -- prose that merely mentions a document name is excluded by
+    # the punctuation and length test below.
+    stripped = unit.text.strip()
+    if len(stripped) > 80:
+        return False
+    return not re.search(r"[。；;]\s*$", stripped) and "，" not in stripped
+
+
+URL_PATTERN = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
+
+
+_EXHIBIT = re.compile(r"^(?:exhibit|附件)\s*(?:no\.?\s*)?\d+(?:\.\d+)?(?:\s|[:：-]|$)", re.IGNORECASE)
+
+
+def attachment_markers(parsed: Observation, *, probes_only: bool = True) -> list[UnitRef]:
+    return [unit for unit in (parsed.probes if probes_only else parsed.units)
+            if unit.kind != 'reference' and (unit.kind == 'attachment' or is_title_evidence(unit))
+            and _EXHIBIT.search(normalize(unit.text)) and not URL_PATTERN.search(unit.text)]
+
+
+def primary_scope(parsed: Observation) -> Observation:
+    """One observed container scope; a child's facts never name its parent."""
+    if parsed.native_source_signals is None:
+        return parsed
+    markers = attachment_markers(parsed)
+    if parsed.is_attachment_scope and parsed.units:
+        markers = [marker for marker in markers if marker.unit_id != parsed.units[0].unit_id]
+    if not markers:
+        return parsed
+    stop = min(marker.ordinal for marker in markers)
+    probes = tuple(unit for unit in parsed.probes if unit.ordinal < stop)
+    return replace(parsed, units=tuple(unit for unit in parsed.units if unit.ordinal < stop),
+                   probes=probes, probed_chars=sum(len(unit.text) for unit in probes))
+
+
+def reserve_native_scope(parsed: Observation, reserved_ids: tuple[str, ...]) -> tuple[str, ...]:
+    """Boundary precedes its observed child carrier inside the original cap."""
+    marker_ids = {unit.unit_id for unit in attachment_markers(parsed, probes_only=False)}
+    reserved = set(reserved_ids)
+    boundary = None
+    result: dict[str, None] = {}
+    for unit in parsed.units:
+        if unit.unit_id in marker_ids:
+            boundary = unit.unit_id
+        if unit.unit_id in reserved:
+            if boundary is not None:
+                result[boundary] = None
+            result[unit.unit_id] = None
+    return tuple(result)
 
 
 def _as_mapping(value: Any, label: str) -> Mapping[str, Any]:
@@ -285,9 +404,9 @@ def parse_observation(
         return reprobe_observation(observation, limits=resolved)
     raw = _as_mapping(observation, "observation")
     schema_version = raw.get("schema_version")
-    if schema_version != v.SCHEMA_VERSION_INPUT:
+    if schema_version != SCHEMA_VERSION_INPUT:
         raise ObservationError(
-            f"unsupported schema_version: {schema_version!r}; expected {v.SCHEMA_VERSION_INPUT!r}"
+            f"unsupported schema_version: {schema_version!r}; expected {SCHEMA_VERSION_INPUT!r}"
         )
     if "units" not in raw:
         raise ObservationError("observation is missing the required 'units' key")
@@ -349,5 +468,13 @@ __all__ = [
     "Observation",
     "ObservationError",
     "UnitRef",
+    "URL_PATTERN",
+    "attachment_markers",
+    "is_title_evidence",
+    "looks_like_cross_reference",
+    "normalize",
     "parse_observation",
+    "primary_scope",
+    "reprobe_observation",
+    "reserve_native_scope",
 ]
