@@ -9,7 +9,7 @@ from pathlib import Path
 import sqlite3
 from stat import S_ISREG
 
-from .host_paths import host_path
+from .host_paths import host_path, sqlite_read_uri
 
 
 _SCHEMA = """
@@ -98,7 +98,7 @@ class ProcessHistory:
             ).fetchone() is not None
 
     def _read_connection(self):
-        return closing(sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True, timeout=0.25))
+        return closing(sqlite3.connect(sqlite_read_uri(self.database), uri=True, timeout=0.25))
 
     @staticmethod
     def _has_table(conn: sqlite3.Connection) -> bool:

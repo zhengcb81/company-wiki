@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from contextlib import closing, suppress
+from contextlib import suppress
 import json
 import logging
 import os
 from pathlib import Path
 import re
-import sqlite3
 import subprocess
 import sys
 import time
@@ -20,6 +19,7 @@ from .coordinator import reconcile_diagnostic_code
 from .diagnostics import append_diagnostic, launch_background, redact_text
 from .host import host_environment, read_hosts
 from .host_paths import host_path
+from .native_action_ledger import NativeActionLedger
 from .observations import (
     IDENTITY, digest, has_stage_result, normalize_observation, project_observation, terminal_occurrence_ids, unique_fields,
 )
@@ -69,18 +69,6 @@ _REFUSAL_REVIEW = {
         "Prefer removal or the narrowest defensible check, and reconcile unknown costs from the original job."
     ),
 }
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS actions (
-    action_id TEXT PRIMARY KEY,
-    request_digest TEXT NOT NULL,
-    request TEXT NOT NULL,
-    route TEXT,
-    workspace TEXT,
-    state TEXT NOT NULL,
-    deadline REAL,
-    receipt TEXT
-)
-"""
 
 
 def _argv(value):
@@ -174,27 +162,14 @@ class LocalHost:
         self.intake_hosts = settings.get("intake_hosts")
         self._host_registry = host_registry
         self.recovery_owners = sorted(recovery_owners or os.environ.get(RECOVERY_OWNERS_ENV, "").split())
-        with closing(self._connect()) as conn:
-            conn.execute(_SCHEMA)
-            conn.execute("""CREATE TABLE IF NOT EXISTS native_deliveries (
-                directory TEXT NOT NULL, packet TEXT NOT NULL, size INTEGER NOT NULL, modified_ns INTEGER NOT NULL,
-                PRIMARY KEY (directory, packet))""")
-
-    def _connect(self):
-        conn = sqlite3.connect(self.db, timeout=10)
-        conn.row_factory = sqlite3.Row
-        return conn
+        self._ledger = NativeActionLedger(self.database_path)
 
     def native_deliveries(self, directory: Path) -> dict[str, tuple[int, int]]:
         """Receipts for completed native packets whose owners retain their original JSONL."""
-        with closing(self._connect()) as conn:
-            return {name: (size, modified) for name, size, modified in conn.execute(
-                "SELECT packet, size, modified_ns FROM native_deliveries WHERE directory=?", (str(directory),))}
+        return self._ledger.native_deliveries(directory)
 
     def confirm_native_delivery(self, path: Path, version: tuple[int, int]) -> None:
-        with closing(self._connect()) as conn, conn:
-            conn.execute("INSERT OR REPLACE INTO native_deliveries VALUES (?, ?, ?, ?)",
-                         (str(path.parent), path.name, *version))
+        self._ledger.confirm_native_delivery(path, version)
 
     def _route(self, owner, kind):
         config = self.owners[owner]
@@ -219,8 +194,7 @@ class LocalHost:
         return route
 
     def _get(self, key):
-        with closing(self._connect()) as conn:
-            return conn.execute("SELECT * FROM actions WHERE action_id = ?", (key,)).fetchone()
+        return self._ledger.get_action(key)
 
     def _legacy_observation(self, request):
         observation = request["payload"].get("observation")
@@ -231,8 +205,7 @@ class LocalHost:
             return None
         # Only an unresolved opaque identity needs this read. Existing rows
         # retain their original IDs and the exact payload that was accepted.
-        with closing(self._connect()) as conn:
-            rows = conn.execute("SELECT * FROM actions WHERE route IS NULL AND state = 'done'")
+        with self._ledger.legacy_observations() as rows:
             for row in rows:
                 try:
                     original = json.loads(row["request"], object_pairs_hook=unique_fields)
@@ -287,22 +260,16 @@ class LocalHost:
         return True
 
     def _recover_queued(self, workspace=None, *, owners=None):
-        sql = ("SELECT action_id, workspace, request FROM actions AS queued WHERE state = 'queued' "
-               "AND NOT EXISTS (SELECT 1 FROM actions AS running WHERE running.state = 'running' "
-               "AND running.workspace = queued.workspace) "
-               "AND (? IS NULL OR workspace = ?) ORDER BY rowid")
-        with closing(self._connect()) as conn:
-            keys = {}
-            for row in conn.execute(sql, (workspace, workspace)):
+        keys = {}
+        with self._ledger.queued_on_idle_workspaces(workspace) as rows:
+            for row in rows:
                 if owners and json.loads(row["request"])["owner"] not in owners:
                     continue
                 keys.setdefault(row["workspace"], row["action_id"])
         return [key for key in keys.values() if self._wake(key)]
 
     def recover(self, *, owners=None):
-        with closing(self._connect()) as conn:
-            unresolved = conn.execute("SELECT * FROM actions WHERE state IN ('running', 'unknown')").fetchall()
-        for row in unresolved:
+        for row in self._ledger.unresolved():
             if not owners or json.loads(row["request"])["owner"] in owners:
                 self._status(row, check_owner=True)
         return self._recover_queued(owners=owners)
@@ -346,14 +313,7 @@ class LocalHost:
             return result
         # Keep the original request and route. Only one caller can change the
         # exact observed failed row. Work still claims its ordinary workspace.
-        with closing(self._connect()) as conn, conn:
-            changed = conn.execute(
-                "UPDATE actions SET state = 'queued', deadline = NULL "
-                "WHERE action_id = ? AND state = 'failed' AND receipt = ? "
-                "AND request_digest = ? AND request = ? AND route = ? AND workspace = ?",
-                (key, row["receipt"], row["request_digest"], row["request"], row["route"], row["workspace"]),
-            ).rowcount
-        if changed:
+        if self._ledger.requeue_unstarted(key, row):
             _persist_host_stderr(self.config, f"retry-unstarted:{key}", None, _COMMAND_UNAVAILABLE.encode("ascii"))
             self._wake(key)
             return {"action_id": key, "state": "pending"}
@@ -401,21 +361,15 @@ class LocalHost:
         return False
 
     def _finish(self, key, state, receipt):
-        with closing(self._connect()) as conn, conn:
-            conn.execute("UPDATE actions SET state = ?, receipt = ? WHERE action_id = ? AND state = 'running'",
-                         (state, json.dumps(receipt), key))
+        self._ledger.finish_running(key, state, json.dumps(receipt))
 
     def _unconfirmed(self, key, receipt):
         # A timeout or lost launcher is not proof that descendant tool calls have
         # stopped. Keep their workspace claimed while the native outcome can land.
-        with closing(self._connect()) as conn, conn:
-            conn.execute("UPDATE actions SET deadline = ?, receipt = ? WHERE action_id = ? AND state = 'running'",
-                         (time.time(), json.dumps(receipt), key))
+        self._ledger.retain_unconfirmed(key, time.time(), json.dumps(receipt))
 
     def _owner_launcher_failed(self, key, **details):
-        with closing(self._connect()) as conn, conn:
-            conn.execute("UPDATE actions SET receipt = ? WHERE action_id = ? AND state = 'queued'",
-                         (json.dumps({"code": "owner_launcher_failed", **details}), key))
+        self._ledger.record_unstarted_failure(key, json.dumps({"code": "owner_launcher_failed", **details}))
 
     def _recover_owner_action(self, row, route, *, environment=None):
         reader = route.get("lookup_argv")
@@ -453,10 +407,7 @@ class LocalHost:
         # The owner atomically stored the result for this exact request. A late
         # wrapper receipt may win the race; neither outcome resubmits it.
         receipt = {"result": result, "native": {"receipt_source": source}}
-        with closing(self._connect()) as conn, conn:
-            conn.execute("UPDATE actions SET state = 'done', receipt = ? "
-                         "WHERE action_id = ? AND state IN ('running', 'unknown')",
-                         (json.dumps(receipt), key))
+        self._ledger.record_recovered_result(key, json.dumps(receipt))
         winner = self._get(key)
         return {"state": winner["state"], **json.loads(winner["receipt"] or "{}")}
 
@@ -732,12 +683,13 @@ class LocalHost:
                 return {**prefix, "state": "unknown", "code": "action_unconfigured"}
             if route is not None:
                 route["pass_env"] = self._configured_pass_env(owner) if pass_env is None else pass_env
-            with closing(self._connect()) as conn, conn:
-                inserted = conn.execute("INSERT OR IGNORE INTO actions VALUES (?, ?, ?, ?, ?, ?, NULL, ?)", (
-                    key, sha, json.dumps(request), json.dumps(route) if route else None,
-                    os.path.normcase(route["cwd"]) if route else None, "queued" if route else "done",
-                    None if route else json.dumps({"result": {"recorded": True}}),
-                )).rowcount
+            inserted = self._ledger.insert_action(
+                key=key, request_digest=sha, request=json.dumps(request),
+                route=json.dumps(route) if route else None,
+                workspace=os.path.normcase(route["cwd"]) if route else None,
+                state="queued" if route else "done",
+                receipt=None if route else json.dumps({"result": {"recorded": True}}),
+            )
             if inserted and route:
                 self._wake(key, environment=environment)
             row = self._get(key)
@@ -788,13 +740,7 @@ class LocalHost:
     def _claim_native(self, row, timeout):
         # The runner that can actually launch the action claims it. An
         # interrupted outer launcher leaves a recoverable queued action.
-        with closing(self._connect()) as conn, conn:
-            return conn.execute(
-                "UPDATE actions SET state = 'running', deadline = ?, receipt = NULL "
-                "WHERE action_id = ? AND state = 'queued' "
-                "AND NOT EXISTS (SELECT 1 FROM actions WHERE workspace = ? AND state = 'running')",
-                (time.time() + timeout, row["action_id"], row["workspace"]),
-            ).rowcount == 1
+        return self._ledger.claim(row["action_id"], row["workspace"], time.time() + timeout)
 
     def work(self, key, *, notify_completed: CompletionNotifier | None = None):
         row = self._get(key)
