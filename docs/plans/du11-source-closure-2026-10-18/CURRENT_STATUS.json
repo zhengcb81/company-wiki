@@ -102,6 +102,7 @@
         "revenue-forecast_install_and_index_released": "732e871d2ba5494046fbee65acc74e92b529bbfb",
         "revenue-forecast_standard_package_released": {"source_sha":"a97c7f5a54eaa859d93a0944d0e70c427804b9e1","ci_run":46270168795,"mainline_version_verified":true},
         "company-wiki_acquisition_deadline_released": {"source_sha":"ab24a72df8e5c3088c9cb0139f105e7abb09cf4c","ci_run":46269285122,"source_system_run":46269285140,"jobs_passed":27},
+        "company-wiki_original_model_recovery_released": {"source_sha":"890ba41a818b1e26e70257dfaa04d8fcf4eefa0e","master_merge":"fa23b3fa6d0627ffc64e5955a47b362d4431a6f2","ci_run":46269507358,"source_system_run":46269507381,"jobs_passed":27},
         "filing-fetch_feedback_routing_released": "a2c2fc5cb70d40f95cbd563f57efe74521d6bf50",
         "StockQAbyLLM_read_owner_released": "b66f3eff0549200d2c668096473ebb98ad7430b9",
         "investment-dashboard_identity_and_diagnostic_released": "a9a4598fc2279e3d28b7c6c14dd8e32412d99628",
