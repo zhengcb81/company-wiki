@@ -35,7 +35,7 @@
 - CWP 下一片 `f023f201732ce23f30e22109b5525c51a4ff618e` 完成官方捕获的纯验证、持久存储和导入编排拆分。真实新进程先复现纯 JSON 合同反向加载写入流程，后在禁止写入包时走通相同合同及反例。原文、捕获回执与发布原子写的失败和冷读取正常，独审 GO。当前扫描 590 个实际模块、11 个循环组件，官方捕获环已清零。试验范围固定，保留全量、同版和其余 P3-02 要求。11 个本轮自有测试目录已删除，JUnit 和诊断归档完整。
 
 - CWP 官方捕获与 F4 宿主组合候选 `788ea06ed6b49a6a43f9ff9033c802f214775e2c` 已送同版 CI。实际 CLI 保留原命令，原作业执行只暴露完成通知，收信与原日志各自持有接口。先以实际生产静态图复现三节点环，拆分后通过 7 项定向与 2 个真实强停/离开原调用者后继续回告用例，原号恢复、无重发。两段独审 GO。 [CWP 候选](https://github.com/zhengcb81/company-wiki/pull/10)。
-- P3-09 StockInfoDLSimple 的精确实施 `51a43770e2d51482e424ce95aaa983e40afd8e33` 在实际发布线 `v2-clean-rewrite` 评审。Windows owner 588 加参考 26，Linux 原生选定集合 608，覆盖无遗漏。两种实体 wheel 的三个命令和原失败冷读通过，CWP 回环 18 项。最终收据的文档提交 `fa2bf873e0efdc049638d39f7e76cb245a0796c7` 不改变源码。计划在同版托管、源码独审及 readback 后关卡。 [SID 候选](https://github.com/zhengcb81/StockInfoDownloader/pull/6)。
+- P3-09 StockInfoDLSimple 的精确实施 `51a43770e2d51482e424ce95aaa983e40afd8e33` 在实际发布线 `v2-clean-rewrite` 评审。Windows owner 588 加参考 26，Linux 原生选定集合 608，覆盖无遗漏。两种实体 wheel 的三个命令和原失败冷读通过，CWP 回环 18 项。最终收据的文档提交 `fa2bf873e0efdc049638d39f7e76cb245a0796c7` 不改变源码。同版远端 Windows/Linux 全部通过。总控核对运行包、真实 wheel、离线边界和原号恢复，两提交只有 PWF 差异，已快进实际发布线至 `fa2bf873e0efdc049638d39f7e76cb245a0796c7` 并读回，P3-09 收口。Phase 3 已完成 5 张。 [精确 CI](https://github.com/zhengcb81/StockInfoDownloader/actions/runs/46261637445)。 [SID 候选](https://github.com/zhengcb81/StockInfoDownloader/pull/6)。
 - RF 作业和目录冻结 `cfb7e734d571ed85347484cf597aafd7dbb8fde8`。13 项原生按原号恢复和目录隔离通过，实际 136 个模块扫描零环和生产替身。安装与旧 SYSTEM 脚本兼容、私有/延迟导入仍在施工。StockQA 组装、迁移与恢复已提交到 `b40e4176730e3f36cd8e1779357f8d3385a8d7e3`，最近 125 通过和 3 项既有宿主选项未选。实际单口最大 13，尚有 SQL 和跨边界实施。两仓仍 OPEN。
 
 ## 2026-11-28　发布后严查失败复现
