@@ -77,7 +77,7 @@
         "revenue-forecast": "7e0305696ec4c1a97d3dff532b8bea5f54c1095c"
       },
       "failure_replay_progress": "../ecosystem-quality-audit-2026-11-27/progress.md#当前验收与发布",
-      "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-05", "P3-06", "P3-07"],
+      "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-06", "P3-07"],
       "phase_3_parallel_lanes": {
         "P3-03A": {"module":"StockWiki","state":"ACCEPTED_RELEASED_LOCAL","worktree":"C:/Temp/s6a/sw34","candidate_branch":"codex/s6-p3-03-assessment-registry","base_sha":"e458beaac0b039bed743f82e90e56f190e6c716c","author_handoff_sha":"c97b47610cc6bb2a3a950d9d7bdf002cf77f58a0","reviewed_sha":"d14d2abaf30683e37da1171cf56933053ccff0a6","local_master":"201cd6f221a84c28e5d005b4e7d82c21ffad0944","remote_configured":false,"preserved_tracked_paths":11,"plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-03-stockwiki-assessment-registry.md"},
         "P3-05A": {"module":"investment-dashboard","state":"ACCEPTED_RELEASED","worktree":"C:/Temp/s6a/dash35","candidate_branch":"codex/s6-p3-05-feedback-ledger","base_sha":"a9a4598fc2279e3d28b7c6c14dd8e32412d99628","released_source_sha":"6f466e75f4f06c9e20e66c3d803c0210b6177ded","remote_doc_tip":"48d3b83da64d9ffb0ae74a8561550089d508a6dc","ci_run":46271018438,"plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-05-dashboard-feedback-storage.md"},
@@ -85,6 +85,7 @@
         "P3-07A": {"module":"filing-fetch","state":"ACCEPTED_RELEASED","frozen_author_tree":"fb5d640ea7afa4253306df9160e127b087e984b2","author_source_sha":"a5545fe4c4f3efd660cb98ae3538644e6560dae8","author_handoff_sha":"c14c8a54a1213aedbe0299c8205d8f3a0b7c0750","root_candidate_sha":"7d70f63cf43bd3f0e266773d04a269d6f9c21c78","released_source_sha":"7d70f63cf43bd3f0e266773d04a269d6f9c21c78","candidate_pr":6,"ci_run":46285902273,"ci_jobs_passed":7,"worktree":"C:/Temp/s6a/ff37","candidate_branch":"codex/s6-p3-07-filing-usecase","base_sha":"a2c2fc5cb70d40f95cbd563f57efe74521d6bf50","plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-07-ff-filing-usecase.md"}
       },
       "phase_3_completed_cards": {
+        "P3-05": {"module":"investment-dashboard","released_source_sha":"f253fc4fe25dc065c783403fbc66d84cc65a5a93","remote_doc_tip":"c7a4fafe52ae533780294618c37d5622c471699b","ci_run":46292129199,"frontend_tests":372,"source_modules":81,"adapter_modules":33,"runtime_scc":0,"installed_cli":3,"installed_public_routes":3,"independent_review_passed":true},
         "P3-04": {"module": "revenue-forecast", "released_source_sha": "a5d5444124252895cd157f848adbbf90e55ea5dd", "remote_doc_tip": "f7bf8b62cfbbfbbcbec0e3615ecef02289ec2aff", "ci_run": 46279600192, "windows_native_tests": 83, "linux_targeted_tests": 8, "installed_cli_cases": 18, "independent_review_passed": true},
         "P3-08": {"module": "earnings-transcripts", "released_source_sha": "ff0c3b23f29c0fe85eea1e543e9fdc84a2feddf3", "remote_doc_tip": "f4edcb854e8fddba15ece1eeb6cf050a1a0d7dd7", "ci_run": 46255475783, "windows_native_tests": 873, "linux_native_tests": 873, "installed_cli_commands": 7, "independent_review_passed": true},
         "P3-09": {"module": "StockInfoDLSimple", "release_branch": "v2-clean-rewrite", "released_source_sha": "51a43770e2d51482e424ce95aaa983e40afd8e33", "remote_doc_tip": "fa2bf873e0efdc049638d39f7e76cb245a0796c7", "ci_run": 46261637445, "windows_native_nodes": 614, "linux_native_nodes": 608, "installed_cli_commands": 3, "independent_review_passed": true},
@@ -93,12 +94,12 @@
         "P3-12": {"module": "MeetingConverter", "released_source_sha": "3e3135ab309387d7905d30e3ad9c0ae66dde2971", "remote_doc_tip": "0cb9861f37478845b1023af8f16fd4583d1908e1", "ci_run": 46249545345, "windows_native_tests": 423, "installed_cli_commands": 4, "independent_review_passed": true}
       },
       "phase_3_current_slices": {
-        "P3-01": {"state":"PARTIAL_RELEASED","released_sha":"9f78c289a8a764d7dddab1f0fc4d94dc1aee8695","ci_run":46287294786,"next":"C06 cold read and storage queries"},
+        "P3-01": {"state":"PARTIAL_RELEASED","released_sha":"cc1d841b9f0ad5fb82add5e124cfd56502ff8f3a","ci_run":46290376744,"next_candidate":"3f47dbd3f3cc263fc2192fea1e3f7fffaeee1167","next_pr":8,"next":"C06 storage queries and WorkStore split"},
         "P3-02": {"state":"PARTIAL_RELEASED","reviewed_sha":"4bdc6d249053b591850390a0d7e972343e44c4bf","released_master":"0686d27c061c77bd371f9ad655c8ebe704e0cb0b","pr":15,"ci_run":46288997288,"ci_jobs_passed":27,"cross_owner_run":46288997340,"owner_tests":228,"historical_e2e":8,"rf_actual_public_chain":1},
         "P3-03": {"state":"PARTIAL_RELEASED_LOCAL","local_master":"5e56325e1c7d2c3abc1203561b73f940e352ca79","native_tests":262,"wheel_cases":20,"next":"migrate remaining legacy SQL and cross-ledger operations"},
-        "P3-05": {"state":"PARTIAL_RELEASED","released_sha":"4e7139dafcd225f1813fe97c9d4a43ca9bfe349a","ci_run":46288021006},
-        "P3-06": {"state":"CANDIDATE_CI","candidate_sha":"57dfa057f905fa2fedbebf9c871bc4923e152d0e","pr":6,"ci_run":46290520762,"windows_owner_tests":290,"next":"exact Windows 3.12 clock and async context verification"},
-        "P3-07": {"state":"CANDIDATE_CI","candidate_sha":"bd79f92eab9e38a6850b03cec59e52d98977bfdc","pr":7,"wheel_commands":7,"windows_owner_tests":80}
+        "P3-05": {"state":"ACCEPTED_RELEASED","released_sha":"f253fc4fe25dc065c783403fbc66d84cc65a5a93","remote_doc_tip":"c7a4fafe52ae533780294618c37d5622c471699b","ci_run":46292129199},
+        "P3-06": {"state":"PARTIAL_RELEASED","released_sha":"57dfa057f905fa2fedbebf9c871bc4923e152d0e","pr":6,"ci_run":46290520762,"windows_owner_tests":290,"next":"compatibility module aliases and installed schema resources"},
+        "P3-07": {"state":"PARTIAL_RELEASED","released_sha":"90364df1c3f53fc06010078fb71623d41452341b","pr":7,"ci_run":46292357362,"ci_jobs_passed":7,"wheel_commands":7,"windows_latest_owner_tests":63}
       },
       "phase_3_initial_slices": {
         "StockWiki_b34_completed_reader_released_local": {"local_master":"d80422c1170729f851d16d92aed8e5ff56bfdcbf","windows_native_tests":151,"independent_review_passed":true,"parallel_patch_restoration_verified":true,"nonoverlapping_tracked_paths_unchanged":10,"handoff":"../ecosystem-quality-audit-2026-11-27/review/stockwiki-identity-history-handoff-20261129.md"},
