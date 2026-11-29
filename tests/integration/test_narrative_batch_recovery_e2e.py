@@ -23,10 +23,6 @@ from company_wiki.automation.policy import PolicyConfig
 from company_wiki.automation.registry import create_default_registry
 from company_wiki.automation.scheduler import AutomationScheduler
 from company_wiki.automation.store import AutomationStore
-from company_wiki.source_catalog.narrative_artifact_store import (
-    LocalNarrativeObjectStore,
-    NarrativeArtifactStore,
-)
 
 from support.narrative_batch_fixtures import (
     KEY,
@@ -305,7 +301,7 @@ def _command(state, endpoint):
     ], env
 
 
-def test_killed_coordinator_releases_owner_and_resumes_without_refunding_unknown_request(
+def test_killed_coordinator_recovers_the_original_unconfirmed_request_without_resend(
     tmp_path_factory,
     interrupted_model_server,
 ):
@@ -455,193 +451,58 @@ def test_killed_coordinator_releases_owner_and_resumes_without_refunding_unknown
                 result["schema_version"] == "narrative-batch-result/1"
                 and result["run_id"] == "parent-kill"
             )
-            assert result["status"] == "completed", result
-            assert resumed.returncode == 0
+            assert result["status"] == "failed", result
+            assert resumed.returncode == 2
             assert interrupted_model_server.errors == []
-            assert len(interrupted_model_server.requests) in {1, 2}
-            reservations = runs.reservations_for_run("parent-kill")
-            retained = next(
-                item for item in reservations if item.attempt_id == uncertain.attempt_id
-            )
+            assert len(interrupted_model_server.requests) == 1
+            document, = result["documents"]
+            assert document["document_id"] == next(iter(state.indexed))
+            assert document["artifact_ref"] is None
+            assert "MODEL_PAID_RESPONSE_UNAVAILABLE" in document["errors"]
+            retained, = runs.reservations_for_run("parent-kill")
             completed_attempt = state.store.get_attempt(uncertain.attempt_id)
-            assert (
-                completed_attempt is not None
-                and completed_attempt.finished_at is not None
-            )
-            assert (
-                retained.usage_status == "unknown"
-                and retained.usage_settled_at is not None
-            ), {
-                "status": retained.usage_status,
-                "attempt_error": completed_attempt.error_code,
-                "charged_tokens": retained.charged_tokens,
-                "charged_micro_usd": retained.charged_micro_usd,
-                "receipt_budget": result["budget"],
-            }
+            assert completed_attempt is not None and completed_attempt.finished_at is not None
+            assert retained.attempt_id == uncertain.attempt_id
+            assert retained.usage_status == "unknown" and retained.usage_settled_at is not None
             assert retained.request_sha256 == uncertain.request_sha256
+            assert retained.response_sha256 is None and retained.paid_response_json is None
             assert retained.charged_tokens == uncertain.reserved_tokens
             assert retained.charged_micro_usd == uncertain.reserved_micro_usd
-            assert retained.response_sha256 is None
-            budget = runs.budget_snapshot("parent-kill")
-            assert budget.charged_tokens >= initial_budget.charged_tokens
-            assert budget.charged_micro_usd >= initial_budget.charged_micro_usd
             assert result["budget"] == {
-                "tokens": budget.charged_tokens,
-                "estimated_micro_usd": budget.charged_micro_usd,
-                "unknown_reservations": budget.unknown_reservations,
-                "unsettled_reservations": budget.unsettled_reservations,
+                "tokens": initial_budget.charged_tokens,
+                "estimated_micro_usd": initial_budget.charged_micro_usd,
+                "unknown_reservations": 1,
+                "unsettled_reservations": 0,
             }
-            assert (
-                budget.unknown_reservations == 1 and budget.unsettled_reservations == 0
-            )
-            from integration.test_narrative_generation_reuse import record_proof
-            from company_wiki.automation import migrations
-
-            connection = migrations.open_readonly_connection(state.store.db_path)
-            try:
-                persisted = {
-                    "successful_result_counts": {
-                        row[0]: row[1]
-                        for row in connection.execute(
-                            "SELECT j.job_type,COUNT(*) FROM attempts a JOIN jobs j ON j.job_id=a.job_id "
-                            "JOIN narrative_run_jobs r ON r.job_id=a.job_id WHERE r.run_id=? "
-                            "AND a.outcome='succeeded' AND a.result_json IS NOT NULL GROUP BY j.job_type",
-                            ("parent-kill",),
-                        )
-                    },
-                    "effects_count": connection.execute(
-                        "SELECT COUNT(*) FROM effects e JOIN narrative_run_jobs r "
-                        "ON r.job_id=e.job_id WHERE r.run_id=?",
-                        ("parent-kill",),
-                    ).fetchone()[0],
-                }
-            finally:
-                connection.close()
+            assert not list((state.catalog.config.catalog_dir / "objects").rglob("*.json"))
             record_proof(
-                "post-kill-owner-recovery",
+                "post-kill-owner-original-charge-unknown",
                 interrupted_model_server,
                 result,
-                extra={
-                    "charged_output_bytes": budget.charged_output_bytes,
-                    "run_max_output_bytes": runs.get_run(
-                        "parent-kill"
-                    ).max_output_bytes,
-                    "reservation_output_bytes": retained.output_bytes,
-                    "reservation_output_bound": retained.output_bytes_bound,
-                    "persisted": persisted,
-                    "object_count": len(
-                        list(
-                            (state.catalog.config.catalog_dir / "objects").rglob(
-                                "*.json"
-                            )
-                        )
-                    ),
-                },
+                extra={"attempt_id": retained.attempt_id, "receipt_recoverable": False},
             )
-            assert len(result["documents"]) == 1
-            document = result["documents"][0]
-            assert document["document_id"] == next(iter(state.indexed))
-            assert len(interrupted_model_server.requests) == 2
-            assert budget.charged_tokens == uncertain.reserved_tokens + 92
-            assert budget.charged_micro_usd == uncertain.reserved_micro_usd + 111
-            pin = document["artifact_ref"]
-            artifacts = NarrativeArtifactStore(
-                state.catalog.store,
-                LocalNarrativeObjectStore(state.catalog.config.catalog_dir),
-            )
-            version, payload = artifacts.read_exact(
-                artifact_version_id=pin["artifact_version_id"],
-                document_id=pin["document_id"],
-                source_id=pin["source_id"],
-                source_sha256=pin["source_sha256"],
-                expected_sha256=pin["content_sha256"],
-                expected_size=pin["byte_size"],
-            )
-            assert version.byte_size == len(payload) > 0
-            assert (
-                len(
-                    list((state.catalog.config.catalog_dir / "objects").rglob("*.json"))
-                )
-                == 1
-            )
-            # After owner lease/outbox recovery the same fresh entrypoint can
-            # pin its exact visible bytes with zero new requests/reservations.
-            reused_process = subprocess.run(
-                foreign_command,
-                cwd=root,
-                env=env,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
+
+            # The original entrypoint remains readable after the recovery run.
+            # Neither its cold read nor another implicit run may silently buy a
+            # replacement for the unconfirmed request.
+            cold_read = subprocess.run(
+                command, cwd=root, env=env, capture_output=True, text=True, encoding="utf-8",
                 timeout=15,
             )
-            reused = json.loads(reused_process.stdout)
-            assert reused_process.returncode == 0 and reused["status"] == "completed", (
-                reused
+            assert cold_read.returncode == resumed.returncode
+            durable = json.loads(cold_read.stdout)
+            assert durable["documents"] == result["documents"] and durable["budget"] == result["budget"]
+            foreign_after_recovery = subprocess.run(
+                foreign_command, cwd=root, env=env, capture_output=True, text=True, encoding="utf-8",
+                timeout=15,
             )
-            assert reused["documents"][0]["artifact_ref"] == pin
-            from integration import test_official_source_flow as official
-
-            source_wire = foreign_wire["sources"][0]
-            # Public CLI derives project_root from config/..; this original
-            # fixture lives at root and requires an explicit root in AUTO.
-            public_config = root / "config" / "source_catalog.json"
-            public_config.parent.mkdir()
-            public_config.write_bytes(state.config_path.read_bytes())
-            public_reference, _ = official._public_narrative(
-                root,
-                public_config,
-                "reference",
-                {
-                    "schema_version": "narrative-reference-request/1",
-                    "source_ref": source_wire,
-                },
-            )
-            assert public_reference["artifact_version_id"] == pin["artifact_version_id"]
-            public_bundle, public_receipt = official._public_narrative(
-                root,
-                public_config,
-                "read",
-                {
-                    "schema_version": "narrative-read-request/1",
-                    "narrative_ref": public_reference,
-                    "as_of_date": "2026-10-09",
-                    "expected_source": {
-                        "canonical_entity_id": "ent-acme",
-                        "market": "US",
-                        "security_id": "ACME",
-                        "document_kind": "investor_call_transcript",
-                        "fiscal_year": 2026,
-                        "fiscal_period": "Q1",
-                    },
-                },
-            )
-            assert (
-                public_receipt["replay_status"] == "verified"
-                and public_receipt["locator_count"] > 0
-            )
-            assert (
-                public_bundle["source_ref"] == source_wire
-                and public_bundle["summary"]["translate"] is False
-            )
-            assert public_bundle["summary"]["draft"]["language"] == "en"
-            assert (
-                reused["budget"]["tokens"]
-                == reused["budget"]["estimated_micro_usd"]
-                == 0
-            )
-            assert len(interrupted_model_server.requests) == 2
-            assert runs.reservations_for_run("parent-kill") == reservations
-            from integration.test_narrative_generation_reuse import record_proof
-
-            record_proof(
-                "post-kill-other-db-reuse",
-                interrupted_model_server,
-                reused,
-                public_receipt,
-            )
+            refused_after_recovery = json.loads(foreign_after_recovery.stdout)
+            assert len(interrupted_model_server.requests) == 1, refused_after_recovery
+            assert refused_after_recovery["error"] == "BATCH_GENERATION_RECOVERY_REQUIRED"
+            assert not (root / "other.db").exists()
+            assert runs.reservations_for_run("parent-kill") == (retained,)
             assert_originals_and_foreign_jobs_untouched(
-                state, originals, output=resumed.stdout + resumed.stderr
+                state, originals, output=resumed.stdout + resumed.stderr + cold_read.stderr
             )
             assert state.store.list_outbox_entries(status="pending") == ()
         finally:
