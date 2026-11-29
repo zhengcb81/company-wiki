@@ -111,7 +111,7 @@ CWP 已完成父进程回收临时目录的同版全量和组合验收，已并�
 增量复验要校验可直接重现的原因。原调用方收到失败但原号查不到证据、或只有模糊的结束状态，都要从正常入口复现。进程来不及写日志时，验收恢复入口按原作业保留已观察的终止状态、最后实际阶段与不确定的副作用。可选日志损坏不能遮住另一份有效的原始证据。
 
 ### Phase 3 — 架构级真正解耦、封装收口与 PEP 621 标准化打包（清零 AP-01..AP-10）
-- **当前状态** Phase 3 已验收并线 4 张，剩余 8 张。ET P3-08、IR P3-11、MeetingConverter P3-12 已推远端主线，Audit P3-10 已快进本地主线（本仓无远端）。四张都通过双平台、洁净安装和独立核查。P3-01、P3-02、P3-04、P3-09 独立推进；P3-03、P3-05、P3-06、P3-07 继续按同一验收标准收口。[逐仓进度与发布证据](progress.md#2026-11-29phase-3-逐仓收口)。
+- **当前状态** Phase 3 已验收并线 5 张，剩余 7 张。ET P3-08、IR P3-11、MeetingConverter P3-12 已推各自远端主线，StockInfoDLSimple P3-09 已发布到 `v2-clean-rewrite`。Audit P3-10 已快进本地主线（本仓无远端）。五张都通过双平台、洁净安装和独立核查。P3-01、P3-02、P3-04 独立推进；P3-03、P3-05、P3-06、P3-07 继续按同一验收标准收口。[逐仓进度与发布证据](progress.md#2026-11-29phase-3-逐仓收口)。
 - **核心纪律**：以逐仓蓝图约束职责、公开协议和允许的依赖。涉及边界取舍时由相关 owner 在动工前评审接口；在模块交付时做独立审查，按实际变化选择阻断导入、纯端口替身或洁净安装测试。
 
 | 批次与卡号 | 目标模块 | 核心架构重构摘要（详图见 [module-blueprints.md](module-blueprints.md)） | 不可伪造的退出硬指标 |
@@ -123,6 +123,20 @@ CWP 已完成父进程回收临时目录的同版全量和组合验收，已并�
 | **Wave 3B-3 (`P3-05`)** | `investment-dashboard` | 解散 629L `DashboardService` 与 37 个 `lambda` 闭包为独立构造注入用例服务；注入 `IdentityPort` 入 `ResearchAdapter`；`ChainedIdentityAdapter` 替 `self._fallback._read()`；拆 1,082L `iqs/quickscan.py`；清除 `f2_dash_feedback_sample.py` 导 `tests` 与 `feedback_owner.py` 直连 SQLite；修前端 `Documents.tsx` 跨 feature 导入与 `handoffs/` 旧脚本。 | 37 `lambda` 伪端口 → `0`；adapters SCC `21→0`；跨文件私有导入 `35→0`；生产零 `tests` 导入；B-01/B-02/B-03 全绿。 |
 | **Wave 3B-4 (`P3-06`)** | `invest-quick-scan` | 建 `pyproject.toml` (`src/iqs_scan/` + `[project.scripts]`)，清退 **145 个 `sys.modules[__name__]` 垫片**；删 `legacy_oracle.py` 跨仓导 `stockwiki` 与测试跨仓导 StockQA `tests.*`；拆 5 个 >950L workbench 巨石，不可变 `RequestContext` 替 `copy.copy(self)`；边界扫描扩全包。 | `sys.modules` 垫片 `145→0`；跨仓导入 `2→0`；延迟导入 `280→0`；最大文件 `1,529→≤600L`；B-01/B-02/B-03 全绿。 |
 | **Wave 3C (`P3-07` ~ `P3-12`)** | `FF` / `ET` / `SID` / `Audit` / `IR` / `MC` | 6 仓统一建立/修正 PEP 621 `pyproject.toml` (`setuptools.build_meta`, `src/`, `[project.scripts]`) 清零 `sys.path.insert` 与 `spec_from_file_location`；拆分各仓巨石（FF `fetch_filing.py` 2,095L、ET 3 巨石并清 `main()` 私有参数、SID `feedback_publish.py` 退 `orgid.py`/`StockDownloader`、Audit `audit_run`/`pool_progress` 破 6 文件环、IR `quick_scan_client.py` 2,240L 让离线命令脱 `--config`、MC `core/feedback.py` 1,487L 去全局 `_RECORDERS` 并合 3 份异常链提取器）。 | 6 仓均达成：SCC = `0`、私有导入/属性 = `0`、`sys.path.insert` = `0`、生产零测试导入、空目录 Wheel 安装（B-03）全绿。 |
+
+### Phase 3 可独立派发项
+
+以下四个工区已从发布基线建立并确认干净。工作目录在 `C:/Temp/s6a/` 下。施工者只拥有卡上写入范围，总控负责状态、与其它线的接口及整卡验收。适合先把独立部分交出去，同时避开在途业务。签收后逐一释放整卡剩余范围，不能把 A 切片记成所属 P3 卡完成。
+
+| 切片 | 仓库 | 工区 | 入口 |
+|---|---|---|---|
+| P3-03A | StockWiki | `sw34` | [完整施工卡](harness_lanes/p3-03-stockwiki-assessment-registry.md) |
+| P3-05A | investment-dashboard | `dash35` | [完整施工卡](harness_lanes/p3-05-dashboard-feedback-storage.md) |
+| P3-06A | invest-quick-scan | `iqs36` | [完整施工卡](harness_lanes/p3-06-iqs-offline-temporal.md) |
+| P3-07A | filing-fetch | `ff37` | [完整施工卡](harness_lanes/p3-07-ff-filing-usecase.md) |
+
+- StockWiki 身份、挂牌和指标 scope；Dashboard 的 M0–M9 业务与现用端口；IQS 的正式扫描、名单和恢复；filing-fetch 的各市场三表路径，继续沿原线处理。详见卡内具体保护路径。
+- 用户已将四张卡交给独立 harness，状态为 `DISPATCHED`。总控保留各卡写入范围，收到绑定最终源码、测试和独立审查的交接后逐一验收。
 
 ---
 

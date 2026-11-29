@@ -6,7 +6,7 @@ import os
 from os import replace as atomic_replace
 import uuid
 
-from company_wiki.catalog_storage.encoding import canonical_json
+from company_wiki.catalog_storage import canonical_json
 
 from .acquisition_journal import AcquisitionJournal, record_acquisition_observation
 from .canonical_writer import CanonicalSourceWriter

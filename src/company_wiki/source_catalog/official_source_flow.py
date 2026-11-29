@@ -20,7 +20,7 @@ from company_wiki.parser_adapters import NativePdfError, validate_native_pdf
 from .assertion_values import SOURCE_FACT_FIELDS
 from .canonical_writer import CanonicalSourceWriter, CanonicalImportError
 from .lock import acquisition_mutex
-from company_wiki.catalog_storage.encoding import canonical_json
+from company_wiki.catalog_storage import canonical_json
 from .document_kinds import SOURCE_FACT_KINDS
 from .source_request import SourceRequest
 from .metadata_observation import observe_metadata

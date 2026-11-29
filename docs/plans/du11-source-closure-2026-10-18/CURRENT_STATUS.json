@@ -77,14 +77,22 @@
         "revenue-forecast": "7e0305696ec4c1a97d3dff532b8bea5f54c1095c"
       },
       "failure_replay_progress": "../ecosystem-quality-audit-2026-11-27/progress.md#当前验收与发布",
-      "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-04", "P3-05", "P3-06", "P3-07", "P3-09"],
+      "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-04", "P3-05", "P3-06", "P3-07"],
+      "phase_3_parallel_lanes": {
+        "P3-03A": {"module":"StockWiki","state":"DISPATCHED","worktree":"C:/Temp/s6a/sw34","candidate_branch":"codex/s6-p3-03-assessment-registry","base_sha":"e458beaac0b039bed743f82e90e56f190e6c716c","plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-03-stockwiki-assessment-registry.md"},
+        "P3-05A": {"module":"investment-dashboard","state":"DISPATCHED","worktree":"C:/Temp/s6a/dash35","candidate_branch":"codex/s6-p3-05-feedback-storage","base_sha":"a9a4598fc2279e3d28b7c6c14dd8e32412d99628","plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-05-dashboard-feedback-storage.md"},
+        "P3-06A": {"module":"invest-quick-scan","state":"DISPATCHED","worktree":"C:/Temp/s6a/iqs36","candidate_branch":"codex/s6-p3-06-offline-temporal","base_sha":"773dd5f0c577603f3ff199d0710d2490f54f0fee","plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-06-iqs-offline-temporal.md"},
+        "P3-07A": {"module":"filing-fetch","state":"DISPATCHED","worktree":"C:/Temp/s6a/ff37","candidate_branch":"codex/s6-p3-07-filing-usecase","base_sha":"a2c2fc5cb70d40f95cbd563f57efe74521d6bf50","plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-07-ff-filing-usecase.md"}
+      },
       "phase_3_completed_cards": {
         "P3-08": {"module": "earnings-transcripts", "released_source_sha": "ff0c3b23f29c0fe85eea1e543e9fdc84a2feddf3", "remote_doc_tip": "f4edcb854e8fddba15ece1eeb6cf050a1a0d7dd7", "ci_run": 46255475783, "windows_native_tests": 873, "linux_native_tests": 873, "installed_cli_commands": 7, "independent_review_passed": true},
+        "P3-09": {"module": "StockInfoDLSimple", "release_branch": "v2-clean-rewrite", "released_source_sha": "51a43770e2d51482e424ce95aaa983e40afd8e33", "remote_doc_tip": "fa2bf873e0efdc049638d39f7e76cb245a0796c7", "ci_run": 46261637445, "windows_native_nodes": 614, "linux_native_nodes": 608, "installed_cli_commands": 3, "independent_review_passed": true},
         "P3-10": {"module": "revenue-forecast-audit", "released_source_sha": "ac7d80fb741d283e7f79f19084ff17826ca0d164", "local_main": "7c37e5f0f8ac71996f5ace0b136d7be683349082", "remote_configured": false, "windows_native_tests": 917, "linux_native_tests": 917, "installed_cli_commands": 4, "independent_review_passed": true},
         "P3-11": {"module": "industry-research", "released_source_sha": "72e4e38112ab635c8d55dec0ca6aa7c3b727956a", "ci_run": 46256459310, "windows_native_tests": 361, "linux_native_tests": 361, "subtests_per_platform": 118, "installed_cli_commands": 4, "independent_review_passed": true},
         "P3-12": {"module": "MeetingConverter", "released_source_sha": "3e3135ab309387d7905d30e3ad9c0ae66dde2971", "remote_doc_tip": "0cb9861f37478845b1023af8f16fd4583d1908e1", "ci_run": 46249545345, "windows_native_tests": 423, "installed_cli_commands": 4, "independent_review_passed": true}
       },
       "phase_3_initial_slices": {
+        "company-wiki_catalog_ownership_released": {"source_sha": "486a99859c3b6d25ccfb230a165e064eb79cb4db", "master_merge": "960b5f0d77f3af863ff4bbce92b92c6c1b39d994", "ci_run": 46259080813, "source_system_run": 46259080805, "jobs_passed": 27, "independently_reviewed": true},
         "company-wiki_auto_repository_owner_released": "59d8aa7cc83d64cfded586ca30a512a18a2df9e3",
         "company-wiki_read_owner_released": "cfcbf49668057453b4370e9aa9a2942505d82bf3",
         "company-wiki_pdf_projection_released": "13023f0707735c788475f41aaeb2d4d1cfee7a7f",
