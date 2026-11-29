@@ -78,6 +78,12 @@
       },
       "failure_replay_progress": "../ecosystem-quality-audit-2026-11-27/progress.md#当前验收与发布",
       "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-04", "P3-05", "P3-06", "P3-07", "P3-09"],
+      "phase_3_parallel_lanes": {
+        "P3-03A": {"module":"StockWiki","state":"READY_FOR_OWNER_DISPATCH","worktree":"C:/Temp/s6a/sw34","candidate_branch":"codex/s6-p3-03-assessment-registry","base_sha":"e458beaac0b039bed743f82e90e56f190e6c716c","plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-03-stockwiki-assessment-registry.md"},
+        "P3-05A": {"module":"investment-dashboard","state":"READY_FOR_OWNER_DISPATCH","worktree":"C:/Temp/s6a/dash35","candidate_branch":"codex/s6-p3-05-feedback-storage","base_sha":"a9a4598fc2279e3d28b7c6c14dd8e32412d99628","plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-05-dashboard-feedback-storage.md"},
+        "P3-06A": {"module":"invest-quick-scan","state":"READY_FOR_OWNER_DISPATCH","worktree":"C:/Temp/s6a/iqs36","candidate_branch":"codex/s6-p3-06-offline-temporal","base_sha":"773dd5f0c577603f3ff199d0710d2490f54f0fee","plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-06-iqs-offline-temporal.md"},
+        "P3-07A": {"module":"filing-fetch","state":"READY_FOR_OWNER_DISPATCH","worktree":"C:/Temp/s6a/ff37","candidate_branch":"codex/s6-p3-07-filing-usecase","base_sha":"a2c2fc5cb70d40f95cbd563f57efe74521d6bf50","plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-07-ff-filing-usecase.md"}
+      },
       "phase_3_completed_cards": {
         "P3-08": {"module": "earnings-transcripts", "released_source_sha": "ff0c3b23f29c0fe85eea1e543e9fdc84a2feddf3", "remote_doc_tip": "f4edcb854e8fddba15ece1eeb6cf050a1a0d7dd7", "ci_run": 46255475783, "windows_native_tests": 873, "linux_native_tests": 873, "installed_cli_commands": 7, "independent_review_passed": true},
         "P3-10": {"module": "revenue-forecast-audit", "released_source_sha": "ac7d80fb741d283e7f79f19084ff17826ca0d164", "local_main": "7c37e5f0f8ac71996f5ace0b136d7be683349082", "remote_configured": false, "windows_native_tests": 917, "linux_native_tests": 917, "installed_cli_commands": 4, "independent_review_passed": true},

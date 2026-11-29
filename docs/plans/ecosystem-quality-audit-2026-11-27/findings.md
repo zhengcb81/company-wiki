@@ -1,5 +1,7 @@
 # 全 12 模块深度审查发现报告（2026-11-27 实时源码基线）
 
+最新并行边界核对见 [Phase 3 派发卡](task_plan.md#phase-3-可独立派发项)。StockWiki 已在主线发布一部分评估只读能力，B03 历史候选接触到公开评估页，故新卡只收底层评估注册表并保留读出形状。Dashboard 指标与真实页面状态、IQS 正式恢复及名单、filing-fetch 在途市场三表与 B34 候选保持各自范围。所有并行卡基于当日实际发布线。
+
 > **审查性质**：严格只读全量审查（**零生产代码修改、零配置修改、零外仓写入、零付费/网络请求**）。
 > **审查基线**：2026-11-27 对全部 12 个自有模块（**2,039 个生产 Python 文件 / 524,419 LOC** + `investment-dashboard/apps/web` TypeScript/React 前端 + 约 **20,000+ 条测试函数**）的**最新实际发布检出**执行：（1）全量 AST/正则/Git/CI 自动化定量扫描；（2）四路并行架构师级逐文件深度源码审查；（3）直接核验全部 `.github/workflows/*.yml` 与 `scripts/checks.py` / `tools/pre_push_gate.py`。
 > 本文记录 2026-11-27 的审查基线；当前派工与验收见 [task_plan.md](task_plan.md) 和 [progress.md](progress.md)。
