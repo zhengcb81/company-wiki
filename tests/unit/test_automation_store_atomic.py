@@ -224,6 +224,65 @@ def test_finish_updates_the_claimed_attempt_and_completes_no_effect_job(
     assert store.get_job(claimed.job.job_id).status is models.JobStatus.SUCCEEDED
 
 
+def test_attempt_listener_uses_same_transaction_and_rolls_back_with_result(tmp_path, monkeypatch):
+    class FailOnce(store_module.NarrativeAttemptLifecycle):
+        def __init__(self):
+            self.events = []
+            self.should_fail = True
+
+        def before_finish(self, connection, *, attempt, job, result, finished_at):
+            super().before_finish(
+                connection, attempt=attempt, job=job, result=result, finished_at=finished_at,
+            )
+            row = connection.execute(
+                "SELECT outcome FROM attempts WHERE attempt_id = ?", (attempt.attempt_id,),
+            ).fetchone()
+            self.events.append(("before", row["outcome"], job.job_id, result.outcome, finished_at))
+
+        def after_finish(self, connection, *, attempt, job, result, finished_at):
+            super().after_finish(
+                connection, attempt=attempt, job=job, result=result, finished_at=finished_at,
+            )
+            row = connection.execute(
+                "SELECT outcome FROM attempts WHERE attempt_id = ?", (attempt.attempt_id,),
+            ).fetchone()
+            self.events.append(("after", row["outcome"], job.job_id, result.outcome, finished_at))
+            connection.execute(
+                "UPDATE events SET observed_at = ? WHERE event_id = ?",
+                (finished_at, job.created_from_event_id),
+            )
+            if self.should_fail:
+                raise RuntimeError("listener could not settle")
+
+    listener = FailOnce()
+    monkeypatch.setattr(store_module, "NarrativeAttemptLifecycle", lambda: listener)
+    store = store_module.AutomationStore(tmp_path / "auto.db")
+    job = _seed_ready_job(store)
+    generation = _enable(store)
+    work = _claim(store, generation)
+    request = {
+        "attempt_id": work.attempt.attempt_id, "lease_token": work.attempt.lease_token,
+        "runtime_generation": generation, "finished_at": T2, "result": _success_result(),
+    }
+    with pytest.raises(RuntimeError, match="listener could not settle"):
+        store.finish_attempt(**request)
+
+    reopened = store_module.AutomationStore(store.db_path, migrate=False)
+    assert reopened.get_attempt(work.attempt.attempt_id).finished_at is None
+    assert reopened.get_job(job.job_id).status is models.JobStatus.RUNNING
+    assert reopened.get_event(job.created_from_event_id).observed_at == T0
+    assert reopened.list_outbox_entries() == ()
+
+    listener.should_fail = False
+    assert store.finish_attempt(**request).finished_at == T2
+    assert reopened.get_job(job.job_id).status is models.JobStatus.SUCCEEDED
+    assert reopened.get_event(job.created_from_event_id).observed_at == T2
+    assert listener.events == [
+        ("before", None, job.job_id, models.HandlerOutcome.SUCCEEDED, T2),
+        ("after", "succeeded", job.job_id, models.HandlerOutcome.SUCCEEDED, T2),
+    ] * 2
+
+
 @pytest.mark.parametrize("failure", ["token", "generation", "expired", "not_latest"])
 def test_heartbeat_and_finish_reject_every_stale_lease(
     tmp_path: Path, failure: str

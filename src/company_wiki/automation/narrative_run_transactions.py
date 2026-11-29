@@ -1,0 +1,283 @@
+"""Run and reservation operations inside the caller's fenced AUTO transaction."""
+
+from __future__ import annotations
+
+from dataclasses import fields
+import json
+import sqlite3
+
+from .models import Attempt, HandlerOutcome, HandlerResult, Job, canonical_json, canonical_json_hash
+from .models import require_canonical_json, require_sha256, require_utc_timestamp
+from .narrative_accounting_values import ReservationConflictError, ReservationRecord, RunBudgetSnapshot, RunRecord
+from .narrative_accounting_values import require_sqlite_integer
+from .narrative_contracts import NarrativeSelectResult
+from .narrative_run_binding import RunConflictError, RunScopeError
+from .narrative_selection_generation import reading_material_sha256, validate_selection_generation
+
+
+# ReservationRecord is the public accounting shape. Internal additive columns
+# must not widen reads or become unexpected constructor keyword arguments.
+RESERVATION_COLUMNS = ", ".join(field.name for field in fields(ReservationRecord))
+
+def read_run(connection: sqlite3.Connection, run_id: str) -> RunRecord | None:
+    row = connection.execute(
+        "SELECT * FROM narrative_runs WHERE run_id=?", (run_id,)
+    ).fetchone()
+    if row is None:
+        return None
+    jobs = connection.execute(
+        "SELECT job_id FROM narrative_run_jobs WHERE run_id=? ORDER BY job_id",
+        (run_id,),
+    ).fetchall()
+    return RunRecord(**dict(row), job_ids=tuple(job["job_id"] for job in jobs))
+
+
+def require_run(connection: sqlite3.Connection, run_id: str) -> RunRecord:
+    run = read_run(connection, run_id)
+    if run is None:
+        raise RunScopeError(f"run {run_id!r} does not exist")
+    return run
+
+
+def base_generation(run: RunRecord, item_key: str) -> dict | None:
+    """Read this item's immutable base settings; never consult current config."""
+    if run.binding_json is None:
+        return None
+    try:
+        binding = json.loads(run.binding_json)
+        record = binding.get("generation_manifests", {}).get(item_key)
+        if record is None:
+            if binding.get("execution_versions", {}).get("selector") == "0.9.0":
+                raise ValueError("new selector has no bound base generation")
+            return None
+        if not isinstance(record, dict):
+            raise ValueError("invalid generation record")
+        if "settings_sha256" in record:
+            common = binding["generation_settings"][record["settings_sha256"]]
+            source = record["source_inputs"]
+            if (not isinstance(common, dict) or not isinstance(source, dict)
+                    or canonical_json_hash(common) != record["settings_sha256"]
+                    or common.keys() & source.keys()):
+                raise ValueError("invalid generation settings")
+            manifest = {**common, **source}
+            if canonical_json_hash(manifest) != record["generation_sha256"]:
+                raise ValueError("invalid generation digest")
+        else:
+            manifest = record
+        if (binding.get("execution_versions", {}).get("selector") == "0.9.0"
+                and manifest.get("execution_versions", {}).get("selector") != "0.9.0"):
+            raise ValueError("base selector differs from the owning run")
+        return manifest
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise RunConflictError("invalid immutable base generation") from exc
+
+
+def freeze_select_generation_in_transaction(
+    connection: sqlite3.Connection, job: Job, result: HandlerResult,
+) -> None:
+    """CAS the final content identity beside its select result in one transaction.
+
+    The caller already fenced the owning attempt's lease and runtime generation.
+    Legacy unbound handlers and historical selectors retain their old behavior.
+    """
+    if job.job_type != "source.narrative_select" or result.outcome is not HandlerOutcome.SUCCEEDED:
+        return
+    membership = connection.execute(
+        "SELECT run_id,final_generation_json FROM narrative_run_jobs WHERE job_id=?",
+        (job.job_id,),
+    ).fetchone()
+    if membership is None:
+        return
+    run = require_run(connection, membership["run_id"])
+    base = base_generation(run, job.subject_id)
+    if base is None or base.get("execution_versions", {}).get("selector") != "0.9.0":
+        return
+    selected = NarrativeSelectResult.from_dict(result.to_dict()["result"])
+    if selected.selector.version != "0.9.0" or selected.reading_context is None:
+        raise RunConflictError("new selector requires its actual reading context")
+    subject_matches = (
+        selected.subject.to_dict() == base.get("subject_binding")
+        if selected.subject.kind == "official_json"
+        else selected.source_ref.to_dict() == base.get("source_ref")
+    )
+    if (selected.item_key != job.subject_id or not subject_matches
+            or selected.source_metadata.to_dict() != base.get("source_metadata")):
+        raise RunConflictError("select result differs from its immutable base generation")
+    selected_wire = selected.to_dict()
+    final = {**base, "selection_generation": {
+        "schema_version": "narrative-selection-generation/1",
+        "select_result_sha256": canonical_json_hash(selected_wire),
+        "reading_policy_version": selected_wire["reading_context"]["reading_policy_version"],
+        "evidence_sha256": canonical_json_hash(selected_wire["evidence_spans"]),
+        "material_sha256": reading_material_sha256(selected),
+    }}
+    dependencies = selected_wire.get("reading_dependencies")
+    if dependencies is not None:
+        final["reading_dependencies"] = dependencies
+        if dependencies.get("status") == "complete":
+            digest = dependencies.get("decision_digest")
+            require_sha256(digest, field_name="reading_dependencies.decision_digest")
+            final["selection_generation"]["decision_digest"] = digest
+    encoded = canonical_json(final)
+    current = membership["final_generation_json"]
+    if current is not None:
+        if current != encoded:
+            raise RunConflictError("final generation differs from its frozen selection")
+        return
+    changed = connection.execute(
+        "UPDATE narrative_run_jobs SET final_generation_json=? "
+        "WHERE job_id=? AND run_id=? AND final_generation_json IS NULL",
+        (encoded, job.job_id, membership["run_id"]),
+    ).rowcount
+    if changed != 1:
+        raise RunConflictError("final generation CAS lost its owning row")
+
+
+def final_generations(connection, *, run_id: str, item_key: str | None = None):
+    run = require_run(connection, run_id)
+    query = (
+        "SELECT j.subject_id,j.status,r.final_generation_json FROM narrative_run_jobs r "
+        "JOIN jobs j ON j.job_id=r.job_id WHERE r.run_id=? "
+        "AND j.job_type='source.narrative_select' AND r.final_generation_json IS NOT NULL"
+    )
+    parameters: tuple = (run_id,)
+    if item_key is not None:
+        query += " AND j.subject_id=?"
+        parameters += (item_key,)
+    values = {}
+    for row in connection.execute(query, parameters):
+        if row["status"] != "succeeded":
+            continue
+        try:
+            require_canonical_json(row["final_generation_json"])
+            final = json.loads(row["final_generation_json"])
+            validate_selection_generation(final)
+            base = base_generation(run, row["subject_id"])
+            extra = {"selection_generation"}
+            dependencies = final.get("reading_dependencies")
+            if dependencies is not None:
+                extra.add("reading_dependencies")
+            if (base is None
+                    or {key: value for key, value in final.items() if key not in extra} != base):
+                raise ValueError("final generation differs from its immutable base")
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise RunConflictError("stored final generation is invalid") from exc
+        if row["subject_id"] in values:
+            raise RunConflictError("multiple frozen selections for one run item")
+        values[row["subject_id"]] = final
+    return values
+
+
+def read_reservation(
+    connection: sqlite3.Connection, run_id: str, attempt_id: str
+) -> ReservationRecord | None:
+    row = connection.execute(
+        f"SELECT {RESERVATION_COLUMNS} FROM narrative_model_reservations WHERE run_id=? AND attempt_id=?",
+        (run_id, attempt_id),
+    ).fetchone()
+    return ReservationRecord(**dict(row)) if row is not None else None
+
+
+def require_reservation(
+    connection: sqlite3.Connection, run_id: str, attempt_id: str
+) -> ReservationRecord:
+    record = read_reservation(connection, run_id, attempt_id)
+    if record is None:
+        raise RunScopeError("attempt has no reservation in this run")
+    return record
+
+
+def settle_output(
+    connection: sqlite3.Connection, *, run_id: str, attempt_id: str,
+    output_bytes: int, output_sha256: str | None, settled_at: str,
+) -> ReservationRecord:
+    """Use the caller's transaction and validated output arguments exactly once."""
+    require_run(connection, run_id)
+    record = require_reservation(connection, run_id, attempt_id)
+    if record.output_bytes is not None:
+        if (record.output_bytes, record.output_sha256) != (output_bytes, output_sha256):
+            raise ReservationConflictError("final output differs from its durable receipt")
+        return record
+    connection.execute(
+        "UPDATE narrative_model_reservations SET output_bytes=?,output_sha256=?,output_settled_at=? WHERE run_id=? AND attempt_id=?",
+        (output_bytes, output_sha256, settled_at, run_id, attempt_id),
+    )
+    if output_bytes > record.output_bytes_bound:
+        block_run(connection, run_id, "FINAL_OUTPUT_EXCEEDS_RESERVATION", settled_at)
+    return require_reservation(connection, run_id, attempt_id)
+
+
+def settle_failed_summary_output_in_transaction(
+    connection: sqlite3.Connection, attempt: Attempt, job: Job, result: HandlerResult,
+    *, finished_at: str,
+) -> None:
+    """An owned failed result proves no final artifact, never a free provider call.
+
+    Store already fenced this attempt and writes its result/status in the same
+    transaction. Lost/unreported attempts do not pass through this lifecycle rule.
+    """
+    if (job.job_type != "source.narrative_summarize"
+            or result.outcome is HandlerOutcome.SUCCEEDED or result.artifacts or result.effects):
+        return
+    row = connection.execute(
+        "SELECT run_id,job_id FROM narrative_model_reservations WHERE attempt_id=?",
+        (attempt.attempt_id,),
+    ).fetchone()
+    if row is None:
+        return  # Unmetered historical handlers have no output slot to settle.
+    if row["job_id"] != job.job_id or attempt.job_id != job.job_id:
+        raise RunScopeError("failed output reservation and owning attempt differ")
+    require_utc_timestamp(finished_at)
+    settle_output(connection, run_id=row["run_id"], attempt_id=attempt.attempt_id,
+        output_bytes=0, output_sha256=None, settled_at=finished_at)
+
+
+def read_budget(
+    connection: sqlite3.Connection, run_id: str, *,
+    output_reservation: tuple[str, int] | None = None,
+) -> RunBudgetSnapshot:
+    rows = connection.execute(
+        f"SELECT {RESERVATION_COLUMNS} FROM narrative_model_reservations WHERE run_id=?",
+        (run_id,),
+    ).fetchall()
+    records = [ReservationRecord(**dict(row)) for row in rows]
+    # Each summarize job publishes one final artifact. A retry consumes another
+    # provider call, but it replaces the same final-output slot. Keep every
+    # attempt's uncertain bytes/usage intact; physical scratch/object growth is
+    # measured separately by the batch storage guard.
+    output_slots: dict[str, int] = {}
+    for record in records:
+        output_slots[record.job_id] = max(
+            output_slots.get(record.job_id, 0), record.charged_output_bytes,
+        )
+    if output_reservation is not None:
+        job_id, output_bound = output_reservation
+        output_slots[job_id] = max(output_slots.get(job_id, 0), output_bound)
+    # Validate this run's ledger before arithmetic; SQLite would silently coerce
+    # malformed text in an addition. Python also preserves exact large totals.
+    # Admission still holds the same BEGIN IMMEDIATE transaction.
+    return RunBudgetSnapshot(
+        run_id=run_id,
+        charged_tokens=sum(record.charged_tokens for record in records),
+        charged_micro_usd=sum(record.charged_micro_usd for record in records),
+        charged_output_bytes=sum(output_slots.values()),
+        unknown_reservations=sum(record.usage_status == "unknown" for record in records),
+        unsettled_reservations=sum(record.usage_status == "reserved" for record in records),
+    )
+
+
+def price_usage(run: RunRecord, input_tokens: int, output_tokens: int) -> int:
+    numerator = (
+        input_tokens * run.input_micro_usd_per_million_tokens
+        + output_tokens * run.output_micro_usd_per_million_tokens
+    )
+    price = (numerator + 999_999) // 1_000_000
+    require_sqlite_integer(price, "estimated_micro_usd")
+    return price
+
+
+def block_run(connection: sqlite3.Connection, run_id: str, reason: str, now: str) -> None:
+    connection.execute(
+        "UPDATE narrative_runs SET state='blocked',block_reason=?,updated_at=? WHERE run_id=? AND state='open'",
+        (reason, now, run_id),
+    )

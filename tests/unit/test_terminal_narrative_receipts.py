@@ -21,6 +21,7 @@ from company_wiki.automation.models import (
     canonical_json_hash,
     make_job_key,
 )
+from company_wiki.automation.migrations import open_readonly_connection
 from company_wiki.automation.narrative_contracts import SourceRefValue
 from company_wiki.automation.narrative_model import NARRATIVE_PROMPT_VERSION
 from company_wiki.automation.narrative_model_caller import BudgetedNarrativeCaller
@@ -32,6 +33,7 @@ from company_wiki.automation.narrative_runtime import (
 )
 from company_wiki.automation.terminal_receipt_contracts import FinalArtifactPin
 from company_wiki.automation.terminal_receipts import compact_terminal_narrative_jobs
+from company_wiki.automation.unit_of_work import UnitOfWork
 from company_wiki.automation.store import (
     IntegrityViolationError,
     TerminalResultCompactedError,
@@ -198,7 +200,7 @@ def terminal_fixture(tmp_path, *, kind="txt", unknown=False, bound_prompt=False)
 
 
 def snapshot(state):
-    connection = state.auto._connect()
+    connection = open_readonly_connection(state.auto.db_path)
     try:
         return {
             table: [
@@ -393,6 +395,19 @@ def test_empty_scope_and_exact_repeat_are_readonly_and_compacted_body_is_named(
             raise AssertionError("readonly empty/repeat entered a write transaction")
 
         monkeypatch.setattr(state.auto, "_write_transaction", unexpected_write)
+        monkeypatch.setattr(UnitOfWork, "open_writer", unexpected_write)
+        native_read = UnitOfWork.open_reader
+        reads = []
+
+        def check_snapshot(owner):
+            connection = native_read(owner)
+            reads.append(connection)
+            assert connection.in_transaction
+            with pytest.raises(sqlite3.OperationalError, match="readonly"):
+                connection.execute("UPDATE events SET observed_at=observed_at WHERE event_id IS NULL")
+            return connection
+
+        monkeypatch.setattr(UnitOfWork, "open_reader", check_snapshot)
         assert (
             state.auto.compact_terminal_narrative_jobs(
                 job_ids=(), final_artifact=state.pin, compacted_at=T3
@@ -403,6 +418,7 @@ def test_empty_scope_and_exact_repeat_are_readonly_and_compacted_body_is_named(
             job_ids=state.job_ids, final_artifact=state.pin, compacted_at=T3
         )
         assert repeat.already_compacted and repeat.attempts_compacted == 0
+        assert len(reads) == 1
         with pytest.raises(TerminalResultCompactedError):
             state.auto.result_for_effect(state.pin.effect_id)
         assert snapshot(state) == before

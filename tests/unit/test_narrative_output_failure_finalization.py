@@ -13,7 +13,8 @@ from company_wiki.automation.models import (
     JobStatus, RuntimeState, canonical_json, make_job_key,
 )
 from company_wiki.automation.narrative_model import FailedFinalDiagnostic
-from company_wiki.automation import narrative_run_store as accounting
+from company_wiki.automation import narrative_run_store as accounting, narrative_run_transactions
+from company_wiki.automation.unit_of_work import UnitOfWork
 from company_wiki.automation.store import (
     IntegrityViolationError, LeaseLostError, RuntimeGateClosedError, RuntimeGenerationError,
 )
@@ -250,8 +251,17 @@ def test_existing_output_settlement_is_never_overwritten(lake, prior_bytes):
 def test_output_finish_transaction_rollback_and_retry_use_one_connection(lake, monkeypatch):
     s = state(lake)
     before = _dump(s.auto.db_path)
-    implementation = accounting._settle_output_in_transaction
+    implementation = narrative_run_transactions.settle_output
+    open_writer = UnitOfWork.open_writer
     connections = []
+    writers = []
+
+    def record_writer(owner):
+        connection = open_writer(owner)
+        writers.append(connection)
+        return connection
+
+    monkeypatch.setattr(UnitOfWork, "open_writer", record_writer)
     def after_update(connection, **kwargs):
         connections.append(connection)
         implementation(connection, **kwargs)
@@ -259,11 +269,12 @@ def test_output_finish_transaction_rollback_and_retry_use_one_connection(lake, m
     def no_second_store(*_args, **_kwargs):
         pytest.fail("attempt finish must not open a second ledger write transaction")
     monkeypatch.setattr(accounting.NarrativeRunStore, "_write", no_second_store)
-    monkeypatch.setattr(accounting, "_settle_output_in_transaction", after_update)
+    monkeypatch.setattr(narrative_run_transactions, "settle_output", after_update)
     with pytest.raises(OSError, match="after output SQL"):
         finish(s, failure(s))
-    assert _dump(s.auto.db_path) == before and len(connections) == 1
-    monkeypatch.setattr(accounting, "_settle_output_in_transaction", implementation)
+    assert _dump(s.auto.db_path) == before
+    assert len(writers) == 1 and connections == writers
+    monkeypatch.setattr(narrative_run_transactions, "settle_output", implementation)
     finish(s, failure(s))
     assert s.ledger.get_reservation("run-one", s.work.attempt.attempt_id).output_bytes == 0
 

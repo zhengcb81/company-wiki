@@ -226,3 +226,9 @@ S5 之后 11/12 仓新建了 1 个局部轮转文件日志模块，但距“任�
    - **历史缺陷 CI 锁定缺口**：CLI `--engine` 省略保 `config.json` 与 CLI 覆盖优先级缺真实 CLI 回归、`ffprobe` 非零退出缺测试、全部 Windows 原子替换/长路径测试在 Ubuntu-only CI 跳过。
 4. **E2E 测试与 CI**：
    - **[P0]** `ci.yml:11,26` 仅 Ubuntu Py3.13 且被 `test_ci_workflow_config.py:79-89` **测试强锁为单作业禁止 OS 矩阵**；`f4_child_runner.py:190,248` 劫持 `load_config` 与 `urllib.request.urlopen`，跳过真实 `config.json` 优先级与真实 TCP/HTTP 断流、真实 `ffprobe`/`ffmpeg` 集成。
+
+## 2026-11-29　Phase 3 继续施工发现
+
+- AUTO 通用事务和叙述账簿此前各自实现相同的写事务启动与回滚。通用完成路径直接判断两个叙述 job 类型。新原生反例约束事务监听器、实际写入回滚和原租约重复完成。
+- 终态已存在时表面是只读返回，实际打开写入连接。强制禁止真实写连接后旧入口失败，修正版将预读走现有只读 WAL 快照。最终压缩写仍重复核对同一证据。
+- 当前真实 AST 图仍有 16 个循环组件，后续应从真实依赖边厘清模块归属和公开入口，保留原扫描口径。

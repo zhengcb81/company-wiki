@@ -7,6 +7,7 @@ import json
 import sqlite3
 from dataclasses import dataclass
 
+from .event_repo import get_event
 from .models import (
     Attempt,
     ClaimedWork,
@@ -20,10 +21,6 @@ from .models import (
 )
 
 
-_EVENT_COLS = (
-    "event_id, event_type, subject_type, subject_id, input_hash, payload_json, "
-    "policy_version, occurred_at, observed_at"
-)
 _JOB_COLS = (
     "job_id, job_key, job_type, subject_type, subject_id, input_hash, "
     "policy_version, handler_version, risk_class, status, priority, not_before, "
@@ -138,13 +135,9 @@ def _validate_attempt(
 
 
 def _event_for_job(connection: sqlite3.Connection, job: Job) -> Event:
-    row = connection.execute(
-        f"SELECT {_EVENT_COLS} FROM events WHERE event_id=?",
-        (job.created_from_event_id,),
-    ).fetchone()
-    if row is None:
+    event = get_event(connection, job.created_from_event_id)
+    if event is None:
         raise ExecutionSnapshotError("job event is missing")
-    event = Event.from_dict(dict(row))
     if (
         event.subject_type != job.subject_type
         or event.subject_id != job.subject_id

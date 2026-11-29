@@ -5,6 +5,7 @@ import hashlib
 
 import pytest
 
+from company_wiki.automation.unit_of_work import UnitOfWork
 from company_wiki.automation.models import (
     HandlerError, HandlerMetrics, HandlerOutcome, HandlerResult, JobStatus,
 )
@@ -22,12 +23,13 @@ def _extend_and_guard(auto, table, monkeypatch):
     auto._write_transaction(lambda connection: connection.execute(
         f"ALTER TABLE {table} ADD COLUMN {FUTURE_COLUMN} TEXT DEFAULT 'private-extension'"
     ))
-    connect = auto._connect
+    open_reader = UnitOfWork.open_reader
+    open_writer = UnitOfWork.open_writer
     inspected = []
 
     class Connection:
-        def __init__(self):
-            self.inner = connect()
+        def __init__(self, inner):
+            self.inner = inner
 
         def __getattr__(self, name):
             return getattr(self.inner, name)
@@ -40,7 +42,8 @@ def _extend_and_guard(auto, table, monkeypatch):
                 inspected.append(names)
             return cursor
 
-    monkeypatch.setattr(auto, "_connect", Connection)
+    monkeypatch.setattr(UnitOfWork, "open_reader", lambda owner: Connection(open_reader(owner)))
+    monkeypatch.setattr(UnitOfWork, "open_writer", lambda owner: Connection(open_writer(owner)))
     return inspected
 
 
@@ -52,6 +55,8 @@ def test_terminal_compaction_does_not_read_future_run_columns(tmp_path, monkeypa
             job_ids=state.job_ids, final_artifact=state.pin, compacted_at=T3,
         )
         assert result.attempts_compacted == 3
+        assert inspected
+        inspected.clear()
         repeat = state.auto.compact_terminal_narrative_jobs(
             job_ids=state.job_ids, final_artifact=state.pin, compacted_at=T3,
         )
@@ -83,6 +88,7 @@ def test_paid_requeue_projects_stable_columns_and_preserves_paid_attempt(
         now=T1, expected_generation=state.generation,
     )
     assert changed == ("job", "verify")
+    assert inspected
     assert state.auto.get_job("job").status is JobStatus.READY
     verify = state.auto.get_job("verify")
     assert verify.status is JobStatus.PLANNED and verify.last_error_code is None
@@ -90,7 +96,6 @@ def test_paid_requeue_projects_stable_columns_and_preserves_paid_attempt(
     assert state.auto.get_attempt("paid") == original_attempt
     assert state.runs.reservations_for_run("run") == original_reservations
     assert state.http.calls == 1
-    assert inspected
 
 
 @pytest.mark.parametrize("reader", [

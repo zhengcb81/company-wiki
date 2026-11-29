@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from company_wiki.automation.migrations import open_readonly_connection
 from company_wiki.narrative_subject import NarrativeSubject, publication_target
 from company_wiki.automation.models import (
     Event,
@@ -420,7 +421,7 @@ def pin_for(state, item=None):
 
 
 def body_snapshot(state):
-    conn = state.auto._connect()
+    conn = open_readonly_connection(state.auto.db_path)
     try:
         return tuple(
             tuple(row)
