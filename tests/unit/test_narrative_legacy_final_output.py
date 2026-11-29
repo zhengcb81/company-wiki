@@ -5,6 +5,7 @@ artifact reads and accounting are real; legacy partial results are assembled
 as fixtures because creating new paid coverage-repair work is retired.
 """
 from dataclasses import asdict, replace
+import hashlib
 import json
 from types import SimpleNamespace
 
@@ -14,8 +15,9 @@ from company_wiki.automation import narrative_batch as batch
 from company_wiki.automation.execution_context import JobExecutionContext
 from company_wiki.automation.models import (
     HandlerError, HandlerMetrics, HandlerOutcome, HandlerResult, JobStatus,
-    RuntimeState, canonical_json, make_job_key,
+    RuntimeState, canonical_json, canonical_json_hash, make_job_key,
 )
+from company_wiki.automation.narrative_accounting_values import ModelUsage
 from company_wiki.automation.narrative_contracts import NarrativeSelectResult
 from company_wiki.automation.narrative_model import NarrativeModelResponse
 from company_wiki.automation.narrative_model_caller import BudgetedNarrativeCaller
@@ -131,8 +133,37 @@ class Owned:
             lease_token=self.current.attempt.lease_token, runtime_generation=self.generation, finished_at=T,
             result=result, retry_not_before=T if result.outcome is HandlerOutcome.RETRYABLE else None)
 
+    def historical_repair_response(self, request):
+        """Seed one prior coverage-repair receipt via the real ledger."""
+        attempt = self.current.attempt
+        body = self.model.request_bytes(request)
+        request_sha256 = canonical_json_hash({
+            "schema_version": "narrative-model-attempt/2",
+            "model_input_sha256": request.input_sha256,
+            "http_body_sha256": hashlib.sha256(body).hexdigest(),
+        })
+        admission = self.runs.reserve_model_attempt(
+            run_id="w04-owned", job_id=attempt.job_id, attempt_id=attempt.attempt_id,
+            lease_token=attempt.lease_token, runtime_generation=self.generation,
+            request_sha256=request_sha256, model_id=self.model.model_id,
+            prompt_version=request.prompt_version, pricing_version="fixture/1",
+            input_tokens_bound=len(body) + 128, max_output_tokens=self.model.max_output_tokens,
+            output_bytes_bound=2 * 1024 * 1024, now=T,
+        )
+        assert admission.may_send_http
+        response = self.model.generate(request)
+        record = self.runs.settle_model_usage(
+            run_id="w04-owned", attempt_id=attempt.attempt_id,
+            usage=ModelUsage(response.input_tokens, response.output_tokens),
+            response_sha256=response.response_sha256, error_code=None, settled_at=T,
+        )
+        return response, HandlerMetrics(
+            tokens=record.charged_tokens, cost_usd=record.charged_micro_usd / 1_000_000,
+            duration_ms=response.duration_ms,
+        )
+
     def legacy_two(self, *, fallback=False, finish_second=True):
-        """Create historical DTOs through native metering, without old dispatch."""
+        """Re-create the accounting rows from the retired two-attempt route."""
         self.claim("summarize", "summary-1")
         request = build_model_request(self.selected, reading_projection_version=V4)
         response, metrics = self.caller.generate(self.context(), request)
@@ -145,7 +176,7 @@ class Owned:
         self.first_record = asdict(self.runs.get_reservation("w04-owned", "summary-1"))
         self.claim("summarize", "summary-2")
         request2 = build_model_request(self.selected, reading_projection_version=V4, only_tasks=frozenset({"t2"}), target_claims=1)
-        response2, metrics2 = self.caller.generate(self.context(), request2)
+        response2, metrics2 = self.historical_repair_response(request2)
         repaired = NarrativeSummarizeHandler._completed_result(self.selected, self.selected.prompt_review,
             response2, reading_projection_version=V4)
         result = first.to_dict()

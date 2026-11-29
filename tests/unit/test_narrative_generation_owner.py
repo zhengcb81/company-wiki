@@ -56,10 +56,20 @@ def test_explicit_new_run_releases_settled_terminal_owner_without_refunding_unkn
                                   "automation_db": str(auto.db_path), "run_id": "run-one"}),
                        encoding="utf-8")
     assert _generation_owner_finished(auto.db_path, "run-one")
-    _check_generation_owner(pointer, auto.db_path, "explicit-new-run")
+    _check_generation_owner(pointer, auto.db_path, "explicit-new-run", unconfirmed_item_key=None)
     assert not pointer.exists()
     assert tuple(asdict(row) for row in ledger.reservations_for_run("run-one")) == before
     assert ledger.budget_snapshot("run-one") == budget
+
+
+def test_terminal_unknown_charge_retains_only_its_own_item_for_implicit_recovery(tmp_path):
+    auto, ledger = _finished_run(tmp_path)
+    reservation, = ledger.reservations_for_run("run-one")
+    job = auto.get_job(reservation.job_id)
+    assert job is not None
+    assert not _generation_owner_finished(auto.db_path, "run-one", job.subject_id)
+    assert _generation_owner_finished(auto.db_path, "run-one", "unrelated-item")
+    assert ledger.reservations_for_run("run-one") == (reservation,)
 
 
 @pytest.mark.parametrize("options", [

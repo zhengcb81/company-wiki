@@ -142,6 +142,9 @@ class _Ledger:
         self.fail_settle = False
     def get_run(self, run_id):
         return SimpleNamespace(model_id="model", prompt_version=REQUEST.prompt_version, pricing_version="rates/1", blocked=False)
+    def model_attempts_for_job(self, *, run_id, job_id):
+        return ()
+
     def reserve_model_attempt(self, **kwargs):
         return SimpleNamespace(may_send_http=True, record=self._record(None))
     @staticmethod
