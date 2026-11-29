@@ -94,11 +94,11 @@
       },
       "phase_3_current_slices": {
         "P3-01": {"state":"PARTIAL_RELEASED","released_sha":"9f78c289a8a764d7dddab1f0fc4d94dc1aee8695","ci_run":46287294786,"next":"C06 cold read and storage queries"},
-        "P3-02": {"state":"CANDIDATE_CI","candidate_sha":"4bdc6d249053b591850390a0d7e972343e44c4bf","pr":15,"ci_run":46288997288,"owner_tests":228,"historical_e2e":8,"rf_actual_public_chain":1},
-        "P3-03": {"state":"PARTIAL_RELEASED_LOCAL","local_master":"889bab1de8511bc2cc3c5719230eb824bf3920f4","native_tests":65,"wheel_cases":12,"next":"defer provider configuration to command execution"},
+        "P3-02": {"state":"PARTIAL_RELEASED","reviewed_sha":"4bdc6d249053b591850390a0d7e972343e44c4bf","released_master":"0686d27c061c77bd371f9ad655c8ebe704e0cb0b","pr":15,"ci_run":46288997288,"ci_jobs_passed":27,"cross_owner_run":46288997340,"owner_tests":228,"historical_e2e":8,"rf_actual_public_chain":1},
+        "P3-03": {"state":"PARTIAL_RELEASED_LOCAL","local_master":"5e56325e1c7d2c3abc1203561b73f940e352ca79","native_tests":262,"wheel_cases":20,"next":"migrate remaining legacy SQL and cross-ledger operations"},
         "P3-05": {"state":"PARTIAL_RELEASED","released_sha":"4e7139dafcd225f1813fe97c9d4a43ca9bfe349a","ci_run":46288021006},
-        "P3-06": {"state":"CANDIDATE_CI","candidate_sha":"3b22be1456cdf6ed8c3ad95c2d112317d70571df","pr":6,"ci_run":46288775173,"next":"freeze delivery and refusal diagnostics request root"},
-        "P3-07": {"state":"CANDIDATE_CI","candidate_sha":"d56238d08bc2809a1f2d60250004a4a49af13a99","pr":7,"wheel_commands":7,"windows_owner_tests":46}
+        "P3-06": {"state":"CANDIDATE_CI","candidate_sha":"57dfa057f905fa2fedbebf9c871bc4923e152d0e","pr":6,"ci_run":46290520762,"windows_owner_tests":290,"next":"exact Windows 3.12 clock and async context verification"},
+        "P3-07": {"state":"CANDIDATE_CI","candidate_sha":"bd79f92eab9e38a6850b03cec59e52d98977bfdc","pr":7,"wheel_commands":7,"windows_owner_tests":80}
       },
       "phase_3_initial_slices": {
         "StockWiki_b34_completed_reader_released_local": {"local_master":"d80422c1170729f851d16d92aed8e5ff56bfdcbf","windows_native_tests":151,"independent_review_passed":true,"parallel_patch_restoration_verified":true,"nonoverlapping_tracked_paths_unchanged":10,"handoff":"../ecosystem-quality-audit-2026-11-27/review/stockwiki-identity-history-handoff-20261129.md"},

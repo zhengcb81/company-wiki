@@ -1,6 +1,6 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
-**当前节点**　Phase 2 的原 12 个基线及追加失败留痕修复均已并线。StockWiki 本地主线已到 889bab1d，纳入评估注册、观察快照、故障冷读、B34 重键状态只读和独立安装的评估命令。Phase 3 已验收并线 6/12。Phase 4、Phase 5 和正式部署版本复验仍待完成，W12 保留原作业。
+**当前节点**　Phase 2 的原 12 个基线及追加失败留痕修复均已并线。StockWiki 本地主线已到 5e56325，评估命令可独立安装，通用命令按使用时读取模型配置，公开评估读与历史由只读仓储负责。Phase 3 已验收并线 6/12。Phase 4、Phase 5 和正式部署版本复验仍待完成，W12 保留原作业。
 
 ## 2026-11-29　Phase 3 逐仓收口
 
@@ -11,12 +11,12 @@
 
 | 卡 | 最近通过的工作 | 下一项验收 |
 | --- | --- | --- |
-| P3-01 StockQA | `9f78c289` 已并入远端 master。原先失败的 68 项已逐项复验，Windows 与 Linux 离线 CI、独审均通过。 [同版 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46287294786) | 检查深度记录验证和 C06 冷读是否仍会加载写仓储。继续拆分剩余 SQL、依赖环和跨层调用。 |
-| P3-02 company-wiki | `4bdc6d249` 已推 PR #15。原候选四类、六个独立回归失败已在本地修复。228 项单元与边界、8 项历史账本真入口、1 项已发布 RF 的实际取用通过。原付费结果可重用，未知结算保留原作业，新增请求为零。 [候选](https://github.com/zhengcb81/company-wiki/pull/15) | 等精确 Windows、Linux 和公开来源组合，再继续剩余解析与阅读依赖环。 |
-| P3-03 StockWiki | 已独审快进本地 master `889bab1d`。65 项测试、12 项真实洁净安装命令检查通过。共享测试仅调整评估模块定位，原在途差异已保留。 | 修复通用 CLI 在解析命令前加载模型配置。再核对剩余外层 SQL、库间状态机及整树边界。 |
-| P3-05 Dashboard | `4e7139d` 已推远端 main。Windows Job Object 原生错误按原请求冷读，35 项无窗与架构测试、4 项真实 CWP 流式合同、双平台 CI 通过。 [同版 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46288021006) | 核对 quickscan 职责拆分、前端跨功能引用和旧入口是否满足整卡要求。 |
-| P3-06 IQS | `3b22be14` 已推 PR #6。原 Windows 失败由两个日志文件的 UTC 时间相同、冷读排序颠倒引起。真实 CLI 在固定时钟复现，13 项原生与架构测试通过。 [同版 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46288775173) | 并行复现异步投递和拒绝后断线时日志归错工作区的问题。按原请求绑定，保留后续请求读取新配置。 |
-| P3-07 filing-fetch | `d56238d` 已推 PR #7。洁净 wheel 复验七个既有公开命令、原回执指纹、T3 和禁用任务的实际 Windows 子进程，共 46 项。 [候选](https://github.com/zhengcb81/filing-fetch/pull/7) | 独审、双平台 CI、整仓依赖与分层复查。生产 T3 继续使用明确绑定，未启动真实下载。 |
+| P3-01 StockQA | `9f78c289` 已并入远端 master。原先失败的 68 项已逐项复验，Windows 与 Linux 离线 CI、独审均通过。 [同版 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46287294786) | 纯读取 C06 候选 cc1d841 已推 PR #7，回读隔离于 provider。原生查询对写仓储的依赖仍需要拆分。继续拆分剩余 SQL、依赖环和跨层调用。 |
+| P3-02 company-wiki | `4bdc6d249` 已经合入远端 master `0686d27c0`，最终源码与验收候选一致。原候选四类、六个独立回归失败已在本地修复。228 项单元与边界、8 项历史账本真入口、1 项已发布 RF 的实际取用通过。原付费结果可重用，未知结算保留原作业，新增请求为零。 [候选](https://github.com/zhengcb81/company-wiki/pull/15) | 同版 [27 项完整 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46288997288)和[公开来源组合](https://github.com/zhengcb81/company-wiki/actions/runs/46288997340)均绿。继续拆解析与阅读依赖环。 |
+| P3-03 StockWiki | 已独审快进本地 master `5e56325`。后续 20 项洁净安装和 262 项原生读写边界复验通过，原 10 处在途修改保持。 | 还需迁移 39 个旧文件的存储外 SQL，继续库间状态机及整树边界。 |
+| P3-05 Dashboard | `4e7139d` 已推远端 main。Windows Job Object 原生错误按原请求冷读，35 项无窗与架构测试、4 项真实 CWP 流式合同、双平台 CI 通过。 [同版 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46288021006) | 前端两处跨功能依赖已拆分，372 项测试和 TypeScript、真实构建通过，[PR #8](https://github.com/zhengcb81/investment-dashboard/pull/8)同版验证。QuickScan 继续。 |
+| P3-06 IQS | `57dfa05` 已推 PR #6。Windows 3.12 的 UTC 与旧计数器都能同刻，双同刻用例已恢复顺序。真实断线、异步交付和恢复按原请求固定工作区，290 项原生全过。 [新候选 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46290520762) | 等远端 Windows 3.12 再验已修用例和原回执后并线，继续迁移兼容入口。 |
+| P3-07 filing-fetch | `bd79f92` 已推 PR #7。80 项通过，1 项按原条件跳过。七个洁净入口共用明确部署目录，实际重放任务 XML，F4 独立发件目录可补投原回执。 [候选](https://github.com/zhengcb81/filing-fetch/pull/7) | 按独审意见修后重跑双平台，继续完整依赖和分层验收。生产 T3 未启动。 |
 
 整卡总数仍为 6/12。发布表记录的是已验收的具体源码。Dashboard 和 StockQA 主线快进未触发本机部署或定时任务，StockWiki 无远端。其余便于复验的作业沿各 owner 的独立工区继续。
 
