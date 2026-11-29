@@ -10,6 +10,9 @@ from company_wiki.source_contract.source_version import VerifiedContent
 from ._source_input import _NormalizationSource, _SourceDigestMismatch
 from .errors import ReplayError
 from .limits import NormalizationLimits
+from .local_ocr import LocalOCRError
+from .normalize import _normalize_source
+from .ocr_composition import OCR_LOCATOR_SCHEMA, adapter_identity, enrich_pptx
 from .units import (
     FORMAT_DOCX, FORMAT_HTML, PARSER_NAME, PPTX_LOCATOR_SCHEMA,
     PPTX_OCR_PARSER_VERSION, PPTX_PARSER_VERSION, verify_unit_identity,
@@ -34,12 +37,7 @@ def _parse(
     ocr_limits,
     locators,
 ):
-    from . import _normalize_source
-
     if version == PPTX_OCR_PARSER_VERSION:
-        from .local_ocr import LocalOCRError
-        from .ocr_composition import OCR_LOCATOR_SCHEMA, adapter_identity, enrich_pptx
-
         if ocr is None:
             raise LocalOCRError("OCR_ADAPTER_REQUIRED")
         # Parse the already verified package once, then infer only selected media.
