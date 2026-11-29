@@ -20,6 +20,9 @@ from company_wiki.document_understanding.source_card_allocation import (
 )
 from company_wiki.implementation_identity import code_sha256
 from company_wiki.source_catalog.narrative_contracts import narrative_wire_sha256
+from company_wiki.source_catalog.narrative_summary_protocols import (
+    EXTRACTIVE_PROMPT_VERSION as EXTRACTIVE_PROMPT_VERSION,
+)
 from company_wiki.source_catalog.narrative_claims import (
     summary_claims_sha256, summary_claim_type_for_roles, validate_summary_claim,
 )
@@ -35,7 +38,6 @@ from .narrative_rank_material import RANK_MATERIAL_SCHEMA, ranking_material, ran
 
 
 EXTRACTIVE_MODEL_PROJECTION_VERSION = 'reading-model-input/5'
-EXTRACTIVE_PROMPT_VERSION = 'reading-source-extractive/5.0.0'
 EXTRACTIVE_REQUEST_SCHEMA = 'narrative-model-request/6'
 EXECUTION_SCHEMA = 'source-extractive-execution/1'
 EXECUTION_MAX_BYTES = 32 * 1024
@@ -253,16 +255,15 @@ def decode_extractive_result(response, *, selected: NarrativeSelectResult) -> Ex
     return ExtractiveDecoded(draft, report)
 
 
-def extractive_boundary_identity(boundary) -> dict[str, Any]:
+def extractive_boundary_identity(boundary, *, runtime_sha256: str) -> dict[str, Any]:
     from company_wiki.document_understanding.reading_identity import (
         reading_context_sha256, source_card_allocation_sha256, source_cards_sha256, summary_tasks_sha256,
     )
     from company_wiki.narrative_subject import subject_contract_sha256
-    from . import narrative_model_runtime
     from . import narrative_summary_execution
     from . import narrative_rank_material
     modules = {
-        'runtime': narrative_model_runtime, 'legacy_utilities': legacy,
+        'legacy_utilities': legacy,
         'execution_contract': narrative_summary_execution, 'ranking_material': narrative_rank_material,
     }
     dependencies = {
@@ -270,6 +271,7 @@ def extractive_boundary_identity(boundary) -> dict[str, Any]:
         for name, module in modules.items()
     }
     dependencies.update({
+        'runtime': runtime_sha256,
         'protocol': code_sha256(__file__, universal_newlines=True),
         'canonical_contracts': narrative_wire_sha256(universal_newlines=True),
         'canonical_encoding': encoding_sha256(universal_newlines=True),

@@ -11,7 +11,14 @@ SOURCE = ("src/company_wiki",)
 STORAGE = (
     "src/company_wiki/catalog_storage/reader.py",
     "src/company_wiki/source_catalog/store.py",
-    "src/company_wiki/automation/store.py",
+    "src/company_wiki/automation/attempt_repo.py",
+    "src/company_wiki/automation/effect_repo.py",
+    "src/company_wiki/automation/event_repo.py",
+    "src/company_wiki/automation/idempotency.py",
+    "src/company_wiki/automation/job_repo.py",
+    "src/company_wiki/automation/narrative_run_repo.py",
+    "src/company_wiki/automation/narrative_run_transactions.py",
+    "src/company_wiki/automation/unit_of_work.py",
 )
 
 

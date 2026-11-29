@@ -8,6 +8,7 @@ import pytest
 
 from company_wiki.automation import models, narrative_batch as batch
 from company_wiki.automation.store import AutomationStore
+from company_wiki.automation.unit_of_work import UnitOfWork
 from company_wiki.source_catalog.models import CatalogConfig, RootSpec
 from company_wiki.source_catalog.narrative_artifact_store import NarrativeArtifactNotVisibleError
 from company_wiki.source_catalog.reader import CatalogReaderUnavailable
@@ -166,10 +167,10 @@ def test_auto_effect_delivery_query_is_scoped_and_never_opens_writer(tmp_path, m
     store.put_outbox_entry("delivery-id-is-opaque", delivered.effect_id, "{}", "delivered", T0)
     before = store.db_path.read_bytes()
 
-    def forbidden_writer():
+    def forbidden_writer(_owner):
         pytest.fail("history query opened the writable AUTO connection")
 
-    monkeypatch.setattr(store, "_connect", forbidden_writer)
+    monkeypatch.setattr(UnitOfWork, "open_writer", forbidden_writer)
     # Scope follows the request, including batches above the old 900-ID shortcut.
     scope = (job.job_id, job.job_id, *(f"unrelated-{i}" for i in range(1000)))
     deliveries = store.effect_deliveries_for_jobs(scope)

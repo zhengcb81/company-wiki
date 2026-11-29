@@ -9,7 +9,7 @@ import sqlite3
 
 import pytest
 
-from company_wiki.automation import migrations, narrative_run_store, store as store_module
+from company_wiki.automation import migrations, narrative_run_store
 from company_wiki.automation.models import (
     Event, HandlerMetrics, HandlerOutcome, HandlerResult, Job, JobStatus, RiskClass,
     RuntimeState, canonical_json, canonical_json_hash, make_job_key,
@@ -148,13 +148,16 @@ def test_lease_failure_cannot_freeze_generation(tmp_path):
     assert runs.final_generations("run") == {}
 
 
-def test_later_transaction_failure_rolls_back_final_generation_and_select_result(tmp_path, monkeypatch):
+def test_later_transaction_failure_rolls_back_final_generation_and_select_result(tmp_path):
     auto, runs, jobs, generation, selected, _ = _state(tmp_path)
     work = _claim(auto, jobs[0], generation)
-    def fail(*args, **kwargs):
-        raise RuntimeError("injected after freeze")
-    monkeypatch.setattr(store_module, "_transition_finished_job", fail)
-    with pytest.raises(RuntimeError, match="injected"):
+    with closing(sqlite3.connect(auto.db_path)) as connection:
+        connection.execute(
+            """CREATE TRIGGER fail_completed_selection BEFORE UPDATE OF status ON jobs
+               WHEN NEW.status = 'verifying'
+               BEGIN SELECT RAISE(ABORT, 'injected after freeze'); END"""
+        )
+    with pytest.raises(sqlite3.IntegrityError, match="injected after freeze"):
         _finish(auto, work, selected)
     assert runs.final_generations("run") == {}
     assert auto.get_attempt(work.attempt.attempt_id).finished_at is None

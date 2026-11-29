@@ -109,10 +109,12 @@ def test_event_source_reads_all_events_in_order_without_writer(tmp_path, monkeyp
     second = _make_event(m=m, event_id="evt-2", subject_id="rev-2")
     store = _setup_store_with_events(s, m, tmp_path, [second, first])
 
-    def forbidden_writer():
+    from company_wiki.automation.unit_of_work import UnitOfWork
+
+    def forbidden_writer(_owner):
         raise AssertionError("event reads must not initialize a writable connection")
 
-    monkeypatch.setattr(store, "_connect", forbidden_writer)
+    monkeypatch.setattr(UnitOfWork, "open_writer", forbidden_writer)
     source = es.EventSource(store)
     assert source.get_all_events() == (first, second)
 

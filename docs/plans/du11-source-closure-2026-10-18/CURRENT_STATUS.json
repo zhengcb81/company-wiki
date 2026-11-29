@@ -77,7 +77,10 @@
         "revenue-forecast": "7e0305696ec4c1a97d3dff532b8bea5f54c1095c"
       },
       "failure_replay_progress": "../ecosystem-quality-audit-2026-11-27/progress.md#当前验收与发布",
-      "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-04", "P3-05", "P3-06", "P3-07", "P3-08", "P3-09", "P3-10", "P3-11", "P3-12"],
+      "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-04", "P3-05", "P3-06", "P3-07", "P3-08", "P3-09", "P3-10", "P3-11"],
+      "phase_3_completed_cards": {
+        "P3-12": {"module": "MeetingConverter", "released_source_sha": "3e3135ab309387d7905d30e3ad9c0ae66dde2971", "remote_doc_tip": "0cb9861f37478845b1023af8f16fd4583d1908e1", "ci_run": 46249545345, "windows_native_tests": 423, "installed_cli_commands": 4, "independent_review_passed": true}
+      },
       "phase_3_initial_slices": {
         "company-wiki_read_owner_released": "cfcbf49668057453b4370e9aa9a2942505d82bf3",
         "company-wiki_pdf_projection_released": "13023f0707735c788475f41aaeb2d4d1cfee7a7f",

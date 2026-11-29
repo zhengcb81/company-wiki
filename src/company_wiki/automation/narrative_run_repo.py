@@ -6,12 +6,15 @@ import hashlib
 import json
 import sqlite3
 
+from company_wiki.source_catalog.narrative_summary_protocols import EXTRACTIVE_PROMPT_VERSION
+
 from . import event_repo
 from .effect_repo import EFFECT_COLUMNS, OUTBOX_COLUMNS, effect_from_row
 from .models import EffectStatus, HandlerOutcome, HandlerResult, JobStatus, canonical_json
-from .narrative_contracts import SourceRevisionEventPayload
+from .narrative_contracts import NarrativeSummaryResult, SourceRevisionEventPayload
 from .narrative_paid_response import PaidResponsePin
 from .narrative_run_binding import NarrativeRunError, model_prompt_version
+from .narrative_summary_execution import extract_summary_execution
 from .store_errors import IntegrityViolationError
 from .store_transactions import ATTEMPT_COLUMNS, enabled_gate, job_from_row, job_row
 from .terminal_receipt_contracts import (
@@ -203,13 +206,11 @@ def compact_terminal_narrative(
     for row, result in parsed:
         if result is None:
             continue
-        from .narrative_model_extractive import EXTRACTIVE_PROMPT_VERSION
         summary_not_needed = False
         if row['job_id'] == summary and row['outcome'] == 'succeeded':
             if is_terminal_receipt(result.result):
                 summary_not_needed = result.result.get('summary_not_needed') is True
             elif result.result.get('status') == 'summary_not_needed':
-                from .narrative_contracts import NarrativeSummaryResult
                 summary_not_needed = NarrativeSummaryResult.from_dict(result.result).status == 'summary_not_needed'
             if summary_not_needed and connection.execute(
                     'SELECT 1 FROM narrative_model_reservations WHERE job_id=? LIMIT 1', (summary,)).fetchone():
@@ -226,7 +227,6 @@ def compact_terminal_narrative(
             ):
                 raise IntegrityViolationError("compacted result is bound to a different final artifact or DAG")
             if 'execution' in receipt:
-                from .narrative_summary_execution import extract_summary_execution
                 try:
                     if row['job_id'] != summary:
                         raise ValueError('execution belongs to summary attempts only')
@@ -254,7 +254,6 @@ def compact_terminal_narrative(
             # original outcome rather than inventing completed model work.
             receipt['summary_not_needed'] = True
         if row['job_id'] == summary:
-            from .narrative_summary_execution import extract_summary_execution
             try:
                 execution = extract_summary_execution(result.result)
             except (TypeError, ValueError) as exc:

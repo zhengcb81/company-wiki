@@ -4,6 +4,8 @@
 > **审查基线**：2026-11-27 对全部 12 个自有模块（**2,039 个生产 Python 文件 / 524,419 LOC** + `investment-dashboard/apps/web` TypeScript/React 前端 + 约 **20,000+ 条测试函数**）的**最新实际发布检出**执行：（1）全量 AST/正则/Git/CI 自动化定量扫描；（2）四路并行架构师级逐文件深度源码审查；（3）直接核验全部 `.github/workflows/*.yml` 与 `scripts/checks.py` / `tools/pre_push_gate.py`。
 > 本文记录 2026-11-27 的审查基线；当前派工与验收见 [task_plan.md](task_plan.md) 和 [progress.md](progress.md)。
 
+2026-11-29 复核。AUTO 分拆仓储后，单库事务仍由一个 UnitOfWork 提供。远端发现旧测试把应用门面视作 SQL owner，导致错误注入没有到达被测路径。修后的真实 SQLite 触发器在写入新一代后阻止作业状态更新，确认回滚同时覆盖生成、尝试和状态。模型协议指纹原本反向依赖自己的分派器。现在由组合处提供同一个实际运行代码哈希，留存历史 UID 和价格账目。各校验与发布状态见 [progress.md](progress.md)。
+
 ---
 
 ## 一、全 12 模块实时定量与状态总表（2026-11-27）

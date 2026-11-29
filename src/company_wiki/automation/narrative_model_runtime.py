@@ -1,6 +1,8 @@
 """Finite model-protocol dispatch; legacy implementations retain their identity."""
 from __future__ import annotations
 
+from company_wiki.implementation_identity import code_sha256
+
 from . import narrative_model as legacy
 from . import narrative_model_scoped as scoped
 from . import narrative_model_extractive as extractive
@@ -38,10 +40,19 @@ def resolve_model_boundary(version, *, projected=False):
 def reading_model_boundary_identity(version, *, projected=False):
     protocol = scoped_protocol_for_projection(version)
     if protocol is not None:
-        return scoped.scoped_boundary_identity(resolve_model_boundary(version,projected=projected),
-                                               protocol=protocol)
+        boundary = resolve_model_boundary(version, projected=projected)
+        try:
+            runtime_sha256 = code_sha256(__file__, universal_newlines=True)
+        except ValueError as exc:
+            raise legacy.ModelResponseError('READING_MODEL_IMPLEMENTATION_UNAVAILABLE') from exc
+        return scoped.scoped_boundary_identity(
+            boundary, runtime_sha256=runtime_sha256, protocol=protocol,
+        )
     if version == extractive.EXTRACTIVE_MODEL_PROJECTION_VERSION:
-        return extractive.extractive_boundary_identity(resolve_model_boundary(version, projected=projected))
+        return extractive.extractive_boundary_identity(
+            resolve_model_boundary(version, projected=projected),
+            runtime_sha256=code_sha256(__file__, universal_newlines=True),
+        )
     return legacy.reading_model_boundary_identity(version, projected=projected)
 
 

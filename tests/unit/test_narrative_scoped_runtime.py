@@ -177,3 +177,38 @@ def test_actual_decoder_infers_type_from_complete_native_role_set(roles,modality
     output=decode({'t1':[clause(modality=modality)]},selected)
     assert output['claims'][0]['claim_type']==expected
     assert output['claims'][0]['evidence_ids']==[span.span_id for span in selected.evidence_spans]
+
+
+def test_model_recipe_owners_hash_with_an_explicit_composition_identity(tmp_path):
+    """The owner protocols must work without importing their own dispatcher."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[2] / "src"
+    code = r"""
+import sys
+from types import SimpleNamespace
+
+sys.path.insert(0, sys.argv[1])
+sys.modules["company_wiki.automation.narrative_model_runtime"] = None
+from company_wiki.automation import narrative_model_extractive as extractive
+from company_wiki.automation import narrative_model_scoped as scoped
+
+for owner, build in (
+    (extractive, extractive.extractive_boundary_identity),
+    (scoped, scoped.scoped_boundary_identity),
+):
+    boundary = SimpleNamespace(
+        reading_projection_version="test-projection", prompt_version="test-prompt",
+        request_schema="test-request", decoder_version="test-decoder",
+    )
+    identity = build(boundary, runtime_sha256="d" * 64)
+    assert identity["implementation_dependencies"]["runtime"] == "d" * 64
+    assert len(identity["decoder_sha256"]) == 64
+"""
+    completed = subprocess.run(
+        [sys.executable, "-I", "-B", "-X", "utf8", "-c", code, str(source)],
+        cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=30,
+    )
+    assert completed.returncode == 0, completed.stderr

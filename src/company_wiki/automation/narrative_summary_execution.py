@@ -16,6 +16,7 @@ from company_wiki.document_understanding.source_cards import (
     SOURCE_CARD_UNAVAILABLE_REASONS, source_card_generation_reason, source_cards,
 )
 from company_wiki.source_catalog.narrative_claims import summary_claim_type_for_roles
+from company_wiki.source_catalog.narrative_summary_protocols import EXTRACTIVE_PROMPT_VERSION
 from .models import canonical_json, canonical_json_hash, _to_plain
 from .narrative_contracts import (
     NarrativeContractError,
@@ -346,7 +347,6 @@ def read_summary_job_result(
         _bind_summary(summary, report, selected)
         return summary, None
     summary = NarrativeSummaryResult.from_dict(value)
-    from .narrative_model_extractive import EXTRACTIVE_PROMPT_VERSION
     from .narrative_summary_protocols import ASSESSED_PROMPTS, scoped_protocol_for_prompt
 
     _require(
