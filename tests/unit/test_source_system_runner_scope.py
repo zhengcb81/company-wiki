@@ -13,6 +13,7 @@ from tools.run_source_system_tests import (
     code_version,
     consumer_scope,
     executed_consumer_scope,
+    environment,
     git_file_blob_at_commit,
     git_worktree_status,
     git_working_file_blob,
@@ -248,3 +249,23 @@ def test_code_version_includes_root_level_python_modules(tmp_path: Path) -> None
     untracked = tmp_path / "provider_fixture.py"
     untracked.write_text("VALUE = 3\n", encoding="utf-8")
     assert "provider_fixture.py" in code_version(tmp_path)["new_files"]
+
+
+def test_environment_isolates_diagnostics_and_ignores_inherited_owner_state(tmp_path: Path, monkeypatch) -> None:
+    inherited = (
+        "RESEARCH_FEEDBACK_OUT", "RESEARCH_FEEDBACK_DIR", "RESEARCH_FEEDBACK_RUN_ID",
+        "RESEARCH_FEEDBACK_ATTEMPT_ID", "RESEARCH_FEEDBACK_PROCESS_STEP_ID",
+        "RF_JOB_ACTIVE_RECORD", "REVENUE_PUBLICATION_REGISTRY",
+    )
+    state_roots = ("HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "XDG_STATE_HOME")
+    for variable in (*inherited, *state_roots):
+        monkeypatch.setenv(variable, str(tmp_path / "owner-state"))
+    roots = {name: tmp_path / name for name in (
+        "company-wiki", "revenue-forecast", "filing-fetch", "earnings-transcripts",
+    )}
+    scratch = tmp_path / "suite"
+    env = environment(roots, scratch)
+    assert all(variable not in env for variable in inherited)
+    assert all(env[variable] == str(scratch / "profile") for variable in state_roots)
+    assert env["RF_CODE_ROOT"] == str(roots["revenue-forecast"])
+    assert env["TEMP"] == str(scratch)
