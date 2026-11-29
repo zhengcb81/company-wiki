@@ -340,3 +340,55 @@ def test_actual_admission_error_is_not_mislabeled_as_budget_exhaustion(error_typ
     assert caught.value.code == expected and caught.value.outcome == outcome
     assert model.calls == 0 and not ledger.settlements
     assert "sensitive" not in str(caught.value)
+
+def test_budgeted_caller_reads_assigned_run_without_loading_concrete_stores(tmp_path):
+    """Exercise the current run decision through only its caller-side dependencies."""
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    program = r"""
+from importlib.abc import MetaPathFinder
+import sys
+from types import SimpleNamespace
+
+class RejectWriterImports(MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in {
+            "company_wiki.automation.narrative_run_store",
+            "company_wiki.automation.store",
+        }:
+            raise AssertionError("load of a concrete store: " + fullname)
+
+sys.meta_path.insert(0, RejectWriterImports())
+from company_wiki.automation.narrative_model import NarrativeModelRequest
+from company_wiki.automation.narrative_model_caller import BudgetedNarrativeCaller, NarrativeBudgetCallError
+
+lookups = []
+def get_run(run_id):
+    lookups.append(run_id)
+    return None
+
+caller = BudgetedNarrativeCaller(
+    run_id="owned-original",
+    store=SimpleNamespace(get_run=get_run),
+    model=SimpleNamespace(request_bytes=lambda request: b"{}"),
+)
+runtime = SimpleNamespace(attempt=object(), checkpoint=lambda: None)
+request = NarrativeModelRequest("prompt-fixture", "", "{}", "a" * 64)
+try:
+    caller.generate(runtime, request)
+except NarrativeBudgetCallError as error:
+    assert error.code == "MODEL_RUN_MISSING"
+    assert lookups == ["owned-original"]
+else:
+    raise AssertionError("missing run was not reported")
+"""
+    source = Path(__file__).resolve().parents[2] / "src"
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", program], cwd=tmp_path, capture_output=True, timeout=20,
+        env={**os.environ, "PYTHONPATH": str(source)},
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False,
+    )
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")

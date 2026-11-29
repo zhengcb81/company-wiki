@@ -12,6 +12,14 @@ from typing import Protocol, TYPE_CHECKING
 
 from .execution_context import JobExecutionContext
 from .models import HandlerMetrics, HandlerOutcome, canonical_json_hash
+from .narrative_accounting_values import (
+    ModelUsage,
+    ReservationAdmission,
+    ReservationConflictError,
+    ReservationRecord,
+    RunBudgetExceededError,
+    StorageBudgetExceeded,
+)
 from .narrative_http_model import (
     ModelCredentialsError,
     ModelEnvelopeError,
@@ -28,10 +36,12 @@ from .narrative_model import (
     NarrativeModelRequest,
     NarrativeModelResponse,
 )
-from .narrative_paid_response import PaidResponseArtifacts, PaidResponseError
+from .narrative_paid_response import PaidResponseArtifacts, PaidResponseError, PaidResponsePin
+from .narrative_run_binding import RunConflictError, RunScopeError
+from .store_errors import LeaseLostError, StoreBusyError
 
 if TYPE_CHECKING:
-    from .narrative_run_store import ModelUsage, NarrativeRunStore, ReservationRecord
+    from .narrative_run_store import NarrativeRunStore
 
 
 def _utc_now() -> str:
@@ -120,12 +130,6 @@ class BudgetedNarrativeCaller:
         self, context: JobExecutionContext, request: NarrativeModelRequest, *,
         validate_new_attempt: Callable[[], None] | None = None,
     ) -> tuple[NarrativeModelResponse, HandlerMetrics]:
-        from .narrative_run_store import (
-            ModelUsage, RunBudgetExceededError, RunConflictError,
-            RunScopeError, ReservationConflictError, StorageBudgetExceeded,
-        )
-        from .store import LeaseLostError, StoreBusyError
-
         try:
             body = self._model.request_bytes(request)
         except ModelRequestTooLargeError as original_error:
@@ -156,7 +160,6 @@ class BudgetedNarrativeCaller:
                         HandlerOutcome.TERMINAL_FAILURE, _ZERO) from original_error
                 recovered = self._recover(context, request, request_sha256)
             if recovered is not None:
-                from .narrative_run_store import ReservationAdmission
                 admission = ReservationAdmission(recovered[0], False, False)
             else:
                 if validate_new_attempt is not None:
@@ -363,7 +366,6 @@ class BudgetedNarrativeCaller:
 
     def _recover(self, context, request, request_sha256):
         """Reuse this exact operation's original paid attempt, never resend on a miss."""
-        from .narrative_paid_response import PaidResponsePin
         records = self._store.model_attempts_for_job(run_id=self._run_id, job_id=context.job.job_id)
         charged = [record for record in records if not (
             record.usage_status == "known" and record.input_tokens == record.output_tokens == 0
