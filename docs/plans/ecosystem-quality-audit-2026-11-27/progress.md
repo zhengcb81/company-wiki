@@ -11,12 +11,12 @@
 
 | 卡 | 最近通过的工作 | 下一项验收 |
 | --- | --- | --- |
-| P3-01 StockQA | 历史 C06 只读重建 `3f47dbd` 已并入远端 master。 [同版 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46292744250) | 深度冷读候选 `df1a381` 可在禁用旧 WorkStore、写入和供应商后重建原结果。135 项回归与最终 47 项通过，原依赖组从 21 个缩成 13 和 6 两组且无新边，正式 CI 验收中。 [PR #9](https://github.com/zhengcb81/StockQAbyLLM/pull/9) |
-| P3-02 company-wiki | PDF 投影能力修复与零环源码 `906b36b0d` 同版 27 项、跨仓组合全绿，产品 `ecadecd8` 并线。真实旧付费 PDF 原引用和 locator 一致，新增请求与费用为零。 [同版 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46299044395) [跨仓](https://github.com/zhengcb81/company-wiki/actions/runs/46299044419) | 581 个正式模块零循环。持久化和纯端口继续，已观察 21 个存储外直连。下一片 `241ece9` 独立移走 4 处，待组合验证。 |
-| P3-03 StockWiki | 市场恢复、B37、新闻及研究绑定已并线本地 `c56706e`。研究绑定独立 250 项，实际并线组合 93 项通过。扫描 296 个生产文件零环。历史写库四个公开结果逐字兼容，失效原因可按原号冷读。原 9 处在途文件保持。 | 尚有存储外直连、私有连接和裸 SQL。实际强停复验确认现有重键的原 Saga 已能恢复两种中断，继续修真实身份预览的穿透与 F4。无远端。 |
+| P3-01 StockQA | `df1a381` 正式双平台通过，已快进远端 master。原深度 C06 可从只读 SQLite 复原，冷进程不加载 WorkStore 写侧或供应商。21 个旧循环文件分成 13 和 6 两组，无新边。 [同版 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46298940830) | `ae38bb7` 的历史决策候选已冻结，保留原费用、批次和凭据摘要，继续独立复验。还要拆通用 refresh、owner-controls 和研究发布读取。 |
+| P3-02 company-wiki | 零环源码 `906b36b0d` 已通过 27 项正式 CI 及跨仓组合，产品 `ecadecd8` 已推远端 master。原付费 PDF 复用同一定位与产物。 [同版 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46299044395) | 候选 `69ec5ee` 把清单查询交还 SQLite owner，并使单份处理文档只需读源与解析两个端口。原 PDF 复用无新请求。全量 CI 进行中，跨仓已绿。还需给批处理入口和存储外读取划清边界。 [同版 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46301468535) [跨仓](https://github.com/zhengcb81/company-wiki/actions/runs/46301468480) |
+| P3-03 StockWiki | 已快进本地 master `c79bcf7`。真实 WAL 多表一致性、旧公开结果兼容及 103 项总控组合均通过。身份重键原 Saga 两种强停均按原号恢复，原九处在途受跟踪路径内容和状态保留。 | 生产零环。观测、ACK 和交付仓储候选 `bd6a84a` 已冻结并有 246 项原生和真实强停证据，独审后并线。数据库直连和裸 SQL 继续分存储 owner 清理。本仓无远端。 |
 | P3-05 Dashboard | `4e7139d` 已推远端 main。Windows Job Object 原生错误按原请求冷读，35 项无窗与架构测试、4 项真实 CWP 流式合同、双平台 CI 通过。 [同版 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46288021006) | **整卡完成**。远端 main c7a4faf。源码 f253fc4 的[精确双平台 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46292129199)和空目录 wheel B-01/B-02/B-03 通过，81 模块生产导入图零循环。前端 372 项及实际构建通过，保留并行文档 15dbe44。 |
-| P3-06 IQS | 快照和安装资源保持唯一 owner。问题集入口 `5c497e8` 的 Windows、Linux 和收集覆盖均通过，已推远端 master。真实 StockQA 路由仍可调用。 [同版 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46296458262) | 剩余 129 个模块替换已按已发布调用者分类，优先把实际 workbench 入口逐簇换成公开接口和直接 owner。 |
-| P3-07 filing-fetch | `f4c72ca` 已推远端 main，洁净安装与七项 CI 通过，生产延迟导入归零。 [同版 CI](https://github.com/zhengcb81/filing-fetch/actions/runs/46296243227) | 根包边界 `70e2305` 已本地冻结，实际 B01 冷进程和最小 CatalogPort 通过。真实已安装旧入口、中文与期次仍可工作。只读恢复和有副作用的运行拆分之后组合精确 CI。 |
+| P3-06 IQS | `5c497e8` Windows、Linux 和收集覆盖全绿，已推远端 master。 [同版 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46296458262) | 工作台候选 `4b22ebb` 把 26 个旧模块替换改为真正公开入口，修正六个强停夹具调用退役入口的问题，保留原退出码、原子性和 SHA 断言，16 项定向通过。`c07cbd2` 工具层后续已冻结，等工作台 CI。 [候选 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46302188263) |
+| P3-07 filing-fetch | `8191400` 七项正式 CI 全绿并已推远端 main。根包冷加载不启动运行时，15 条历史公开函数仍可显式调用。只读恢复和付费执行分属各自端口，三表校验拒绝 NaN 或无法执行的限额。 [同版 CI](https://github.com/zhengcb81/filing-fetch/actions/runs/46301312562) | 候选 `c94a5f9` 把故障包冷读与 Job、CLI 解耦。继续验证失效 ET 配置不得阻断既有文档查询，并拆剩余运行职责。 |
 
 整卡总数现为 7/12。Dashboard 已完成，剩余五个模块继续按明确出口验收。发布表记录的是已验收的具体源码。Dashboard 和 StockQA 主线快进未触发本机部署或定时任务，StockWiki 无远端。其余便于复验的作业沿各 owner 的独立工区继续。
 
