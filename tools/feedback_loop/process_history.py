@@ -9,7 +9,7 @@ from pathlib import Path
 import sqlite3
 from stat import S_ISREG
 
-from .local_host import host_path
+from .host_paths import host_path
 
 
 _SCHEMA = """

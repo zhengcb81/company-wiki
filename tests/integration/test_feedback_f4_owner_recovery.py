@@ -70,7 +70,7 @@ def lose_reply(*args, **kwargs):
     os._exit(17)
 
 subprocess.run = lose_reply
-LocalHost(Path(sys.argv[1]))._owner_command(sys.argv[2])
+LocalHost(Path(sys.argv[1])).run_owner_command(sys.argv[2])
 """
 
 

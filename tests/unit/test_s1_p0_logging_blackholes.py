@@ -14,7 +14,7 @@ from unittest.mock import MagicMock
 from company_wiki import runtime_feedback
 from company_wiki.automation import narrative_projection
 from company_wiki.document_normalization import isolated_ocr
-from tools.feedback_loop import diagnostics, intake, local_host
+from tools.feedback_loop import diagnostics, intake, local_host, native_host
 
 
 def test_narrative_projection_logs_skipped_activation_error(caplog):
@@ -142,8 +142,8 @@ def test_local_host_owner_command_persists_redacted_stderr_on_failure(tmp_path, 
             ),
         )
 
-    monkeypatch.setattr(local_host.subprocess, "run", _fake_run)
-    host._owner_command("act-s1-1")
+    monkeypatch.setattr(native_host.subprocess, "run", _fake_run)
+    host.run_owner_command("act-s1-1")
 
     stderr_log = cfg_dir / "logs" / "host_subprocess_failures.log"
     assert stderr_log.is_file()

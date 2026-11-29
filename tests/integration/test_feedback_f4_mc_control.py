@@ -79,7 +79,7 @@ def kill_after_owner_commit(*args, **kwargs):
     assert result.returncode == 0 and isinstance(json.loads(result.stdout).get("result"), dict)
     os._exit(19)
 subprocess.run = kill_after_owner_commit
-LocalHost(Path(sys.argv[1]))._owner_command(sys.argv[2])
+LocalHost(Path(sys.argv[1])).run_owner_command(sys.argv[2])
 """
 
 

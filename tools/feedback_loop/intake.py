@@ -22,7 +22,9 @@ from .intake_schedule import IntakeSchedule, WAKE_ERRORS
 from company_wiki import runtime_feedback
 from company_wiki.diagnostic_logging import log_exception
 
-from .local_host import LocalHost, _save_recovery, _save_recovery_error, host_path
+from .host_paths import host_path
+from .native_host import LocalHost
+from .recovery_receipts import save_recovery, save_recovery_error
 from .observations import Batch, IDENTITY, decode_observation, digest, read_batch, unique_fields
 from .process_history import ProcessHistory, implementation, utc_now
 from .process_launch import inherited_console_options
@@ -490,10 +492,10 @@ def drain(settings: Path, hosts_file: Path, *, owner: str | list[str] | None,
             result = _drain_once(settings, hosts_file, owner=owner, wait_seconds=wait_seconds, database=schedule.database)
         except Exception as exc:
             if record_result:
-                _save_recovery_error(settings, exc)
+                save_recovery_error(settings, exc)
             raise
         if record_result:
-            _save_recovery(settings, result)
+            save_recovery(settings, result)
         with _observe_wake_hint_errors():
             schedule.acknowledge(scope, previous.get("generation"))
     with _observe_wake_hint_errors():
@@ -518,7 +520,7 @@ def _drain_pending(settings: Path, hosts_file: Path, *, database: Path | None = 
                     result = _drain_once(Path(config), Path(registry), owner=owners or None,
                                          wait_seconds=wait_seconds, database=schedule.database)
                     if ticket["save_result"]:
-                        _save_recovery(Path(config), result)
+                        save_recovery(Path(config), result)
                     schedule.acknowledge(scope, generation)
                 except (*WAKE_ERRORS, sqlite3.Error) as exc:
                     log_exception(_logger, logging.WARNING, "Feedback inbox scan deferred", exc)
