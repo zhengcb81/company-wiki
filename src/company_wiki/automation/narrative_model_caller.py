@@ -158,7 +158,9 @@ class BudgetedNarrativeCaller:
                 except PaidResponseError as original_error:
                     raise NarrativeBudgetCallError("MODEL_PAID_RESPONSE_BINDING_INVALID",
                         HandlerOutcome.TERMINAL_FAILURE, _ZERO) from original_error
-                recovered = self._recover(context, request, request_sha256)
+            # Charging happens at the provider, whether or not this protocol
+            # archives response bytes. Always consult the same job's ledger.
+            recovered = self._recover(context, request, request_sha256)
             if recovered is not None:
                 admission = ReservationAdmission(recovered[0], False, False)
             else:
@@ -374,9 +376,9 @@ class BudgetedNarrativeCaller:
             return None
         record = charged[0]
         paid_responses = self._paid_responses
-        if paid_responses is None:
-            raise ValueError("paid responses are not configured")
         try:
+            if paid_responses is None:
+                raise ValueError("paid responses are not configured")
             paid_json = record.paid_response_json
             if not isinstance(paid_json, str):
                 raise ValueError("paid response has no pinned bytes")

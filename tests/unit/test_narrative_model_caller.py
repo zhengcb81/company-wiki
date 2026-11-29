@@ -39,6 +39,9 @@ class Ledger:
             blocked=False,
         )
 
+    def model_attempts_for_job(self, *, run_id, job_id):
+        return ()
+
     def reserve_model_attempt(self, **arguments):
         self.events.append(("reserve", arguments))
         if self.fail_reserve:
