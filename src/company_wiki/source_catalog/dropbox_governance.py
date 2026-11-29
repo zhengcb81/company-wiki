@@ -21,10 +21,11 @@ simplification, and external file content is only ever data.
 from __future__ import annotations
 
 import hashlib
-import sqlite3
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+
+from company_wiki.catalog_storage import read_active_content_location_counts, read_catalog_object_counts
 
 from .adapter_dispatch import scan_root_via_adapter
 from .backfill_v2 import classify_bucket
@@ -47,18 +48,6 @@ def _is_pingan_candidate(relative_path: str, group_metadata: Mapping[str, Any]) 
     )
 
 
-def _catalog_counts(db: Path) -> tuple[int, int, int] | None:
-    con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
-    try:
-        counts = tuple(
-            con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-            for t in ("documents", "sources", "locations")
-        )
-    finally:
-        con.close()
-    return counts
-
-
 def _duplicate_sets(
     catalog: Path,
     fingerprint: dict[str, tuple[int, int, str]],
@@ -72,32 +61,14 @@ def _duplicate_sets(
         for relative, (_size, _mtime, digest) in fingerprint.items()
         if not relative.endswith(".source.json") and digest
     }
-    if not hashes or not other_root_ids:
-        return {"count": 0, "samples": []}
-    con = sqlite3.connect(catalog.resolve().as_uri() + "?mode=ro", uri=True)
-    try:
-        placeholders = ",".join("?" for _ in hashes)
-        root_ids = ",".join("?" for _ in other_root_ids)
-        rows = con.execute(
-            f"""SELECT s.content_sha256, l.root_id, l.relative_path,
-                       COUNT(*) AS n
-                FROM locations l
-                JOIN sources s ON s.source_id = l.source_id
-                WHERE l.root_id IN ({root_ids})
-                  AND l.location_status = 'active'
-                  AND s.content_sha256 IN ({placeholders})
-                GROUP BY s.content_sha256, l.root_id, l.relative_path
-                ORDER BY s.content_sha256""",
-            (*other_root_ids, *sorted(hashes)),
-        ).fetchall()
-    finally:
-        con.close()
+    observations = read_active_content_location_counts(
+        catalog, content_sha256s=tuple(sorted(hashes)), root_ids=other_root_ids,
+    )
     per_hash: dict[str, dict[str, Any]] = {}
-    for sha, root_id, rel, n in rows:
-        slot = per_hash.setdefault(sha, {"root_ids": [], "locations": 0})
-        if root_id not in slot["root_ids"]:
-            slot["root_ids"].append(root_id)
-        slot["locations"] += n
+    for observation in observations:
+        slot = per_hash.setdefault(observation.content_sha256, {"root_ids": [], "locations": 0})
+        slot["root_ids"].append(observation.root_id)
+        slot["locations"] += observation.locations
     samples = [
         {
             "content_sha256": h,
@@ -134,7 +105,7 @@ def inventory_dropbox(
     is opened ``mode=ro``, and the report embeds a per-file fingerprint
     (size, mtime, sha256) that a second run can compare.
     """
-    counts_before = _catalog_counts(catalog) if catalog else None
+    counts_before = read_catalog_object_counts(catalog) if catalog else None
     candidates = scan_root_via_adapter(root, company_names)
     by_role: dict[str, int] = {}
     buckets: dict[str, int] = {

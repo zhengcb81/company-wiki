@@ -13,10 +13,11 @@ fabricating a sample.
 from __future__ import annotations
 
 import hashlib
-import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from company_wiki.catalog_storage import has_active_content_in_roots
 
 MIN_ELIGIBLE_FOR_SELECTION = 2
 
@@ -90,22 +91,9 @@ def exclusive_of_other_roots(
     """True when the bytes have NO active location in another root
     (read-only).  Registering a non-exclusive sample would fabricate
     exclusive-source proof."""
-    if not other_root_ids:
-        return True
-    con = sqlite3.connect(catalog.resolve().as_uri() + "?mode=ro", uri=True)
-    try:
-        root_ids = ",".join("?" for _ in other_root_ids)
-        row = con.execute(
-            f"""SELECT COUNT(*) c FROM locations l
-                JOIN sources s ON s.source_id = l.source_id
-                WHERE l.root_id IN ({root_ids})
-                  AND l.location_status = 'active'
-                  AND s.content_sha256 = ?""",
-            (*other_root_ids, content_sha256),
-        ).fetchone()
-        return row[0] == 0
-    finally:
-        con.close()
+    return not has_active_content_in_roots(
+        catalog, content_sha256=content_sha256, root_ids=other_root_ids,
+    )
 
 
 def canary_decision(report: dict[str, Any]) -> str:
