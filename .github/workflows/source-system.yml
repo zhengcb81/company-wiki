@@ -20,6 +20,9 @@ concurrency:
   group: source-system-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  PIP_PREFER_BINARY: "1"
+
 jobs:
   current-public-chain:
     runs-on: ubuntu-latest
@@ -67,6 +70,7 @@ jobs:
       - name: Install ordinary test dependencies
         run: python -m pip install -r requirements.txt -r requirements-test.txt
       - name: Current public chain once
+        id: public_chain
         run: >-
           python tools/run_source_system_tests.py
           --rf-root modules/revenue-forecast
@@ -75,7 +79,7 @@ jobs:
           --output-dir "${{ runner.temp }}/source-system-ci"
           --timeout-seconds 240
       - name: Keep compact test result
-        if: always()
+        if: always() && (steps.public_chain.outcome == 'success' || steps.public_chain.outcome == 'failure')
         uses: actions/upload-artifact@v4
         with:
           name: source-system-result
