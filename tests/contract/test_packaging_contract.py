@@ -36,3 +36,30 @@ def test_pytest_has_one_configuration_source():
     data = load_pyproject()
     assert (ROOT / "pytest.ini").is_file()
     assert "pytest" not in data.get("tool", {})
+
+
+def test_every_console_script_target_exists_in_the_source_tree():
+    """A published entry point may not point at a module that is not there."""
+    scripts = load_pyproject()["project"]["scripts"]
+    assert len(scripts) == 11, sorted(scripts)
+    for name, target in scripts.items():
+        module, _, attribute = target.partition(":")
+        assert attribute, (name, target)
+        path = ROOT.joinpath("src", *module.split(".")).with_suffix(".py")
+        assert path.is_file(), (name, target, str(path))
+
+
+def test_base_dependencies_include_the_identity_html_parser():
+    """The base commands parse exchange listing evidence while they import.
+
+    ``company_wiki.source_catalog.security_listing_evidence`` imports the
+    HTML parser at module level, and the read, query, catalog, company
+    sources and export-v2 commands import it before they print their usage.
+    A base install without the parser cannot start four of the seven base
+    commands, so the parser is a base dependency and not an extra.
+    """
+    base = {
+        item.split(">")[0].split("=")[0].split("[")[0].split(";")[0].strip().lower()
+        for item in load_pyproject()["project"]["dependencies"]
+    }
+    assert "beautifulsoup4" in base, sorted(base)

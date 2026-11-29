@@ -1,0 +1,431 @@
+"""Clean-room acceptance of the published wheel and its public commands.
+
+The repository's own installed-entrypoint contract starts every declared
+console script from a foreign directory, but it borrows the host's complete
+site packages, so it cannot tell a declared extra from an undeclared
+dependency.  This module proves the same surface in a clean room and closes
+the three gaps that a packaging consumer actually hits:
+
+* the wheel must carry every runtime resource of the published package;
+* the seven base console commands must start in an environment that provides
+  only the wheel's own base requirements;
+* the installed commands must really work — read a local source version,
+  refuse an invalid request with the published structured error, and replay a
+  finite summary batch offline without paying a provider twice.
+
+Every run happens outside the checkout, with no inherited ``PYTHONPATH``, no
+production configuration and no production catalog.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import zipfile
+
+import pytest
+
+from contract.installed_package_acceptance_fixtures import (
+    BASE_CONSOLE_SCRIPTS,
+    NON_RUNTIME_PACKAGE_FILES,
+    base_requirements,
+    blocked_import_names,
+    clean_environment,
+    console_script,
+    copy_publish_layout,
+    declared_console_scripts,
+    import_names_of,
+    install_negative_environment,
+    make_clean_room,
+    remove_negative_environment,
+    requirement_closure,
+    requirement_name,
+    repository_root,
+    run_process,
+    venv_python,
+    wheel_metadata,
+)
+from support.narrative_batch_fixtures import (  # noqa: F401 - pytest fixture
+    KEY_ENV, loopback_model_server, prepare_source_catalog,
+)
+
+
+#: The published read receipt schema and the refusal codes it carries.
+READ_RECEIPT_SCHEMA_VERSION = "2.1"
+
+#: The refusal codes the public read transport publishes.
+READ_REFUSAL_REASONS = frozenset({
+    "expected_version_mismatch", "invalid_request", "reader_unavailable",
+    "source_not_found", "read_policy_mismatch",
+})
+
+
+@pytest.fixture(scope="module")
+def clean_room():
+    """Build the real wheel and install exactly that wheel outside the checkout."""
+    root = make_clean_room()
+    try:
+        publish = copy_publish_layout(repository_root(), root / "publish")
+        wheels = root / "wheels"
+        wheels.mkdir()
+        cwd = root / "cwd"
+        cwd.mkdir()
+        built = run_process(
+            [sys.executable, "-m", "pip", "wheel", "--no-index", "--no-deps",
+             "--no-build-isolation", "--wheel-dir", str(wheels), str(publish)],
+            cwd=cwd, env=clean_environment(cwd),
+        )
+        assert built.returncode == 0, built.stderr
+        wheel = next(wheels.glob("company_wiki-*.whl"))
+        venv = root / "venv"
+        created = run_process(
+            [sys.executable, "-m", "venv", str(venv)], cwd=cwd, env=clean_environment(cwd),
+        )
+        assert created.returncode == 0, created.stderr
+        python = venv_python(venv)
+        installed = run_process(
+            [str(python), "-m", "pip", "install", "--no-index", "--no-deps",
+             "--no-cache-dir", str(wheel)], cwd=cwd, env=clean_environment(cwd),
+        )
+        assert installed.returncode == 0, installed.stderr
+        # The dependency environment is borrowed from the host interpreter, and
+        # the borrowed locations are part of the proof's own report.
+        packages = Path(_purelib(python))
+        borrowed = sorted({str(path) for path in _host_locations()})
+        (packages / "acceptance_dependencies.pth").write_text(
+            "".join(f"{location}\n" for location in borrowed), encoding="utf-8",
+        )
+        yield {
+            "root": root, "wheel": wheel, "venv": venv, "python": python,
+            "cwd": cwd, "packages": packages, "dependency_sources": borrowed,
+        }
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def _purelib(python: Path) -> str:
+    # ``-I`` would drop the UTF-8 mode that keeps a non-ASCII path readable.
+    completed = run_process(
+        [str(python), "-B", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+        cwd=python.parent, env=clean_environment(python.parent),
+    )
+    return completed.stdout.strip()
+
+
+def _host_locations() -> set[Path]:
+    import sysconfig
+
+    return {
+        Path(sysconfig.get_path(name)) for name in ("purelib", "platlib")
+    }
+
+
+def _installed(clean_room, name: str, *arguments: str, env: dict[str, str] | None = None,
+               binary: bool = False):
+    """Run one installed console script from the empty working directory."""
+    return run_process(
+        [str(console_script(clean_room["python"], name)), *arguments],
+        cwd=clean_room["cwd"], env=env or clean_environment(clean_room["cwd"]),
+        binary=binary,
+    )
+
+
+def test_wheel_carries_every_runtime_resource_of_the_published_package(clean_room):
+    """The published wheel ships the package as it is published.
+
+    Only the two declared non-runtime inputs may stay behind; every other
+    file of the package has to be installed, otherwise the install silently
+    loses a schema, a policy or a resource.
+    """
+    package_root = repository_root() / "src" / "company_wiki"
+    published = {
+        str(path.relative_to(package_root)).replace("\\", "/")
+        for path in package_root.rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
+    }
+    with zipfile.ZipFile(clean_room["wheel"]) as archive:
+        installed = {
+            name[len("company_wiki/"):]
+            for name in archive.namelist() if name.startswith("company_wiki/")
+        }
+    assert published - installed == set(NON_RUNTIME_PACKAGE_FILES)
+    assert not installed - published
+
+
+def test_every_declared_console_script_starts_in_the_clean_room(clean_room):
+    """All published console scripts print their usage from an empty directory."""
+    for name in sorted(declared_console_scripts()):
+        completed = _installed(clean_room, name, "--help")
+        assert completed.returncode == 0, (name, completed.returncode, completed.stderr)
+        assert "usage" in (completed.stdout + completed.stderr).lower(), name
+
+
+def test_base_console_commands_start_without_the_optional_sdks(clean_room):
+    """The base commands need nothing outside the wheel's base requirements.
+
+    Every distribution that is not part of the base closure is refused inside
+    the disposable environment, so a command that quietly depends on an extra
+    can no longer pass by borrowing the developer's site packages.
+    """
+    requirements = base_requirements(clean_room["wheel"])
+    closure = requirement_closure(requirements)
+    allowed = import_names_of(closure) | {"company_wiki"}
+    refused = set(blocked_import_names(allowed))
+    site_packages = install_negative_environment(clean_room["python"], allowed, refused)
+    try:
+        for name in BASE_CONSOLE_SCRIPTS:
+            completed = _installed(clean_room, name, "--help")
+            assert completed.returncode == 0, (name, completed.returncode, completed.stderr)
+            assert "usage" in (completed.stdout + completed.stderr).lower(), name
+    finally:
+        remove_negative_environment(site_packages)
+
+
+def test_no_public_command_imports_an_undeclared_dependency(clean_room):
+    """Every distribution a public command imports is declared by the project.
+
+    The command is started in the negative environment and the refusal names
+    are compared with the declared dependency universe, so an import that
+    only works because the host happens to have the package installed fails
+    here instead of in a deployment.
+    """
+    declared = set(base_requirements(clean_room["wheel"]))
+    for group in _optional_requirements(clean_room["wheel"]):
+        declared |= group
+    universe = import_names_of(requirement_closure(sorted(declared))) | {"company_wiki"}
+    refused = set(blocked_import_names(universe))
+    assert refused, "the host environment offers no distribution to compare"
+    site_packages = install_negative_environment(clean_room["python"], universe, refused)
+    try:
+        for name in sorted(declared_console_scripts()):
+            completed = _installed(clean_room, name, "--help")
+            refused = _refused_modules(completed.stderr)
+            assert not refused, (name, refused, completed.stderr)
+    finally:
+        remove_negative_environment(site_packages)
+
+
+def test_installed_package_serves_the_modules_and_the_resources(clean_room):
+    """The import and the packaged resources come from this installation."""
+    probe = (
+        "import importlib.resources, json, os, sys\n"
+        "import company_wiki\n"
+        "print(company_wiki.__file__)\n"
+        "print(json.dumps(sorted(sys.path)))\n"
+        "print(os.getcwd())\n"
+        "print(importlib.resources.files("
+        "'company_wiki.source_contract.schemas').joinpath("
+        "'evidence_span.v1.schema.json').read_text(encoding='utf-8')[:40])\n"
+    )
+    completed = run_process(
+        [str(clean_room["python"]), "-B", "-c", probe],
+        cwd=clean_room["cwd"], env=clean_environment(clean_room["cwd"]),
+    )
+    assert completed.returncode == 0, completed.stderr
+    lines = completed.stdout.splitlines()
+    installed_module = Path(lines[0]).resolve()
+    assert installed_module.is_relative_to(clean_room["venv"].resolve()), installed_module
+    assert "site-packages" in installed_module.parts
+    assert Path(lines[2]).resolve() == clean_room["cwd"].resolve(), lines[2]
+    entries = json.loads(lines[1])
+    leaked = [
+        entry for entry in entries if entry
+        and Path(entry).resolve().is_relative_to(repository_root().resolve())
+    ]
+    assert not leaked, (leaked, entries)
+    assert "evidence_span" in lines[3] or "{" in lines[3]
+
+
+def test_installed_source_read_returns_the_verified_bytes(clean_room):
+    """A local source version is read through the installed command."""
+    from support.narrative_batch_fixtures import prepare_source_catalog
+
+    data = clean_room["root"] / "data" / "read"
+    data.mkdir(parents=True, exist_ok=True)
+    state = prepare_source_catalog(data, one_source=True)
+    try:
+        config = _public_catalog_config(state)
+        reference, _language, _kind = next(iter(state.indexed.values()))
+        completed = _installed(
+            clean_room, "company-wiki-source-read",
+            "--config", str(config),
+            "--document-id", reference.document_id,
+            "--source-id", reference.source_id,
+            "--content-sha256", reference.content_sha256,
+            binary=True,
+        )
+        assert completed.returncode == 0, completed.stderr
+        expected = state.raw_paths["call-en.txt"].read_bytes()
+        assert completed.stdout == expected
+        receipt = json.loads(completed.stderr.decode("utf-8").strip().splitlines()[-1])
+        assert receipt["schema_version"] == READ_RECEIPT_SCHEMA_VERSION
+        assert receipt["status"] == "ok"
+        assert receipt["content_sha256"] == reference.content_sha256
+        assert receipt["byte_size"] == len(expected)
+        # The stored original is immutable: reading it does not rewrite it.
+        assert hashlib.sha256(expected).hexdigest() == reference.content_sha256
+    finally:
+        state.catalog.close()
+
+
+def test_installed_source_read_refusal_keeps_its_published_code(clean_room):
+    """An invalid request is refused with the published structured error."""
+    from support.narrative_batch_fixtures import prepare_source_catalog
+
+    data = clean_room["root"] / "data" / "refusal"
+    data.mkdir(parents=True, exist_ok=True)
+    state = prepare_source_catalog(data, one_source=True)
+    try:
+        config = _public_catalog_config(state)
+        reference, _language, _kind = next(iter(state.indexed.values()))
+        common = (
+            "--config", str(config),
+            "--document-id", reference.document_id,
+            "--source-id", reference.source_id,
+        )
+        unknown = _installed(
+            clean_room, "company-wiki-source-read", *common,
+            "--content-sha256", "0" * 64,
+        )
+        assert unknown.returncode == 2, (unknown.returncode, unknown.stderr)
+        receipt = json.loads(unknown.stderr.strip().splitlines()[-1])
+        assert receipt["schema_version"] == READ_RECEIPT_SCHEMA_VERSION
+        assert receipt["reason"] in READ_REFUSAL_REASONS, receipt
+        assert receipt["status"] in {"unavailable", "blocked", "not_found"}, receipt
+        assert unknown.stdout == ""
+
+        malformed = _installed(
+            clean_room, "company-wiki-source-read", *common,
+            "--content-sha256", "not-a-digest",
+        )
+        assert malformed.returncode == 2, (malformed.returncode, malformed.stderr)
+        refusal = json.loads(malformed.stderr.strip().splitlines()[-1])
+        assert refusal["schema_version"] == READ_RECEIPT_SCHEMA_VERSION
+        assert refusal["status"] == "blocked", refusal
+        assert refusal["reason"] == "invalid_request", refusal
+    finally:
+        state.catalog.close()
+
+
+def test_installed_narrative_batch_replays_the_same_run_offline(
+    clean_room, loopback_model_server,  # noqa: F811 - pytest fixture
+):
+    """A finite summary batch completes offline and replays without paying twice."""
+    from company_wiki.automation.models import RuntimeState
+    from company_wiki.automation.narrative_batch_request import NarrativeBatchRequest
+    from company_wiki.automation.policy import PolicyConfig
+    from company_wiki.automation.registry import create_default_registry
+    from company_wiki.automation.scheduler import AutomationScheduler
+    from company_wiki.automation.store import AutomationStore
+    from support.narrative_batch_fixtures import foreign_ready_jobs
+
+    data = clean_room["root"] / "data" / "batch"
+    data.mkdir(parents=True, exist_ok=True)
+    state = prepare_source_catalog(data, one_source=True)
+    store = AutomationStore(data / "automation.db")
+    try:
+        store.set_runtime_gate(RuntimeState.ENABLED, updated_at="2026-09-28T22:00:00Z")
+        foreign_ready_jobs(state, store, AutomationScheduler(
+            store, create_default_registry(),
+            PolicyConfig(allow_llm=True, allow_network=True),
+        ))
+        store.set_runtime_gate(RuntimeState.PAUSED, updated_at="2026-09-28T22:00:00Z")
+        config = _public_catalog_config(state)
+        references = [reference for reference, _l, _k in state.indexed.values()]
+        request = NarrativeBatchRequest.from_dict({
+            "schema_version": "narrative-batch-request/1", "run_id": "installed-acceptance",
+            "sources": [{"schema_version": r.schema_version, "document_id": r.document_id,
+                         "source_id": r.source_id, "content_sha256": r.content_sha256,
+                         "byte_size": r.byte_size, "mime_type": r.mime_type} for r in references],
+            "profile": "P2", "max_seconds": 60, "max_tokens": 200_000, "max_cost_usd": "2",
+            "model": {"model_id": "stub-model", "endpoint": loopback_model_server.endpoint,
+                      "api_key_env": KEY_ENV, "max_output_tokens": 400,
+                      "timeout_seconds": 5, "allow_local_http": True},
+            "pricing": {"version": "fixture-price/1",
+                        "input_micro_usd_per_million_tokens": 1_000_000,
+                        "output_micro_usd_per_million_tokens": 2_000_000},
+        })
+        request_path = data / "request.json"
+        request_path.write_text(json.dumps(request.to_dict(), ensure_ascii=False), encoding="utf-8")
+        budget = _budget_policy(clean_room)
+        env = clean_environment(
+            clean_room["cwd"], COMPANY_WIKI_BUDGET_CONFIG=str(budget),
+            **{KEY_ENV: os.environ[KEY_ENV]},
+        )
+        command = (
+            "company-wiki-narrative-batch",
+            "--project-root", str(data),
+            "--catalog-config", str(config),
+            "--automation-db", str(store.db_path),
+            "--work-dir", str(data / "run-work"),
+            "--request", str(request_path),
+        )
+        first = _installed(clean_room, *command, env=env)
+        assert first.returncode == 0, (first.returncode, first.stderr)
+        result = json.loads(first.stdout.strip().splitlines()[-1])
+        assert result["status"] == "completed", result
+        assert result["documents"][0]["artifact_ref"] is not None, result
+        assert result["budget"]["tokens"] > 0, result
+        assert len(loopback_model_server.requests) == 1, loopback_model_server.requests
+
+        replay = _installed(clean_room, *command, env=env)
+        assert replay.returncode == 0, (replay.returncode, replay.stderr)
+        repeated = json.loads(replay.stdout.strip().splitlines()[-1])
+        assert repeated["documents"] == result["documents"], repeated
+        assert repeated["budget"] == result["budget"], repeated
+        # The replay is served by the stored run: the provider is not paid twice.
+        assert len(loopback_model_server.requests) == 1, loopback_model_server.requests
+    finally:
+        state.catalog.close()
+
+
+def _refused_modules(stderr: str) -> set[str]:
+    """The distributions a negative environment refused, read from the failure."""
+    refused = set()
+    for line in stderr.splitlines():
+        marker = "ImportError: optional dependency outside the declared install: "
+        if marker in line:
+            refused.add(line.split(marker, 1)[1].strip().strip("'\""))
+    return refused
+
+
+def _public_catalog_config(state) -> Path:
+    """Place the catalog config where a public reader infers the project root."""
+    config = state.root / "config" / "catalog.json"
+    config.parent.mkdir(exist_ok=True)
+    config.write_bytes(state.config_path.read_bytes())
+    return config
+
+
+def _budget_policy(clean_room) -> Path:
+    """Copy the deployment's budget policy next to the acceptance data.
+
+    The ceiling is deployment configuration and never package data, so an
+    installed package is pointed at it through the published environment
+    variable instead of through a path inside the wheel.
+    """
+    policy = clean_room["root"] / "data" / "resource_budget.yaml"
+    policy.parent.mkdir(parents=True, exist_ok=True)
+    policy.write_bytes(
+        (repository_root() / "config" / "resource_budget.yaml").read_bytes()
+    )
+    return policy
+
+
+def _optional_requirements(wheel: Path) -> list[set[str]]:
+    """The wheel's declared extras, one set per extra."""
+    groups: list[set[str]] = []
+    for value in wheel_metadata(wheel).get_all("Requires-Dist", []):
+        if ";" not in value:
+            continue
+        requirement, marker = value.split(";", 1)
+        if "extra ==" not in marker:
+            continue
+        match = requirement_name(requirement)
+        if match:
+            groups.append({match})
+    return groups
