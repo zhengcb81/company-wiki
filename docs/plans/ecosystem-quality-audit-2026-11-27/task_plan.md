@@ -136,7 +136,7 @@ CWP 已完成父进程回收临时目录的同版全量和组合验收，已并�
 | P3-07A | filing-fetch | `ff37` | [完整施工卡](harness_lanes/p3-07-ff-filing-usecase.md) |
 
 - StockWiki 身份、挂牌和指标 scope；Dashboard 的 M0–M9 业务与现用端口；IQS 的正式扫描、名单和恢复；filing-fetch 的各市场三表路径，继续沿原线处理。详见卡内具体保护路径。
-- 分发状态为 `READY_FOR_OWNER_DISPATCH`，由用户交给独立 harness。只在最终候选收到独立审查、真实测试和交接时进入总控验收。
+- 用户已将四张卡交给独立 harness，状态为 `DISPATCHED`。总控保留各卡写入范围，收到绑定最终源码、测试和独立审查的交接后逐一验收。
 
 ---
 
