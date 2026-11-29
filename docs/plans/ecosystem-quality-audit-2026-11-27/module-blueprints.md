@@ -166,7 +166,7 @@ src/revenue_forecast/
 ### 1. 目标分层架构与打包
 ```text
 pyproject.toml                # 新建 PEP 621 打包 + [project.scripts] (audit-run, audit-pool, audit-feedback, audit-sync)
-src/rf_audit/
+skills/revenue-forecast-audit/scripts/rf_audit/  # PEP 621 package-dir 的唯一规范源码，同时用于技能同步
 ├── core/                     # Layer 0: config (typed AuditConfig), atomic_io (含 Win32 replace 重试), redactor, common_scales
 ├── capture/                  # Layer 1: input_freeze, runner, capture_state, capture_diagnostic, blob_store
 ├── pool/                     # Layer 1: sampling, reducer, planner, store (拆 1,339L pool_progress.py)
@@ -175,6 +175,7 @@ src/rf_audit/
 ├── observability/            # Layer 1: diagnostics (强制写入点脱敏+跨进程锁+stderr 兜底), delivery, feedback_owner
 └── cli/                      # Layer 3: 统一 cli_bootstrap 包装全部 14 个 CLI（skills/ 下保留薄入口同步壳）
 ```
+- **实际打包决策** 共享既有技能同步入口与 PEP 621 安装包。保留上述唯一源码树，由 `package-dir` 原地定位。独立源码审查和空目录实体 wheel 验证通过。
 - **核心重构**：修复 `feedback_owner.py:187` 实时 `NameError`（改为 `select_capture_events`）；拆分 `audit_run.py`（1,361L）与 `pool_progress.py`（1,339L）；破除 `tools/adoption_replay_support/` 6 文件顶层环；清除 16 处 `sys.path.insert`、`spec_from_file_location` 与 `financial_measure_evidence.py:542` `hasattr` 鸭子类型补丁。
 
 ### 2. 硬编码与日志硬化

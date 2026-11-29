@@ -20,8 +20,9 @@
 - P3-10 正式完成。Audit 运行源码 `ac7d80fb741d283e7f79f19084ff17826ca0d164`，Windows、Linux 均在该 Git 版本跑六分片 917 项，另有 26 项参考及 7 个子例。独立 wheel 用空目录验证四个正式入口、123 个模块、183 个技能文件。实际 Exit 17 两次从原作业冷读，原费用 unknown，只有原始一次派发。独审 GO。本地 `main` 读回 `7c37e5f0f8ac71996f5ace0b136d7be683349082`，三份其他在途文档字节一致。Audit 无远端。四个全局副本推迟到部署节点。独审回执 `C:/Temp/s6a/aud3-proof/p3-ac7-independent-review.json`。
 - CWP `59d8aa7cc83d64cfded586ca30a512a18a2df9e3` 同版 27 个正式 CI 作业与公开组合全部通过，按同一已验源码发布。两版真实本机回环比较确认原作业和等效新请求均复用原产物，只有去程首个 POST，恢复新增 tokens 为 0。涉及相邻回归 67 项通过，真实 venv 和正常解释器各 6 项，普通提交、预推 23 项通过。[同版 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46253686257) · [公开组合](https://github.com/zhengcb81/company-wiki/actions/runs/46253686258)。
 - StockQA `478bfeff30099b4be7ad93332831ef7256853fd3` 在同一隔离工区通过原标准钩子，仍是候选。通过合成仓反例验证大小写冲突会继续阻断。10:38:08–10:42:08 第三段窗口事件监听覆盖实际提交，零可见控制台。旧全量早于最终候选启动，遇到 18 红，未作为正式收据。继续费用、冷读、调度边界与实际安装验收。
-- ET 打包目录、三大文件、工作者入口和本地原文服务已分层，仍待最终同版验收与发布。IR 已从本仓远端版本启用隔离施工，保持原离线无配置入口。
-- P3-10、P3-12 已收口。其余 10 张仍在实施或排队。
+- P3-08 正式完成。电话会源码 `ff0c3b23f29c0fe85eea1e543e9fdc84a2feddf3` 拆开三个实际大模块，保持公开调用，应用单独绑定工作者。Windows 和 Linux 各通过 873 项，零失败或跳过。同版六分片与覆盖检查全通过。两种干净安装验证七个命令、原文 HTTP、实际工作者零用量、原作业冷读和原文 SHA。独立核对后正常快进 `main` 到 `f4edcb854e8fddba15ece1eeb6cf050a1a0d7dd7`，末提交仅含 PWF。[同版 CI](https://github.com/zhengcb81/earnings-transcripts/actions/runs/46255475783)。
+- P3-11 行业研究候选 `72e4e38112ab635c8d55dec0ca6aa7c3b727956a` 进入同版评审分支。Windows 与 Linux 各通过 361 项及 118 个子例，另两项属于已有明确标记的场景。最终排版改动两平台各通过 71 项。两种空目录安装均执行四个命令、原失败冷读，供应商请求为零。[独立候选](https://github.com/zhengcb81/industry-research/pull/5)。
+- P3-08、P3-10、P3-12 已验收并线。其余 9 张在实施、验收或排队。P3-04 RF 与 P3-09 StockInfoDLSimple 已分仓开工，正式作业、原作者工区及全局安装状态均保留。
 
 ## 2026-11-28　发布后严查失败复现
 
