@@ -135,6 +135,13 @@ CWP 已完成父进程回收临时目录的同版全量和组合验收，已并�
 | P3-06A | invest-quick-scan | `iqs36` | [完整施工卡](harness_lanes/p3-06-iqs-offline-temporal.md) |
 | P3-07A | filing-fetch | `ff37` | [完整施工卡](harness_lanes/p3-07-ff-filing-usecase.md) |
 
+新增两条可独立施工的切片。各自写入范围分离，源码与测试按最终候选绑定，关键节点由独立 agent 审查后交总控整合。
+
+| 切片 | 仓库 | 独立工区 | 施工卡 |
+| --- | --- | --- | --- |
+| P3-02B | company-wiki | C:/Temp/s6a/cw-wl | [洁净安装与 11 个公开入口](harness_lanes/p3-02b-cwp-install-verification.md) |
+| P3-03B | StockWiki | C:/Temp/s6a/sw-bk | [备份与清单存储](harness_lanes/p3-03b-stockwiki-backup-storage.md) |
+
 - StockWiki 身份、挂牌和指标 scope；Dashboard 的 M0–M9 业务与现用端口；IQS 的正式扫描、名单和恢复；filing-fetch 的各市场三表路径，继续沿原线处理。详见卡内具体保护路径。
 - P3-03A 已验收并快进 StockWiki 本地 master。P3-05A 和 P3-06A 已验收并入各自远端主线。P3-07A 已通过真实接口复验、独审和七项正式 CI，远端 main 已到 7d70f63。四张独立 A 卡均已并线。P3-07 的其余入口、T3 和打包隔离继续。P3-05 已完成。P3-03 和 P3-06 的整卡继续按上表验收。
 
