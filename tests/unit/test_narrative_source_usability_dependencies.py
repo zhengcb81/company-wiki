@@ -227,3 +227,45 @@ def test_normalized_parser_change_invalidates_only_the_matching_carrier(tmp_path
         freeze_decision_dependencies(pptx), inventory.current_decision_trace(pptx),
     )["status"] == "changed"
     assert inventory.current_decision_trace(html) == html
+
+
+def test_frozen_pdf_decision_reads_owner_identity_without_importing_raw_runtime(monkeypatch):
+    import builtins
+
+    observed = observed_carrier("application/pdf")
+    before = inventory.build_decision_trace(observed)
+    frozen = freeze_decision_dependencies(before)
+    assert frozen["status"] == "complete"
+    original_import = builtins.__import__
+
+    def checked_import(name, globals=None, locals=None, fromlist=(), level=0):
+        caller = (globals or {}).get("__name__", "").rsplit(".", 1)[-1]
+        restricted = {"narrative_selection", "narrative_evidence"}
+        if caller in {"narrative_decision_inventory", "reading_provenance", "reading_recipe"} and (
+            name.rsplit(".", 1)[-1] in restricted or restricted.intersection(fromlist or ())
+        ):
+            raise AssertionError(f"{caller} entered the raw source runtime for a fingerprint")
+        return original_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(builtins, "__import__", checked_import)
+    assert inventory.build_decision_trace(observed) == before
+    assert compare_decision_dependencies(frozen, inventory.current_decision_trace(frozen))["status"] == "same"
+
+
+def test_provenance_implementation_changes_decision_identity_only(monkeypatch):
+    from pathlib import Path
+    from company_wiki.source_catalog import reading_provenance
+
+    before = inventory.build_decision_trace(observed_carrier("application/pdf"))
+    source = Path(reading_provenance.__file__).resolve()
+    read_bytes = Path.read_bytes
+
+    def changed_source(path):
+        data = read_bytes(path)
+        return data + b"\n# changed provenance implementation\n" if path.resolve() == source else data
+
+    monkeypatch.setattr(Path, "read_bytes", changed_source)
+    after = inventory.current_decision_trace(before)
+    assert after["versions"]["inventory_algorithm"] != before["versions"]["inventory_algorithm"]
+    assert after["versions"]["business_algorithms"] == before["versions"]["business_algorithms"]
+    assert compare_decision_dependencies(freeze_decision_dependencies(before), after)["status"] == "changed"

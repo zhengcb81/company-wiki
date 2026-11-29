@@ -17,78 +17,20 @@ from company_wiki.document_understanding.pipeline import PIPELINE_FEATURE_VERSIO
 from company_wiki.document_understanding.summary_input import SUMMARY_FEATURE_VERSION
 from company_wiki.document_understanding.layout_hints import LAYOUT_HINTS_VERSION
 
+from .reading_provenance import (
+    MATERIAL_MATCHERS,
+    NARRATIVE_MATERIAL_MATCHER,
+    NORMALIZED_MATERIAL_MATCHER,
+    reading_provenance_sha256,
+    pdf_dependency_versions,
+    source_usability_version,
+)
+from .reading_recipe import business_algorithm_hashes
+
 
 def _digest(value: Any) -> str:
     return sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
                              separators=(",", ":")).encode()).hexdigest()
-
-
-_NORMALIZED_MATERIAL_MATCHER = "company_wiki.document_normalization.replay"
-_NARRATIVE_MATERIAL_MATCHER = "company_wiki.source_catalog.narrative_replay"
-_MATERIAL_MATCHERS = frozenset({_NORMALIZED_MATERIAL_MATCHER, _NARRATIVE_MATERIAL_MATCHER})
-
-
-def _source_usability_version(mime_type: str | None, material_matcher: str | None = None) -> str:
-    """Bind the selector and the replay owner actually used for this carrier."""
-    from .narrative_formats import NORMALIZED_MIME_TYPES
-    from .narrative_selection import selection_algorithm_sha256
-
-    if material_matcher is None:
-        if mime_type in NORMALIZED_MIME_TYPES:
-            material_matcher = _NORMALIZED_MATERIAL_MATCHER
-        elif mime_type in {"application/pdf", "text/plain", "application/json"}:
-            material_matcher = _NARRATIVE_MATERIAL_MATCHER
-    hashes = {
-        "company_wiki.source_catalog.narrative_selection": selection_algorithm_sha256(),
-    }
-    if material_matcher == _NORMALIZED_MATERIAL_MATCHER:
-        from company_wiki.document_normalization.reading_identity import (
-            normalized_parser_sha256, normalized_replay_sha256,
-        )
-
-        hashes[material_matcher] = normalized_replay_sha256()
-        if mime_type in NORMALIZED_MIME_TYPES:
-            hashes["normalized_carrier_parser"] = normalized_parser_sha256(mime_type)
-    elif material_matcher == _NARRATIVE_MATERIAL_MATCHER:
-        from .narrative_replay import replay_algorithm_sha256
-
-        hashes[material_matcher] = replay_algorithm_sha256()
-    elif material_matcher is not None:
-        raise ValueError("unknown material matcher")
-    return "source-usability/4+" + _digest(hashes)
-
-
-def _pdf_versions() -> dict[str, str]:
-    from company_wiki.document_normalization.layout_snapshots import FEATURE_VERSION
-    from company_wiki.document_understanding.geometry_intent.reading import BRIDGE_VERSION
-    from company_wiki.document_understanding.reading_identity import pdf_reading_algorithm_hashes
-    from company_wiki.resource_budget import budget_algorithm_sha256
-    from . import narrative_native_ranges, narrative_pdf_layout
-    from .narrative_evidence import PDF_PROSE_LAYOUT_FEATURE_VERSION as PDF_PROSE_LAYOUT_FEATURE_VERSION
-    from .narrative_evidence import evidence_algorithm_sha256
-    from .narrative_pdf_candidates import pdf_candidate_algorithm_sha256
-    from .narrative_pdf_intent import PDF_INTENT_EXECUTION_VERSION as PDF_INTENT_EXECUTION_VERSION
-    from .narrative_pdf_intent import pdf_intent_algorithm_sha256
-
-    # Capture remains historical. Recompute each owner identity before reuse.
-    algorithms = pdf_reading_algorithm_hashes()
-    algorithms.update({
-        "company_wiki.source_catalog.narrative_evidence": evidence_algorithm_sha256(),
-        "company_wiki.source_catalog.narrative_pdf_candidates": pdf_candidate_algorithm_sha256(),
-        "company_wiki.source_catalog.narrative_pdf_intent": pdf_intent_algorithm_sha256(),
-    })
-    algorithms["company_wiki.resource_budget"] = budget_algorithm_sha256()
-    return {
-        "pdf_reading_bridge": BRIDGE_VERSION,
-        "pdf_reading_algorithms": _digest(algorithms),
-        "pdf_frontend": narrative_pdf_layout.PDF_READING_LAYOUT_FEATURE_VERSION,
-        "pdf_native_prose": PDF_PROSE_LAYOUT_FEATURE_VERSION,
-        "pdf_capture": narrative_pdf_layout.PDF_LAYOUT_CAPTURE_STRATEGY,
-        "pdf_projection": FEATURE_VERSION,
-        "pdf_native_range": narrative_native_ranges.NATIVE_PAGE_VIEW_FEATURE_VERSION,
-        "pdf_native_range_parser": narrative_native_ranges.NATIVE_RANGE_CURRENT_PARSER_VERSION,
-        "pdf_page_intent": PDF_INTENT_EXECUTION_VERSION,
-    }
 
 
 def _versions(*, pdf_frontend: bool = False, mime_type: str | None = None,
@@ -97,7 +39,6 @@ def _versions(*, pdf_frontend: bool = False, mime_type: str | None = None,
     # Resolve the producer's current constants after package initialization.
     from .narrative_business_policy import READING_BUSINESS_POLICY_VERSION
     from .narrative_budget import READING_BUDGET_POLICY
-    from .reading_recipe import business_algorithm_hashes
     from company_wiki.document_understanding.strategy_binding import STRATEGY_BINDING_VERSION
     from company_wiki.document_understanding.observation_adapter import OBSERVATION_ADAPTER_VERSION
     from company_wiki.document_understanding.reading_context_contract import READING_CONTEXT_CONTRACT_FEATURE_VERSION
@@ -108,12 +49,12 @@ def _versions(*, pdf_frontend: bool = False, mime_type: str | None = None,
     from company_wiki.document_model.text_matching import SCRIPT_MATCHING_VERSION
     from company_wiki.resource_budget import load_budget_policy
 
-    usability = _source_usability_version(
+    usability = source_usability_version(
         mime_type or ("application/pdf" if pdf_frontend else None), material_matcher,
     )
     versions = {
         "inventory": "1.12.0",
-        "inventory_algorithm": code_sha256(__file__),
+        "inventory_algorithm": _digest((code_sha256(__file__), reading_provenance_sha256())),
         "context_policy": _digest(registry.context_policy_config()),
         "selector": "0.9.0",
         "budget": READING_BUDGET_POLICY,
@@ -139,7 +80,7 @@ def _versions(*, pdf_frontend: bool = False, mime_type: str | None = None,
         "layout": LAYOUT_HINTS_VERSION,
     }
     if pdf_frontend:
-        versions.update(_pdf_versions())
+        versions.update(pdf_dependency_versions())
     return versions
 
 
@@ -347,9 +288,9 @@ def build_decision_trace(pipeline: Mapping[str, Any], *, used_facet_ids: Sequenc
         from company_wiki.document_normalization.units import PARSER_NAME
         # The source owner's material check uses this exact branch. HTML MIME,
         # document purpose and profile cannot distinguish DOM from call text.
-        material_matcher = (_NORMALIZED_MATERIAL_MATCHER
+        material_matcher = (NORMALIZED_MATERIAL_MATCHER
                             if all(name == PARSER_NAME for name in source_parser_names)
-                            else _NARRATIVE_MATERIAL_MATCHER)
+                            else NARRATIVE_MATERIAL_MATCHER)
     capture = (pipeline.get('native_layout_frontend') or {}).get('capture')
     planning = (pipeline.get('native_layout_frontend') or {}).get('planning')
     if isinstance(planning, Mapping) and isinstance(planning.get('profile_scope'), Mapping):
@@ -415,7 +356,7 @@ def current_decision_trace(frozen: Mapping[str, Any]) -> dict[str, Any]:
         proof = matcher_proofs[0]
         actual = proof["component_id"].removeprefix("source-matcher-used|")
         digest = _digest({"material_matcher": actual})
-        if (actual in _MATERIAL_MATCHERS and proof.get("version") == "parsed-material-matcher/1"
+        if (actual in MATERIAL_MATCHERS and proof.get("version") == "parsed-material-matcher/1"
                 and proof.get("content_digest") == digest and proof.get("matcher_digest") == digest
                 and set(proof.get("scope_ids", ())) == {scope["scope_id"] for scope in frozen.get("scopes", ())}):
             material_matcher = actual

@@ -842,3 +842,15 @@ def test_profile_probe_and_attachment_owners_do_not_form_a_runtime_cycle():
         if any(member == package or member.startswith(package + ".") for member in group)
     )
     assert cycles == ()
+
+
+def test_source_reading_decisions_and_native_geometry_do_not_form_runtime_cycles():
+    owners = {
+        "company_wiki.source_catalog." + name
+        for name in (
+            "narrative_decision_inventory", "narrative_evidence", "narrative_formats",
+            "narrative_pdf_candidates", "narrative_pdf_intent", "narrative_pdf_reading",
+            "narrative_reading", "narrative_selection", "narrative_selector_binding",
+        )
+    }
+    assert not tuple(group for group in _BOUNDARIES.runtime_import_cycles() if owners.intersection(group))

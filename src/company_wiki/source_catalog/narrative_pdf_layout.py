@@ -21,6 +21,7 @@ from company_wiki.document_normalization.layout_snapshots.identity import resolv
 from company_wiki.resource_budget import WorkBudget, WorkBudgetExceeded
 
 PDF_READING_LAYOUT_FEATURE_VERSION = "pdf-reading-layout/3"
+PDF_PROSE_LAYOUT_FEATURE_VERSION = "pdf-native-prose-layout/2"
 PDF_LAYOUT_CAPTURE_SCHEMA = "pdf-layout-capture/1"
 PDF_LAYOUT_CAPTURE_STRATEGY = "requested-pages/1"
 

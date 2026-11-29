@@ -206,3 +206,23 @@ def test_repeated_measured_rows_reuse_semantic_owner_results_within_call(monkeyp
     first_calls = len(calls)
     assert observe(value)['candidate']
     assert len(calls) == first_calls * 2  # no cache survives into a new page call
+
+
+def test_qa_discovery_uses_pdf_grammar_without_importing_native_parser(monkeypatch):
+    import builtins
+
+    value = snapshot((100, [(50, '问题：产品进展如何？'), (300, '回答：仍在开发')]),
+                     (120, [(50, '问题：是否进入海外？'), (300, '回答：正在验证')]))
+    original_import = builtins.__import__
+
+    def checked_import(name, globals=None, locals=None, fromlist=(), level=0):
+        caller = (globals or {}).get("__name__", "").rsplit(".", 1)[-1]
+        if caller == "narrative_pdf_candidates" and (
+            name.endswith("narrative_evidence") or "narrative_evidence" in (fromlist or ())
+        ):
+            raise AssertionError("Q&A candidate discovery attempted to import native PDF extraction")
+        return original_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(builtins, "__import__", checked_import)
+    assert observe(value, qa=True)["candidate"]
+    assert not observe(value, qa=False)["candidate"]

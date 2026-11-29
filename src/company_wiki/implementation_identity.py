@@ -6,7 +6,7 @@ import ast
 from collections.abc import Callable, Iterable
 from functools import lru_cache
 from hashlib import sha256
-from importlib.util import resolve_name
+from importlib.util import find_spec, resolve_name
 from pathlib import Path
 import sys
 
@@ -80,6 +80,17 @@ def _loaded_source_path(name: str) -> Path | None:
     return Path(filename) if isinstance(filename, str) and filename else None
 
 
+def installed_source_sha256(module_name: str) -> str:
+    """Hash an installed algorithm's actual source without executing the module."""
+    source = _loaded_source_path(module_name)
+    if source is None:
+        entry = find_spec(module_name)
+        if entry is None or entry.origin is None:
+            raise ValueError(f"algorithm {module_name} has no installed source file")
+        source = Path(entry.origin)
+    return code_sha256(source)
+
+
 def owned_algorithm_hashes(
     package: str, root: Path, entry_points: Iterable[str], *,
     includes: Callable[[str], bool],
@@ -116,4 +127,7 @@ def owned_tree_hashes(package: str, roots: Iterable[Path]) -> dict[str, str]:
     return hashes
 
 
-__all__ = ["algorithm_hashes", "code_sha256", "owned_algorithm_hashes", "owned_tree_hashes"]
+__all__ = [
+    "algorithm_hashes", "code_sha256", "installed_source_sha256",
+    "owned_algorithm_hashes", "owned_tree_hashes",
+]

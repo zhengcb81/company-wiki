@@ -6,7 +6,7 @@ the structure owner. No originals, page snapshots or second task store persist.
 from __future__ import annotations
 
 from collections import Counter
-from typing import Any
+from typing import Any, Protocol
 
 from company_wiki.document_understanding.geometry_intent import (
     admit_geometry_request, new_admission_state, summarize_admission_state,
@@ -16,6 +16,7 @@ from company_wiki.document_understanding.geometry_intent.reading import (
 )
 from company_wiki.resource_budget import WorkBudgetExceeded
 from company_wiki.implementation_identity import code_sha256
+from .narrative_document import NarrativeUnit
 from .narrative_pdf_candidates import observe_pdf_candidate
 
 PDF_INTENT_EXECUTION_VERSION = "pdf-reading-execution/1"
@@ -24,6 +25,26 @@ PDF_INTENT_EXECUTION_VERSION = "pdf-reading-execution/1"
 # reading intent, native extraction and the downstream semantic selector.
 UNKNOWN_NAVIGATION_WORK_DIVISOR = 8
 UNKNOWN_NAVIGATION_MAX_WORK = 250_000
+
+
+NativePdfTextBlock = tuple[int, tuple[float, ...], str]
+
+
+class NativePdfPageScan(Protocol):
+    """Source-owned native extraction for one geometry-guided page walk."""
+
+    source_id: str
+    source_sha256: str
+    parser_version: str
+    page_count: int
+    layout_collector: Any
+    geometry_session: Any
+
+    def read_page(self, page: Any, number: int) -> list[NativePdfTextBlock]: ...
+    def note_read_failure(self, number: int, error: Exception) -> None: ...
+    def stage_cover_units(self, number: int, blocks: list[NativePdfTextBlock]) -> tuple[NarrativeUnit, ...]: ...
+    def emit_planned_page(self, document: Any, number: int, blocks: list[NativePdfTextBlock], *,
+                          discover: bool) -> None: ...
 
 
 class SourceGeometrySession:
@@ -141,19 +162,15 @@ class SourceGeometrySession:
                 'admission': summarize_admission_state(self.plan, self.state)}
 
 
-def scan_planned_pages(state, document, *, reading_context, work_budget):
+def scan_planned_pages(state: NativePdfPageScan, document, *, reading_context, work_budget):
     """Reuse two cover pages, then emit in physical order without a second parse."""
-    from .narrative_evidence import (
-        emit_pdf_page, emit_pdf_text_units, pdf_text_blocks, record_pdf_native_view,
-    )
-
     collector = state.layout_collector
     collector.defer_capture = True
     collector.capture_mode = 'reading-policy'
     collector.source_page_count = state.page_count
     budget = work_budget
     session: SourceGeometrySession | None = None
-    cover: list[tuple[int, list[Any]]] = []
+    cover: list[tuple[int, list[NativePdfTextBlock]]] = []
     try:
         try:
             budget.charge()
@@ -166,15 +183,9 @@ def scan_planned_pages(state, document, *, reading_context, work_budget):
         def prepare():
             # Generate actual canonical cover units once using the existing
             # source emitter, then let physical-order emission reuse them.
-            probes: list[Any] = []
-            for number, blocks in cover:
-                start = len(state.units)
-                emit_pdf_text_units(state, number, blocks)
-                members = tuple(state.units[start:])
-                state.prepared_text_units[number] = members
-                probes.extend(members)
-                del state.units[start:]
-            return SourceGeometrySession(tuple(probes), context=reading_context,
+            probes = tuple(unit for number, blocks in cover
+                           for unit in state.stage_cover_units(number, blocks))
+            return SourceGeometrySession(probes, context=reading_context,
                 state=state, outline=outline, budget=budget, collector=collector)
 
         def emit(number, blocks):
@@ -183,27 +194,16 @@ def scan_planned_pages(state, document, *, reading_context, work_budget):
             material = collector.pending_pages.get(number)
             discover, fine = session.request(number, material[2] if material else {})
             collector.capture_pending_page(number, requested=fine)
-            if discover:
-                state.table_scan_pages.add(number)
-            emit_pdf_page(state, document, number, blocks)
+            state.emit_planned_page(document, number, blocks, discover=discover)
 
         for number, page in enumerate(document, start=1):
             budget.charge()
             try:
-                geometry: dict[str, Any] = {}
-                blocks = pdf_text_blocks(page, geometry_out=geometry,
-                                          layout_collector=collector, page_number=number)
-                state.page_geometry[number] = geometry
-                record_pdf_native_view(state, number, blocks)
-                state.pages_read += 1
-                if not blocks:
-                    state.empty_pages.add(number)
+                blocks = state.read_page(page, number)
             except WorkBudgetExceeded:
                 raise
             except Exception as exc:
-                state.errors.append(f'page_text:{number}:{type(exc).__name__}')
-                state.native_text_status[number] = 'read_failed'
-                state.empty_pages.add(number)
+                state.note_read_failure(number, exc)
                 blocks = []
             if session is None:
                 cover.append((number, blocks))
@@ -230,6 +230,8 @@ def pdf_intent_algorithm_sha256() -> str:
 
 
 __all__ = [
+    "NativePdfPageScan",
+    "NativePdfTextBlock",
     "PDF_INTENT_EXECUTION_VERSION",
     "SourceGeometrySession",
     "pdf_intent_algorithm_sha256",
