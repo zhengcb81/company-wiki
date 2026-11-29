@@ -1,6 +1,6 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
-**当前节点**　Phase 2 的原 12 个基线及追加失败留痕修复均已并线。StockWiki 同一本地主线已保留在途项目身份历史，并推进至市场登记恢复修复 7f76e2b。本轮评估命令可独立安装，通用命令按使用时读取模型配置，公开评估读与历史由只读仓储负责。Phase 3 已验收并线 7/12。Phase 4、Phase 5 和正式部署版本复验仍待完成，W12 保留原作业。
+**当前节点**　Phase 2 的原 12 个基线及追加失败留痕修复均已并线。StockWiki 同一本地主线已保留在途项目身份历史，并推进至市场登记恢复与 B37 只读主体 38924bb。本轮评估命令可独立安装，通用命令按使用时读取模型配置，公开评估读与历史由只读仓储负责。Phase 3 已验收并线 7/12。Phase 4、Phase 5 和正式部署版本复验仍待完成，W12 保留原作业。
 
 ## 2026-11-29　Phase 3 逐仓收口
 
@@ -12,8 +12,8 @@
 | 卡 | 最近通过的工作 | 下一项验收 |
 | --- | --- | --- |
 | P3-01 StockQA | 历史 C06 按原号从本仓只读 SQLite 重建，源码 `3f47dbd` 已并入远端 master。Windows 299 项，正式 Windows 和 Linux 均绿。 [同版 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46292744250) | 深度查证入口仍需与旧 WorkStore 写侧分离，继续迁移剩余 SQL 与跨层调用。 |
-| P3-02 company-wiki | 源文评估的只读接口和文档结构分层已通过同版 27 项正式检查及跨仓组合。产品合并 `9db14d439` 与候选 `0cac1344d` 的源码及测试一致。 [正式 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46293951661) [跨仓组合](https://github.com/zhengcb81/company-wiki/actions/runs/46293951648) | 已验版有 5 组循环。下一批生产图降至 3 组，旧付费工件仍可复用，正在做同版正式验证。 [PR #17](https://github.com/zhengcb81/company-wiki/pull/17) |
-| P3-03 StockWiki | 评估、身份与市场登记增量已经快进本地 master `7f76e2b`。市场登记发布恢复修复通过 Windows 150 项及总控独立复验 58 项。已核对变更范围，并线前后 9 处在途跟踪文件原字节及工作区状态一致。 | 继续把遗留 SQL 与读写职责迁到所属仓储。下一片按 B37 公开分析主体隔离读侧，本仓无远端。 |
+| P3-02 company-wiki | 源文评估的只读接口和文档结构分层已通过同版 27 项正式检查及跨仓组合。产品合并 `9db14d439` 与候选 `0cac1344d` 的源码及测试一致。 [正式 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46293951661) [跨仓组合](https://github.com/zhengcb81/company-wiki/actions/runs/46293951648) | 已验版有 5 组循环。下一批生产图降至 3 组，旧付费工件仍可复用，正在做同版正式验证。本地下一片 732e787c 的实测生产图还余两条自环，待独审。 [PR #17](https://github.com/zhengcb81/company-wiki/pull/17) |
+| P3-03 StockWiki | 市场登记恢复与 B37 只读主体已快进本地 master `38924bb`。Windows 组合 260 项全绿。实际 CLI 原输出逐字一致，单独进程按原号查回 SQLite 损坏。主线在途 9 项原字节和状态一致。 | 两组原有依赖环和遗留 SQL 与重键事务继续迁回所属层。本仓无远端。 |
 | P3-05 Dashboard | `4e7139d` 已推远端 main。Windows Job Object 原生错误按原请求冷读，35 项无窗与架构测试、4 项真实 CWP 流式合同、双平台 CI 通过。 [同版 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46288021006) | **整卡完成**。远端 main c7a4faf。源码 f253fc4 的[精确双平台 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46292129199)和空目录 wheel B-01/B-02/B-03 通过，81 模块生产导入图零循环。前端 372 项及实际构建通过，保留并行文档 15dbe44。 |
 | P3-06 IQS | 快照及 47 份 schema 资源由同一 owner 打包。洁净安装与源码快照一致，源码 `abd9aee` 已并入远端 master。 [同版三项 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46294353231) | 问题集候选 `5c497e8` 保留真实 StockQA 调用，已撤 12 个替换式入口，同版双平台验收中。整卡还需治理遗留兼容层和工作台。 [PR #8](https://github.com/zhengcb81/invest-quick-scan/pull/8) |
 | P3-07 filing-fetch | 生产依赖显式化及兼容修复 `f4c72ca` 已推 main。原远端回归来自旧测试接到已不再被调用的门面及按值绑定的依赖，修后原断言保持。Windows 140 项和 8 个子例，洁净安装两项，正式七项均通过。 [同版 CI](https://github.com/zhengcb81/filing-fetch/actions/runs/46296243227) | 生产延迟导入已从 38 处降至 0。整卡继续核对根包和遗留运行时职责。生产 T3 未启动。 |
