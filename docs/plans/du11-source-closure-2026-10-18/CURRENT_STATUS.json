@@ -77,10 +77,11 @@
         "revenue-forecast": "7e0305696ec4c1a97d3dff532b8bea5f54c1095c"
       },
       "failure_replay_progress": "../ecosystem-quality-audit-2026-11-27/progress.md#当前验收与发布",
-      "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-04", "P3-05", "P3-06", "P3-07", "P3-09", "P3-11"],
+      "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-04", "P3-05", "P3-06", "P3-07", "P3-09"],
       "phase_3_completed_cards": {
         "P3-08": {"module": "earnings-transcripts", "released_source_sha": "ff0c3b23f29c0fe85eea1e543e9fdc84a2feddf3", "remote_doc_tip": "f4edcb854e8fddba15ece1eeb6cf050a1a0d7dd7", "ci_run": 46255475783, "windows_native_tests": 873, "linux_native_tests": 873, "installed_cli_commands": 7, "independent_review_passed": true},
         "P3-10": {"module": "revenue-forecast-audit", "released_source_sha": "ac7d80fb741d283e7f79f19084ff17826ca0d164", "local_main": "7c37e5f0f8ac71996f5ace0b136d7be683349082", "remote_configured": false, "windows_native_tests": 917, "linux_native_tests": 917, "installed_cli_commands": 4, "independent_review_passed": true},
+        "P3-11": {"module": "industry-research", "released_source_sha": "72e4e38112ab635c8d55dec0ca6aa7c3b727956a", "ci_run": 46256459310, "windows_native_tests": 361, "linux_native_tests": 361, "subtests_per_platform": 118, "installed_cli_commands": 4, "independent_review_passed": true},
         "P3-12": {"module": "MeetingConverter", "released_source_sha": "3e3135ab309387d7905d30e3ad9c0ae66dde2971", "remote_doc_tip": "0cb9861f37478845b1023af8f16fd4583d1908e1", "ci_run": 46249545345, "windows_native_tests": 423, "installed_cli_commands": 4, "independent_review_passed": true}
       },
       "phase_3_initial_slices": {
