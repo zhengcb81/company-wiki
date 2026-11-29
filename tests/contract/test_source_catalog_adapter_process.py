@@ -196,7 +196,14 @@ def test_json_command_adapter_uses_owner_scratch_parent_for_child_runtime(tmp_pa
     assert list(scratch_parent.iterdir()) == []
 
 
-def test_ensure_cli_requires_complete_budget_for_provider_access():
+def test_ensure_cli_requires_complete_budget_for_provider_access(monkeypatch):
+    from types import SimpleNamespace
+
+    from company_wiki.source_catalog import download_budget
+
+    # Cross a binary exponent boundary so ordinary deadline addition rounds up.
+    clock = SimpleNamespace(monotonic=lambda: 500.2)
+    monkeypatch.setattr(download_budget, "time", clock)
     from company_wiki.source_catalog.catalog_command import (
         _acquisition_budget_from_args,
         _parser,
@@ -225,6 +232,8 @@ def test_ensure_cli_requires_complete_budget_for_provider_access():
     assert budget.max_response_bytes == 1_048_576
     assert budget.max_cost_usd == 0
     assert 0 < budget.remaining_seconds <= 25
+    clock.monotonic = lambda: 525.2
+    assert budget.remaining_seconds == 0
 
 
 def test_ensure_cli_rejects_partial_or_missing_download_budgets():
