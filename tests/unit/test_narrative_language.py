@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+import subprocess
+import sys
+
 import pytest
 
 from company_wiki.source_catalog.narrative_language import (
@@ -110,3 +114,39 @@ def test_batch_preparation_retains_configured_normalization_owner():
         SparseMetadataReader(body, MIME), now="2026-10-25T00:00:00Z", normalization=Normalization())
     assert seen == [(body, MIME)]
     assert json.loads(result.events[0].payload_json)["source_metadata"]["language"] == "en"
+
+def test_real_docx_language_normalization_is_independent_of_source_detector():
+    from document_normalization.test_docx import MIME, package, para
+
+    text = "The company expanded overseas capacity and began product delivery."
+    original = package(para(text), {})
+    probe = r"""
+import importlib.abc
+import sys
+
+class BlockSourceDetector(importlib.abc.MetaPathFinder):
+    full_catalog = True
+
+    def find_spec(self, fullname, path=None, target=None):
+        if (self.full_catalog and fullname.startswith("company_wiki.source_catalog")
+                or fullname == "company_wiki.source_catalog.narrative_language"):
+            raise ImportError("test forbids source detector: " + fullname)
+        return None
+
+sys.path.insert(0, sys.argv[1])
+blocker = BlockSourceDetector()
+sys.meta_path.insert(0, blocker)
+from company_wiki.document_model import detect_narrative_text_language, narrative_language_family
+assert narrative_language_family("en-GB") == "en"
+blocker.full_catalog = False
+from company_wiki.source_catalog.narrative_normalization import NarrativeNormalization
+sample = NarrativeNormalization().sample_text(sys.stdin.buffer.read(), sys.argv[2])
+assert "began product delivery" in sample
+assert detect_narrative_text_language(sample) == "en"
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", probe, str(Path(__file__).resolve().parents[2] / "src"), MIME],
+        input=original, capture_output=True, timeout=20, check=False,
+        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+    )
+    assert result.returncode == 0, result.stderr.decode("utf-8", errors="replace")

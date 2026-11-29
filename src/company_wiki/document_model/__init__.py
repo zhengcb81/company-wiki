@@ -35,6 +35,11 @@ from .narrative import (
     NarrativeUnit,
     selected_summary_input,
 )
+from .narrative_language import (
+    NarrativeLanguageError,
+    detect_narrative_text_language,
+    narrative_language_family,
+)
 from .turns import (
     END,
     NATURAL_START,
@@ -51,13 +56,16 @@ __all__ = [
     "END",
     "NATURAL_START",
     "NarrativeEvidencePackage",
+    "NarrativeLanguageError",
     "NarrativeParseResult",
     "NarrativeUnit",
     "QA_HEADING",
     "AnonymousTurnObserver",
     "body_start",
+    "detect_narrative_text_language",
     "form_fields",
     "legacy_speaker_fields",
+    "narrative_language_family",
     "pdf_table_observations",
     "selected_summary_input",
     "speaker_fields",

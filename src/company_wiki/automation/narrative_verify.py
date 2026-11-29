@@ -8,7 +8,7 @@ import re
 from typing import Any
 
 from company_wiki.narrative_subject import NarrativeSubject, publication_target
-from company_wiki.source_catalog.narrative_language import NarrativeLanguageError
+from company_wiki.document_model import NarrativeLanguageError
 from company_wiki.source_catalog.official_json_projection import ProjectionError
 
 from company_wiki.source_catalog.narrative_evidence import (

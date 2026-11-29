@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any, Iterator
 
+from .catalog_read_port import FilingCandidateIndex
 from .security_identity import normalize_identity_text
 
 _IDENTITY_FIELDS = (
@@ -57,7 +58,7 @@ def metadata_identity_tokens(value: object, *, assertion: bool = False) -> set[s
 
 
 def iter_identity_filing_candidates(
-    catalog, *, document_kind: str, identity_tokens: tuple[str, ...],
+    catalog: FilingCandidateIndex, *, document_kind: str, identity_tokens: tuple[str, ...],
     published_on_or_before: str | None = None,
     source_statuses: tuple[str, ...] = ("active",),
 ) -> Iterator[dict[str, Any]]:

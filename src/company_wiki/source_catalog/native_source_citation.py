@@ -16,6 +16,7 @@ from company_wiki.source_contract.source_version import VerifiedContent, Verifie
 from .cn_primary_issuer import MAX_BYTES as PDF_MAX_BYTES
 from .cn_primary_issuer import PrimaryIssuerUnavailable, extract_cn_issuer, pdf_text_pages
 from .document_browse_projection import document_version_id
+from .filing_scope_qualification import source_scope_qualification
 from .issuer_identity import (
     ISSUER_NAMESPACE_SEC_CIK,
     ISSUER_VERIFIER_HK_SOURCE_FACTS,
@@ -95,7 +96,6 @@ def _owner_issuer(
     if market != "US" or facts is None or facts.verified_ref != ref or facts.evidence_basis != "source-facts":
         return {"state": "unavailable", "reason": "original_issuer_facts_unavailable"}
 
-    from .assertion_service import source_scope_qualification
 
     try:
         qualification = source_scope_qualification(catalog, ref, metadata=metadata, issuer_only=True)

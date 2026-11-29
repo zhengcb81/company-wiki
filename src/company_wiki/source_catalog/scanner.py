@@ -15,14 +15,14 @@ import unicodedata
 import uuid
 from typing import Any, Callable
 
-from company_wiki.source_contract import SourceManifest, SourceType
+from company_wiki.source_contract import SourceManifest, SourceReadError, SourceType
 
 from .admission import (
     FOCUS_RELATIVE_PREFIX,
     FOCUS_ROOT_ID,
     evaluate_admission,
 )
-from .assertion_service import source_fact_projection
+from .assertion_values import source_fact_projection
 from .assertion_records import current_fact_record
 from .document_kinds import SIDECAR_KIND_MAP as _SIDECAR_KIND_MAP
 from .adapters.dayu import (
@@ -36,8 +36,7 @@ from .acquisition_sidecar import (
 from .filesystem_discovery import SKIP_DIRS, walk_document_files
 from .models import CatalogConfig, DOCUMENT_EXTENSIONS, SCANNER_VERSION, RootSpec, ScanReport
 from .store import CatalogStore, canonical_json, metadata_object, metadata_state
-from .registration_scope import SourceRegistrationScope, existing_group_locations
-from .source_group_scope import filing_group_key
+from .source_group_scope import SourceRegistrationScope, filing_group_key
 from .source_location import relative_source_path
 from .scan_contract import ScanCandidate as _Candidate
 from .scan_contract import infer_company_name as _infer_company
@@ -767,7 +766,6 @@ def _observe_file(
             raise ValueError("acquisition sidecar SHA-256 does not match source bytes")
     except Exception as exc:
         if budget is not None:
-            from .source_reader import SourceReadError
             if isinstance(exc, SourceReadError):
                 raise
         error = f"{type(exc).__name__}: {exc}"
@@ -956,8 +954,8 @@ def _scan_catalog_impl(
         groups: dict[str, list[_Candidate]] = defaultdict(list)
         for candidate in candidates:
             groups[candidate.group_key].append(candidate)
-        existing_locations = existing_group_locations(
-            _catalog_store(), root.root_id,
+        existing_locations = _catalog_store().existing_group_locations(
+            root.root_id,
             {item.relative_path for item in candidates} if relative_paths is not None else None,
         )
         group_items = sorted(
@@ -2174,7 +2172,6 @@ def scan_root_strategy(
         except AdapterDispatchError as exc:
             raise ScannerFacadeError(f"v2 scanner unavailable (fail closed): {exc}") from exc
         except Exception as exc:  # adapter runtime failure -> fail closed, no v1 fallback
-            from .source_reader import SourceReadError
             if isinstance(exc, SourceReadError):
                 raise
             raise ScannerFacadeError(

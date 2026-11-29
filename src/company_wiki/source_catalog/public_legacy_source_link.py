@@ -14,6 +14,7 @@ import re
 import time
 from typing import Any
 
+from .assertion_records import get_verified_assertion
 from .native_source_citation import read_native_citation
 from .service import SourceCatalog
 from .source_location import relative_segments
@@ -69,7 +70,6 @@ def _result(key: str, state: str, reason: str, **payload: Any) -> dict[str, Any]
 
 def retirement_diagnostics(catalog: SourceCatalog, ref: SourceRef) -> dict[str, Any]:
     """Read the existing bounded recovery gate; never restore or read inactive bytes."""
-    from .assertion_service import get_verified_assertion
     from .local_inventory import metadata_retirement, observe_document
 
     observation = observe_document(catalog, ref.document_id)

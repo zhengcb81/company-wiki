@@ -17,10 +17,15 @@ from company_wiki.atomic_file import atomic_output
 from company_wiki.file_usage import database_file_sizes, file_tree_bytes
 from company_wiki.source_contract.source_version import (
     SourceProcessingDescriptor,
+    SourceReadBudgetPort,
     SourceReadError,
     SourceRef,
 )
 from company_wiki.source_contract.source_manifest import SourceManifest
+
+from .assertion_records import get_verified_assertion
+from .location_read_contract import FilingReuseObservation
+from .source_request import SourceRequest
 
 from .models import (
     CatalogBrowseSourceFacts,
@@ -68,6 +73,7 @@ from .reader import CatalogReaderUnavailable
 
 if TYPE_CHECKING:
     from .duplicate_cleanup import DuplicateCleanupJournal
+    from .source_reader import SourceVersionReader
 
 
 # Capture facts are projected here because the catalog owns metadata layout.
@@ -644,7 +650,6 @@ class SourceCatalog:
 
     def browse_source_facts(self, source_id: str) -> CatalogBrowseSourceFacts | None:
         """Get pathless source identity and current hash-bound facts for issuer browse."""
-        from .assertion_service import get_verified_assertion
 
         row = self.reader.fetchone(
             "SELECT content_sha256, byte_size, mime_type FROM sources WHERE source_id = ?",
@@ -832,6 +837,20 @@ class SourceCatalog:
                 reason="company_identity_snapshot_unavailable", resolved=None, candidates=())
         return SecurityIdentityResolver(master).identify(query, market=market)
 
+    def _version_reader(self) -> SourceVersionReader:
+        from .source_reader import SourceVersionReader
+
+        return SourceVersionReader(self)
+
+    def verify_reusable_filing(
+        self, ref: SourceRef, *, request: SourceRequest, metadata: dict[str, Any],
+        budget: SourceReadBudgetPort,
+    ) -> FilingReuseObservation:
+        """Compose the one version reader for the resolver's acquisition result."""
+        return self._version_reader().verify_reusable_version(
+            ref, request=request, metadata=metadata, budget=budget,
+        )
+
     def register_sec_20f_listing_link(
         self, *, document_id: str, source_id: str, content_sha256: str,
     ) -> dict[str, Any]:
@@ -844,9 +863,7 @@ class SourceCatalog:
         """
         from .security_identity import SecurityMasterStore
         from .security_listing_evidence import build_sec_20f_listing_evidence
-        from .source_reader import SourceVersionReader
-
-        reader = SourceVersionReader(self)
+        reader = self._version_reader()
         ref = reader.query_ref(document_id, source_id, content_sha256)
         content, metadata = reader.open_described_version(ref, purpose="filing_reuse")
         store = SecurityMasterStore(self.config.catalog_dir / "security_master")

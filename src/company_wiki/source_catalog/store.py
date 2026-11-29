@@ -12,7 +12,10 @@ import time
 from typing import Any, Iterator, Sequence
 import uuid
 
-from company_wiki.catalog_storage import configure_tolerant_sqlite_text_decoding
+from company_wiki.catalog_storage import (
+    canonical_json as canonical_json,
+    configure_tolerant_sqlite_text_decoding,
+)
 
 from .admission import processing_priority_sql
 from .assertion_records import AssertionRecords, FactWriteTransaction
@@ -425,16 +428,6 @@ END;
 # W19: the financial statement long tables (schema 1.3.0) ride the same DDL
 # chain; their single definition owner is financial_statements.schema.
 _DDL += FINANCIAL_STATEMENTS_DDL
-
-
-def canonical_json(value: Any) -> str:
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    )
 
 
 def retire_document(
@@ -1044,6 +1037,26 @@ class CatalogStore:
             return list(connection.execute(sql, tuple(params)).fetchall())
         finally:
             connection.close()
+
+    def existing_group_locations(
+        self, root_id: str, relative_paths: set[str] | None,
+    ) -> dict[str, sqlite3.Row]:
+        """Find that root's registered locations without widening an explicit group."""
+        columns = "relative_path,source_id,document_id,observed_size,observed_mtime_ns,manifest_json,location_status,error"
+        if relative_paths is None:
+            rows = self.fetchall(f"SELECT {columns} FROM locations WHERE root_id=?", (root_id,))
+        else:
+            rows = []
+            paths = sorted(relative_paths)
+            # Bounded SQL parameters; no full-root SELECT followed by Python filtering.
+            for start in range(0, len(paths), 500):
+                part = paths[start:start + 500]
+                marks = ",".join("?" for _ in part)
+                rows.extend(self.fetchall(
+                    f"SELECT {columns} FROM locations WHERE root_id=? AND relative_path IN ({marks})",
+                    (root_id, *part),
+                ))
+        return {row["relative_path"]: row for row in rows}
 
     def status(self) -> dict[str, int]:
         connection = self._connect()

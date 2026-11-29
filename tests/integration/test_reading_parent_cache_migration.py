@@ -25,8 +25,7 @@ def deploy_legacy_reading_sources(root):
     current = Path(__file__).resolve().parents[2] / "src/company_wiki/document_understanding"
     deployed = root / "legacy-deployment/document_understanding"
     deployed.mkdir(parents=True)
-    for name in ("__init__.py", "decision_inventory.py"):
-        (deployed / name).write_bytes((current / name).read_bytes())
+    (deployed / "__init__.py").write_bytes((current / "__init__.py").read_bytes())
     for source in sorted((current / "structure").rglob("*.py")):
         target = deployed / source.relative_to(current)
         target.parent.mkdir(parents=True, exist_ok=True)

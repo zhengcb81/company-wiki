@@ -21,6 +21,7 @@ from typing import Any, Callable, Protocol
 from .document_kinds import PERIODIC_DOCUMENT_KINDS
 from .policy_2x import export_policy_2x
 from .qualification import qualify_source, latest_source_index
+from .filing_scope_qualification import source_scope_qualification
 from .prompt_injection import (
     PromptInjectionReviewError,
     read_prompt_injection_review,
@@ -31,7 +32,8 @@ from .runtime_policy import validate_snapshot
 from .metadata_observation import observe_metadata
 from company_wiki.source_catalog.read_budget import ReadBudget
 from .resolver import SourceRequest, SourceResolver
-from .service import SourceCatalog
+from .catalog_read_port import CatalogReadAccess
+from .location_read_contract import FilingReuseObservation as FilingReuseObservation
 from .store import metadata_state
 from .security_code import canonical_security_code
 from .source_location import relative_segments
@@ -107,31 +109,12 @@ class SourceQueryResult:
     excluded_candidates: tuple[dict[str, object], ...] = ()
 
 
-@dataclass(frozen=True, init=False)
-class FilingReuseObservation:
-    """The exact filing verified for one local acquisition decision."""
-
-    source_ref: SourceRef
-    receipt: VerifiedVersionReceipt
-    admitted_copy: Mapping[str, Any]
-    request_id: str
-
-    def __init__(self) -> None:
-        raise TypeError("observe filing reuse through SourceVersionReader")
-
-    @property
-    def location_id(self) -> str:
-        return str(self.admitted_copy["location_id"])
-
-
 class SourceVersionReader:
     """Read an exact catalog version without accepting or returning a raw path."""
 
     __slots__ = ("__catalog", "__runtime_policy")
 
-    def __init__(self, catalog: SourceCatalog, *, runtime_policy: dict[str, Any] | None = None):
-        if not isinstance(catalog, SourceCatalog):
-            raise TypeError("catalog must be SourceCatalog")
+    def __init__(self, catalog: CatalogReadAccess, *, runtime_policy: dict[str, Any] | None = None):
         policy = deepcopy(runtime_policy)
         if policy is not None and validate_snapshot(policy):
             raise ValueError("invalid explicit compatibility snapshot")
@@ -482,7 +465,6 @@ class SourceVersionReader:
                self.__exact_read_policy(ref, resolver, policy, metadata=metadata))
         qualification = None
         if purpose == "filing_reuse":
-            from .assertion_service import source_scope_qualification
             qualification = source_scope_qualification(
                 self.__catalog, ref, metadata=metadata.recorded,
                 identity_cache_dir=identity_cache_dir,
@@ -752,7 +734,6 @@ class SourceVersionReader:
         budget: SourceReadBudgetPort,
     ) -> FilingReuseObservation:
         """Verify the selected version under filing-root and SEC scope rules."""
-        from .assertion_service import source_scope_qualification
 
         scope = source_scope_qualification(self.__catalog, ref, metadata=metadata, request=request)
         receipt, admitted_copy = self.__verified_location(
@@ -820,7 +801,6 @@ class SourceVersionReader:
 
         if purpose == "filing_reuse":
             if scope_qualification is _SCOPE_UNOBSERVED:
-                from .assertion_service import source_scope_qualification
                 scope_qualification = source_scope_qualification(
                     self.__catalog, ref, metadata=self.describe_version(ref))
             elif scope_qualification is not None and scope_qualification.ref != ref:

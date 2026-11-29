@@ -421,23 +421,6 @@ def test_cross_package_names_are_declared_by_the_provider_public_api():
     assert not violations, "cross-package imports bypass the provider's public API:\n" + "\n".join(violations[:120])
 
 
-# Old public command and import paths delegate to their current owners. Only
-# the recorded target and its public members are authorized for each caller.
-_COMPATIBILITY_PORTS = {
-
-
-    ("source_contract/announcement_cli.py", "company_wiki.source_catalog.announcement_cli",
-     ("main",)),
-    ("source_contract/announcement_cli.py", "company_wiki.source_catalog.announcement_cli",
-     ("build_parser",)),
-    ("source_contract/announcement_collector.py", "company_wiki.source_catalog.announcement_collector",
-     ("collect_announcement", "download_announcement")),
-    ("document_understanding/decision_inventory.py",
-     "company_wiki.source_catalog.narrative_decision_inventory",
-     ("build_decision_trace", "current_decision_trace", "decision_versions")),
-}
-
-
 @pytest.mark.parametrize(
     "layer,forbidden",
     [
@@ -460,7 +443,7 @@ def test_dependencies_follow_layer_ownership(layer, forbidden):
         if owner(_BOUNDARIES.module_name(path)) == layer
         for relative in [_BOUNDARIES.relative_path(path)]
         for _, module, names, line in _imports(path, tree)
-        if owner(module) in forbidden and (relative, module, names) not in _COMPATIBILITY_PORTS
+        if owner(module) in forbidden
     ]
     assert not violations, "\n".join(violations)
 
@@ -469,7 +452,7 @@ def test_production_uses_canonical_owners_instead_of_upward_compatibility_shims(
     shims = {
         "company_wiki.source_catalog.narrative_transport_cli": set(),
         "company_wiki.source_contract.announcement_cli": set(),
-        "company_wiki.source_contract.announcement_collector": {"source_contract/__init__.py"},
+        "company_wiki.source_contract.announcement_collector": set(),
         "company_wiki.document_understanding.decision_inventory": set(),
         "company_wiki.document_understanding.pdf_table_observations": set(),
         "company_wiki.document_normalization.pdf_table_observations": set(),
@@ -641,20 +624,13 @@ if __name__ == "__main__":
     assert main is narrative_read
 
 
-def test_historical_inventory_path_is_only_a_public_reexport():
-    path = SOURCE_ROOT / "document_understanding" / "decision_inventory.py"
-    tree = ast.parse(path.read_text(encoding="utf-8-sig"))
-    definitions = [
-        node.name for node in tree.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-    ]
-    imports = [
-        node.module for node in tree.body
-        if isinstance(node, ast.ImportFrom)
-    ]
+def test_retired_document_inventory_alias_cannot_load_the_source_catalog():
+    from importlib.util import find_spec
 
-    assert definitions == []
-    assert imports == ["company_wiki.source_catalog.narrative_decision_inventory"]
+    assert find_spec("company_wiki.document_understanding.decision_inventory") is None
+    from company_wiki.source_catalog.narrative_decision_inventory import decision_versions
+
+    assert "inventory" in decision_versions()
 
 
 def test_processed_document_uses_source_contract_not_automation_dto():

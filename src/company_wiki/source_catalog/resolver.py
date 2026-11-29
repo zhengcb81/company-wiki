@@ -13,7 +13,7 @@ from pathlib import Path
 import re
 import sqlite3
 import stat
-from typing import Any, TYPE_CHECKING
+from typing import Any
 from urllib.parse import urlsplit
 
 from company_wiki.source_contract import SourceRefError
@@ -32,6 +32,7 @@ from company_wiki.source_contract.source_version import (
 from .models import RankedSourceLocation, RootSpec
 from company_wiki.source_catalog.read_budget import ReadBudget
 from company_wiki.source_catalog.location_read_contract import (
+    FilingReuseObservation,
     RegisteredLocationBinding,
     RegisteredLocationDescriptor,
     SourceLocationReadResult,
@@ -45,20 +46,20 @@ from .source_location import (
 )
 from .policy import root_is_reusable_for_filing
 from .qualification import SourceQualification, qualify_source
+from .filing_scope_qualification import source_scope_qualification
+from .assertion_values import SOURCE_FACT_FIELDS
 from .runtime_policy import resolver_visibility_projection
-from .service import SourceCatalog
+from .catalog_read_port import CatalogReadAccess
 from .store import metadata_state
 from .security_code import security_codes_equivalent
 from .source_reported_period import reported_fiscal_year
+from .source_references import query_source_reference
 from .source_request import (
     SOURCE_QUERY_REQUEST_SCHEMA_VERSION,
     SOURCE_RESOLVER_SCHEMA_VERSION,
     SourceRequest,
     SourceResolutionError,
 )
-
-if TYPE_CHECKING:
-    from .source_reader import FilingReuseObservation
 
 
 # B07 - the read contract's version policy, stated where the contract lives.
@@ -255,7 +256,6 @@ def _verify_candidate(
     used to claim equality.
     """
     if scope_qualification is not None:
-        from .source_reader import SourceReadError
 
         observation, status, reason, detail = _read_verified_bytes(
             Path(str(location["absolute_path"])), expected_sha256=expected_sha256,
@@ -1165,14 +1165,12 @@ class SourceResolver:
 
     def __init__(
         self,
-        catalog: SourceCatalog,
+        catalog: CatalogReadAccess,
         *,
         observer=None,
         runtime_policy: dict | None = None,
         read_budget: ResettableSourceReadBudgetPort | None = None,
     ):
-        if not isinstance(catalog, SourceCatalog):
-            raise TypeError("catalog must be SourceCatalog")
         self.catalog = catalog
         # WU-1500: optional legacy observation collector; absent => no-op.
         self.observer = observer
@@ -1510,9 +1508,7 @@ class SourceResolver:
         budget = self.read_budget or ReadBudget()
         budget.begin_request()
         from .metadata_observation import observe_metadata
-        from .source_reader import SourceVersionReader
-
-        verifier = SourceVersionReader(self.catalog) if observations is not None else None
+        verifier = self.catalog.verify_reusable_filing if observations is not None else None
 
         for document in candidates:
             document = observe_metadata(document.get("metadata")).project_document(document)
@@ -1660,7 +1656,6 @@ class SourceResolver:
                 scoped_metadata["fiscal_year"] = year
             selected_copy: tuple[Mapping[str, Any] | None, str, tuple[str, ...]]
             if verifier is None:
-                from .assertion_service import source_scope_qualification
 
                 scope_qualification = source_scope_qualification(
                     self.catalog, source_ref, metadata=scoped_metadata, request=request,
@@ -1675,7 +1670,7 @@ class SourceResolver:
                 ):
                     raise SourceReadError("unavailable", "source_ref_changed")
                 try:
-                    verified = verifier.verify_reusable_version(
+                    verified = verifier(
                         source_ref, request=request, metadata=scoped_metadata, budget=budget,
                     )
                 except SourceReadError as exc:
@@ -1845,7 +1840,6 @@ class SourceResolver:
     ) -> dict[str, object]:
         # Construct the existing logical ref without reading files or exporting locations.
         from dataclasses import asdict
-        from .source_reader import SourceReadError, SourceVersionReader
 
         diagnostic: dict[str, object] = {
             "document_id": document["document_id"], "qualification": qualification.to_dict(),
@@ -1871,8 +1865,8 @@ class SourceResolver:
             "exclusion_reason": exclusion_reason,
         })
         try:
-            ref = SourceVersionReader(self.catalog).query_ref(
-                document["document_id"], str(document.get("source_id") or ""),
+            ref = query_source_reference(
+                lambda: self.catalog.reader, document["document_id"], str(document.get("source_id") or ""),
                 str(document.get("content_sha256") or ""),
             )
         except (SourceReadError, ValueError):
@@ -2283,7 +2277,6 @@ class SourceResolver:
             return None
         from .qualification import latest_source_index
         from .canonical_scope import qualified_source_scope
-        from .source_reader import SourceRef
         versions = []
         for handle in eligible:
             ref = SourceRef(handle.document_id, handle.source_id, handle.content_sha256, handle.byte_size, handle.mime_type)
@@ -2572,7 +2565,6 @@ def _v2_assertion_metadata(
         # fallback cannot restore a value that source evidence disproved.
         patch = evidence.get("source_fact_patch")
         if isinstance(patch, dict):
-            from .assertion_service import SOURCE_FACT_FIELDS
 
             for key, value in patch.items():
                 if key in SOURCE_FACT_FIELDS:

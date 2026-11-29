@@ -1,7 +1,5 @@
 """Versioned, side-effect-free contracts for immutable upstream sources."""
 
-from typing import TYPE_CHECKING, Any
-
 from .announcement_receipt import (
     ANNOUNCEMENT_COLLECTION_ID_PREFIX,
     ANNOUNCEMENT_COLLECTION_SCHEMA_VERSION,
@@ -84,21 +82,6 @@ from .source_version import (
     VerifiedVersionReceipt,
 )
 
-if TYPE_CHECKING:
-    from .announcement_collector import (
-        collect_announcement as collect_announcement,
-        download_announcement as download_announcement,
-    )
-
-
-def __getattr__(name: str) -> Any:
-    if name in {"collect_announcement", "download_announcement"}:
-        from . import announcement_collector
-
-        return getattr(announcement_collector, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
 __all__ = [
     "ANNOUNCEMENT_COLLECTION_ID_PREFIX",
     "ANNOUNCEMENT_COLLECTION_SCHEMA_VERSION",
@@ -156,10 +139,8 @@ __all__ = [
     "SourceExportError",
     "SourceContractCompatibilityError",
     "canonical_compatibility_policy_json",
-    "collect_announcement",
     "compatibility_policy_sha256",
     "evidence_span_id_for",
-    "download_announcement",
     "load_evidence_span_schema",
     "load_compatibility_policy",
     "load_source_manifest_schema",

@@ -14,7 +14,7 @@ from .narrative_claims import (
     validate_summary_claim,
 )
 from company_wiki.source_contract import EvidenceSpan, source_id_for_sha256
-from company_wiki.source_catalog.narrative_language import (
+from company_wiki.document_model import (
     NarrativeLanguageError,
     narrative_language_family,
 )

@@ -12,8 +12,11 @@ import json
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import urlsplit
 
+from company_wiki.source_contract import SourceReadError, SourceRef
+
 from .acquisition_contracts import DownloadReceipt
-from .source_reader import SourceReadError, SourceRef
+from .local_read_budget import LocalPrepareLimits, LocalReadBudget
+from .assertion_records import get_verified_assertion
 
 
 AVAILABILITY_RECEIPT_SCHEMA_VERSION = "2.2"
@@ -26,7 +29,6 @@ _RESOURCE_LIMIT_REASONS = frozenset({
 def _availability_budget(budget):
     if budget is not None:
         return budget  # Never reset or replace an injected parent task's account.
-    from .local_inventory import LocalPrepareLimits, LocalReadBudget
     return LocalReadBudget(LocalPrepareLimits())
 
 
@@ -63,7 +65,6 @@ def open_source_evidence(observation, ref: SourceRef) -> dict[str, str] | None:
 
 def stored_availability_evidence(catalog, ref: SourceRef, *, budget=None) -> dict[str, str] | None:
     """Catalog-only observation made by the existing source-facts writer."""
-    from .assertion_service import get_verified_assertion
     budget = _availability_budget(budget)
     budget.check()
     row = get_verified_assertion(catalog.reader, ref.source_id, ref.content_sha256, reader="steady")

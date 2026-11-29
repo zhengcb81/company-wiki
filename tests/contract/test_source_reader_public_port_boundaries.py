@@ -161,7 +161,7 @@ def test_registered_sidecar_port_uses_location_binding_not_path():
 
 def test_filesystem_discovery_policy_has_one_shared_owner():
     expected = "company_wiki.source_catalog.filesystem_discovery"
-    for relative in ("source_catalog/local_inventory.py", "source_catalog/scanner.py"):
+    for relative in ("source_catalog/local_read_budget.py", "source_catalog/scanner.py"):
         tree = _read_tree(relative)
         imports = [
             node
@@ -208,7 +208,7 @@ def test_read_budget_has_a_shared_contract_owner():
     for relative in (
         "source_catalog/resolver.py",
         "source_catalog/source_reader.py",
-        "source_catalog/local_inventory.py",
+        "source_catalog/local_read_budget.py",
     ):
         tree = _read_tree(relative)
         assert any(

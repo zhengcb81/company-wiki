@@ -99,7 +99,7 @@ def make_catalog(tmp_path):
 
 def extract(catalog, pages=PAGES, metadata=META):
     with patch(
-        "company_wiki.source_catalog.assertion_service.get_verified_assertion",
+        "company_wiki.source_catalog.assertion_records.get_verified_assertion",
         return_value={
             "assertion_id": "controlled-assertion",
             "evidence_basis": "source-facts",
@@ -185,7 +185,7 @@ def test_missing_official_cache_and_source_facts_refuse(tmp_path):
         extract(catalog)
     catalog = make_catalog(tmp_path)
     with patch(
-        "company_wiki.source_catalog.assertion_service.get_verified_assertion",
+        "company_wiki.source_catalog.assertion_records.get_verified_assertion",
         return_value=None,
     ):
         with pytest.raises(PrimaryIssuerUnavailable, match="source_facts_missing"):

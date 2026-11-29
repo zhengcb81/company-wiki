@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Sequence
 
 from company_wiki.source_contract import SourceReadError
-from company_wiki.source_catalog.narrative_language import NarrativeLanguageError
+from company_wiki.document_model import NarrativeLanguageError
 
 from .models import canonical_json
 from .narrative_batch import BatchPreparationDeadlineExceeded, BatchResumeError, run_batch
