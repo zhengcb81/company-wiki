@@ -25,6 +25,14 @@
 - IQS P3-06A 的洁净环境证明旧离线构建缺后端，旧清理会删三份已有构建资料。修复只在独立源码快照构建，并为现有 CI 安装步骤补测试构建依赖。68 项定向及[远端 Windows、Linux、覆盖汇总](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46269157959)均绿。[PR #5](https://github.com/zhengcb81/invest-quick-scan/pull/5)合并，精确运行版 `18773f08f8cf6e7ce67a508443db2cc1f6936c28`，本仓 PWF 版 `9b956d83739d8ace43777e4c97e3922fa0a6c040` 已确认在远端 master。
 - RF P3-04 初版有 48 条本机失败，根因包括旧入口、测试替身和稀疏检出缺测试材料。修订 `a97c7f5a54eaa859d93a0944d0e70c427804b9e1` 的[正式双平台 CI](https://github.com/zhengcb81/revenue-forecast/actions/runs/46270168795)均绿，[PR #5](https://github.com/zhengcb81/revenue-forecast/pull/5)已合并。本仓 PWF 已推 `5f9ec8ea7e98073d38a2a0d86684d6a6eb845c57`。实装 wheel 每个平台 18 次命令，保留原 B34 和原作业，零额外下载或付费。后续独审复现仅查询报告谱系仍会隐式加载发布写侧。候选 `7d1ee89e9ca24079f614ebbae2fda71a1e3b5dee` 直读已有契约哈希接口，去掉依赖反转，134 项包括实际隔离子进程均通过。整卡待余项验收。
 
+
+### 2026-11-29　跨仓发布顺序与 CI 回归
+
+- 原 CWP PR #11 的整仓和公开跨仓检查都绿。原跨仓运行使用 RF `732e871d`。RF 完成打包后已发布 `5f9ec8ea`，FF `a2c2fc5` 和 ET `f4edcb85` 未变化。CWP 合并后重复运行同样的工作流，RF 主线取到新版，两条用例在收集时引用已移走的 RF 内部文件。[首次失败](https://github.com/zhengcb81/company-wiki/actions/runs/46272102060)。合并后独立的[整仓检查 27 项](https://github.com/zhengcb81/company-wiki/actions/runs/46272102079)均通过。
+- 通过真实 RF 来源准备、摘要读取和预测验证命令替换公开跨仓套件对内部文件的引用。保留原件 SHA、同长度篡改拒绝、已下载文档复用、可切换的资料 reader、当前和历史冻结 wire 的正负例。测试统一隔离运行者的日志目录和回告坐标。早期两组临时测试未隔离 RF 用户日志，确认 9 条测试专属诊断，原日志保持，后续使用隔离目录。
+- 精确候选 `5c1c37a8b4c02882ea342d83af11c4f960022b31` 与 RF `5f9ec8ea`、FF `a2c2fc5`、ET `f4edcb85` 的[正式跨仓矩阵](https://github.com/zhengcb81/company-wiki/actions/runs/46274494245) 32 项通过，临时根已回收。Windows 定向 12+1 项及测试配置隔离 1 项通过，现有推送前检查 23 通过。仅测试和该测试启动器变更，已快进 CWP 主线。候选的[独立整仓检查](https://github.com/zhengcb81/company-wiki/actions/runs/46274494221)另行跟进。
+- 后续修改公开入口和打包时，在所属仓候选发布前复用现有跨仓 runner，明确传入待发布版本作为对应模块根，记录参与提交与收据。FF 保留本仓的故障记录，因此整链验证选临时 FF 克隆。持续检查仍跟各仓正式发布线。快钩子继续执行原定向职责。
+
 ### 各仓交付记录
 
 - P3-02 改造 AUTO 的持久化所有权。真实 SQLite 先复现旧事务未通过明确的生命周期端口执行结算。新增用例确认监听器写入后失败会回滚作业、尝试和自身改动，同一租约可重试。事件 SQL 和连接事务已各自迁入唯一 owner，付费重排及回执压缩由叙述仓储负责。重复压缩读取原先仍打开写连接，已由真实测试复现，修正版改走只读快照。精确源码和回归在隔离工区验证。
