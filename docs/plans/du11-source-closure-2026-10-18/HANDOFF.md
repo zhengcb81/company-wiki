@@ -1,6 +1,6 @@
 # 当前交接
 
-先读 [S6 Phase 2](../ecosystem-quality-audit-2026-11-27/task_plan.md#phase-2--全-12-仓统一双层可追溯日志与错误传播体系闭合) 和[最新各仓证据](../ecosystem-quality-audit-2026-11-27/progress.md#2026-11-29phase-3-逐仓收口)。S6 Phase 2 的 12 仓已并入各自主线，并以发布版本复查失败能否冷读和复现。StockWiki 本地 `master` 已快进到 `615dcc51`，保留原工作区的并行改动。Phase 3 已进入逐仓收口。MeetingConverter P3-12 已通过同版双平台验证、洁净包安装和独审并发布，其余 11 张仍在推进。Phase 4、Phase 5 待办，W12 保持原作业。
+先读 [S6 Phase 2](../ecosystem-quality-audit-2026-11-27/task_plan.md#phase-2--全-12-仓统一双层可追溯日志与错误传播体系闭合) 和[最新各仓证据](../ecosystem-quality-audit-2026-11-27/progress.md#2026-11-29phase-3-逐仓收口)。S6 Phase 2 的 12 仓已并入各自主线，并以发布版本复查失败能否冷读和复现。StockWiki 本地 `master` 已快进到 `615dcc51`，保留原工作区的并行改动。Phase 3 已进入逐仓收口。MeetingConverter P3-12 已推远端主线，Audit P3-10 已快进本地主线。两者均通过同版双平台、独审及洁净安装，其余 10 张仍在实施或排队。Phase 4、Phase 5 待办，W12 保持原作业。
 
 **F4 已验收，S6 正在复查失败记录，W12 停在原检查点。** StockWiki `master` 已快进独审候选 `615dcc5110a14d1fe1699e35ef8fa6769ecec651`。其他 S6 阶段按总计划执行。原入口、双平台、独审和无窗隔离证据见 S6 台账。正式 T3 绑定另行验收。原 W12 `/8` 作业身份和未知费用依原回执保留。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [W12 检查点](review/w12-wuxi-resume-20261120/README.md#w04-正式请求与原作业查证)。
 
