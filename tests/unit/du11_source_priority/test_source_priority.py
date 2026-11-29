@@ -190,13 +190,11 @@ def test_default_preserves_all_cards_and_explicit_capacity_keeps_late_operating_
 
 
 def test_allocator_semantics_participate_in_actual_boundary_identity(monkeypatch):
-    from types import SimpleNamespace
-    boundary = SimpleNamespace(reading_projection_version='reading-model-input/5',
-        prompt_version=owner.EXTRACTIVE_PROMPT_VERSION, request_schema=owner.EXTRACTIVE_REQUEST_SCHEMA,
-        decoder_version='test-frozen-decoder')
-    before = owner.extractive_boundary_identity(boundary)
+    from company_wiki.automation.narrative_model_runtime import reading_model_boundary_identity
+
+    before = reading_model_boundary_identity(owner.EXTRACTIVE_MODEL_PROJECTION_VERSION)
     monkeypatch.setattr(owner, 'SOURCE_CARD_ALLOCATION_VERSION', 'source-card-allocation/test-next')
-    after = owner.extractive_boundary_identity(boundary)
+    after = reading_model_boundary_identity(owner.EXTRACTIVE_MODEL_PROJECTION_VERSION)
     assert before['source_card_allocation_version'] == 'source-card-allocation/2'
     assert after['source_card_allocation_version'] == 'source-card-allocation/test-next'
     assert before != after

@@ -34,6 +34,28 @@ def test_unrelated_malformed_auto_does_not_stop_legacy_discovery(tmp_path, monke
     assert pointer.is_file()
 
 
+def test_unusable_prior_paid_bindings_are_diagnosed_without_blocking(monkeypatch):
+    from types import SimpleNamespace
+    from company_wiki.automation.narrative_accounting_values import VerifiedModelPublication
+    from company_wiki.automation.narrative_paid_reuse import find_local_auto_publication
+
+    missing_run = VerifiedModelPublication("missing-run", "effect/b", "a" * 64, REQUEST, RESPONSE)
+    malformed = VerifiedModelPublication("found-run", "effect/a", "b" * 64, "not-a-sha", RESPONSE)
+    selected_ledger = SimpleNamespace(
+        verified_model_publications=lambda item: (malformed, missing_run),
+        get_run=lambda key: None,
+    )
+    observations = []
+    monkeypatch.setattr(runtime_feedback, "record_optional_failure",
+                        lambda code, error: observations.append((code, type(error).__name__)))
+    found = find_local_auto_publication(
+        None, SimpleNamespace(item_key="selected-source"), {"reading_model_boundary": {}},
+        runs=selected_ledger, reselect=None, request_digest=lambda: REQUEST, read=None,
+    )
+    assert found is None
+    assert observations == [("LEGACY_PAID_PUBLICATION_UNPROVEN", "ValueError")] * 2
+
+
 def _finished_run(tmp_path, *, usage_settled=True, output_settled=True,
                   known=False, finish=True, paid=False, diagnostic_sha=False,
                   error="MODEL_HTTP_CLIENT_ERROR"):

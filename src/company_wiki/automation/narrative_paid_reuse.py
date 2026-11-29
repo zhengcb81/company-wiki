@@ -202,12 +202,13 @@ def find_local_auto_publication(artifacts, subject, manifest, *, runs, reselect,
     if not publications or (digest := request_digest()) is None:
         return None
     for receipt in publications:
-        if receipt.request_sha256 != digest:
-            continue
         try:
+            require_sha256(receipt.request_sha256, field_name="request_sha256")
+            if receipt.request_sha256 != digest:
+                continue
             run = runs.get_run(receipt.run_id)
             if run is None:
-                continue
+                raise ValueError("original AUTO publication has no matching run")
             base = runs.bound_item_generation(run, subject.item_key)
             if base is None or paid_reuse_scope_sha256(base) != scope:
                 continue

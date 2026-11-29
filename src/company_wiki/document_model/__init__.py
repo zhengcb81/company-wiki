@@ -22,12 +22,10 @@ paths re-export these exact objects for existing consumers.
 
 from __future__ import annotations
 
-from . import (
-    form_fields as form_fields,
-    pdf_table_observations as pdf_table_observations,
-    table_shapes as table_shapes,
-    text_matching as text_matching,
-)
+import company_wiki.document_model.form_fields as form_fields
+import company_wiki.document_model.pdf_table_observations as pdf_table_observations
+import company_wiki.document_model.table_shapes as table_shapes
+import company_wiki.document_model.text_matching as text_matching
 from .narrative import (
     DocumentStructure,
     NarrativeEvidencePackage,

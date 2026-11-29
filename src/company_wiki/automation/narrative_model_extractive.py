@@ -34,9 +34,11 @@ from . import narrative_model as legacy
 from .narrative_rank_material import RANK_MATERIAL_SCHEMA, ranking_material, ranking_strategy
 
 
-EXTRACTIVE_MODEL_PROJECTION_VERSION = 'reading-model-input/5'
-EXTRACTIVE_PROMPT_VERSION = 'reading-source-extractive/5.0.0'
-EXTRACTIVE_REQUEST_SCHEMA = 'narrative-model-request/6'
+from .narrative_summary_protocols import (
+    EXTRACTIVE_MODEL_PROJECTION_VERSION as EXTRACTIVE_MODEL_PROJECTION_VERSION,
+    EXTRACTIVE_PROMPT_VERSION as EXTRACTIVE_PROMPT_VERSION,
+    EXTRACTIVE_REQUEST_SCHEMA as EXTRACTIVE_REQUEST_SCHEMA,
+)
 EXECUTION_SCHEMA = 'source-extractive-execution/1'
 EXECUTION_MAX_BYTES = 32 * 1024
 # A separate conservative sub-budget, not an increase to the canonical64KiB.
@@ -253,16 +255,15 @@ def decode_extractive_result(response, *, selected: NarrativeSelectResult) -> Ex
     return ExtractiveDecoded(draft, report)
 
 
-def extractive_boundary_identity(boundary) -> dict[str, Any]:
+def extractive_boundary_identity(boundary, *, runtime_sha256: str) -> dict[str, Any]:
     from company_wiki.document_understanding.reading_identity import (
         reading_context_sha256, source_card_allocation_sha256, source_cards_sha256, summary_tasks_sha256,
     )
     from company_wiki.narrative_subject import subject_contract_sha256
-    from . import narrative_model_runtime
     from . import narrative_summary_execution
     from . import narrative_rank_material
     modules = {
-        'runtime': narrative_model_runtime, 'legacy_utilities': legacy,
+        'legacy_utilities': legacy,
         'execution_contract': narrative_summary_execution, 'ranking_material': narrative_rank_material,
     }
     dependencies = {
@@ -270,6 +271,7 @@ def extractive_boundary_identity(boundary) -> dict[str, Any]:
         for name, module in modules.items()
     }
     dependencies.update({
+        'runtime': runtime_sha256,
         'protocol': code_sha256(__file__, universal_newlines=True),
         'canonical_contracts': narrative_wire_sha256(universal_newlines=True),
         'canonical_encoding': encoding_sha256(universal_newlines=True),
