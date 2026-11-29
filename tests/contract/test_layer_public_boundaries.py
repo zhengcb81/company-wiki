@@ -545,42 +545,47 @@ def test_automation_parser_route_is_only_a_compatibility_reexport():
         assert getattr(compatibility, name) is getattr(owner, name)
 
 
-def test_selection_algorithm_identity_is_owned_by_its_public_api():
+def test_selection_algorithm_identity_uses_owner_bytes_without_loading_runtime():
     from hashlib import sha256
+    import os
+    import subprocess
+    import sys
 
     from company_wiki.source_catalog.narrative_selection import selection_algorithm_sha256
+    from company_wiki.wire_json import canonical_json_hash
 
+    selector = "company_wiki.source_catalog.narrative_selection"
     owner_path = SOURCE_ROOT / "source_catalog" / "narrative_selection.py"
-    inventory_path = SOURCE_ROOT / "source_catalog" / "narrative_decision_inventory.py"
     owner_exports = _literal_exports(owner_path)
-    assert owner_exports is not None
-    assert "selection_algorithm_sha256" in owner_exports
-    expected = sha256(owner_path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-    assert selection_algorithm_sha256() == expected
+    assert owner_exports is not None and "selection_algorithm_sha256" in owner_exports
+    digest = sha256(owner_path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    assert selection_algorithm_sha256() == digest
+    expected = "source-usability/4+" + canonical_json_hash({selector: digest})
 
-    tree = ast.parse(inventory_path.read_text(encoding="utf-8-sig"))
-    function = next(
-        node for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name == "_source_usability_version"
+    # Verify the public provenance operation in a cold process. It must use
+    # the same installed bytes as the owner without initializing the selector.
+    program = """
+import sys
+from company_wiki.source_catalog.reading_provenance import source_usability_version
+
+selector, expected = sys.argv[1:]
+assert selector not in sys.modules
+assert source_usability_version(None) == expected
+assert selector not in sys.modules
+"""
+    checkout = SOURCE_ROOT.parents[1]
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", program, selector, expected],
+        cwd=checkout,
+        env={**os.environ, "PYTHONPATH": str(checkout / "src")},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    owner_imports = [
-        node for node in ast.walk(function)
-        if isinstance(node, ast.ImportFrom)
-        and node.level == 1 and node.module == "narrative_selection"
-    ]
-    assert any(
-        alias.name == "selection_algorithm_sha256"
-        for node in owner_imports for alias in node.names
-    ), "cache identity must ask its algorithm owner for the public fingerprint"
-    assert not any(
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "import_module"
-        and node.args
-        and isinstance(node.args[0], ast.Constant)
-        and node.args[0].value == "company_wiki.source_catalog.narrative_selection"
-        for node in ast.walk(function)
-    ), "consumers must not load the selector module to inspect its implementation"
+    assert result.returncode == 0, result.stderr
 
 
 def test_pdf_identity_ports_keep_the_native_component_keys_and_hashes():
@@ -863,3 +868,7 @@ def test_operating_reading_owners_do_not_form_a_runtime_cycle():
         if any(member == package or member.startswith(package + ".") for member in group)
     )
     assert cycles == ()
+
+
+def test_production_runtime_imports_are_acyclic():
+    assert _BOUNDARIES.runtime_import_cycles() == ()

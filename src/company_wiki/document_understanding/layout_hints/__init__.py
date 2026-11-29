@@ -13,7 +13,11 @@ from __future__ import annotations
 from bisect import bisect_right
 from typing import Any, Mapping
 
-from . import columns, headings, ordering, relations, tables
+from .columns import detect_document_lanes
+from .headings import body_font_size, detect_repeated_furniture, heading_evidence, vertical_clearances
+from .ordering import build_reading_order
+from .relations import continuation_claim
+from .tables import analyse_page, analyse_region, build_region_drafts
 from .contract import SCHEMA_IN, SCHEMA_OUT, WorkBudget, WorkBudgetExceeded, parse_observation
 from .geometry import assign_cell_columns, native_cell_identity
 from .fine_geometry import consume_fine_geometry
@@ -99,8 +103,8 @@ def _derive(doc) -> dict:
             }
         )
 
-    furniture_ids = headings.detect_repeated_furniture(doc)
-    body_font = headings.body_font_size(doc, furniture_ids)
+    furniture_ids = detect_repeated_furniture(doc)
+    body_font = body_font_size(doc, furniture_ids)
 
     page_bands_list = []
     drafts_by_page = []
@@ -113,10 +117,10 @@ def _derive(doc) -> dict:
             if not unit.deferred
             for view in fine.cells.get(unit.unit_id, [unit])
         ]
-        page_bands = tables.analyse_page(page, page_units, budget, furniture_ids)
-        drafts = tables.build_region_drafts(page_bands, budget)
+        page_bands = analyse_page(page, page_units, budget, furniture_ids)
+        drafts = build_region_drafts(page_bands, budget)
         for draft in drafts:
-            tables.analyse_region(draft, page_bands, budget)
+            analyse_region(draft, page_bands, budget)
             diagnostics.extend(
                 {"code": code, "unit_ids": unit_ids, "detail": detail}
                 for code, unit_ids, detail in draft.diagnostics
@@ -163,7 +167,7 @@ def _derive(doc) -> dict:
 
     # ---- lane layout (excludes tables, context lines and running furniture) --
     excluded_lane_ids = furniture_ids | table_member_ids | context_ids
-    lane_layouts = columns.detect_document_lanes(
+    lane_layouts = detect_document_lanes(
         [
             (
                 page_bands.page,
@@ -179,7 +183,7 @@ def _derive(doc) -> dict:
         budget,
     )
 
-    reading_order, rank = ordering.build_reading_order(
+    reading_order, rank = build_reading_order(
         page_bands_list, lane_layouts, diagnostics, budget
     )
     ordinal_by_id = {unit.unit_id: unit.ordinal for unit in doc.units}
@@ -415,7 +419,7 @@ def _derive(doc) -> dict:
     heading_evidence_by_id: dict = {}
     for page_bands in page_bands_list:
         page_units = [unit for unit in page_bands.page.units if not unit.deferred]
-        clearances = headings.vertical_clearances(page_units, budget)
+        clearances = vertical_clearances(page_units, budget)
         for unit in page_units:
             budget.charge()
             if unit.unit_id in furniture_ids:
@@ -439,7 +443,7 @@ def _derive(doc) -> dict:
                     "basis": ["context_line"],
                 }
                 continue
-            heading_evidence_by_id[unit.unit_id] = headings.heading_evidence(
+            heading_evidence_by_id[unit.unit_id] = heading_evidence(
                 unit, clearances, body_font
             )
 
@@ -499,7 +503,7 @@ def _derive(doc) -> dict:
                 )
                 if gap < 1:
                     continue
-                claim = relations.continuation_claim(
+                claim = continuation_claim(
                     _region_descriptor(prev_draft, prev_page, budget),
                     _region_descriptor(next_draft, next_page, budget),
                     page_gap=gap,

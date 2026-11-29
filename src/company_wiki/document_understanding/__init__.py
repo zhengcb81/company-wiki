@@ -33,13 +33,11 @@ from .orchestration import build_dependency_packages, package_units_for_prompt
 from .pipeline import PIPELINE_SCHEMA_VERSION, understand_units
 from .summary_input import SUMMARY_INPUT_SCHEMA_VERSION, build_summary_input
 from .source_discourse import SourceDiscourseObservation, observe_source_discourse
-from . import (
-    assertion_frames as assertion_frames,
-    reading_context_contract as reading_context_contract,
-    source_card_allocation as source_card_allocation,
-    source_cards as source_cards,
-    summary_tasks as summary_tasks,
-)
+import company_wiki.document_understanding.assertion_frames as assertion_frames
+import company_wiki.document_understanding.reading_context_contract as reading_context_contract
+import company_wiki.document_understanding.source_card_allocation as source_card_allocation
+import company_wiki.document_understanding.source_cards as source_cards
+import company_wiki.document_understanding.summary_tasks as summary_tasks
 
 __all__ = [
     'PIPELINE_SCHEMA_VERSION',

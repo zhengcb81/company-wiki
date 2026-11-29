@@ -360,6 +360,7 @@ def test_real_multi_parent_reading_bridge_namespaces_actual_profiles_for_complet
     "company_wiki.source_catalog.narrative_reading",
     "company_wiki.source_catalog.narrative_document",
     "company_wiki.document_understanding.profiles.registry",
+    "company_wiki.document_understanding",
     "company_wiki.document_understanding.layout_hints",
     "company_wiki.document_understanding.layout_hints.columns",
     "company_wiki.document_understanding.structure",
