@@ -1,12 +1,14 @@
 """Offline demonstration of equivalent paid work after a real code fingerprint change."""
 
 from dataclasses import asdict
+from datetime import datetime, timedelta
 from hashlib import sha256
 import json
 from pathlib import Path
 
 from company_wiki.automation.models import canonical_json_hash
 from company_wiki.automation.narrative_run_store import NarrativeRunStore
+from company_wiki.source_catalog.narrative_artifact_store import NarrativeArtifactDraft
 from integration import test_narrative_generation_reuse as fixture
 
 
@@ -86,11 +88,39 @@ def binding_hash(row):
     })
 
 
+def _publish_more_recent_other_requests(catalog, original_pin):
+    artifacts = catalog.open_narrative_artifact_store()
+    original, content = artifacts.read_exact(
+        artifact_version_id=original_pin["artifact_version_id"],
+        document_id=original_pin["document_id"],
+        source_id=original_pin["source_id"],
+        source_sha256=original_pin["source_sha256"],
+    )
+    original_activation = datetime.fromisoformat(original.activated_at)
+    metadata = json.loads(original.metadata_json)
+    for index in range(1, 33):
+        effect_id = f"fixture-other-wire-{index}"
+        metadata["paid_model_reuse"].update(
+            effect_id=effect_id, request_sha256=sha256(effect_id.encode()).hexdigest(),
+        )
+        activation = (original_activation + timedelta(seconds=index)).isoformat().replace("+00:00", "Z")
+        draft = NarrativeArtifactDraft(
+            effect_id=effect_id, work_key=sha256(f"work/{effect_id}".encode()).hexdigest(),
+            document_id=original.document_id, source_id=original.source_id,
+            source_sha256=original.source_sha256, producer_name=original.producer_name,
+            producer_version=original.producer_version, policy_sha256=original.policy_sha256,
+            selection_status=original.selection_status, quality_status=original.quality_status,
+            metadata_json=json.dumps(metadata), created_at=activation,
+        )
+        prepared = artifacts.prepare(draft, content)
+        artifacts.activate(effect_id, verified_after_hash=prepared.content_sha256, activated_at=activation)
+
+
 def test_model_implementation_comment_must_keep_one_paid_wire(loopback_model_server, monkeypatch, record_property):
     monkeypatch.setenv("DEEPSEEK_API_KEY", fixture.official.batch_fixtures.KEY)
     runtime = Path(fixture.__file__).resolve().parents[2] / "src/company_wiki/automation/narrative_model_runtime.py"
     with fixture.setup_source(loopback_model_server.endpoint, "application/pdf") as (
-        root, _catalog, config, llm, imported, kind,
+        root, catalog, config, llm, imported, kind,
     ):
         old = "implementation-a"
         new = "implementation-b"
@@ -116,6 +146,7 @@ def test_model_implementation_comment_must_keep_one_paid_wire(loopback_model_ser
         assert old_observation["http_body_sha256"] == sha256(loopback_model_server.requests[0][1]).hexdigest()
         assert len(loopback_model_server.requests) == 1 and not loopback_model_server.errors
 
+        _publish_more_recent_other_requests(catalog, first_result["documents"][0]["artifact_ref"])
         second = fixture.request_path(root, imported, loopback_model_server.endpoint, new, selector_version="0.9.0")
         child, second_result = fixture.invoke(root, config, second, llm, new, database=new_db, bootstrap=new_launch)
         assert (child.returncode, second_result["status"]) == (0, "completed")

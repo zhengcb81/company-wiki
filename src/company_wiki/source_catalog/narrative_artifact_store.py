@@ -1049,35 +1049,61 @@ class NarrativeArtifactReader:
             subject, "$.base_generation_sha256", base_generation_sha256, limit,
         )
 
+    def has_visible_paid_reuse_scope(self, *, subject: NarrativeSubject, scope_sha256: str) -> bool:
+        """Check for a candidate before the caller reconstructs the metered request."""
+        _require_generation_sha(scope_sha256)
+        where, parameters = self._visible_reading_filter(subject)
+        return self._fetchone(
+            "SELECT 1 FROM narrative_artifact_versions WHERE " + where
+            + " AND json_extract(metadata_json, '$.paid_model_reuse.scope_sha256')=? LIMIT 1",
+            parameters + (scope_sha256,),
+        ) is not None
+
     def visible_paid_reuse_candidates(
-        self, *, subject: NarrativeSubject, scope_sha256: str, limit: int = 32,
+        self, *, subject: NarrativeSubject, scope_sha256: str, request_sha256: str, limit: int = 32,
     ) -> tuple[NarrativeArtifactVersion, ...]:
-        """Find publications with origin metering evidence for the same reading scope."""
+        """Select exact paid requests before bounding the candidate list."""
         return self._visible_reading_candidates(
             subject, "$.paid_model_reuse.scope_sha256", scope_sha256, limit,
+            request_sha256=request_sha256,
+        )
+
+    @staticmethod
+    def _visible_reading_filter(subject: NarrativeSubject) -> tuple[str, tuple[str, ...]]:
+        if not isinstance(subject, NarrativeSubject):
+            raise TypeError("subject must be NarrativeSubject")
+        if subject.kind == "raw":
+            anchor = subject.anchor_ref
+            return (
+                f"status='visible' AND document_id=? AND source_id=? AND source_sha256=? AND {_RAW_SUBJECT_SQL}",
+                (anchor["document_id"], anchor["source_id"], anchor["content_sha256"]),
+            )
+        return (
+            "status='visible' AND json_extract(metadata_json, '$.subject_binding.kind')=? "
+            "AND json_extract(metadata_json, '$.subject_binding.item_key')=? "
+            "AND json_extract(metadata_json, '$.subject_binding.subject_sha256')=?",
+            (subject.kind, subject.item_key, subject.subject_sha256),
         )
 
     def _visible_reading_candidates(
-        self, subject: NarrativeSubject, field: str, digest: str, limit: int,
+        self, subject: NarrativeSubject, field: str, digest: str, limit: int, *,
+        request_sha256: str | None = None,
     ) -> tuple[NarrativeArtifactVersion, ...]:
         _require_generation_sha(digest)
-        if not isinstance(subject, NarrativeSubject):
-            raise TypeError("subject must be NarrativeSubject")
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("generation candidate limit must be 1 to 100")
-        if subject.kind == "raw":
-            anchor = subject.anchor_ref
-            where = f"document_id=? AND source_id=? AND source_sha256=? AND {_RAW_SUBJECT_SQL}"
-            parameters = (anchor["document_id"], anchor["source_id"], anchor["content_sha256"])
-        else:
-            where = ("json_extract(metadata_json, '$.subject_binding.kind')=? "
-                     "AND json_extract(metadata_json, '$.subject_binding.item_key')=? "
-                     "AND json_extract(metadata_json, '$.subject_binding.subject_sha256')=?")
-            parameters = (subject.kind, subject.item_key, subject.subject_sha256)
-        rows = self._fetchall("SELECT * FROM narrative_artifact_versions WHERE status='visible' AND "
-            + where + " AND json_extract(metadata_json, ?)=? "
-            "ORDER BY activated_at DESC, created_at DESC, artifact_version_id DESC LIMIT ?",
-            parameters + (field, digest, limit))
+        where, subject_parameters = self._visible_reading_filter(subject)
+        where += " AND json_extract(metadata_json, ?)=?"
+        parameters = subject_parameters + (field, digest)
+        if request_sha256 is not None:
+            _require_generation_sha(request_sha256)
+            where += " AND json_extract(metadata_json, '$.paid_model_reuse.request_sha256')=?"
+            parameters += (request_sha256,)
+        rows = self._fetchall(
+            "SELECT * FROM narrative_artifact_versions WHERE " + where
+            + " ORDER BY activated_at DESC, created_at DESC, artifact_version_id DESC LIMIT ?",
+            parameters + (limit,),
+        )
         for row in rows:
             stored, _ = _row_binding(row)
             self._require_row_current(row, stored)

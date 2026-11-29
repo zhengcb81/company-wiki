@@ -12,6 +12,7 @@ import sqlite3
 
 from company_wiki import runtime_feedback
 
+from .migrations import AutomationMigrationError
 from .models import require_sha256
 from .narrative_accounting_values import ReservationRecord
 from .narrative_contracts import NarrativeContractError
@@ -99,7 +100,7 @@ def legacy_generation_owners(
             # the scope for unrelated sources.
             if path.is_file():
                 runtime_feedback.record_optional_failure("LEGACY_PAID_OWNER_UNPROVEN", exc)
-        except _OWNER_READ_ERRORS as exc:
+        except (*_OWNER_READ_ERRORS, AutomationMigrationError) as exc:
             runtime_feedback.record_optional_failure("LEGACY_PAID_OWNER_UNPROVEN", exc)
     return matches
 
@@ -148,11 +149,14 @@ def find_paid_reading_reuse(artifacts, subject, manifest, *, reselect, request_d
     wire/citation binding, original publisher evidence and public cold read.
     """
     scope = paid_reuse_scope_sha256(manifest)
-    if scope is None:
+    if scope is None or not artifacts.has_visible_paid_reuse_scope(subject=subject, scope_sha256=scope):
         return None
-    versions = artifacts.visible_paid_reuse_candidates(subject=subject, scope_sha256=scope)
-    if not versions:
+    digest = request_digest()
+    if digest is None:
         return None
+    versions = artifacts.visible_paid_reuse_candidates(
+        subject=subject, scope_sha256=scope, request_sha256=digest,
+    )
     for version in versions:
         try:
             metadata = json.loads(version.metadata_json)
@@ -168,14 +172,12 @@ def find_paid_reading_reuse(artifacts, subject, manifest, *, reselect, request_d
             if (
                 paid_reuse_scope_sha256(base) != scope
                 or proof["scope_sha256"] != scope
+                or proof["request_sha256"] != digest
                 or proof["effect_id"] != version.effect_id
             ):
                 raise ValueError("BATCH_REUSE_PAID_ORIGIN_MISMATCH")
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
             invalid_cache_candidate(exc)
-            continue
-        digest = request_digest()
-        if digest is None or proof["request_sha256"] != digest:
             continue
         selected = reselect()
         try:

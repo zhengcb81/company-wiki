@@ -5,10 +5,33 @@ import json
 
 import pytest
 
+from company_wiki import runtime_feedback
 from company_wiki.automation.models import HandlerError, HandlerMetrics, HandlerOutcome, HandlerResult
 from company_wiki.automation.narrative_batch import _check_generation_owner, _generation_owner_finished
 from company_wiki.automation.narrative_paid_response import PaidResponsePin
+from company_wiki.automation.narrative_paid_reuse import legacy_generation_owners
 from unit.test_narrative_run_store import REQUEST, RESPONSE, T1, T3, claim, reserve, setup_run
+
+
+def test_unrelated_malformed_auto_does_not_stop_legacy_discovery(tmp_path, monkeypatch):
+    database = tmp_path / "foreign.sqlite"
+    database.write_bytes(b"not a SQLite database")
+    pointer = tmp_path / ("1" * 64 + ".json")
+    pointer.write_text(json.dumps({
+        "schema_version": "narrative-generation-recovery/1",
+        "automation_db": str(database),
+        "run_id": "unrelated",
+    }), encoding="utf-8")
+    seen = []
+    monkeypatch.setattr(runtime_feedback, "record_optional_failure",
+                        lambda code, error: seen.append((code, type(error).__name__)))
+
+    assert legacy_generation_owners(
+        tmp_path, {"selected-source": {"reading_model_boundary": {}}},
+        checkpoint=lambda: None,
+    ) == {}
+    assert seen == [("LEGACY_PAID_OWNER_UNPROVEN", "InvalidDatabaseFileError")]
+    assert pointer.is_file()
 
 
 def _finished_run(tmp_path, *, usage_settled=True, output_settled=True,
