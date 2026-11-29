@@ -1,6 +1,7 @@
 """Host-owned process history in the configured F4 database."""
 
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
 from hashlib import sha256
@@ -9,7 +10,7 @@ from pathlib import Path
 import sqlite3
 from stat import S_ISREG
 
-from .host_paths import host_path
+from .host_paths import host_path, sqlite_read_uri
 
 
 _SCHEMA = """
@@ -70,7 +71,7 @@ class ProcessHistory:
 
     def observations(self, owners: set[str]) -> list[tuple[str, bytes]]:
         with self._read_connection() as conn:
-            if not self._has_table(conn):
+            if conn is None or not self._has_table(conn):
                 return []
             return [
                 (step_id, raw.encode("utf-8"))
@@ -89,7 +90,7 @@ class ProcessHistory:
 
     def completed(self, context: dict) -> bool:
         with self._read_connection() as conn:
-            if not self._has_table(conn):
+            if conn is None or not self._has_table(conn):
                 return False
             return conn.execute(
                 "SELECT 1 FROM intake_processes WHERE step_id = ? AND owner = ? AND run_id = ? "
@@ -97,8 +98,19 @@ class ProcessHistory:
                 tuple(context[key] for key in ("step_id", "owner", "run_id", "attempt_id")),
             ).fetchone() is not None
 
-    def _read_connection(self):
-        return closing(sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True, timeout=0.25))
+    @contextmanager
+    def _read_connection(self) -> Iterator[sqlite3.Connection | None]:
+        try:
+            mode = host_path(self.database).stat().st_mode
+        except FileNotFoundError:
+            # A fresh state root has no history. Only an actual process record
+            # may initialize the database.
+            yield None
+            return
+        if not S_ISREG(mode):
+            raise IsADirectoryError("process history is not a regular file")
+        with closing(sqlite3.connect(sqlite_read_uri(self.database), uri=True, timeout=0.25)) as conn:
+            yield conn
 
     @staticmethod
     def _has_table(conn: sqlite3.Connection) -> bool:
@@ -107,13 +119,8 @@ class ProcessHistory:
         ).fetchone() is not None
 
     def read(self, run_id: str, *, owner: str | None, attempt_id: str | None) -> list[dict]:
-        try:
-            if not S_ISREG(host_path(self.database).stat().st_mode):
-                raise IsADirectoryError("process history is not a regular file")
-        except FileNotFoundError:
-            return []
         with self._read_connection() as conn:
-            if not self._has_table(conn):
+            if conn is None or not self._has_table(conn):
                 return []
             return [json.loads(entry) for (entry,) in conn.execute(
                 "SELECT entry FROM intake_processes WHERE run_id = ? "

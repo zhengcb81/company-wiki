@@ -164,27 +164,55 @@ with IntakeSchedule(Path(sys.argv[1])).scan() as locked:
 
 
 @pytest.mark.parametrize("failure", ["missing-registry", "database-rebound"])
-def test_invalid_pending_scope_does_not_starve_others_or_start_a_retry_loop(tmp_path, monkeypatch, failure):
+def test_invalid_pending_scope_does_not_starve_others_or_start_a_retry_loop(
+    tmp_path, monkeypatch, caplog, failure,
+):
     settings, hosts = _configuration(tmp_path)
+    valid_workspace = tmp_path / "stockwiki"
+    valid_workspace.mkdir()
+    settings.write_text(json.dumps({
+        "state": "actions.sqlite",
+        "owners": {
+            "stockwiki": {"cwd": str(valid_workspace), "observation_dir": "observations"},
+        },
+    }), encoding="utf-8")
     other = settings.with_name("other.json")
-    other.write_bytes(settings.read_bytes())
+    other.write_text(json.dumps({"state": "actions.sqlite", "owners": {}}), encoding="utf-8")
     registry = hosts.with_name("other-hosts.json")
     registry.write_bytes(hosts.read_bytes())
     attempts = []
     monkeypatch.setattr(intake, "_launch_pending", lambda *args: attempts.append(args))
+
+    database = tmp_path / "actions.sqlite"
+    schedule = intake.IntakeSchedule(settings)
+    invalid_scope = intake.IntakeSchedule(other).scope(registry, "filing-fetch", 0)
+    valid_scope = schedule.scope(hosts, "stockwiki", 0)
     intake.wake(other, registry, owner="filing-fetch")
-    intake.wake(settings, hosts, owner="stockwiki")
+    schedule.request(valid_scope, lambda: pytest.fail("wake already in progress"), save_result=True)
+    pending = schedule.pending()
+    assert set(pending) == {invalid_scope, valid_scope}
     if failure == "missing-registry":
         registry.unlink()
+        diagnostic = "FileNotFoundError"
     else:
         other.write_text(json.dumps({"state": "unrelated.sqlite", "owners": {}}), encoding="utf-8")
+        diagnostic = "feedback database changed during inbox scheduling"
 
-    assert intake._drain_pending(other, registry, database=tmp_path / "actions.sqlite") == {
+    assert intake._drain_pending(other, registry, database=database) == {
         "completed_scopes": 1, "deferred_scopes": 1,
     }
-    assert (tmp_path / "actions.sqlite").exists()
+    assert schedule.pending() == {invalid_scope: pending[invalid_scope]}
+    receipt = json.loads((tmp_path / "last-native-recovery.json").read_bytes())
+    assert receipt["processed"] == receipt["remaining"] == receipt["woken"] == 0
+    assert not receipt["diagnostics"]
+    scan_logs = [record.getMessage() for record in caplog.records
+                 if "Feedback inbox scan deferred" in record.getMessage()]
+    log, = scan_logs
+    assert diagnostic in log
+    assert list(valid_workspace.iterdir()) == []
+    assert not database.exists()
     assert not (tmp_path / "unrelated.sqlite").exists()
-    assert attempts == [(other, registry, tmp_path / "actions.sqlite")]
+    assert attempts == [(other, registry, database)]
 
 
 def test_wake_contention_stays_in_the_existing_optional_notification_boundary(tmp_path, monkeypatch):

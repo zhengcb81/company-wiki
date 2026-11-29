@@ -11,6 +11,7 @@ import time
 
 import pytest
 
+from tools.feedback_loop.host_paths import sqlite_read_uri
 from tools.feedback_loop.process_launch import BACKGROUND_CREATION_FLAGS
 
 
@@ -495,6 +496,8 @@ def test_success_without_owner_events_is_still_locatable_after_drain(tmp_path, m
     private_argument = "fixture-secret-input-do-not-persist"
     child = "from pathlib import Path; p = Path('calls'); p.write_text(p.read_text()+'x' if p.exists() else 'x')"
     assert intake.run_observed(settings, hosts, OWNER, [*PYTHON, "-c", child, private_argument], 0) == 0
+    database = tmp_path / "actions.sqlite"
+    original_history = database.read_bytes()
     drained = json.loads(subprocess.check_output([*command, "drain"], cwd=ROOT, timeout=20))
     assert drained["processed"] == 0
     assert not drained["remaining"]
@@ -508,8 +511,13 @@ def test_success_without_owner_events_is_still_locatable_after_drain(tmp_path, m
     assert run["started_at"] <= run["finished_at"] and run["implementation"]
     assert private_argument not in json.dumps(first)
     assert (tmp_path / "calls").read_text() == "x"
-    with closing(sqlite3.connect(tmp_path / "actions.sqlite")) as db:
-        assert db.execute("SELECT COUNT(*) FROM actions").fetchone() == (0,)
+    # Success without observations leaves only the process-history writer's
+    # durable record. Neither draining nor cold reads initialize native actions.
+    assert database.read_bytes() == original_history
+    with closing(sqlite3.connect(sqlite_read_uri(database), uri=True)) as db:
+        assert db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='actions'"
+        ).fetchone() is None
 
 
 @pytest.mark.parametrize("history_blocked", [False, True])

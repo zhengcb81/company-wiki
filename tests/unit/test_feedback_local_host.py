@@ -226,6 +226,72 @@ def host_config(tmp_path):
     return config
 
 
+@pytest.mark.parametrize("initial_state", ["missing", "process-history-only", "existing-action"])
+def test_cold_action_lookup_opens_no_writer(host_config, monkeypatch, initial_state):
+    from tools.feedback_loop.local_host import LocalHost
+    from tools.feedback_loop.process_history import ProcessHistory
+
+    database = host_config.parent / "actions.sqlite"
+    request = action("observe", "company-wiki", {"occurrence_id": "cold-action"})
+    if initial_state == "existing-action":
+        assert LocalHost(host_config).handle(request)["state"] == "done"
+    elif initial_state == "process-history-only":
+        ProcessHistory(database).save({
+            "step_id": "process-only", "owner": "company-wiki", "run_id": "first-run",
+            "attempt_id": "process-start", "started_at": "2026-11-29T08:00:00Z",
+        })
+    original = database.read_bytes() if initial_state != "missing" else None
+
+    calls = []
+    sqlite_connect = sqlite3.connect
+
+    def only_read(database_path, *args, **kwargs):
+        calls.append((str(database_path), kwargs.get("uri", False)))
+        if not kwargs.get("uri", False) or "mode=ro" not in str(database_path):
+            raise AssertionError("cold lookup attempted to open a writable ledger")
+        return sqlite_connect(database_path, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", only_read)
+    cold = LocalHost(host_config).handle({**request, "method": "lookup"})
+    if initial_state == "existing-action":
+        assert cold["state"] == "done" and cold["result"]["recorded"] is True
+    else:
+        assert cold["state"] == "absent"
+    if original is None:
+        assert not calls and not database.exists()
+    else:
+        assert calls and database.read_bytes() == original
+
+
+def test_ledgers_read_deep_unicode_paths_without_a_writable_connection(tmp_path):
+    from tools.feedback_loop.host_paths import host_path
+    from tools.feedback_loop.native_action_ledger import NativeActionLedger
+    from tools.feedback_loop.process_history import ProcessHistory
+
+    owned = tmp_path / "ledger-path-probe"
+    folder = owned.joinpath(*(["记录 u-" + "deep" * 16] * 5))
+    assert len(str(folder)) > 280
+    host_path(folder).mkdir(parents=True)
+    try:
+        db = folder / "action history.sqlite"
+        ledger = NativeActionLedger(db)
+        assert ledger.insert_action(
+            key="original", request_digest="original-digest", request="{}",
+            route=None, workspace=None, state="done", receipt="{}",
+        )
+        assert ledger.get_action("original")["state"] == "done"
+        entry = {
+            "step_id": "path-proof", "owner": "company-wiki", "run_id": "path-check",
+            "attempt_id": "a-path", "started_at": "2026-11-29T08:00:00Z",
+        }
+        history = ProcessHistory(db)
+        history.save(entry)
+        assert history.read("path-check", owner="company-wiki", attempt_id="a-path") == [entry]
+    finally:
+        assert owned.parent == tmp_path.resolve()
+        shutil.rmtree(host_path(owned))
+
+
 def test_missing_observation_fields_in_an_old_result_do_not_close_the_start(host_config):
     owner = "company-wiki"
     stage = {"schema_version": "feedback-observation/1", "owner": owner, "origin_owner": owner,
@@ -490,7 +556,7 @@ def _legacy_codex_failure(host_config, monkeypatch, *, state="failed", code="hos
     request = action()
     assert host.handle(request)["state"] == "pending"
     key = request["action_id"]
-    with closing(host._connect()) as conn, conn:
+    with closing(sqlite3.connect(host.db)) as conn, conn:
         conn.execute("UPDATE actions SET state=?,receipt=?,deadline=? WHERE action_id=?",
                      (state, json.dumps({"code": code}), time.time(), key))
     wakes.clear()
@@ -538,10 +604,10 @@ def test_explicit_prelaunch_retry_never_requeues_started_or_unproved_work(host_c
     path = host._native_path(key)
     if capture is not None:
         path.write_bytes(capture)
-    before = tuple(host._get(key))
+    before = host._get(key)
     monkeypatch.setattr(codex_cli, "resolve_codex", lambda: pytest.fail("ineligible retry tried to resolve launcher"))
     assert host.retry_unstarted(key)["state"] == state
-    assert tuple(host._get(key)) == before and wakes == []
+    assert host._get(key) == before and wakes == []
     assert (path.read_bytes() if path.exists() else None) == capture
 
 
@@ -560,7 +626,7 @@ def test_explicit_prelaunch_retry_rechecks_capture_after_discovering_the_launche
     host, request, wakes = _legacy_codex_failure(host_config, monkeypatch)
     key = request["action_id"]
     path = host._native_path(key)
-    before = tuple(host._get(key))
+    before = host._get(key)
 
     def launcher():
         path.touch()
@@ -568,7 +634,7 @@ def test_explicit_prelaunch_retry_rechecks_capture_after_discovering_the_launche
 
     monkeypatch.setattr(codex_cli, "resolve_codex", launcher)
     assert host.retry_unstarted(key)["state"] == "failed"
-    assert tuple(host._get(key)) == before and wakes == [] and path.is_file()
+    assert host._get(key) == before and wakes == [] and path.is_file()
 
 
 @pytest.mark.parametrize("changed", ["workspace", "argv", "digest"])
@@ -584,12 +650,12 @@ def test_explicit_prelaunch_retry_preserves_frozen_request_and_current_route(hos
     elif changed == "argv":
         host.owners["company-wiki"]["actions"]["triage"]["argv"].insert(2, "--model=new-default")
     else:
-        with closing(host._connect()) as conn, conn:
+        with closing(sqlite3.connect(host.db)) as conn, conn:
             conn.execute("UPDATE actions SET request_digest=? WHERE action_id=?", ("0" * 64, key))
-    before = tuple(host._get(key))
+    before = host._get(key)
     monkeypatch.setattr(codex_cli, "resolve_codex", lambda: pytest.fail("retry crossed its original scope"))
     assert host.retry_unstarted(key)["state"] == "failed"
-    assert tuple(host._get(key)) == before and wakes == []
+    assert host._get(key) == before and wakes == []
 
 
 @pytest.mark.parametrize("mode", ["owner-json", "codex-jsonl"])
@@ -1212,7 +1278,7 @@ def test_feedback_plan_does_not_echo_historical_credential_shaped_ids(tmp_path):
 
 @pytest.mark.parametrize("already_registered", (False, True))
 def test_observe_receipts_share_one_identity_for_historical_coordinates(host_config, already_registered):
-    import sqlite3
+    from tools.feedback_loop.native_action_ledger import NativeActionLedger
 
     owner = "filing-fetch"
     caller = "sk-S6SyntheticLegacyLedger0123456789"
@@ -1237,12 +1303,14 @@ def test_observe_receipts_share_one_identity_for_historical_coordinates(host_con
         assert invoke(host_config, "rpc", request_for(original, "lookup"))["state"] == "absent"
         old_request = request_for(original, "submit")
         frozen = json.dumps(old_request)
-        with closing(sqlite3.connect(database)) as conn, conn:
-            # Same frozen shape as the previously published public RPC.
-            conn.execute("INSERT INTO actions VALUES (?, ?, ?, NULL, NULL, 'done', NULL, ?)", (
-                old_request["action_id"], old_request["request_digest"], frozen,
-                json.dumps({"result": {"recorded": True}}),
-            ))
+        assert not database.exists()
+        # Seed the old accepted wire bytes through the storage owner. A cold
+        # public lookup no longer creates a schema for this fixture.
+        assert NativeActionLedger(database).insert_action(
+            key=old_request["action_id"], request_digest=old_request["request_digest"],
+            request=frozen, route=None, workspace=None, state="done",
+            receipt=json.dumps({"result": {"recorded": True}}),
+        )
     for row, method in ((original, "submit"), (original, "lookup"), (safe, "lookup"), (safe, "submit")):
         request = request_for(row, method)
         receipt = invoke(host_config, "rpc", request)
