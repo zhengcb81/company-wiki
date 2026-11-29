@@ -64,11 +64,10 @@ is explicit.
 ## Physical read-only policy
 
 The service opens only an existing SQLite database with `mode=ro` and
-`PRAGMA query_only=ON`. When no WAL exists it also uses `immutable=1`, which
-prevents query-created sidecars. When a WAL exists, the matching SHM must already
-exist or the service fails unavailable. It never initializes a catalog, performs
-DML/DDL, reads source files, invokes normalize/download/LLM, or writes quality
-decisions.
+`PRAGMA query_only=ON`. One read transaction sees one committed catalog state.
+SQLite coordinates the WAL and can establish its shared read state when the
+directory permits it. Native read errors retain the unavailable outcome.
+The service only reads catalog facts and derives quality diagnostics.
 
 ## CLI
 

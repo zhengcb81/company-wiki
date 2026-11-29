@@ -11,6 +11,14 @@ import re
 import sqlite3
 from typing import Any, Iterator
 
+from company_wiki.catalog_storage.catalog_quality_reads import (
+    current_normalized_artifacts,
+    has_narrative_artifacts,
+    quality_document_rows,
+    quality_evidence_rows,
+    quality_location_counts,
+)
+from company_wiki.catalog_storage.reader import ReadOnlyCatalogSession
 from company_wiki.source_contract import (
     EvidenceSpan,
     EvidenceSpanError,
@@ -270,70 +278,36 @@ class ExtractionQualityService:
         self._objects = objects if objects is not None else LocalNarrativeObjectStore(database_path.parent)
 
     @contextmanager
-    def _connection(self) -> Iterator[sqlite3.Connection]:
+    def _connection(self) -> Iterator[ReadOnlyCatalogSession]:
         if not self.database_path.is_file():
-            raise ExtractionQualityUnavailableError(
-                "source catalog database is unavailable"
-            )
-        wal_path = Path(str(self.database_path) + "-wal")
-        shm_path = Path(str(self.database_path) + "-shm")
-        if wal_path.exists() and not shm_path.is_file():
-            raise ExtractionQualityUnavailableError(
-                "source catalog WAL cannot be read without existing shared memory"
-            )
-        uri = self.database_path.resolve().as_uri() + "?mode=ro"
-        if not wal_path.exists():
-            uri += "&immutable=1"
-        connection: sqlite3.Connection | None = None
+            raise ExtractionQualityUnavailableError("source catalog database is unavailable")
         try:
-            connection = sqlite3.connect(uri, uri=True, timeout=30.0)
-            connection.row_factory = sqlite3.Row
-            connection.execute("PRAGMA query_only=ON")
-            connection.execute("PRAGMA busy_timeout=30000")
-            yield connection
+            with ReadOnlyCatalogSession(
+                self.database_path, timeout=30.0, snapshot=True, strict_text=True,
+            ) as session:
+                yield session
         except ExtractionQualityError:
             raise
         except (OSError, sqlite3.Error) as exc:
             raise ExtractionQualityUnavailableError(
                 f"source catalog read failed: {type(exc).__name__}: {str(exc)[:500]}"
             ) from exc
-        finally:
-            if connection is not None:
-                connection.close()
 
     @staticmethod
     def _document(
-        connection: sqlite3.Connection,
+        connection: ReadOnlyCatalogSession,
         *,
         source_id: str | None,
         document_id: str | None,
-    ) -> sqlite3.Row:
-        select = """SELECT d.document_id,d.primary_source_id,d.source_status,
-            s.content_sha256,s.byte_size,s.mime_type
-            FROM documents d LEFT JOIN sources s ON s.source_id=d.primary_source_id"""
-        if source_id is not None:
-            rows = connection.execute(
-                select + " WHERE d.primary_source_id=? ORDER BY d.document_id LIMIT 2",
-                (source_id,),
-            ).fetchall()
-            if not rows:
-                raise ExtractionQualityNotFoundError(
-                    "no document matches the exact source identity"
-                )
-            if len(rows) > 1:
-                raise ExtractionQualityAmbiguousError(
-                    "source identity maps to multiple documents"
-                )
-            row = rows[0]
-        else:
-            row = connection.execute(
-                select + " WHERE d.document_id=?",
-                (document_id,),
-            ).fetchone()
-            if row is None:
-                raise ExtractionQualityNotFoundError(
-                    "no document matches the exact document identity"
-                )
+    ) -> dict[str, Any]:
+        rows = quality_document_rows(connection, source_id=source_id, document_id=document_id)
+        if not rows:
+            if source_id is not None:
+                raise ExtractionQualityNotFoundError("no document matches the exact source identity")
+            raise ExtractionQualityNotFoundError("no document matches the exact document identity")
+        if len(rows) > 1:
+            raise ExtractionQualityAmbiguousError("source identity maps to multiple documents")
+        row = rows[0]
         if row["source_status"] not in _SOURCE_STATUSES:
             raise ExtractionQualityIntegrityError(
                 "document source_status is outside the canonical vocabulary"
@@ -346,35 +320,14 @@ class ExtractionQualityService:
                 )
         return row
 
-    @staticmethod
-    def _location_counts(
-        connection: sqlite3.Connection, *, document_id: str, source_id: str | None
-    ) -> tuple[tuple[str, int], ...]:
-        if source_id is None:
-            rows = connection.execute(
-                """SELECT location_status,COUNT(*) AS count FROM locations
-                WHERE document_id=? GROUP BY location_status ORDER BY location_status""",
-                (document_id,),
-            ).fetchall()
-        else:
-            rows = connection.execute(
-                """SELECT location_status,COUNT(*) AS count FROM locations
-                WHERE document_id=? AND source_id=?
-                GROUP BY location_status ORDER BY location_status""",
-                (document_id, source_id),
-            ).fetchall()
-        return tuple((str(row["location_status"]), int(row["count"])) for row in rows)
 
     @staticmethod
     def _artifact(
-        connection: sqlite3.Connection, *, document_id: str, source_id: str | None
+        connection: ReadOnlyCatalogSession, *, document_id: str, source_id: str | None
     ) -> tuple[str | None, dict[str, Any] | None]:
-        rows = connection.execute(
-            """SELECT source_id,status,metadata_json FROM artifacts
-            WHERE document_id=? AND artifact_role='normalized'
-            AND generator_name=? AND generator_version=? LIMIT 2""",
-            (document_id, _NORMALIZER_NAME, NORMALIZER_VERSION),
-        ).fetchall()
+        rows = current_normalized_artifacts(
+            connection, document_id, normalizer=_NORMALIZER_NAME, version=NORMALIZER_VERSION,
+        )
         if not rows:
             return None, None
         if len(rows) != 1:
@@ -394,17 +347,15 @@ class ExtractionQualityService:
         # Retired records are provenance, never a dependency on deleted spans.
         return status, None if status == "retired" else _artifact_metadata(row["metadata_json"])
 
-    def _narrative(self, connection: sqlite3.Connection, document: sqlite3.Row):
+    def _narrative(self, connection: ReadOnlyCatalogSession, document: dict[str, Any]):
         """Use the shared bounded bundle contract, never the legacy span table."""
         from .narrative_bundle_reader import (
             NarrativeBundleReader, NarrativeProjectionError,
         )
 
-        if connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='narrative_artifact_versions'"
-        ).fetchone() is None:
+        if not has_narrative_artifacts(connection):
             return None
-        artifacts = NarrativeArtifactReader(self.database_path, self._objects, connection=connection)
+        artifacts = NarrativeArtifactReader(self.database_path, self._objects, session=connection)
         try:
             result = NarrativeBundleReader(artifacts).read(
                 document_id=document["document_id"], source_id=document["primary_source_id"],
@@ -425,17 +376,12 @@ class ExtractionQualityService:
 
     @staticmethod
     def _spans(
-        connection: sqlite3.Connection,
+        connection: ReadOnlyCatalogSession,
         *,
         document_id: str,
         source_id: str | None,
     ) -> tuple[EvidenceSpan, ...]:
-        rows = connection.execute(
-            """SELECT span_id,source_id,locator,raw_text,span_json,
-            parser_name,parser_version,parse_status FROM evidence_spans
-            WHERE document_id=? ORDER BY locator,span_id""",
-            (document_id,),
-        ).fetchall()
+        rows = quality_evidence_rows(connection, document_id)
         spans = []
         for row in rows:
             try:
@@ -545,7 +491,7 @@ class ExtractionQualityService:
             )
             resolved_document_id = str(document["document_id"])
             resolved_source_id = document["primary_source_id"]
-            locations = self._location_counts(
+            locations = quality_location_counts(
                 connection,
                 document_id=resolved_document_id,
                 source_id=resolved_source_id,

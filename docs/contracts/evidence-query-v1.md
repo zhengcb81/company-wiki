@@ -48,14 +48,16 @@ silently changing the filter.
 
 The service does not instantiate writable `CatalogStore`. It opens the existing
 SQLite database with URI `mode=ro`, `PRAGMA query_only=ON`, and a bounded busy
-timeout. A static database with no WAL uses `immutable=1`, preventing lock/WAL/SHM
-creation. If a WAL exists without its SHM, the service fails unavailable instead of
-creating a sidecar; an existing WAL+SHM pair is read with ordinary read-only SQLite
-snapshot semantics.
+timeout. SQLite owns the read snapshot and WAL coordination. It can establish
+shared read state when a valid WAL has no SHM and its directory supports that
+operation. The service fails unavailable if the native read fails. The
+`immutable=1` option requires a separately verified immutable snapshot.
 
-A missing database does not create its parent directory. Runtime contracts trace
-SQL and reject DML/DDL, compare database/source size, mtime, and hash before and
-after queries, and verify machine-readable CLI success/failure.
+A missing database leaves its parent unchanged. Runtime contracts compare the
+original database, any existing WAL, source and evidence files by size, mtime
+and hash, and reject DML/DDL. SQLite may maintain SHM read marks or leave an
+empty WAL for coordination. Tests reject every other new catalog file and
+verify machine-readable CLI success and failure.
 
 ## CLI
 

@@ -10,6 +10,7 @@ import sqlite3
 from typing import Any
 
 import pytest
+from support.catalog_read_snapshot import assert_persistent_files_unchanged
 from support.legacy_source_artifact_fixture import legacy_normalize
 
 
@@ -332,7 +333,7 @@ def test_runtime_queries_use_read_only_sql_and_leave_database_and_sources_unchan
     service.lookup(source_id=evidence_catalog["source_id"], locator=target["locator"])
     service.list_spans(source_id=evidence_catalog["source_id"], limit=2)
 
-    assert connections and all("mode=ro" in value for value in connections)
+    assert connections and all("mode=ro" in value and "immutable=" not in value for value in connections)
     assert not any(
         statement.lstrip()
         .upper()
@@ -341,7 +342,9 @@ def test_runtime_queries_use_read_only_sql_and_leave_database_and_sources_unchan
         )
         for statement in statements
     )
-    assert _tree_identity(catalog.config.catalog_dir) == before_database
+    assert_persistent_files_unchanged(
+        before_database, _tree_identity(catalog.config.catalog_dir), catalog.config.database_path,
+    )
     assert _tree_identity(evidence_catalog["source_root"]) == before_sources
 
 
@@ -437,3 +440,45 @@ def test_evidence_query_contract_documents_exact_read_only_boundary():
         assert phrase in contract
     assert "evidence-list" in operations
     assert "不做模糊匹配" in operations
+
+
+@pytest.mark.parametrize("route", ["evidence", "quality"])
+def test_verified_catalog_reads_committed_wal_without_preexisting_shm(evidence_catalog, tmp_path, route):
+    original = evidence_catalog["catalog"].config.database_path
+    writer = sqlite3.connect(original)
+    try:
+        assert writer.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute(
+            "UPDATE locations SET location_status='missing' WHERE source_id=? AND document_id=?",
+            (evidence_catalog["source_id"], evidence_catalog["document_id"]),
+        )
+        writer.commit()
+        main_bytes = original.read_bytes()
+        wal_bytes = original.with_name(original.name + "-wal").read_bytes()
+        assert wal_bytes
+    finally:
+        writer.close()
+
+    clone = tmp_path / "snapshot # 50%" / "catalog.db"
+    clone.parent.mkdir()
+    clone.write_bytes(main_bytes)
+    wal = clone.with_name(clone.name + "-wal")
+    wal.write_bytes(wal_bytes)
+    assert not clone.with_name(clone.name + "-shm").exists()
+    before_original = _tree_identity(evidence_catalog["source_root"])
+
+    if route == "evidence":
+        service = _query_module().EvidenceQueryService(clone)
+        target = _span_by_kind(evidence_catalog, "paragraph")
+        result = service.lookup(source_id=evidence_catalog["source_id"], locator=target["locator"])
+        assert result.locations
+        assert {loc.location_status for loc in result.locations} == {"missing"}
+    else:
+        quality = importlib.import_module("company_wiki.source_catalog.extraction_quality")
+        result = quality.ExtractionQualityService(clone).assess(document_id=evidence_catalog["document_id"])
+        assert dict(result.location_status_counts).get("missing", 0) > 0
+
+    assert clone.read_bytes() == main_bytes
+    assert wal.read_bytes() == wal_bytes
+    assert _tree_identity(evidence_catalog["source_root"]) == before_original

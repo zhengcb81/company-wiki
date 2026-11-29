@@ -10,6 +10,7 @@ import re
 import sqlite3
 from typing import Any, Iterator
 
+from company_wiki.catalog_storage.catalog_evidence import CatalogEvidenceSnapshot
 from company_wiki.source_contract import (
     EvidenceCoordinates,
     EvidenceSpan,
@@ -226,55 +227,24 @@ class EvidenceQueryService:
         self.database_path = database_path
 
     @contextmanager
-    def _connection(self) -> Iterator[sqlite3.Connection]:
+    def _connection(self) -> Iterator[CatalogEvidenceSnapshot]:
         if not self.database_path.is_file():
-            raise EvidenceQueryUnavailableError(
-                "source catalog database is unavailable"
-            )
-        wal_path = Path(str(self.database_path) + "-wal")
-        shm_path = Path(str(self.database_path) + "-shm")
-        if wal_path.exists() and not shm_path.is_file():
-            raise EvidenceQueryUnavailableError(
-                "source catalog WAL cannot be read without existing shared memory"
-            )
-        uri = self.database_path.resolve().as_uri() + "?mode=ro"
-        if not wal_path.exists():
-            uri += "&immutable=1"
-        connection: sqlite3.Connection | None = None
+            raise EvidenceQueryUnavailableError("source catalog database is unavailable")
         try:
-            connection = sqlite3.connect(
-                uri,
-                uri=True,
-                timeout=30.0,
-            )
-            connection.row_factory = sqlite3.Row
-            connection.execute("PRAGMA query_only=ON")
-            connection.execute("PRAGMA busy_timeout=30000")
-            yield connection
+            with CatalogEvidenceSnapshot(self.database_path) as session:
+                yield session
         except EvidenceQueryError:
             raise
         except (OSError, sqlite3.Error) as exc:
             raise EvidenceQueryUnavailableError(
                 f"source catalog read failed: {type(exc).__name__}: {str(exc)[:500]}"
             ) from exc
-        finally:
-            if connection is not None:
-                connection.close()
 
     @staticmethod
     def _locations(
-        connection: sqlite3.Connection, *, source_id: str, document_id: str
+        connection: CatalogEvidenceSnapshot, *, source_id: str, document_id: str
     ) -> tuple[EvidenceLocationRef, ...]:
-        rows = connection.execute(
-            """SELECT l.location_id,l.root_id,l.relative_path,l.absolute_path,
-            l.role,l.location_status,l.observed_size,l.observed_mtime_ns,r.priority
-            FROM locations l JOIN roots r ON r.root_id=l.root_id
-            WHERE l.source_id=? AND l.document_id=?
-            ORDER BY CASE l.location_status WHEN 'active' THEN 0
-                WHEN 'missing' THEN 1 WHEN 'quarantined' THEN 2 ELSE 3 END,
-                r.priority,l.root_id,l.relative_path,l.location_id""",
-            (source_id, document_id),
-        ).fetchall()
+        rows = connection.locations(source_id=source_id, document_id=document_id)
         return tuple(
             EvidenceLocationRef(
                 location_id=row["location_id"],
@@ -291,7 +261,7 @@ class EvidenceQueryService:
 
     @classmethod
     def _result(
-        cls, connection: sqlite3.Connection, row: sqlite3.Row
+        cls, connection: CatalogEvidenceSnapshot, row: dict[str, Any]
     ) -> EvidenceQueryResult:
         try:
             payload = json.loads(row["span_json"])
@@ -343,41 +313,13 @@ class EvidenceQueryService:
         )
 
     @staticmethod
-    def _select_sql(where: str) -> str:
-        return f"""SELECT e.span_id,e.document_id,e.source_id,e.locator,e.raw_text,
-            e.span_json,e.parser_name,e.parser_version,e.parse_status,
-            d.title,d.source_type,d.document_kind,d.published_date,d.source_status,
-            s.content_sha256,s.byte_size,s.mime_type
-            FROM evidence_spans e
-            JOIN documents d ON d.document_id=e.document_id
-            JOIN sources s ON s.source_id=e.source_id
-            WHERE {where}"""
-
-    @staticmethod
     def _raise_if_archived(
-        connection: sqlite3.Connection,
+        connection: CatalogEvidenceSnapshot,
         *,
         source_id: str | None = None,
         document_id: str | None = None,
     ) -> None:
-        retention = connection.execute(
-            "SELECT value FROM catalog_meta WHERE key='legacy_evidence_retention'"
-        ).fetchone()
-        if retention is None or retention[0] != "active_only":
-            return
-        if source_id is not None:
-            row = connection.execute(
-                "SELECT 1 FROM documents WHERE primary_source_id=? "
-                "AND source_status<>'active' LIMIT 1",
-                (source_id,),
-            ).fetchone()
-        else:
-            row = connection.execute(
-                "SELECT 1 FROM documents WHERE document_id=? "
-                "AND source_status<>'active' LIMIT 1",
-                (document_id,),
-            ).fetchone()
-        if row is not None:
+        if connection.archived(source_id=source_id, document_id=document_id):
             raise EvidenceQueryArchivedError(
                 "legacy_evidence_archived: this source exists, but its "
                 "non-active legacy evidence is unavailable in the active catalog; "
@@ -388,10 +330,7 @@ class EvidenceQueryService:
         source_id = _validate_source_id(source_id)
         locator = _validate_locator(locator)
         with self._connection() as connection:
-            row = connection.execute(
-                self._select_sql("e.source_id=? AND e.locator=?"),
-                (source_id, locator),
-            ).fetchone()
+            row = connection.exact(source_id, locator)
             if row is None:
                 self._raise_if_archived(connection, source_id=source_id)
                 raise EvidenceQueryNotFoundError(
@@ -413,20 +352,13 @@ class EvidenceQueryService:
             )
         if source_id is not None:
             source_id = _validate_source_id(source_id)
-            where = "e.source_id=?"
-            identity = source_id
         else:
             assert document_id is not None
             document_id = _validate_document_id(document_id)
-            where = "e.document_id=?"
-            identity = document_id
         limit, offset = _validate_page(limit, offset)
         with self._connection() as connection:
-            total = int(
-                connection.execute(
-                    f"SELECT COUNT(*) FROM evidence_spans e WHERE {where}",
-                    (identity,),
-                ).fetchone()[0]
+            total, rows = connection.page(
+                source_id=source_id, document_id=document_id, limit=limit, offset=offset,
             )
             if total == 0:
                 self._raise_if_archived(
@@ -435,11 +367,6 @@ class EvidenceQueryService:
                 raise EvidenceQueryNotFoundError(
                     "no evidence matches the exact source or document identity"
                 )
-            rows = connection.execute(
-                self._select_sql(where)
-                + " ORDER BY e.source_id,e.locator,e.span_id LIMIT ? OFFSET ?",
-                (identity, limit, offset),
-            ).fetchall()
             return EvidenceQueryPage(
                 source_id=source_id,
                 document_id=document_id,

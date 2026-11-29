@@ -9,6 +9,7 @@ from pathlib import Path
 import sqlite3
 
 import pytest
+from support.catalog_read_snapshot import assert_persistent_files_unchanged
 from support.legacy_source_artifact_fixture import legacy_normalize
 
 
@@ -332,7 +333,7 @@ def test_assessment_uses_mode_ro_no_write_sql_and_preserves_file_trees(
         document_id=fixture["document_id"]
     )
 
-    assert connections and all("mode=ro" in value for value in connections)
+    assert connections and all("mode=ro" in value and "immutable=" not in value for value in connections)
     assert not any(
         statement.lstrip()
         .upper()
@@ -341,7 +342,10 @@ def test_assessment_uses_mode_ro_no_write_sql_and_preserves_file_trees(
         )
         for statement in statements
     )
-    assert _tree_identity(fixture["catalog"].config.catalog_dir) == before_catalog
+    assert_persistent_files_unchanged(
+        before_catalog, _tree_identity(fixture["catalog"].config.catalog_dir),
+        fixture["catalog"].config.database_path,
+    )
     assert _tree_identity(fixture["source_root"]) == before_sources
 
 
