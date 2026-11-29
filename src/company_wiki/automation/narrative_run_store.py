@@ -213,12 +213,14 @@ class NarrativeRunStore:
             )
         self._write(operation)
 
-    def generation_execution_finished(self, run_id: str) -> bool:
-        """Read one AUTO snapshot; retained unknown billing is not active work.
+    def generation_execution_finished(
+        self, run_id: str, *, unconfirmed_item_key: str | None = None
+    ) -> bool:
+        """Read one snapshot before releasing a generation's execution owner.
 
-        A new explicit run may follow a fully recorded failure. Unfinished
-        attempts, reaped work without completion, recoverable paid responses
-        and undelivered output retain the original execution owner.
+        Unfinished work and recoverable results retain the owner. For an
+        implicit run, the item key also protects that item's unknown charge
+        when the provider response never became verified output.
         """
         def read(connection):
             run = _run(connection, run_id)
@@ -237,12 +239,16 @@ class NarrativeRunStore:
             if unfinished is not None:
                 return False
             incomplete = connection.execute("""SELECT 1 FROM narrative_model_reservations m
-                JOIN attempts a ON a.attempt_id=m.attempt_id WHERE m.run_id=? AND (
+                JOIN attempts a ON a.attempt_id=m.attempt_id
+                JOIN jobs model_job ON model_job.job_id=m.job_id
+                WHERE m.run_id=? AND (
                     m.usage_status='reserved' OR m.usage_settled_at IS NULL
                     OR m.output_settled_at IS NULL
                     OR (m.paid_response_json IS NOT NULL AND m.output_sha256 IS NULL)
-                    OR (m.output_bytes=0 AND a.result_json IS NULL)) LIMIT 1""",
-                (run_id,)).fetchone()
+                    OR (m.output_bytes=0 AND a.result_json IS NULL)
+                    OR (m.usage_status='unknown' AND m.output_sha256 IS NULL
+                        AND model_job.subject_id=?)) LIMIT 1""",
+                (run_id, unconfirmed_item_key)).fetchone()
             if incomplete is not None:
                 return False
             pending = connection.execute("""SELECT 1 FROM effects e JOIN narrative_run_jobs r

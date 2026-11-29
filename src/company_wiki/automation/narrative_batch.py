@@ -1468,7 +1468,10 @@ def _run_prepared(
                     pins[document] = pin
                     pointer.unlink(missing_ok=True)
                 else:
-                    _check_generation_owner(pointer, db_path, request.run_id)
+                    _check_generation_owner(
+                        pointer, db_path, request.run_id,
+                        unconfirmed_item_key=None if request.refresh else document,
+                    )
         finally:
             readonly_artifacts.close()
         binding = BatchEvents(
@@ -1779,13 +1782,12 @@ def _run_prepared(
         projection_loader=projection_loader,
     )
     for document in documents:
-        manifest = binding.generation_manifests.get(
-            document.get("item_key", document.get("document_id"))
-        )
+        item_key = document.get("item_key", document.get("document_id"))
+        manifest = binding.generation_manifests.get(item_key)
         if manifest is not None:
             pointer = _generation_pointer(catalog, manifest)
             if document["status"] == "completed" or _generation_owner_finished(
-                db_path, run.run_id
+                db_path, run.run_id, item_key
             ):
                 pointer.unlink(missing_ok=True)
     if status == "completed" and any(
@@ -1817,14 +1819,15 @@ def _generation_pointer(catalog, manifest):
     return catalog.legacy_narrative_generation_directory() / (generation_sha256(manifest) + ".json")
 
 
-def _generation_owner_finished(db_path, run_id):
-    """Consume AUTO's execution state; never reinterpret unknown as active work."""
+def _generation_owner_finished(db_path, run_id, unconfirmed_item_key=None):
     if not db_path.is_file():
         return False
-    return NarrativeRunStore(db_path).generation_execution_finished(run_id)
+    return NarrativeRunStore(db_path).generation_execution_finished(
+        run_id, unconfirmed_item_key=unconfirmed_item_key
+    )
 
 
-def _check_generation_owner(pointer, db_path, run_id):
+def _check_generation_owner(pointer, db_path, run_id, *, unconfirmed_item_key):
     if not pointer.exists():
         return
     try:
@@ -1834,7 +1837,7 @@ def _check_generation_owner(pointer, db_path, run_id):
         origin_db = Path(owner["automation_db"])
         if origin_db.resolve() == db_path.resolve() and owner["run_id"] == run_id:
             return
-        if _generation_owner_finished(origin_db, owner["run_id"]):
+        if _generation_owner_finished(origin_db, owner["run_id"], unconfirmed_item_key):
             pointer.unlink()
             return
     except (OSError, KeyError, TypeError, ValueError, NarrativeRunError) as original_error:

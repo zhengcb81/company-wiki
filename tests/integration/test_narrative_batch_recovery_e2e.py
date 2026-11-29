@@ -163,7 +163,7 @@ class _ObservedProcess:
 def interrupted_model_server(monkeypatch, hermetic_runtime):
     """Withhold the first response until the caller has actually been killed."""
     state = SimpleNamespace(
-        requests=[], errors=[], first_received=Event(), release_first=Event()
+        requests=[], errors=[], first_received=Event(), release_first=Event(), fail_first_http=False
     )
 
     class Handler(BaseHTTPRequestHandler):
@@ -191,6 +191,11 @@ def interrupted_model_server(monkeypatch, hermetic_runtime):
                 if len(state.requests) == 1:
                     state.first_received.set()
                     assert state.release_first.wait(timeout=30)
+                    if state.fail_first_http:
+                        self.send_response(503)
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
                 reply = json.dumps(
                     {
                         "model": "stub-model",
@@ -301,6 +306,24 @@ def _command(state, endpoint):
     ], env
 
 
+def _fresh_database_command(state, command, *, run_id, refresh=False):
+    request_path = state.root / f"{run_id}.json"
+    intent = json.loads((state.root / "request.json").read_text(encoding="utf-8"))
+    intent["run_id"] = run_id
+    if refresh:
+        intent["refresh"] = True
+    request_path.write_text(json.dumps(intent), encoding="utf-8")
+    fresh_command = list(command)
+    fresh_paths = {
+        "--request": request_path,
+        "--automation-db": state.root / f"{run_id}.db",
+        "--work-dir": state.root / f"work-{run_id}",
+    }
+    for option, path in fresh_paths.items():
+        fresh_command[fresh_command.index(option) + 1] = str(path)
+    return fresh_command
+
+
 def test_killed_coordinator_recovers_the_original_unconfirmed_request_without_resend(
     tmp_path_factory,
     interrupted_model_server,
@@ -386,20 +409,7 @@ def test_killed_coordinator_recovers_the_original_unconfirmed_request_without_re
             assert_originals_and_foreign_jobs_untouched(state, originals)
             # Another entrypoint with a fresh AUTO cannot bypass the origin's
             # actually sent, still-reserved attempt after its process disappeared.
-            other_request = root / "other-request.json"
-            foreign_wire = json.loads(
-                (root / "request.json").read_text(encoding="utf-8")
-            )
-            foreign_wire["run_id"] = "other-after-kill"
-            other_request.write_text(json.dumps(foreign_wire), encoding="utf-8")
-            foreign_command = list(command)
-            foreign_command[foreign_command.index("--request") + 1] = str(other_request)
-            foreign_command[foreign_command.index("--automation-db") + 1] = str(
-                root / "other.db"
-            )
-            foreign_command[foreign_command.index("--work-dir") + 1] = str(
-                root / "other-work"
-            )
+            foreign_command = _fresh_database_command(state, command, run_id="other-after-kill")
             foreign = subprocess.run(
                 foreign_command,
                 cwd=root,
@@ -416,7 +426,7 @@ def test_killed_coordinator_recovers_the_original_unconfirmed_request_without_re
             ), refused
             assert len(interrupted_model_server.requests) == 1
             assert runs.reservations_for_run("parent-kill") == reserved
-            assert not (root / "other.db").exists()
+            assert not (root / "other-after-kill.db").exists()
             from integration.test_narrative_generation_reuse import record_proof
 
             record_proof(
@@ -499,7 +509,7 @@ def test_killed_coordinator_recovers_the_original_unconfirmed_request_without_re
             refused_after_recovery = json.loads(foreign_after_recovery.stdout)
             assert len(interrupted_model_server.requests) == 1, refused_after_recovery
             assert refused_after_recovery["error"] == "BATCH_GENERATION_RECOVERY_REQUIRED"
-            assert not (root / "other.db").exists()
+            assert not (root / "other-after-kill.db").exists()
             assert runs.reservations_for_run("parent-kill") == (retained,)
             assert_originals_and_foreign_jobs_untouched(
                 state, originals, output=resumed.stdout + resumed.stderr + cold_read.stderr
@@ -512,4 +522,51 @@ def test_killed_coordinator_recovers_the_original_unconfirmed_request_without_re
             interrupted_model_server.release_first.set()
             for child in children:
                 child.close()
+            state.catalog.close()
+
+
+def test_terminal_unknown_charge_does_not_become_an_implicit_new_purchase(
+    tmp_path_factory, interrupted_model_server,
+):
+    interrupted_model_server.fail_first_http = True
+    interrupted_model_server.release_first.set()
+    with isolated_batch_directory(tmp_path_factory) as root:
+        state = prepare_source_catalog(root, one_source=True)
+        try:
+            state.store = AutomationStore(root / "automation.db")
+            command, env = _command(state, interrupted_model_server.endpoint)
+
+            def invoke(arguments):
+                process = subprocess.run(
+                    arguments, cwd=root, env=env, capture_output=True, text=True,
+                    encoding="utf-8", timeout=45,
+                )
+                assert KEY not in process.stdout + process.stderr
+                return process.returncode, json.loads(process.stdout)
+
+            code, original = invoke(command)
+            assert code == 2 and original["status"] == "failed", original
+            assert len(interrupted_model_server.requests) == 1
+            runs = NarrativeRunStore(state.store.db_path)
+            reservation, = runs.reservations_for_run("parent-kill")
+            assert reservation.usage_status == "unknown"
+            assert reservation.usage_settled_at and reservation.output_settled_at
+            assert reservation.response_sha256 is None and reservation.paid_response_json is None
+            original_attempt = state.store.get_attempt(reservation.attempt_id)
+            assert original_attempt is not None and original_attempt.result_json
+
+            implicit = _fresh_database_command(state, command, run_id="implicit-recovery")
+            retry_code, retry = invoke(implicit)
+            assert len(interrupted_model_server.requests) == 1, retry
+            assert retry_code == 2 and retry["error"] == "BATCH_GENERATION_RECOVERY_REQUIRED"
+            assert not (root / "implicit-recovery.db").exists()
+            assert runs.reservations_for_run("parent-kill") == (reservation,)
+
+            refresh = _fresh_database_command(state, command, run_id="explicit-fresh", refresh=True)
+            refresh_code, fresh = invoke(refresh)
+            assert refresh_code == 0 and fresh["status"] == "completed", fresh
+            assert len(interrupted_model_server.requests) == 2
+            assert runs.reservations_for_run("parent-kill") == (reservation,)
+            assert interrupted_model_server.errors == []
+        finally:
             state.catalog.close()
