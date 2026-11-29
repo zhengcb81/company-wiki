@@ -30,7 +30,7 @@
 
 - 原 CWP PR #11 的整仓和公开跨仓检查都绿。原跨仓运行使用 RF `732e871d`。RF 完成打包后已发布 `5f9ec8ea`，FF `a2c2fc5` 和 ET `f4edcb85` 未变化。CWP 合并后重复运行同样的工作流，RF 主线取到新版，两条用例在收集时引用已移走的 RF 内部文件。[首次失败](https://github.com/zhengcb81/company-wiki/actions/runs/46272102060)。合并后独立的[整仓检查 27 项](https://github.com/zhengcb81/company-wiki/actions/runs/46272102079)均通过。
 - 通过真实 RF 来源准备、摘要读取和预测验证命令替换公开跨仓套件对内部文件的引用。保留原件 SHA、同长度篡改拒绝、已下载文档复用、可切换的资料 reader、当前和历史冻结 wire 的正负例。测试统一隔离运行者的日志目录和回告坐标。早期两组临时测试未隔离 RF 用户日志，确认 9 条测试专属诊断，原日志保持，后续使用隔离目录。
-- 精确候选 `5c1c37a8b4c02882ea342d83af11c4f960022b31` 与 RF `5f9ec8ea`、FF `a2c2fc5`、ET `f4edcb85` 的[正式跨仓矩阵](https://github.com/zhengcb81/company-wiki/actions/runs/46274494245) 32 项通过，临时根已回收。Windows 定向 12+1 项及测试配置隔离 1 项通过，现有推送前检查 23 通过。仅测试和该测试启动器变更，已快进 CWP 主线。候选的[独立整仓检查](https://github.com/zhengcb81/company-wiki/actions/runs/46274494221)另行跟进。
+- 精确候选 `5c1c37a8b4c02882ea342d83af11c4f960022b31` 与 RF `5f9ec8ea`、FF `a2c2fc5`、ET `f4edcb85` 的[正式跨仓矩阵](https://github.com/zhengcb81/company-wiki/actions/runs/46274494245) 32 项通过，临时根已回收。Windows 定向 12+1 项及测试配置隔离 1 项通过，现有推送前检查 23 通过。仅测试和该测试启动器变更，已快进 CWP 主线。候选的[独立整仓检查](https://github.com/zhengcb81/company-wiki/actions/runs/46274494221)继续跟进。[PR #12](https://github.com/zhengcb81/company-wiki/pull/12)已合并，远端 master `43d1e4869945d2d4a179b0f08ccd5767c2508ebe` 的[独立跨仓复验](https://github.com/zhengcb81/company-wiki/actions/runs/46274897158)已再次通过。
 - 后续修改公开入口和打包时，在所属仓候选发布前复用现有跨仓 runner，明确传入待发布版本作为对应模块根，记录参与提交与收据。FF 保留本仓的故障记录，因此整链验证选临时 FF 克隆。持续检查仍跟各仓正式发布线。快钩子继续执行原定向职责。
 
 ### 各仓交付记录
