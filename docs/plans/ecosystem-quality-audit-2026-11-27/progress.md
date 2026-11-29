@@ -11,9 +11,19 @@
 - CWP PR #10 源码 `788ea06` 的正式双平台 CI 中，4 个分片失败，涉及两个相同用例。反馈宿主测试替换旧模块的进程启动函数，拆分后未到达真正启动者。官方文件捕获的两个生产文件直接引用了存储私有模块，已有架构测试正确拦住。跨仓公开链另行通过。隔离工作树复现两条失败并修复，5 条定向测试、Ruff、mypy、23 项原推送前检查通过。已推候选 `7d1a007e96add5fe641fec3eaeeb9da02f0d2932`，该精确 SHA 的 27 项双平台 CI 和公开跨仓组合均已通过。原先失败的四个分片全部转绿。经核对发布产物与被验候选逐字节一致，合入 `master` 的产品提交为 `352cd4739c63d12745e0a128914c1dc6c5997fdb`。P3-02 其它切片继续实施。[原 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46261832172) · [修后 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46264247503) · [跨仓](https://github.com/zhengcb81/company-wiki/actions/runs/46264247513)。
 - 复核最新已并线的 RF、FF、Dashboard、IQS、StockQA PR 的精确源码工作流，均为绿。CWP 前两张已并线 PR #8/#9 的整仓和跨仓也是绿。历史失败可用于追根因，不作为当前主线状态。今后各切片先运行受影响的公开接口合同与调用方测试，完整矩阵留给可合并候选。
 - 独审发现旧摘要协议只有启用响应落盘时才查原作业账本。真实 SQLite 领取同一作业的两次租约，旧版在本地测试服务收到请求并返回 503 后再次发送，收到 2 次 POST。修正后无论有无响应存档，都先读原作业账本。成交未知且响应不可用时只保留原账并记录诊断，已证实没有发送的零成本尝试仍按原路径重试。原生定向 26 项通过。使用本地 HTTP 的真实 CLI 强停测试证明原回执、原费用和诊断可以冷读，同作业和另一个数据库入口恢复均维持 1 次 POST。已有响应字节可复用的 2 个用例也通过。原测试曾明确要求中断后发 2 次请求，现以用户的 S6 不重发要求验收，并分别验证已保存与未保存响应的两条路径。单作业变更提交于 `85ab56605`，候选仍待完整并线。跨软件版本等效新作业复用另测。无生产请求或费用。
-- 进一步用真实普通 503 复现旧行为会清除原账指针，让新的隐式作业再次 POST。`801b68cb849d958de9141cbe15d839101177a146` 由同一所属账本保留精确材料的候选指针，隐式恢复不重发，原作业真正结束后的显式刷新和正式摘要复用仍可用，2 条真实恢复、37 条所有权/计量和 2 条旧入口复验通过。独审又复现可见的旧摘要会误清后来强停的刷新指针，已在隔离工区修正与复验中，未纳入本次发布。
+- 进一步用真实普通 503 复现旧行为会清除原账指针，让新的隐式作业再次 POST。`801b68cb849d958de9141cbe15d839101177a146` 由同一所属账本保留精确材料的候选指针，隐式恢复不重发，原作业真正结束后的显式刷新和正式摘要复用仍可用，2 条真实恢复、37 条所有权/计量和 2 条旧入口复验通过。独审又复现可见的旧摘要会误清后来强停的刷新指针，已随下面的 PR #11 修正，原作业、显式刷新和正常摘要复用均有定向回归。
 
 
+
+### 远端再验与分包进度
+
+- 公司资料主线 `87daaf2` 在内容与已通过 PR #10 相同的情况下，另一次 Windows 测试命中了单调时钟的浮点边界。确定性地设起点为 500.2 秒，旧方案把 25 秒算成 25.000000000000057。预算创建时以一个起点向请求限额内舍入。独审和实际限额回归 17 项通过，修复已推主线 `ab24a72df8e5c3088c9cb0139f105e7abb09cf4c`。[正式整仓 27 项](https://github.com/zhengcb81/company-wiki/actions/runs/46269285122)和[跨仓测试](https://github.com/zhengcb81/company-wiki/actions/runs/46269285140)均通过。[发布后发现的失败](https://github.com/zhengcb81/company-wiki/actions/runs/46266025212)。
+- 防重复模型请求 [PR #11](https://github.com/zhengcb81/company-wiki/pull/11) 的精确候选 `890ba41a818b1e26e70257dfaa04d8fcf4eefa0e` 已经独审、通过[正式双平台 27 项](https://github.com/zhengcb81/company-wiki/actions/runs/46269507358)及[跨仓组合](https://github.com/zhengcb81/company-wiki/actions/runs/46269507381)。对历史账、同次恢复和原故障诊断的 91 条本机聚焦复验通过。已合入 master `fa23b3fa6d0627ffc64e5955a47b362d4431a6f2`，合并后的源码和测试与验收候选相同。跨实现版本的同内容缓存复用另有真实反例，在独立分支推进。[初版红灯](https://github.com/zhengcb81/company-wiki/actions/runs/46267590295)。
+- CWP F4 底层继续拆出 native action ledger。新层集中 SQLite 连接、事务和迁移，空库及只有进程历史的库均可冷读。两种账本共享在真实 Windows 深层中文路径上验证过的编码。隔离候选 `642610bc5444b7c24e9f28ed386dac2bf958decb` 保留原历史回执与冷读，独审完成，待组合及发布。
+- P3-03A StockWiki 已完成独审修正，精确候选 `d14d2abaf30683e37da1171cf56933053ccff0a6`，代码与通过 191 项及 14 次真实 CLI 验证的 `89209fe` 相同。主工作区处于另一项目的未提交工作中，候选保留在隔离分支，等安全整合。整卡 P3-03 仍开放。
+- Dashboard P3-05A 的真实 SQLite 验证补齐后，[初版双平台 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46269148072)发现浅检出让 CLI 字节兼容用例跳过。以旧版实际命令生成的 13 项固定输出复验，同一浅检出 34 项全跑且相同，AT-12 判定收集和执行完全匹配，无跳过。精确修订 `6f466e75f4f06c9e20e66c3d803c0210b6177ded` 已推[原 PR #5](https://github.com/zhengcb81/investment-dashboard/pull/5)，[两平台正式 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46271018438)进行中。
+- IQS P3-06A 的洁净环境证明旧离线构建缺后端，旧清理会删三份已有构建资料。修复只在独立源码快照构建，并为现有 CI 安装步骤补测试构建依赖。68 项定向及[远端 Windows、Linux、覆盖汇总](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46269157959)均绿。[PR #5](https://github.com/zhengcb81/invest-quick-scan/pull/5)合并，精确运行版 `18773f08f8cf6e7ce67a508443db2cc1f6936c28`，本仓 PWF 版 `9b956d83739d8ace43777e4c97e3922fa0a6c040` 已确认在远端 master。
+- RF P3-04 安装和作业候选初版有 48 条本机失败，主要来自旧入口、测试替身和稀疏检出缺测试材料。按原用例逐条复验后，精确版 `a97c7f5a54eaa859d93a0944d0e70c427804b9e1` [Windows 与 Linux 正式 CI](https://github.com/zhengcb81/revenue-forecast/actions/runs/46270168795)全绿，[PR #5](https://github.com/zhengcb81/revenue-forecast/pull/5)已合并，远端 main 已读回。实际 wheel 每个平台 18 次正式入口调用，保留真实 B34 原回执和原作业，零额外下载或付费。M05 整卡仍有报告校验职责、全树类型和日志覆盖需收口。StockQA 与 FF 各在本仓继续。Phase 3 整卡验收为 5/12。
 
 ### 各仓交付记录
 

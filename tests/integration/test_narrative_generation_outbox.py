@@ -35,7 +35,9 @@ def test_terminal_http_rejection_allows_explicit_new_run_and_keeps_old_unknown_h
         assert old[0]["paid_response_json"] is None and old[0]["output_bytes"] == 0
         assert first["budget"]["unknown_reservations"] == 1
         loopback_model_server.response_status = 200
-        next_path = request_path(root, imported, loopback_model_server.endpoint, "corrected")
+        next_path = request_path(
+            root, imported, loopback_model_server.endpoint, "corrected", refresh=True
+        )
         process, completed = invoke(root, config, next_path, llm, "corrected")
         assert process.returncode == 0 and completed["status"] == "completed", completed
         assert len(loopback_model_server.requests) == 2

@@ -559,6 +559,12 @@ def test_older_compatible_generation_is_pinned_behind_newer_model_setting(
 def test_mixed_batch_creates_jobs_and_charge_for_only_actual_miss(
     loopback_model_server, monkeypatch
 ):
+    from company_wiki.automation.narrative_batch import (
+        _generation_pointer,
+        _thaw_generations,
+        _write_generation_owner,
+    )
+
     monkeypatch.setenv("DEEPSEEK_API_KEY", official.batch_fixtures.KEY)
     with setup_source(loopback_model_server.endpoint) as (
         root,
@@ -571,6 +577,15 @@ def test_mixed_batch_creates_jobs_and_charge_for_only_actual_miss(
         path = request_path(root, imported, loopback_model_server.endpoint, "mixed-a")
         process, first = invoke(root, config, path, llm, "mixed-a")
         assert process.returncode == 0
+        runs = NarrativeRunStore(root / "AUTO.sqlite")
+        origin = runs.get_run("mixed-a")
+        manifest = _thaw_generations(json.loads(origin.binding_json))[
+            imported["source_ref"]["document_id"]
+        ]
+        pointer = _generation_pointer(catalog, manifest)
+        _write_generation_owner(pointer, root / "AUTO.sqlite", origin.run_id)
+        original_locator = pointer.read_bytes()
+
         other = official._public_official_import(
             root,
             config,
@@ -588,7 +603,7 @@ def test_mixed_batch_creates_jobs_and_charge_for_only_actual_miss(
             len(loopback_model_server.requests) == 2
             and second["budget"]["tokens"] == 92
         )
-        runs = NarrativeRunStore(root / "AUTO.sqlite")
+        assert pointer.read_bytes() == original_locator
         run = runs.get_run("mixed-b")
         assert len(run.job_ids) == 3 and len(runs.reservations_for_run("mixed-b")) == 1
         assert (
@@ -598,6 +613,7 @@ def test_mixed_batch_creates_jobs_and_charge_for_only_actual_miss(
         process, resume = invoke(root, config, path, llm, "mixed-b")
         assert process.returncode == 0 and resume["documents"] == second["documents"]
         assert len(loopback_model_server.requests) == 2
+        assert pointer.read_bytes() == original_locator
         public_read(root, config, other, "investor_call_transcript")
         record_proof("mixed-hit-miss", loopback_model_server, second)
 

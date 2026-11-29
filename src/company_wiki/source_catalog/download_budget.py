@@ -72,9 +72,16 @@ class AcquisitionBudget:
             or max_seconds <= 0
         ):
             raise ValueError("max_seconds must be a finite positive number")
+        started_at = time.monotonic()
+        duration = float(max_seconds)
+        deadline = started_at + duration
+        # Use the nearest representable deadline that does not extend the
+        # requested interval when floating-point addition rounds up.
+        if math.isfinite(deadline) and deadline - started_at > duration:
+            deadline = math.nextafter(deadline, started_at)
         return cls(
             max_response_bytes=max_response_bytes,
-            deadline_monotonic=time.monotonic() + float(max_seconds),
+            deadline_monotonic=deadline,
             max_cost_usd=max_cost_usd,
         )
 
