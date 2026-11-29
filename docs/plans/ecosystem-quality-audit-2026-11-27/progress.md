@@ -1,6 +1,6 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
-**当前节点**　Phase 2 的原 12 个基线及追加失败留痕修复均已并线。StockWiki 本地主线已到 cb6facc，纳入评估注册、观察快照、可选故障冷读及 B34 重键查询封装。Phase 3 已验收并线 6/12。Phase 4、Phase 5 和正式部署版本复验仍待完成，W12 保留原作业。
+**当前节点**　Phase 2 的原 12 个基线及追加失败留痕修复均已并线。StockWiki 本地主线已到 d80422c，纳入评估注册、观察快照、可选故障冷读及 B34 重键完成状态全链路只读。Phase 3 已验收并线 6/12。Phase 4、Phase 5 和正式部署版本复验仍待完成，W12 保留原作业。
 
 ## 2026-11-29　Phase 3 逐仓收口
 
@@ -24,6 +24,12 @@
 - Dashboard [PR #6](https://github.com/zhengcb81/investment-dashboard/pull/6) 首版在双平台复现 12 个后端用例和 2 个浏览器流程失败。静态查找把动态提供的公开能力误判缺失，导致丢失真实结果与错误归因。执行时只解析所请求的公开能力，启动时不触发无关 owner。Windows 87 项后端和 4 项真实 Chromium 通过，另一批公开边界与无窗启动 104 项通过。修正版 `bfee1417210c656f28f458666940af7d55f4a85e` 已推候选，[同版 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46283869583)验收中。私有模块别名路径的扫描及启动失败清理不冒充已验收。
 - StockQA [PR #6](https://github.com/zhengcb81/StockQAbyLLM/pull/6) 的原迁移和归档独审通过。精确 `cdc041e5` 双平台首轮发现存储断言在优化模式中会丢失，Windows 全量收集又抓到两条测试仍导入已移动的私有帮助。继续按真实 owner 合同修正，不缩小测试。较大的 P3-01 依赖环、SQL 所有权和安装验收仍待实施。
 - IQS 真实 A/B 工作区切换加 TCP RST 复现日志错写；修后可从原作业定位两个原生错误，239 项原生通过。另一次独审复现同一工作区追加执行包时旧请求混用两个配置版本。正把请求执行清单快照与仍共享的原运行实例拆开。主线继续使用已发 A 切片，另线不重启服务。
+
+### StockWiki 并线与冲突回交
+
+- StockWiki 的已完成 B34 状态、身份解析与搜索改造 `d80422c1170729f851d16d92aed8e5ff56bfdcbf` 独审通过。151 项原生测试确认不构造写仓储，SQLite 仅读，原回执与错误链可查回。用户明确授权处理与并行项目重叠的身份桥文件。先保存完整原字节与 Git 补丁，在独立副本重放证明能恢复，再快进本地 master。副本三方合并有一处冲突，原并行历史功能按原文件和补丁交回所属项目继续，其他 10 处跟踪改动和工作区状态逐字保持。[可转交说明](review/stockwiki-identity-history-handoff-20261129.md)。
+- Dashboard 正式 Windows 和 Linux [CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46283869583) 均绿，`bfee1417210c656f28f458666940af7d55f4a85e` 已经快进远端 main，[PR #6](https://github.com/zhengcb81/investment-dashboard/pull/6) 已并入。另有真实相对私有导入扫描和 Windows 异常启动所有权补偿未入主线。
+- FF 总控在独立工区把目录用例接到语义 port。已核对原作者提交及最终 handoff，208 个 Windows 用例和 38 个子用例通过，含固定 CWP 的真实公开 CLI。洁净 wheel 三入口在 7 个回环场景一致。精确候选 `7d70f63cf43bd3f0e266773d04a269d6f9c21c78` 已提交并推 [PR #6](https://github.com/zhengcb81/filing-fetch/pull/6)，[对应 CI](https://github.com/zhengcb81/filing-fetch/actions/runs/46285902273)在验收。本卡发布后仍需补后续 P3-07 打包全入口与生产 T3 工具。
 
 ### 远端 PR 回归和旧协议费用恢复
 
