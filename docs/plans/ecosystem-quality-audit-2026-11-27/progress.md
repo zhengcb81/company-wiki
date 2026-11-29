@@ -1,10 +1,15 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
-**当前节点**　Phase 2 的原 12 个基线及追加失败留痕修复均已并线。StockWiki 本地主线已到 201cd6f，纳入 P3-03A 评估注册仓储。Phase 3 逐仓收口，Phase 4、Phase 5 和正式部署版本复验仍待完成，W12 保留原作业。
+**当前节点**　Phase 2 的原 12 个基线及追加失败留痕修复均已并线。StockWiki 本地主线已到 201cd6f，纳入 P3-03A 评估注册仓储。Phase 3 已验收并线 6/12。Phase 4、Phase 5 和正式部署版本复验仍待完成，W12 保留原作业。
 
 ## 2026-11-29　Phase 3 逐仓收口
 
 总控以已发布的 `20a43ec25` 为 company-wiki 基线。首批 12 仓已发布的改造保留原状态。各仓继续按原卡的完整验收项实施，交付记录必须包含准确源码版本、真实入口测试及独立审查。
+
+### RF 整卡发布和 FF 分工
+
+- RF P3-04 正式源码 `a5d5444124252895cd157f848adbbf90e55ea5dd` 独审通过。公开门面不再交出可变作业仓储，原公开调用、预算、幂等和冷读保留。生产 184 个模块扫描无运行环、跨层私有引用或同包延迟导入。Windows 定向 83 项。Linux 实跑 5 个平台专属用例及 B01/B02，合计 8 项。洁净 wheel 18 条真实命令，旧 B34 回放、原收据和原费用保持。最终 [PR #7](https://github.com/zhengcb81/revenue-forecast/pull/7) 已合并，[同版双平台 CI](https://github.com/zhengcb81/revenue-forecast/actions/runs/46279600192) 绿色。远端 main 读回 `f7bf8b62cfbbfbbcbec0e3615ecef02289ec2aff`，后者仅补两份本仓 PWF。新版来源组合最后一条真实命令单独通过，新版 32 项整组首跑超时未得完整计数。后续跨仓正式组合、正式部署、日志广度和全树类型目标按 Phase 4/5 执行。
+- FF P3-07A 已收到冻结交接，作者暂存树 `fb5d640ea7afa4253306df9160e127b087e984b2`。此前提交被自动审查拦住。用户明确交由原 harness 提交。总控退出其工区的修改、测试和 Git 写入，保留原作者树和现有未暂存修复。收到正式提交后，以源码和收据同版验收。四张派发卡的作者交付与六张未闭环整卡状态分别记录。
 
 ### 远端 PR 回归和旧协议费用恢复
 
@@ -23,7 +28,7 @@
 - StockWiki P3-03A 已验收并线。作者最终 `c97b47610cc6bb2a3a950d9d7bdf002cf77f58a0` 的追加交接已纳入隔离候选 `201cd6f221a84c28e5d005b4e7d82c21ffad0944`。相对此前已验 `d14d2ab` 只改交接文档，191 项定向和 14 次真实 CLI 证据继续适用。按用户要求以正常快进推进本地 master，并已读回。候选 11 个路径与原改动无交叉，原 11 个跟踪改动整体差异哈希及完整未提交状态一致。StockWiki 没有远端。P3-03 剩余退出项继续独立推进。
 - Dashboard P3-05A 初版双平台 CI 因浅检出跳过同一个字节兼容用例。保留旧版实际命令生成的 13 项固定输出，同一浅检出的 34 项全部执行，AT-12 无遗漏。修订 `6f466e75f4f06c9e20e66c3d803c0210b6177ded` 的[两平台正式 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46271018438)均通过，[PR #5](https://github.com/zhengcb81/investment-dashboard/pull/5)已合并。远端 main `48d3b83da64d9ffb0ae74a8561550089d508a6dc` 仅在验收候选上另加本仓 PWF，已读回。
 - IQS P3-06A 的洁净环境证明旧离线构建缺后端，旧清理会删三份已有构建资料。修复只在独立源码快照构建，并为现有 CI 安装步骤补测试构建依赖。68 项定向及[远端 Windows、Linux、覆盖汇总](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46269157959)均绿。[PR #5](https://github.com/zhengcb81/invest-quick-scan/pull/5)合并，精确运行版 `18773f08f8cf6e7ce67a508443db2cc1f6936c28`，本仓 PWF 版 `9b956d83739d8ace43777e4c97e3922fa0a6c040` 已确认在远端 master。
-- RF P3-04 初版有 48 条本机失败，根因包括旧入口、测试替身和稀疏检出缺测试材料。修订 `a97c7f5a54eaa859d93a0944d0e70c427804b9e1` 的[正式双平台 CI](https://github.com/zhengcb81/revenue-forecast/actions/runs/46270168795)均绿，[PR #5](https://github.com/zhengcb81/revenue-forecast/pull/5)已合并。本仓 PWF 已推 `5f9ec8ea7e98073d38a2a0d86684d6a6eb845c57`。实装 wheel 每个平台 18 次命令，保留原 B34 和原作业，零额外下载或付费。后续独审复现仅查询报告谱系仍会隐式加载发布写侧。候选 `7d1ee89e9ca24079f614ebbae2fda71a1e3b5dee` 直读已有契约哈希接口，去掉依赖反转，134 项包括实际隔离子进程均通过。[PR #6](https://github.com/zhengcb81/revenue-forecast/pull/6) 的[双平台正式 CI](https://github.com/zhengcb81/revenue-forecast/actions/runs/46272284479)全绿。并线前在 Linux 使用 CWP 5c1c37a8b 和新版 RF 7d1ee89e 连同 FF a2c2fc5 与 ET f4edcb85 实跑 32 项全过，隔离临时根已清。远端 main 已读回 `764ce491404ab4ff0097b5ce52dc422847a1a40a`。整卡待余项验收。
+- RF P3-04 初版有 48 条本机失败，根因包括旧入口、测试替身和稀疏检出缺测试材料。修订 `a97c7f5a54eaa859d93a0944d0e70c427804b9e1` 的[正式双平台 CI](https://github.com/zhengcb81/revenue-forecast/actions/runs/46270168795)均绿，[PR #5](https://github.com/zhengcb81/revenue-forecast/pull/5)已合并。本仓 PWF 已推 `5f9ec8ea7e98073d38a2a0d86684d6a6eb845c57`。实装 wheel 每个平台 18 次命令，保留原 B34 和原作业，零额外下载或付费。后续独审复现仅查询报告谱系仍会隐式加载发布写侧。候选 `7d1ee89e9ca24079f614ebbae2fda71a1e3b5dee` 直读已有契约哈希接口，去掉依赖反转，134 项包括实际隔离子进程均通过。[PR #6](https://github.com/zhengcb81/revenue-forecast/pull/6) 的[双平台正式 CI](https://github.com/zhengcb81/revenue-forecast/actions/runs/46272284479)全绿。并线前在 Linux 使用 CWP 5c1c37a8b 和新版 RF 7d1ee89e 连同 FF a2c2fc5 与 ET f4edcb85 实跑 32 项全过，隔离临时根已清。远端 main 已读回 `764ce491404ab4ff0097b5ce52dc422847a1a40a`。该段记录此前发布，整卡最终验收见下。
 
 
 ### 2026-11-29　跨仓发布顺序与 CI 回归
