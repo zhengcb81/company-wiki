@@ -1278,7 +1278,7 @@ def test_feedback_plan_does_not_echo_historical_credential_shaped_ids(tmp_path):
 
 @pytest.mark.parametrize("already_registered", (False, True))
 def test_observe_receipts_share_one_identity_for_historical_coordinates(host_config, already_registered):
-    import sqlite3
+    from tools.feedback_loop.native_action_ledger import NativeActionLedger
 
     owner = "filing-fetch"
     caller = "sk-S6SyntheticLegacyLedger0123456789"
@@ -1303,12 +1303,14 @@ def test_observe_receipts_share_one_identity_for_historical_coordinates(host_con
         assert invoke(host_config, "rpc", request_for(original, "lookup"))["state"] == "absent"
         old_request = request_for(original, "submit")
         frozen = json.dumps(old_request)
-        with closing(sqlite3.connect(database)) as conn, conn:
-            # Same frozen shape as the previously published public RPC.
-            conn.execute("INSERT INTO actions VALUES (?, ?, ?, NULL, NULL, 'done', NULL, ?)", (
-                old_request["action_id"], old_request["request_digest"], frozen,
-                json.dumps({"result": {"recorded": True}}),
-            ))
+        assert not database.exists()
+        # Seed the old accepted wire bytes through the storage owner. A cold
+        # public lookup no longer creates a schema for this fixture.
+        assert NativeActionLedger(database).insert_action(
+            key=old_request["action_id"], request_digest=old_request["request_digest"],
+            request=frozen, route=None, workspace=None, state="done",
+            receipt=json.dumps({"result": {"recorded": True}}),
+        )
     for row, method in ((original, "submit"), (original, "lookup"), (safe, "lookup"), (safe, "submit")):
         request = request_for(row, method)
         receipt = invoke(host_config, "rpc", request)
