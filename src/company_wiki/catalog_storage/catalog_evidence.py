@@ -8,6 +8,8 @@ from typing import Any
 
 from .reader import ReadOnlyCatalogSession
 
+__all__ = ["CatalogEvidenceSnapshot", "read_section_artifact"]
+
 _EVIDENCE_QUERY = """SELECT e.span_id,e.document_id,e.source_id,e.locator,e.raw_text,
     e.span_json,e.parser_name,e.parser_version,e.parse_status,
     d.title,d.source_type,d.document_kind,d.published_date,d.source_status,

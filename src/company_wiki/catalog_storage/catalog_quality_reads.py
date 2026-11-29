@@ -6,6 +6,11 @@ from typing import Any
 
 from .reader import ReadOnlyCatalogSession
 
+__all__ = [
+    "current_normalized_artifacts", "has_narrative_artifacts", "quality_document_rows",
+    "quality_evidence_rows", "quality_location_counts",
+]
+
 
 def quality_document_rows(
     session: ReadOnlyCatalogSession, *, source_id: str | None, document_id: str | None,

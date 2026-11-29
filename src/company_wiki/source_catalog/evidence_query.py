@@ -10,7 +10,7 @@ import re
 import sqlite3
 from typing import Any, Iterator
 
-from company_wiki.catalog_storage.catalog_evidence import CatalogEvidenceSnapshot
+from company_wiki.catalog_storage import CatalogEvidenceSnapshot
 from company_wiki.source_contract import (
     EvidenceCoordinates,
     EvidenceSpan,

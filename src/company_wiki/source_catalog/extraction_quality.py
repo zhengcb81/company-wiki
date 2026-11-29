@@ -11,14 +11,14 @@ import re
 import sqlite3
 from typing import Any, Iterator
 
-from company_wiki.catalog_storage.catalog_quality_reads import (
+from company_wiki.catalog_storage import (
+    ReadOnlyCatalogSession,
     current_normalized_artifacts,
     has_narrative_artifacts,
     quality_document_rows,
     quality_evidence_rows,
     quality_location_counts,
 )
-from company_wiki.catalog_storage.reader import ReadOnlyCatalogSession
 from company_wiki.source_contract import (
     EvidenceSpan,
     EvidenceSpanError,

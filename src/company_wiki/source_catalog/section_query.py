@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from company_wiki.catalog_storage.catalog_evidence import read_section_artifact
+from company_wiki.catalog_storage import read_section_artifact
 
 
 SECTION_QUERY_SCHEMA_VERSION = "1.0.0"

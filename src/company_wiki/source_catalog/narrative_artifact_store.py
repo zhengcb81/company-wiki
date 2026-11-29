@@ -24,7 +24,7 @@ from company_wiki.narrative_subject import NarrativeSubject
 
 from .lock import CatalogOperationLock
 from .store import CatalogStore
-from company_wiki.catalog_storage.reader import ReadOnlyCatalogSession
+from company_wiki.catalog_storage import ReadOnlyCatalogSession
 from .reader import ReadOnlyCatalogReader
 
 
