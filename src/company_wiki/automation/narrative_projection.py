@@ -44,7 +44,8 @@ from .models import (
     require_utc_timestamp,
 )
 from .narrative_contracts import NarrativeBundle, NarrativeContractError
-from .narrative_run_store import StorageBudgetExceeded
+from .narrative_generation_binding import paid_reuse_scope_sha256
+from .narrative_run_store import NarrativeRunError, NarrativeRunStore, StorageBudgetExceeded
 from .narrative_verify import EFFECT_TYPE
 from company_wiki.source_catalog.narrative_official_json import VerifiedProjectionView
 from .store import (
@@ -124,6 +125,9 @@ class NarrativeEffectDispatcher:
                     base = {key: value for key, value in manifest.items()
                             if key not in {"selection_generation", "reading_dependencies"}}
                     metadata["base_generation_sha256"] = canonical_json_hash(base)
+                paid_reuse = self._paid_reuse_proof(effect, bundle, manifest)
+                if paid_reuse is not None:
+                    metadata["paid_model_reuse"] = paid_reuse
                 draft = replace(draft, metadata_json=canonical_json(metadata))
             version = self._artifacts.prepare(draft, payload)
         except StorageBudgetExceeded as exc:
@@ -314,12 +318,33 @@ class NarrativeEffectDispatcher:
 
     def _publication_manifest(self, effect: Effect, bundle: NarrativeBundle) -> dict | None:
         if bundle.versions.selector == "0.9.0":
-            from .narrative_run_store import NarrativeRunStore
             manifest = NarrativeRunStore(self._automation.db_path).final_generation_for_job(effect.job_id)
             if manifest is None:
                 raise NarrativeProjectionError("publication selection generation is not frozen")
             return manifest
         return self._generation_manifests.get(bundle.item_key)
+
+    def _paid_reuse_proof(self, effect: Effect, bundle: NarrativeBundle, manifest: dict) -> dict | None:
+        model = bundle.summary.model
+        scope = paid_reuse_scope_sha256(manifest)
+        if scope is None or model is None or bundle.summary.status != "completed":
+            return None
+        try:
+            request_digest = NarrativeRunStore(self._automation.db_path).published_model_request_sha256(
+                effect.job_id, model.response_sha256,
+            )
+        except (NarrativeRunError, ValueError, OSError, sqlite3.Error) as exc:
+            # Optional cache evidence must not prevent publication of a verified result.
+            _logger.warning("PAID_REUSE_PROOF_UNAVAILABLE type=%s", type(exc).__name__)
+            return None
+        if request_digest is None:
+            return None
+        return {
+            "scope_sha256": scope,
+            "request_sha256": request_digest,
+            "response_sha256": model.response_sha256,
+            "effect_id": effect.effect_id,
+        }
 
     @staticmethod
     def _draft(effect: Effect, bundle: NarrativeBundle, *,

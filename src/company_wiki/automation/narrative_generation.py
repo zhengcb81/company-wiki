@@ -6,7 +6,7 @@ import math
 import logging
 from importlib import import_module
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import Any, Literal, TypeVar
 from urllib.parse import urlsplit
 
 from company_wiki.narrative_subject import NarrativeSubject
@@ -428,7 +428,8 @@ def artifact_pin(version):
     }
 
 
-def read_reuse_pin(artifacts, reader, payload, pin, facts, manifest=None, *, normalization=None):
+def read_reuse_pin(artifacts, reader, payload, pin, facts, manifest=None, *, normalization=None,
+                   expected_model_response_sha256=None):
     """The public reader owns byte/hash/current-source and one locator replay."""
     if manifest is not None and manifest.get("execution_versions", {}).get("selector") == "0.9.0" and "selection_generation" not in manifest:
         manifest = pinned_reading_manifest(artifacts, payload, pin, manifest)
@@ -465,6 +466,11 @@ def read_reuse_pin(artifacts, reader, payload, pin, facts, manifest=None, *, nor
         )
     )
     bundle = NarrativeBundle.from_dict(json.loads(result.data))
+    if expected_model_response_sha256 is not None and (
+        bundle.summary.model is None
+        or bundle.summary.model.response_sha256 != expected_model_response_sha256
+    ):
+        raise ValueError("BATCH_REUSE_MODEL_RESPONSE_MISMATCH")
     if manifest is not None and "selection_generation" in manifest:
         verify_reading_bundle_generation(bundle, manifest)
     if manifest is not None:
@@ -540,7 +546,10 @@ def invalid_cache_candidate(error: Exception) -> None:
     logging.getLogger(__name__).warning("CACHE_CANDIDATE_INVALID type=%s", type(error).__name__)
 
 
-def discovered_cache_read(read: Callable[[], bool]) -> bool:
+_CacheResult = TypeVar("_CacheResult")
+
+
+def discovered_cache_read(read: Callable[[], _CacheResult]) -> _CacheResult | Literal[False]:
     """A disposable candidate may fail; current-source errors still propagate.
 
     Explicit pin readers never call this discovery-only adapter. Accounting and

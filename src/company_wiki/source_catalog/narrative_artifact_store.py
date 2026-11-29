@@ -459,7 +459,7 @@ class NarrativeArtifactStore:
             and row["policy_sha256"] == draft.policy_sha256
             and row["selection_status"] == draft.selection_status
             and row["quality_status"] == draft.quality_status
-            and row["metadata_json"] == draft.metadata_json
+            and self._publication_metadata(row["metadata_json"]) == self._publication_metadata(draft.metadata_json)
         )
         if not matches or row["status"] not in {"prepared", "visible"}:
             raise NarrativeArtifactConflictError(
@@ -472,6 +472,14 @@ class NarrativeArtifactStore:
             expected_size=version.byte_size,
         )
         return version
+
+    @staticmethod
+    def _publication_metadata(raw: str) -> dict:
+        metadata = json.loads(raw)
+        # An already prepared publication keeps its frozen optional cache proof,
+        # including its absence when opened by newer code during recovery.
+        metadata.pop("paid_model_reuse", None)
+        return metadata
 
     @staticmethod
     def _require_source_identity(
@@ -1037,7 +1045,22 @@ class NarrativeArtifactReader:
         The consumer still compares the stored source-specific decision trace
         and replays the actual artifact through the public source reader.
         """
-        _require_generation_sha(base_generation_sha256)
+        return self._visible_reading_candidates(
+            subject, "$.base_generation_sha256", base_generation_sha256, limit,
+        )
+
+    def visible_paid_reuse_candidates(
+        self, *, subject: NarrativeSubject, scope_sha256: str, limit: int = 32,
+    ) -> tuple[NarrativeArtifactVersion, ...]:
+        """Find publications with origin metering evidence for the same reading scope."""
+        return self._visible_reading_candidates(
+            subject, "$.paid_model_reuse.scope_sha256", scope_sha256, limit,
+        )
+
+    def _visible_reading_candidates(
+        self, subject: NarrativeSubject, field: str, digest: str, limit: int,
+    ) -> tuple[NarrativeArtifactVersion, ...]:
+        _require_generation_sha(digest)
         if not isinstance(subject, NarrativeSubject):
             raise TypeError("subject must be NarrativeSubject")
         if type(limit) is not int or not 1 <= limit <= 100:
@@ -1052,9 +1075,9 @@ class NarrativeArtifactReader:
                      "AND json_extract(metadata_json, '$.subject_binding.subject_sha256')=?")
             parameters = (subject.kind, subject.item_key, subject.subject_sha256)
         rows = self._fetchall("SELECT * FROM narrative_artifact_versions WHERE status='visible' AND "
-            + where + " AND json_extract(metadata_json, '$.base_generation_sha256')=? "
+            + where + " AND json_extract(metadata_json, ?)=? "
             "ORDER BY activated_at DESC, created_at DESC, artifact_version_id DESC LIMIT ?",
-            parameters + (base_generation_sha256, limit))
+            parameters + (field, digest, limit))
         for row in rows:
             stored, _ = _row_binding(row)
             self._require_row_current(row, stored)

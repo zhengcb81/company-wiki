@@ -39,7 +39,7 @@ def require_run(connection: sqlite3.Connection, run_id: str) -> RunRecord:
     return run
 
 
-def base_generation(run: RunRecord, item_key: str) -> dict | None:
+def base_generation(run: RunRecord, item_key: str, *, absent_item_ok: bool = False) -> dict | None:
     """Read this item's immutable base settings; never consult current config."""
     if run.binding_json is None:
         return None
@@ -47,7 +47,7 @@ def base_generation(run: RunRecord, item_key: str) -> dict | None:
         binding = json.loads(run.binding_json)
         record = binding.get("generation_manifests", {}).get(item_key)
         if record is None:
-            if binding.get("execution_versions", {}).get("selector") == "0.9.0":
+            if not absent_item_ok and binding.get("execution_versions", {}).get("selector") == "0.9.0":
                 raise ValueError("new selector has no bound base generation")
             return None
         if not isinstance(record, dict):

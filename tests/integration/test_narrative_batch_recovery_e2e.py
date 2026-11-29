@@ -186,7 +186,8 @@ def interrupted_model_server(monkeypatch, hermetic_runtime):
 
                 assert "No translation" in request["messages"][0]["content"]
                 draft = response_draft(data)
-                assert draft is not None and draft["draft"]["language"] == "en"
+                assert draft is not None
+                assert draft.get("draft", {}).get("language", data["source"]["language"]) == "en"
                 state.requests.append(data)
                 if len(state.requests) == state.block_at:
                     state.first_received.set()
@@ -242,12 +243,13 @@ def interrupted_model_server(monkeypatch, hermetic_runtime):
         assert not thread.is_alive()
 
 
-def _command(state, endpoint):
+def _command(state, endpoint, *, selector_version=None):
     ref, _language, _kind = next(iter(state.indexed.values()))
     request = NarrativeBatchRequest.from_dict(
         {
             "schema_version": "narrative-batch-request/1",
             "run_id": "parent-kill",
+            **({"selector_version": selector_version} if selector_version else {}),
             "sources": [
                 {
                     "schema_version": ref.schema_version,
@@ -324,9 +326,29 @@ def _fresh_database_command(state, command, *, run_id, refresh=False):
     return fresh_command
 
 
+def _upgraded_environment(root, env):
+    from company_wiki.implementation_identity import code_sha256
+    from integration.test_narrative_paid_equivalence import bootstrap
+
+    runtime = Path(__file__).resolve().parents[2] / "src/company_wiki/automation/narrative_model_runtime.py"
+    launch, request_marks, loaded = bootstrap(root, "upgraded-recovery", runtime, change=True)
+    changed = {**env, "PYTHONPATH": str(launch) + os.pathsep + env["PYTHONPATH"]}
+    return changed, request_marks, loaded, code_sha256(runtime, universal_newlines=True)
+
+
+def _assert_no_upgraded_call(proof):
+    if proof is None:
+        return
+    _env, request_marks, loaded, original_sha256 = proof
+    assert json.loads(loaded.read_text(encoding="utf-8"))["runtime_sha256"] != original_sha256
+    assert not request_marks.exists()
+
+
+@pytest.mark.parametrize("implementation_changed", [False, True], ids=["same", "upgraded"])
 def test_killed_coordinator_recovers_the_original_unconfirmed_request_without_resend(
     tmp_path_factory,
     interrupted_model_server,
+    implementation_changed,
 ):
     with isolated_batch_directory(tmp_path_factory) as root:
         state = prepare_source_catalog(root, one_source=True)
@@ -348,7 +370,11 @@ def test_killed_coordinator_recovers_the_original_unconfirmed_request_without_re
                 if path.is_file()
             }
             originals[state.config_path] = state.config_path.read_bytes()
-            command, env = _command(state, interrupted_model_server.endpoint)
+            command, env = _command(
+                state, interrupted_model_server.endpoint,
+                selector_version="0.9.0" if implementation_changed else None,
+            )
+            proof = _upgraded_environment(root, env) if implementation_changed else None
             coordinator = subprocess.Popen(
                 command,
                 cwd=root,
@@ -413,7 +439,7 @@ def test_killed_coordinator_recovers_the_original_unconfirmed_request_without_re
             foreign = subprocess.run(
                 foreign_command,
                 cwd=root,
-                env=env,
+                env=proof[0] if proof else env,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -427,6 +453,7 @@ def test_killed_coordinator_recovers_the_original_unconfirmed_request_without_re
             assert len(interrupted_model_server.requests) == 1
             assert runs.reservations_for_run("parent-kill") == reserved
             assert not (root / "other-after-kill.db").exists()
+            _assert_no_upgraded_call(proof)
             from integration.test_narrative_generation_reuse import record_proof
 
             record_proof(
@@ -503,12 +530,14 @@ def test_killed_coordinator_recovers_the_original_unconfirmed_request_without_re
             durable = json.loads(cold_read.stdout)
             assert durable["documents"] == result["documents"] and durable["budget"] == result["budget"]
             foreign_after_recovery = subprocess.run(
-                foreign_command, cwd=root, env=env, capture_output=True, text=True, encoding="utf-8",
-                timeout=15,
+                foreign_command, cwd=root, env=proof[0] if proof else env,
+                capture_output=True, text=True, encoding="utf-8", timeout=15,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             refused_after_recovery = json.loads(foreign_after_recovery.stdout)
             assert len(interrupted_model_server.requests) == 1, refused_after_recovery
             assert refused_after_recovery["error"] == "BATCH_GENERATION_RECOVERY_REQUIRED"
+            _assert_no_upgraded_call(proof)
             assert not (root / "other-after-kill.db").exists()
             assert runs.reservations_for_run("parent-kill") == (retained,)
             assert_originals_and_foreign_jobs_untouched(
@@ -525,8 +554,9 @@ def test_killed_coordinator_recovers_the_original_unconfirmed_request_without_re
             state.catalog.close()
 
 
+@pytest.mark.parametrize("implementation_changed", [False, True], ids=["same", "upgraded"])
 def test_terminal_unknown_charge_does_not_become_an_implicit_new_purchase(
-    tmp_path_factory, interrupted_model_server,
+    tmp_path_factory, interrupted_model_server, implementation_changed,
 ):
     interrupted_model_server.fail_first_http = True
     interrupted_model_server.release_first.set()
@@ -534,12 +564,17 @@ def test_terminal_unknown_charge_does_not_become_an_implicit_new_purchase(
         state = prepare_source_catalog(root, one_source=True)
         try:
             state.store = AutomationStore(root / "automation.db")
-            command, env = _command(state, interrupted_model_server.endpoint)
+            command, env = _command(
+                state, interrupted_model_server.endpoint,
+                selector_version="0.9.0" if implementation_changed else None,
+            )
+            proof = _upgraded_environment(root, env) if implementation_changed else None
 
-            def invoke(arguments):
+            def invoke(arguments, active_env=env):
                 process = subprocess.run(
-                    arguments, cwd=root, env=env, capture_output=True, text=True,
+                    arguments, cwd=root, env=active_env, capture_output=True, text=True,
                     encoding="utf-8", timeout=45,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
                 assert KEY not in process.stdout + process.stderr
                 return process.returncode, json.loads(process.stdout)
@@ -556,14 +591,15 @@ def test_terminal_unknown_charge_does_not_become_an_implicit_new_purchase(
             assert original_attempt is not None and original_attempt.result_json
 
             implicit = _fresh_database_command(state, command, run_id="implicit-recovery")
-            retry_code, retry = invoke(implicit)
+            retry_code, retry = invoke(implicit, proof[0] if proof else env)
             assert len(interrupted_model_server.requests) == 1, retry
             assert retry_code == 2 and retry["error"] == "BATCH_GENERATION_RECOVERY_REQUIRED"
             assert not (root / "implicit-recovery.db").exists()
             assert runs.reservations_for_run("parent-kill") == (reservation,)
+            _assert_no_upgraded_call(proof)
 
             refresh = _fresh_database_command(state, command, run_id="explicit-fresh", refresh=True)
-            refresh_code, fresh = invoke(refresh)
+            refresh_code, fresh = invoke(refresh, proof[0] if proof else env)
             assert refresh_code == 0 and fresh["status"] == "completed", fresh
             assert len(interrupted_model_server.requests) == 2
             assert runs.reservations_for_run("parent-kill") == (reservation,)
