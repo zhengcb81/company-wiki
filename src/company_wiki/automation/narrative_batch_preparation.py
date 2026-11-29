@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 import time
-from typing import Any, Protocol, TYPE_CHECKING
+from typing import Any, Protocol, TYPE_CHECKING, cast
 
 from company_wiki.document_model import narrative_language_family
 from company_wiki.narrative_subject import NarrativeSubjectRef
@@ -87,7 +87,7 @@ def prepare_batch_sources(
                 m.get("document_kind") for m in descriptions if m.get("document_kind")
             }
             titles = {m.get("title") for m in descriptions if m.get("title")}
-            metadata = {
+            projection_metadata = {
                 "source_class": "official_json",
                 "title": next(iter(titles))
                 if len(titles) == 1
@@ -102,7 +102,7 @@ def prepare_batch_sources(
                     {
                         "schema_version": "source-revision-event/3.0",
                         "subject_binding": view.subject.to_dict(),
-                        "source_metadata": metadata,
+                        "source_metadata": projection_metadata,
                     }
                 )
             )
@@ -110,7 +110,7 @@ def prepare_batch_sources(
                 {
                     "item_key": view.subject.item_key,
                     "subject_binding": view.subject.to_dict(),
-                    "document_kind": metadata["document_kind"],
+                    "document_kind": projection_metadata["document_kind"],
                 }
             )
             continue
@@ -122,10 +122,10 @@ def prepare_batch_sources(
         policy = reader.read_policy_sha256(current)
         metadata = reader.describe_version(current)
         check_preparation_deadline(deadline)
-        kind = metadata["document_kind"] or "unknown"
-        language = metadata.get("language")
+        kind = cast(str | None, metadata["document_kind"]) or "unknown"
+        language = cast(str | None, metadata.get("language"))
         declared_language = language
-        if language in {None, "unknown"}:
+        if language is None or language == "unknown":
             opened = reader.open_version(
                 current,
                 purpose="narrative_derivation",
