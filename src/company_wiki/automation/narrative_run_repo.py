@@ -10,10 +10,10 @@ from . import event_repo
 from .effect_repo import EFFECT_COLUMNS, OUTBOX_COLUMNS, effect_from_row
 from .models import EffectStatus, HandlerOutcome, HandlerResult, JobStatus, canonical_json
 from .narrative_contracts import NarrativeSummaryResult, SourceRevisionEventPayload
-from .narrative_model_extractive import EXTRACTIVE_PROMPT_VERSION
 from .narrative_paid_response import PaidResponsePin
 from .narrative_run_binding import NarrativeRunError, model_prompt_version
 from .narrative_summary_execution import extract_summary_execution
+from .narrative_summary_protocols import EXTRACTIVE_PROMPT_VERSION
 from .store_errors import IntegrityViolationError
 from .store_transactions import ATTEMPT_COLUMNS, enabled_gate, job_from_row, job_row
 from .terminal_receipt_contracts import (

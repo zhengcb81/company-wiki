@@ -346,8 +346,7 @@ def read_summary_job_result(
         _bind_summary(summary, report, selected)
         return summary, None
     summary = NarrativeSummaryResult.from_dict(value)
-    from .narrative_model_extractive import EXTRACTIVE_PROMPT_VERSION
-    from .narrative_summary_protocols import ASSESSED_PROMPTS, scoped_protocol_for_prompt
+    from .narrative_summary_protocols import ASSESSED_PROMPTS, EXTRACTIVE_PROMPT_VERSION
 
     _require(
         summary.model is None

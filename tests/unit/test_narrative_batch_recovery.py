@@ -207,7 +207,7 @@ def _resume_harness(tmp_path, monkeypatch, *, status, completed):
     monkeypatch.setattr(batch, "_receipt", lambda *args: "read-only receipt")
     catalog = SimpleNamespace(open_narrative_artifact_reader=lambda: artifacts)
     return lambda: batch._run_prepared(request, catalog, tmp_path, tmp_path / "config.json", db, tmp_path / "work",
-        deadline=None, prepared_sources=((), ()), manifests={}, normalization=None,
+        deadline=None, prepared_sources=((), ()), manifests={}, legacy_owners={}, normalization=None,
         projection_loader=lambda _subject: pytest.fail("raw recovery must not read official projections"),
         work_budget_factory=lambda: pytest.fail("read-only recovery must not start document work"),
         effective_versions=batch._execution_versions(request))

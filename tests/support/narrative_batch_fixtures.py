@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
 import json
 import shutil
+import sqlite3
 from threading import Thread
 from types import SimpleNamespace
 
 import pytest
 
+from company_wiki.automation.migrations import SCHEMA_VERSION, inspect_schema
 from company_wiki.automation.models import Event, JobStatus, canonical_json
 from company_wiki.automation.narrative_contracts import SourceRevisionEventPayload
 from company_wiki.source_catalog import SourceCatalog
@@ -23,6 +25,23 @@ from support.narrative_model_request_fixture import response_draft
 KEY_ENV = "NARRATIVE_PRODUCTION_E2E_KEY"
 KEY = "synthetic-loopback-key-only"
 T0 = "2026-09-28T22:00:00Z"
+
+
+def freeze_historical_auto(database, version):
+    """Reverse only the later additive migrations in an isolated native fixture."""
+    if not 5 <= version < SCHEMA_VERSION:
+        raise ValueError("expected a historical narrative AUTO fixture")
+    with closing(sqlite3.connect(database)) as connection, connection:
+        if version < 8:
+            connection.execute("DROP TABLE narrative_storage_allocations")
+        if version < 7:
+            connection.execute("ALTER TABLE narrative_model_reservations DROP COLUMN paid_response_json")
+        if version < 6:
+            connection.execute("ALTER TABLE narrative_run_jobs DROP COLUMN final_generation_json")
+        connection.execute(f"PRAGMA user_version={version}")
+    structure = inspect_schema(database)
+    assert structure.user_version == version
+    return structure, database.read_bytes()
 
 
 @pytest.fixture

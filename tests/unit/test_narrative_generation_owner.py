@@ -2,13 +2,76 @@
 
 from dataclasses import asdict
 import json
+from contextlib import closing
+import sqlite3
 
 import pytest
 
+from company_wiki import runtime_feedback
+from company_wiki.automation.migrations import inspect_schema
 from company_wiki.automation.models import HandlerError, HandlerMetrics, HandlerOutcome, HandlerResult
-from company_wiki.automation.narrative_batch import _check_generation_owner, _generation_owner_finished
+from company_wiki.automation.narrative_batch import (
+    BatchResumeError, _check_generation_owner, _generation_owner_finished,
+)
 from company_wiki.automation.narrative_paid_response import PaidResponsePin
+from company_wiki.automation.narrative_paid_reuse import legacy_generation_owners
+from support.narrative_batch_fixtures import freeze_historical_auto
 from unit.test_narrative_run_store import REQUEST, RESPONSE, T1, T3, claim, reserve, setup_run
+
+
+@pytest.mark.parametrize("damage, exception", [
+    ("invalid-file", "InvalidDatabaseFileError"), ("drifted-v6", "SchemaDriftError"),
+])
+def test_unrelated_malformed_auto_does_not_stop_legacy_discovery(tmp_path, monkeypatch, damage, exception):
+    database = tmp_path / "foreign.sqlite"
+    if damage == "invalid-file":
+        database.write_bytes(b"not a SQLite database")
+    else:
+        auto, _ = _finished_run(tmp_path)
+        database = auto.db_path
+        freeze_historical_auto(database, 6)
+        with closing(sqlite3.connect(database)) as connection, connection:
+            connection.execute("DROP TABLE narrative_model_reservations")
+    original = database.read_bytes()
+    pointer = tmp_path / ("1" * 64 + ".json")
+    pointer.write_text(json.dumps({
+        "schema_version": "narrative-generation-recovery/1",
+        "automation_db": str(database),
+        "run_id": "unrelated",
+    }), encoding="utf-8")
+    seen = []
+    monkeypatch.setattr(runtime_feedback, "record_optional_failure",
+                        lambda code, error: seen.append((code, type(error).__name__)))
+
+    assert legacy_generation_owners(
+        tmp_path, {"selected-source": {"reading_model_boundary": {}}},
+        checkpoint=lambda: None,
+    ) == {}
+    assert seen == [("LEGACY_PAID_OWNER_UNPROVEN", exception)]
+    assert database.read_bytes() == original
+    assert pointer.is_file()
+
+
+def test_unusable_prior_paid_bindings_are_diagnosed_without_blocking(monkeypatch):
+    from types import SimpleNamespace
+    from company_wiki.automation.narrative_accounting_values import VerifiedModelPublication
+    from company_wiki.automation.narrative_paid_reuse import find_local_auto_publication
+
+    missing_run = VerifiedModelPublication("missing-run", "effect/b", "a" * 64, REQUEST, RESPONSE)
+    malformed = VerifiedModelPublication("found-run", "effect/a", "b" * 64, "not-a-sha", RESPONSE)
+    selected_ledger = SimpleNamespace(
+        verified_model_publications=lambda item: (malformed, missing_run),
+        get_run=lambda key: None,
+    )
+    observations = []
+    monkeypatch.setattr(runtime_feedback, "record_optional_failure",
+                        lambda code, error: observations.append((code, type(error).__name__)))
+    found = find_local_auto_publication(
+        None, SimpleNamespace(item_key="selected-source"), {"reading_model_boundary": {}},
+        runs=selected_ledger, reselect=None, request_digest=lambda: REQUEST, read=None,
+    )
+    assert found is None
+    assert observations == [("LEGACY_PAID_PUBLICATION_UNPROVEN", "ValueError")] * 2
 
 
 def _finished_run(tmp_path, *, usage_settled=True, output_settled=True,
@@ -82,6 +145,26 @@ def test_unfinished_execution_or_recoverable_paid_response_keeps_owner(tmp_path,
     before = tuple(asdict(row) for row in ledger.reservations_for_run("run-one"))
     assert not _generation_owner_finished(auto.db_path, "run-one")
     assert tuple(asdict(row) for row in ledger.reservations_for_run("run-one")) == before
+
+
+@pytest.mark.parametrize("version, options", [
+    (5, {"usage_settled": False}), (6, {"finish": False}),
+    (7, {"paid": True, "known": True}),
+])
+def test_original_historical_execution_or_paid_pin_still_owns_purchase(tmp_path, version, options):
+    auto, _ = _finished_run(tmp_path, **options)
+    structure, content = freeze_historical_auto(auto.db_path, version)
+    pointer = tmp_path / "recovery.json"
+    locator = json.dumps({"schema_version": "narrative-generation-recovery/1",
+                          "automation_db": str(auto.db_path), "run_id": "run-one"})
+    pointer.write_text(locator, encoding="utf-8")
+
+    with pytest.raises(BatchResumeError, match="BATCH_GENERATION_RECOVERY_REQUIRED"):
+        _check_generation_owner(pointer, tmp_path / "candidate.db", "new-run", unconfirmed_item_key=None)
+    assert pointer.read_text(encoding="utf-8") == locator
+    assert auto.db_path.read_bytes() == content
+    assert inspect_schema(auto.db_path) == structure
+    assert not (tmp_path / "candidate.db").exists()
 
 
 def test_known_terminal_no_output_without_paid_response_remains_releasable(tmp_path):

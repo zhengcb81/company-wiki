@@ -9,7 +9,7 @@ import sqlite3
 from .models import Attempt, HandlerOutcome, HandlerResult, Job, canonical_json, canonical_json_hash
 from .models import require_canonical_json, require_sha256, require_utc_timestamp
 from .narrative_accounting_values import ReservationConflictError, ReservationRecord, RunBudgetSnapshot, RunRecord
-from .narrative_accounting_values import require_sqlite_integer
+from .narrative_accounting_values import VerifiedModelPublication, require_sqlite_integer
 from .narrative_contracts import NarrativeSelectResult
 from .narrative_run_binding import RunConflictError, RunScopeError
 from .narrative_selection_generation import reading_material_sha256, validate_selection_generation
@@ -18,6 +18,70 @@ from .narrative_selection_generation import reading_material_sha256, validate_se
 # ReservationRecord is the public accounting shape. Internal additive columns
 # must not widen reads or become unexpected constructor keyword arguments.
 RESERVATION_COLUMNS = ", ".join(field.name for field in fields(ReservationRecord))
+
+_MODEL_PUBLICATION_SOURCE = """
+    FROM jobs verification
+    JOIN narrative_run_jobs verify_binding
+      ON verify_binding.job_id=verification.job_id
+     AND verify_binding.input_hash=verification.input_hash
+     AND verify_binding.handler_version=verification.handler_version
+    JOIN narrative_run_jobs summary_binding ON summary_binding.run_id=verify_binding.run_id
+    JOIN jobs summary ON summary.job_id=summary_binding.job_id
+     AND summary.input_hash=summary_binding.input_hash
+     AND summary.handler_version=summary_binding.handler_version
+     AND summary.subject_id=verification.subject_id
+     AND summary.created_from_event_id=verification.created_from_event_id
+    JOIN narrative_model_reservations reservation
+      ON reservation.job_id=summary.job_id AND reservation.run_id=verify_binding.run_id
+"""
+_MODEL_PUBLICATION_WHERE = """
+    verification.job_type='source.narrative_verify'
+    AND summary.job_type='source.narrative_summarize' AND summary.status='succeeded'
+    AND reservation.response_sha256 IS NOT NULL AND reservation.error_code IS NULL
+    AND reservation.usage_settled_at IS NOT NULL
+"""
+
+
+def published_model_request(connection: sqlite3.Connection, job_id: str, response_sha256: str) -> str | None:
+    rows = connection.execute(f"""
+        SELECT reservation.request_sha256
+        {_MODEL_PUBLICATION_SOURCE}
+        WHERE {_MODEL_PUBLICATION_WHERE}
+          AND verification.job_id=? AND reservation.response_sha256=?
+        LIMIT 2
+    """, (job_id, response_sha256)).fetchall()
+    if len(rows) != 1:
+        return None
+    digest = rows[0]["request_sha256"]
+    require_sha256(digest, field_name="request_sha256")
+    return digest
+
+
+def verified_model_publications(
+    connection: sqlite3.Connection, item_key: str, *,
+    run_id: str | None = None, request_sha256: str | None = None,
+) -> tuple[VerifiedModelPublication, ...]:
+    owner = "AND verify_binding.run_id=?" if run_id is not None else ""
+    exact_wire = "AND reservation.request_sha256=?" if request_sha256 is not None else ""
+    parameters = [item_key]
+    if run_id is not None:
+        parameters.append(run_id)
+    if request_sha256 is not None:
+        parameters.append(request_sha256)
+    rows = connection.execute(f"""
+        SELECT verify_binding.run_id, effect.effect_id, effect.actual_after_hash AS artifact_sha256,
+               reservation.request_sha256, reservation.response_sha256
+        {_MODEL_PUBLICATION_SOURCE}
+        JOIN effects effect ON effect.job_id=verification.job_id
+        WHERE {_MODEL_PUBLICATION_WHERE}
+          AND verification.subject_id=? AND effect.status='verified'
+          AND effect.actual_after_hash IS NOT NULL {owner}
+        GROUP BY effect.effect_id, reservation.response_sha256
+        HAVING count(*)=1 {exact_wire}
+        ORDER BY effect.verified_at DESC, effect.effect_id
+    """, parameters)
+    return tuple(VerifiedModelPublication(**dict(row)) for row in rows)
+
 
 def read_run(connection: sqlite3.Connection, run_id: str) -> RunRecord | None:
     row = connection.execute(
@@ -32,6 +96,72 @@ def read_run(connection: sqlite3.Connection, run_id: str) -> RunRecord | None:
     return RunRecord(**dict(row), job_ids=tuple(job["job_id"] for job in jobs))
 
 
+def has_metered_request(
+    connection: sqlite3.Connection, *, run_id: str, item_key: str, request_sha256: str,
+) -> bool:
+    """Match a request only to the frozen source item's unique summarize job."""
+    jobs = connection.execute("""
+        SELECT job.job_id FROM jobs job
+        JOIN narrative_run_jobs member ON member.job_id=job.job_id
+         AND member.input_hash=job.input_hash AND member.handler_version=job.handler_version
+        WHERE member.run_id=? AND job.subject_id=?
+          AND job.job_type='source.narrative_summarize'
+        LIMIT 2
+    """, (run_id, item_key)).fetchall()
+    if len(jobs) != 1:
+        return False
+    return connection.execute("""
+        SELECT 1 FROM narrative_model_reservations
+        WHERE run_id=? AND job_id=? AND request_sha256=? LIMIT 1
+    """, (run_id, jobs[0]["job_id"], request_sha256)).fetchone() is not None
+
+def generation_execution_finished(
+    connection: sqlite3.Connection, run_id: str, *,
+    has_paid_response: bool, unconfirmed_item_key: str | None,
+) -> bool:
+    """Inspect the whole execution in one read snapshot before releasing it."""
+    run = read_run(connection, run_id)
+    if run is None:
+        return False
+    rows = connection.execute("""SELECT j.status FROM jobs j JOIN narrative_run_jobs r
+        ON r.job_id=j.job_id WHERE r.run_id=?""", (run_id,)).fetchall()
+    if len(rows) != len(run.job_ids) or any(
+        row[0] not in {"succeeded", "dead_letter", "blocked_human", "cancelled"}
+        for row in rows
+    ):
+        return False
+    unfinished = connection.execute("""SELECT 1 FROM attempts a JOIN narrative_run_jobs r
+        ON r.job_id=a.job_id WHERE r.run_id=? AND a.finished_at IS NULL LIMIT 1""",
+        (run_id,)).fetchone()
+    if unfinished is not None:
+        return False
+    # v7 introduced durable paid-response pins. Older ledgers retain the
+    # wire and response hashes but do not store that separate pin.
+    pending_pin = ("OR (m.paid_response_json IS NOT NULL AND m.output_sha256 IS NULL)"
+                   if has_paid_response else "")
+    incomplete = connection.execute(f"""SELECT 1 FROM narrative_model_reservations m
+        JOIN attempts a ON a.attempt_id=m.attempt_id
+        JOIN jobs model_job ON model_job.job_id=m.job_id
+        WHERE m.run_id=? AND (
+            m.usage_status='reserved' OR m.usage_settled_at IS NULL
+            OR m.output_settled_at IS NULL
+            {pending_pin}
+            OR (m.output_bytes=0 AND a.result_json IS NULL)
+            OR (m.usage_status='unknown' AND m.output_sha256 IS NULL
+                AND model_job.subject_id=?)) LIMIT 1""",
+        (run_id, unconfirmed_item_key)).fetchone()
+    if incomplete is not None:
+        return False
+    pending = connection.execute("""SELECT 1 FROM effects e JOIN narrative_run_jobs r
+        ON r.job_id=e.job_id LEFT JOIN outbox o ON o.effect_id=e.effect_id
+        WHERE r.run_id=? AND (
+            e.status NOT IN ('verified','failed','cancelled')
+            OR (e.status='verified' AND o.outbox_id IS NULL)
+            OR (o.outbox_id IS NOT NULL AND (
+                o.status!='delivered' OR o.lease_token IS NOT NULL OR o.lease_until IS NOT NULL))) LIMIT 1""",
+        (run_id,)).fetchone()
+    return pending is None
+
 def require_run(connection: sqlite3.Connection, run_id: str) -> RunRecord:
     run = read_run(connection, run_id)
     if run is None:
@@ -39,7 +169,7 @@ def require_run(connection: sqlite3.Connection, run_id: str) -> RunRecord:
     return run
 
 
-def base_generation(run: RunRecord, item_key: str) -> dict | None:
+def base_generation(run: RunRecord, item_key: str, *, absent_item_ok: bool = False) -> dict | None:
     """Read this item's immutable base settings; never consult current config."""
     if run.binding_json is None:
         return None
@@ -47,7 +177,7 @@ def base_generation(run: RunRecord, item_key: str) -> dict | None:
         binding = json.loads(run.binding_json)
         record = binding.get("generation_manifests", {}).get(item_key)
         if record is None:
-            if binding.get("execution_versions", {}).get("selector") == "0.9.0":
+            if not absent_item_ok and binding.get("execution_versions", {}).get("selector") == "0.9.0":
                 raise ValueError("new selector has no bound base generation")
             return None
         if not isinstance(record, dict):

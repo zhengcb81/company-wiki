@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from company_wiki import runtime_feedback
 
+from hashlib import sha256
 import http.client
 import ipaddress
 import json
@@ -14,6 +15,7 @@ import time
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
+from .models import canonical_json_hash
 from .narrative_model import (
     FailedFinalDiagnostic,
     ModelRateLimitError,
@@ -23,6 +25,15 @@ from .narrative_model import (
     NarrativeModelResponse,
     validate_reasoning_observation,
 )
+
+
+def metered_request_sha256(request: NarrativeModelRequest, body: bytes) -> str:
+    """Bind exact outbound bytes and the internal source/citation mapping."""
+    return canonical_json_hash({
+        "schema_version": "narrative-model-attempt/2",
+        "model_input_sha256": request.input_sha256,
+        "http_body_sha256": sha256(body).hexdigest(),
+    })
 
 
 class ModelRequestTooLargeError(ModelResponseError):
@@ -314,7 +325,14 @@ class NarrativeHTTPModel:
         return effective
 
     def request_bytes(self, request: NarrativeModelRequest) -> bytes:
-        """The exact, secret-free body, also usable for pre-request reservation."""
+        """Build the exact wire and enforce the configured supplier send limit."""
+        body = self.encode_wire(request)
+        if len(body) > self.max_request_bytes:
+            raise ModelRequestTooLargeError("MODEL_REQUEST_TOO_LARGE")
+        return body
+
+    def encode_wire(self, request: NarrativeModelRequest) -> bytes:
+        """Render the secret-free body without spending or a transport byte cap."""
         if not isinstance(request, NarrativeModelRequest):
             raise ModelResponseError("MODEL_REQUEST_INVALID")
         request = request.with_output_budget(self.max_output_tokens)
@@ -341,8 +359,6 @@ class NarrativeHTTPModel:
             ).encode("utf-8")
         except (ValueError, TypeError, UnicodeError) as original_error:
             raise ModelResponseError("MODEL_REQUEST_INVALID") from original_error
-        if len(body) > self.max_request_bytes:
-            raise ModelRequestTooLargeError("MODEL_REQUEST_TOO_LARGE")
         return body
 
     def generate(self, request: NarrativeModelRequest, *, response_sink=None) -> NarrativeModelResponse:
