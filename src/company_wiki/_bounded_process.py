@@ -65,10 +65,10 @@ def _assign_windows_job(proc: subprocess.Popen) -> WindowsJob:
     return assign_windows_job(proc)
 
 
-def _kill_tree(job: WindowsJob | None, proc: subprocess.Popen) -> None:
+def _kill_tree(job: WindowsJob | None, proc: subprocess.Popen, deadline: float) -> None:
     try:
         if job is not None:
-            job.terminate()
+            job.request_stop(deadline)
         else:
             kill_owned_group(proc.pid)
     finally:
@@ -258,12 +258,12 @@ def _await_lifetime(proc, job, state: _IOState, deadline: float,
         code = proc.poll()
         if complete and code is not None:
             return False
-        if code is not None and not tree_stopped:
-            _kill_tree(job, proc)  # Orphans may hold pipe handles even after root exit.
-            tree_stopped = True
         now = time.monotonic()
         if now >= deadline:
             raise ChildTimeout("child exceeded the shared deadline")
+        if code is not None and not tree_stopped:
+            _kill_tree(job, proc, deadline)  # Orphans may hold pipes even after root exit.
+            tree_stopped = True
         if code is None and stop_when is not None and now >= next_check:
             if stop_when():
                 return True
@@ -274,7 +274,9 @@ def _await_lifetime(proc, job, state: _IOState, deadline: float,
 def _cleanup(proc, job, state: _IOState) -> None:
     deadline = time.monotonic() + _CLEANUP_GRACE_SECONDS
     try:
-        _kill_tree(job, proc)
+        _kill_tree(job, proc, deadline)
+        if job is not None:
+            job.wait_stopped(deadline)
     finally:
         if job is not None:
             job.close()  # Also kills descendants if explicit termination failed.

@@ -137,18 +137,17 @@ def scoped_response_schema(per_task_cap: int = 20) -> dict[str, Any]:
                 }}}}}}
 
 
-def scoped_boundary_identity(
-    boundary, *, runtime_sha256: str, protocol: ScopedSummaryProtocol = LEGACY_SCOPED,
-) -> dict[str, Any]:
+def scoped_boundary_identity(boundary, *, protocol: ScopedSummaryProtocol = LEGACY_SCOPED) -> dict[str, Any]:
     from company_wiki.document_understanding.reading_identity import (
         reading_context_sha256, source_cards_sha256, summary_tasks_sha256,
     )
     from company_wiki.narrative_subject import subject_contract_sha256
     from company_wiki.source_catalog.narrative_claims import summary_claims_sha256
-    from . import narrative_model
+    from . import narrative_model, narrative_model_runtime
     from company_wiki.source_catalog.narrative_summary_protocols import summary_protocols_sha256
 
     modules = {
+        'runtime': narrative_model_runtime,
         'legacy_utilities': narrative_model,
     }
     try:
@@ -157,7 +156,6 @@ def scoped_boundary_identity(
             for name, module in modules.items()
         }
         dependencies.update({
-            'runtime': runtime_sha256,
             'scoped_protocol': code_sha256(__file__, universal_newlines=True),
             'source_material_compiler': scoped_material_sha256(universal_newlines=True),
             'canonical_contracts': narrative_wire_sha256(universal_newlines=True),

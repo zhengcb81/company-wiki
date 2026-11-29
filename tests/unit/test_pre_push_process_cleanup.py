@@ -26,7 +26,8 @@ def test_timeout_stops_the_owned_grandchild_before_return(tmp_path, monkeypatch,
              "exec('while not stop.exists() and time.monotonic()<deadline: time.sleep(.02)')")
     parent = ("import subprocess,sys,time,pathlib; "
               f"p=subprocess.Popen([sys.executable,'-c',{child!r}],"
-              "stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); "
+              "stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,"
+              "creationflags=subprocess.CREATE_NO_WINDOW); "
               f"record=pathlib.Path({str(record)!r}); "
               "exec('while not record.exists(): time.sleep(.01)'); "
               "print('owned grandchild ready',flush=True); time.sleep(12)")
@@ -93,7 +94,8 @@ def test_venv_timeout_releases_descendant_file_before_scratch_cleanup(tmp_path, 
              "exec('while not stop.exists() and time.monotonic()<deadline: time.sleep(.02)')")
     parent = ("import pathlib,subprocess,sys,time; "
               "scratch=pathlib.Path(sys.argv[sys.argv.index('--basetemp')+1]); "
-              f"p=subprocess.Popen([sys.executable,'-c',{child!r},str(scratch/'held.txt')]); "
+              f"p=subprocess.Popen([sys.executable,'-c',{child!r},str(scratch/'held.txt')],"
+              "creationflags=subprocess.CREATE_NO_WINDOW); "
               "p.wait()")
     try:
         assert gate._run_pytest_gate([sys.executable, "-c", parent], "scratch timeout") == 124
@@ -106,3 +108,75 @@ def test_venv_timeout_releases_descendant_file_before_scratch_cleanup(tmp_path, 
             until = time.monotonic() + 3
             while pid_is_alive(int(record.read_text())) and time.monotonic() < until:
                 time.sleep(.02)
+
+
+def test_cleanup_waits_for_removed_job_member_handles_before_return(monkeypatch):
+    """The kernel can remove a member before its process handle signals exit."""
+    from types import SimpleNamespace
+
+    from company_wiki import _bounded_process, _process_tree
+
+    job_handle = 50
+    child_pid, child_handle = 123, 150
+    trace = []
+    exit_requested = False
+
+    def query_job(handle, info_class, buffer, _size, _written):
+        assert handle == job_handle and info_class == 3
+        members = buffer._obj
+        members.assigned = members.used = int(not exit_requested)
+        if not exit_requested:
+            members.identifiers[0] = child_pid
+        return True
+
+    def open_process(access, inherit, pid):
+        assert access & 0x00100000 and not inherit
+        assert pid == child_pid
+        trace.append(("opened", child_handle))
+        return child_handle
+
+    def in_job(handle, job, result):
+        assert handle == child_handle and job == job_handle
+        result._obj.value = True
+        return True
+
+    def terminate(handle, _code):
+        nonlocal exit_requested
+        assert handle == job_handle
+        trace.append(("terminated", handle))
+        exit_requested = True
+        return True
+
+    def wait_handle(handle, milliseconds):
+        assert handle == child_handle and 0 < milliseconds <= 2500
+        assert exit_requested
+        trace.append(("wait", handle))
+        return 0  # WAIT_OBJECT_0
+
+    def close(handle):
+        trace.append(("closed", handle))
+        return True
+
+    kernel = SimpleNamespace(
+        CreateJobObjectW=lambda *_: job_handle,
+        SetInformationJobObject=lambda *_: True,
+        AssignProcessToJobObject=lambda *_: True,
+        QueryInformationJobObject=query_job,
+        OpenProcess=open_process,
+        IsProcessInJob=in_job,
+        TerminateJobObject=terminate,
+        WaitForSingleObject=wait_handle,
+        CloseHandle=close,
+    )
+    monkeypatch.setattr(_process_tree, "_kernel", lambda: kernel)
+    job = _process_tree.WindowsJob(41)
+    root = SimpleNamespace(poll=lambda: 0, wait=lambda **_: 0, stdin=None, stdout=None, stderr=None)
+
+    _bounded_process._cleanup(root, job, SimpleNamespace(threads=()))
+
+    assert trace[:3] == [
+        ("opened", child_handle),
+        ("terminated", job_handle),
+        ("wait", child_handle),
+    ]
+    assert set(trace[3:]) == {("closed", child_handle), ("closed", job_handle)}

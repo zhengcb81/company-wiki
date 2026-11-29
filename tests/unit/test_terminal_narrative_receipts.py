@@ -348,7 +348,6 @@ from pathlib import Path
 import sys
 
 sys.modules["company_wiki.automation.narrative_run_store"] = None
-sys.modules["company_wiki.automation.narrative_model_extractive"] = None
 from company_wiki.automation.store import AutomationStore
 from company_wiki.automation.terminal_receipt_contracts import FinalArtifactPin
 
