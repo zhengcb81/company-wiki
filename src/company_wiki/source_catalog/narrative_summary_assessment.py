@@ -5,22 +5,27 @@ nor rewrites missing facts, creates tasks, retries a model or authorizes usage.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import json
 import re
-from typing import Any
+from collections.abc import Mapping, Sequence
+from typing import Any, Protocol
 
+from company_wiki.document_model.reading_identity import text_matching_sha256
 from company_wiki.document_model.text_matching import matching_reading_text
 from company_wiki.document_understanding.assertion_frames import (
     ASSERTION_FRAME_PROFILE, LEGACY_ASSERTION_FRAME_PROFILE, assertion_clause_key,
     is_reporting_period_heading, source_assertion_frames,
 )
 from company_wiki.document_understanding.business_scope import assess_business_scope, business_scope_sha256
-from company_wiki.implementation_identity import code_sha256
-from .narrative_claims import summary_claim_type_for_roles, summary_claims_sha256
+from company_wiki.document_understanding.reading_identity import (
+    assertion_frames_sha256, source_cards_sha256, summary_tasks_sha256,
+)
 from company_wiki.document_understanding.summary_tasks import SourceSummaryTask
+from company_wiki.implementation_identity import code_sha256
 from company_wiki.source_contract import EvidenceSpan
 from company_wiki.wire_json import canonical_json, canonical_json_hash, encoding_sha256, plain_json
-from .narrative_contracts import NarrativeSelectResult
+
+from .narrative_claims import summary_claim_type_for_roles, summary_claims_sha256
 from .narrative_summary_material import compile_scoped_material_view, scoped_material_sha256
 from .narrative_summary_protocols import (
     ASSERTION_ASSESSMENT_VERSION, BUSINESS_SCOPE_ASSESSMENT_VERSIONS, CLAUSE_SCOPE_ASSESSMENT_VERSION,
@@ -61,10 +66,7 @@ def assessment_identity(version: str | None = None) -> dict[str, Any]:
     version = version or ASSESSMENT_VERSION
     if version not in ASSESSMENT_VERSIONS:
         raise ValueError('unknown summary assessor version')
-    from company_wiki.document_model.reading_identity import text_matching_sha256
-    from company_wiki.document_understanding.reading_identity import (
-        assertion_frames_sha256, source_cards_sha256, summary_tasks_sha256,
-    )
+
     dependencies = {
         'matching': text_matching_sha256(), 'task_plan': summary_tasks_sha256(),
         'admission': source_cards_sha256(), 'scoped_view': scoped_material_sha256(),
@@ -309,8 +311,18 @@ def claim_qualifier_diagnostics(
     return list(unique.values())
 
 
+class AssessmentSource(Protocol):
+    """Read-only source material required to assess emitted summary claims."""
+
+    @property
+    def evidence_spans(self) -> Sequence[EvidenceSpan]: ...
+
+    @property
+    def reading_context(self) -> Mapping[str, Any] | None: ...
+
+
 def assess_summary(
-    selected: NarrativeSelectResult, claims: Sequence[Mapping[str, Any]], *,
+    selected: AssessmentSource, claims: Sequence[Mapping[str, Any]], *,
     requested_task_keys: Sequence[str], plan_max_claims: int,
     assessor_version: str | None = None,
 ) -> dict[str, Any]:
@@ -401,7 +413,6 @@ def assess_summary_material(
 
 def validate_assessment_wire(value: Any, claims: Sequence[Mapping[str,Any]] | None) -> dict[str,Any]:
     """Shape/algebra only without source material; full binding is checked below."""
-    import json
     fields={'schema_version','validator','source_plan_sha256','plan_max_claims',
         'source_admission_sha256','claims_sha256','scope','source_admitted_task_keys',
         'requested_task_keys','emitted_task_keys','missing_requested_task_keys',
@@ -539,4 +550,4 @@ def assessment_sha256() -> str:
     return code_sha256(__file__)
 
 
-__all__ = ['ASSESSMENT_MAX_BYTES', 'ASSESSMENT_SCHEMA', 'ASSESSMENT_VERSION', 'ASSESSMENT_VERSIONS', 'ATOMIC_ASSESSMENT_VERSION', 'CLAUSE_SCOPE_ASSESSMENT_VERSION', 'MAX_DIAGNOSTICS', 'QUALIFIED_ASSESSMENT_VERSION', 'assess_summary', 'assess_summary_material', 'assessment_identity', 'assessment_sha256', 'atomic_prose_diagnostics', 'claim_qualifier_diagnostics', 'prose_diagnostics', 'qualified_prose_diagnostics', 'source_frame_modality_diagnostics', 'validate_assessment_material', 'validate_assessment_quality', 'validate_assessment_wire']
+__all__ = ['ASSESSMENT_MAX_BYTES', 'ASSESSMENT_SCHEMA', 'ASSESSMENT_VERSION', 'ASSESSMENT_VERSIONS', 'ATOMIC_ASSESSMENT_VERSION', 'AssessmentSource', 'CLAUSE_SCOPE_ASSESSMENT_VERSION', 'MAX_DIAGNOSTICS', 'QUALIFIED_ASSESSMENT_VERSION', 'assess_summary', 'assess_summary_material', 'assessment_identity', 'assessment_sha256', 'atomic_prose_diagnostics', 'claim_qualifier_diagnostics', 'prose_diagnostics', 'qualified_prose_diagnostics', 'source_frame_modality_diagnostics', 'validate_assessment_material', 'validate_assessment_quality', 'validate_assessment_wire']
