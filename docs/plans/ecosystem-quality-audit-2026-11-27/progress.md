@@ -31,6 +31,11 @@
 - Dashboard 正式 Windows 和 Linux [CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46283869583) 均绿，`bfee1417210c656f28f458666940af7d55f4a85e` 已经快进远端 main，[PR #6](https://github.com/zhengcb81/investment-dashboard/pull/6) 已并入。另有真实相对私有导入扫描和 Windows 异常启动所有权补偿未入主线。
 - FF 总控在独立工区把目录用例接到语义 port。已核对原作者提交及最终 handoff，208 个 Windows 用例和 38 个子用例通过，含固定 CWP 的真实公开 CLI。洁净 wheel 三入口在 7 个回环场景一致。精确候选 `7d70f63cf43bd3f0e266773d04a269d6f9c21c78` 已提交并推 [PR #6](https://github.com/zhengcb81/filing-fetch/pull/6)，[对应 CI](https://github.com/zhengcb81/filing-fetch/actions/runs/46285902273)在验收。本卡发布后仍需补后续 P3-07 打包全入口与生产 T3 工具。
 
+### FF A 卡发布
+
+- FF [PR #6](https://github.com/zhengcb81/filing-fetch/pull/6) 已验收并线，远端 main 已读回 `7d70f63cf43bd3f0e266773d04a269d6f9c21c78`。精确候选的三分片 Windows、Linux 和覆盖聚合共七项均绿。正式准入包括真实固定 CWP、可替换目录和纯应用测试、空目录 wheel 的三入口。P3-07 仍有完整包与生产 T3。四张独立派发的 A 卡均已并线。[同版 CI](https://github.com/zhengcb81/filing-fetch/actions/runs/46285902273)
+- CWP 在当前主线隔离组合完成的真实旧版到新版复验，历史摘要共一次回环请求，新版按同一 AUTO 取回原工件，新增预留为零。模型职责相关 [PR #15](https://github.com/zhengcb81/company-wiki/pull/15) 的精确候选 `4d9c5c330ae7d94ff016e0b4a89cef1fea467cf9` 等待托管验证。外部未迁移 v5–v7 账本的原读端口单独修复。
+
 ### 远端 PR 回归和旧协议费用恢复
 
 - CWP PR #10 源码 `788ea06` 的正式双平台 CI 中，4 个分片失败，涉及两个相同用例。反馈宿主测试替换旧模块的进程启动函数，拆分后未到达真正启动者。官方文件捕获的两个生产文件直接引用了存储私有模块，已有架构测试正确拦住。跨仓公开链另行通过。隔离工作树复现两条失败并修复，5 条定向测试、Ruff、mypy、23 项原推送前检查通过。已推候选 `7d1a007e96add5fe641fec3eaeeb9da02f0d2932`，该精确 SHA 的 27 项双平台 CI 和公开跨仓组合均已通过。原先失败的四个分片全部转绿。经核对发布产物与被验候选逐字节一致，合入 `master` 的产品提交为 `352cd4739c63d12745e0a128914c1dc6c5997fdb`。P3-02 其它切片继续实施。[原 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46261832172) · [修后 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46264247503) · [跨仓](https://github.com/zhengcb81/company-wiki/actions/runs/46264247513)。
