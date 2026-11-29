@@ -358,3 +358,45 @@ def test_noun_only_product_labels_are_readable_context_not_independent_summary_a
     assert (use, reason) == ('context_only','no_independent_business_support')
     assert not is_admitted(unit, {'section_role':'business'}, 'narrative')[0]
     assert unit.raw_text == text
+
+
+def test_cold_unavailable_pdf_projection_does_not_load_pdf_or_change_html_trace():
+    import json
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    previous = {"pdf": carrier_trace("application/pdf"), "html": carrier_trace("text/html")}
+    repo = Path(__file__).resolve().parents[3]
+    program = """
+import json
+import sys
+
+projection = "company_wiki.document_normalization.layout_snapshots"
+pdf_frontend = "company_wiki.source_catalog.narrative_pdf_layout"
+sys.modules[projection] = None
+from company_wiki.source_catalog.narrative_decision_inventory import current_decision_trace
+
+prior = json.load(sys.stdin)
+assert pdf_frontend not in sys.modules
+assert current_decision_trace(prior["html"]) == prior["html"]
+assert pdf_frontend not in sys.modules
+current_pdf = current_decision_trace(prior["pdf"])
+assert current_pdf["inventory_complete"] is False
+assert "pdf_projection" not in current_pdf["versions"]
+assert current_pdf["scopes"] == prior["pdf"]["scopes"]
+"""
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", program],
+        cwd=repo,
+        env={**os.environ, "PYTHONPATH": str(repo / "src")},
+        input=json.dumps(previous),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=20,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert result.returncode == 0, result.stderr

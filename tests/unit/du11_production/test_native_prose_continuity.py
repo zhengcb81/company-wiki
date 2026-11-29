@@ -152,12 +152,28 @@ def test_real_source_boundaries_do_not_join_unrelated_material(boundary):
 def test_prose_producer_is_a_current_pdf_only_cache_dependency(monkeypatch):
     from company_wiki.source_catalog import narrative_decision_inventory as inventory
     from company_wiki.source_catalog import narrative_evidence as source
+    from company_wiki.source_catalog import narrative_native_ranges as owner
 
+    raw = pdf(["The reactor entered customer production verification",
+               "and received twelve orders; mass production is not yet approved."])
+    prior = parse(raw, selector_version="0.9.0")
     before = inventory.decision_versions(pdf_frontend=True, mime_type="application/pdf")
     other = inventory.decision_versions(pdf_frontend=False, mime_type="text/html")
     assert before["pdf_native_prose"] == source.PDF_PROSE_LAYOUT_FEATURE_VERSION
-    monkeypatch.setattr(source, "PDF_PROSE_LAYOUT_FEATURE_VERSION", "pdf-native-prose-layout/test")
-    assert inventory.decision_versions(pdf_frontend=True, mime_type="application/pdf") != before
+    assert prior.units and all(
+        unit.metadata["reading_layout"]["feature_version"] == before["pdf_native_prose"]
+        for unit in prior.units
+    )
+
+    new_version = "pdf-native-prose-layout/test"
+    monkeypatch.setattr(owner, "PDF_PROSE_LAYOUT_FEATURE_VERSION", new_version)
+    current = parse(raw, selector_version="0.9.0")
+    assert current.units and all(
+        unit.metadata["reading_layout"]["feature_version"] == new_version
+        for unit in current.units
+    )
+    assert [unit.coordinates for unit in current.units] == [unit.coordinates for unit in prior.units]
+    assert inventory.decision_versions(pdf_frontend=True, mime_type="application/pdf")["pdf_native_prose"] == new_version
     assert inventory.decision_versions(pdf_frontend=False, mime_type="text/html") == other
 
 

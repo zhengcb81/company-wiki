@@ -6,13 +6,13 @@ runtimes remain participants in the recipe without being entered by tracing.
 
 from __future__ import annotations
 
-import company_wiki.document_normalization.layout_snapshots as layout_snapshots
+from importlib import import_module
+
 import company_wiki.document_understanding.geometry_intent.reading as geometry_reading
 import company_wiki.source_catalog.narrative_native_ranges as native_ranges
 import company_wiki.source_catalog.narrative_pdf_intent as pdf_intent
-import company_wiki.source_catalog.narrative_pdf_layout as pdf_layout
 from company_wiki.document_normalization.reading_identity import (
-    normalized_parser_sha256, normalized_replay_sha256,
+    normalized_parser_sha256, normalized_replay_sha256, pdf_projection_feature_version,
 )
 from company_wiki.document_understanding.reading_identity import pdf_reading_algorithm_hashes
 from company_wiki.implementation_identity import code_sha256, installed_source_sha256
@@ -51,6 +51,11 @@ def source_usability_version(mime_type: str | None, material_matcher: str | None
 
 
 def pdf_dependency_versions() -> dict[str, str]:
+    # A retained reading proves which features it used, not that the
+    # corresponding optional owner is available for a new PDF dependency check.
+    projection = pdf_projection_feature_version()
+    frontend = import_module("company_wiki.source_catalog.narrative_pdf_layout")
+    frontend_version, capture_strategy = frontend.pdf_layout_versions()
     # Capture remains historical. Recompute each owner identity before reuse.
     native_parser = "company_wiki.source_catalog.narrative_evidence"
     algorithms = pdf_reading_algorithm_hashes()
@@ -63,10 +68,10 @@ def pdf_dependency_versions() -> dict[str, str]:
     return {
         "pdf_reading_bridge": geometry_reading.BRIDGE_VERSION,
         "pdf_reading_algorithms": canonical_json_hash(algorithms),
-        "pdf_frontend": pdf_layout.PDF_READING_LAYOUT_FEATURE_VERSION,
-        "pdf_native_prose": pdf_layout.PDF_PROSE_LAYOUT_FEATURE_VERSION,
-        "pdf_capture": pdf_layout.PDF_LAYOUT_CAPTURE_STRATEGY,
-        "pdf_projection": layout_snapshots.FEATURE_VERSION,
+        "pdf_frontend": frontend_version,
+        "pdf_native_prose": native_ranges.PDF_PROSE_LAYOUT_FEATURE_VERSION,
+        "pdf_capture": capture_strategy,
+        "pdf_projection": projection,
         "pdf_native_range": native_ranges.NATIVE_PAGE_VIEW_FEATURE_VERSION,
         "pdf_native_range_parser": native_ranges.NATIVE_RANGE_CURRENT_PARSER_VERSION,
         "pdf_page_intent": pdf_intent.PDF_INTENT_EXECUTION_VERSION,

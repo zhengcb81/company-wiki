@@ -19,6 +19,7 @@ import re
 from typing import Any, cast
 import unicodedata
 
+import company_wiki.source_catalog.narrative_native_ranges as native_ranges
 from company_wiki.source_contract import EvidenceCoordinates, EvidenceSpan, source_id_for_sha256
 from company_wiki.source_contract.source_version import VerifiedContent
 from company_wiki.resource_budget import WorkBudgetExceeded
@@ -64,7 +65,7 @@ from .narrative_neighbors import NeighborRules, enrich_neighbor_context
 from .narrative_ocr_groups import build_ocr_context_groups
 from .narrative_pdf_groups import PdfGroupRules, build_pdf_context_groups
 from .narrative_pdf_intent import NativePdfTextBlock, scan_planned_pages
-from .narrative_pdf_layout import PDF_PROSE_LAYOUT_FEATURE_VERSION
+from .narrative_native_ranges import PDF_PROSE_LAYOUT_FEATURE_VERSION as PDF_PROSE_LAYOUT_FEATURE_VERSION
 from .narrative_pdf_qa import (
     QA_ANSWER_PATTERN, QA_CELL_RANGE_VERSION, QA_FRAGMENT_VERSIONS,
     QA_QUESTION_PATTERN, has_pdf_question, pdf_qa_parts,
@@ -1182,7 +1183,7 @@ def _project_native_prose(
                 patch = {**patch, "upstream_hints": {**patch["upstream_hints"],
                     "spans": native_spans_by_unit.get(unit.unit_id, [])}}
             result.append(replace(unit, metadata={**unit.metadata, "reading_layout": {
-                "feature_version": PDF_PROSE_LAYOUT_FEATURE_VERSION, **patch}}) if patch else unit)
+                "feature_version": native_ranges.PDF_PROSE_LAYOUT_FEATURE_VERSION, **patch}}) if patch else unit)
         return tuple(result)
     except WorkBudgetExceeded:
         # Exhaustion remains on the shared caller account; base source text is
