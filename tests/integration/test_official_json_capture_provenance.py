@@ -265,3 +265,38 @@ def test_capture_url_control_characters_remain_unknown(character):
     receipt = request(page(1), nested=False)["capture_receipt"]
     receipt["url"] = URL + character
     assert _captured_source_url(receipt) is None
+
+def test_json_capture_header_contract_runs_without_the_writer(tmp_path):
+    program = r"""
+from importlib.abc import MetaPathFinder
+import json
+import sys
+
+class Boundary(MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in {
+            "company_wiki.source_catalog.official_source_flow",
+            "company_wiki.source_catalog.official_json_import",
+            "company_wiki.source_catalog.canonical_writer",
+        }:
+            raise AssertionError("capture contract crossed into a writer: " + fullname)
+
+sys.meta_path.insert(0, Boundary())
+from company_wiki.source_catalog.official_json_subject import validate_import_request_v2
+
+value = json.loads(sys.stdin.buffer.read())
+assert validate_import_request_v2(value).to_dict() == value
+value["capture_receipt"]["response_bytes"] = -1
+try:
+    validate_import_request_v2(value)
+except ValueError as error:
+    assert str(error) == "capture_byte_identity_mismatch"
+else:
+    raise AssertionError("a malformed original receipt was accepted")
+"""
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", program], cwd=tmp_path, input=encoded(request(page(1))),
+        capture_output=True, timeout=20, env={**os.environ, "PYTHONPATH": str(REPO / "src")},
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False,
+    )
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")

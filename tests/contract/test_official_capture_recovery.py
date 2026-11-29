@@ -564,18 +564,20 @@ def test_invalid_retained_json_shapes_are_safe_and_keep_original(tmp_path, monke
 
 
 def test_completion_record_write_failure_keeps_raw_and_can_resume(tmp_path, monkeypatch):
+    from company_wiki.source_catalog import official_capture_store
+
     with lake(tmp_path) as (_, catalog):
         capture_id = _failed_local_capture(catalog, monkeypatch)
         descriptor = retained(catalog)[0]
         state = json.loads(descriptor.read_text(encoding="utf-8"))
         raw = descriptor.parent / state["staged_name"]
-        original_replace = flow.os.replace
+        original_replace = official_capture_store.atomic_replace
         with monkeypatch.context() as patch:
             def replace(src, dst):
                 if str(dst).endswith(".result.json"):
                     raise OSError("fixture-completed-result-storage")
                 return original_replace(src, dst)
-            patch.setattr(flow.os, "replace", replace)
+            patch.setattr(official_capture_store, "atomic_replace", replace)
             with pytest.raises(OSError, match="fixture-completed-result-storage"):
                 flow.recover_official_source(catalog, capture_id=capture_id)
         assert raw.read_bytes() == BODY and descriptor.is_file()

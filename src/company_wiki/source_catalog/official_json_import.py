@@ -19,6 +19,7 @@ from .document_kinds import SOURCE_FACT_KINDS
 from .official_json_layout import (
     OfficialJsonLayoutError,
     describe_layout_page,
+    layout_fingerprint,
     registered_layout_ids,
 )
 from .official_json_structure import (
@@ -30,12 +31,8 @@ from .official_json_subject import (
     SourceSubjectError,
     validate_import_request_v2,
 )
-from .official_source_flow import (
-    OfficialSourceError,
-    attach_capture_http_observation,
-    journal_capture,
-    persist_capture,
-)
+from .official_capture_contract import OfficialSourceError, attach_capture_http_observation
+from .official_capture_store import journal_capture, persist_capture, persist_completed_capture
 
 IMPORT_RESULT_V2_SCHEMA = "official-source-import-result/2"
 _LAYOUT_STATUS_PARSED = "parsed"
@@ -128,7 +125,6 @@ def import_official_json_source(catalog, *, original: bytes, request: dict[str, 
 
 def _commit_shared(catalog, staged, state, validated, *, layout_id, layout_status,
                    original: bytes) -> dict[str, Any]:
-    from .official_json_layout import layout_fingerprint
     document_kind = validated.document_kind
     if document_kind not in SOURCE_FACT_KINDS:
         raise OfficialSourceError("unknown_document_kind")
@@ -176,7 +172,6 @@ def _commit_shared(catalog, staged, state, validated, *, layout_id, layout_statu
         "capture_receipt": dict(validated.capture_receipt),
         "download_events": 0,
     }
-    from .official_source_flow import persist_completed_capture
     persist_completed_capture(
         catalog, state, out, canonical_path=result.canonical_path,
         outcome="imported_original" if result.status.value == "imported_new" else "deduplicated_original",

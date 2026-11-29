@@ -11,7 +11,6 @@ import hashlib
 import math
 import json
 import re
-import os
 import uuid
 from urllib.parse import urlsplit
 from typing import Any
@@ -20,19 +19,33 @@ from company_wiki.parser_adapters import NativePdfError, validate_native_pdf
 
 from .assertion_values import SOURCE_FACT_FIELDS
 from .canonical_writer import CanonicalSourceWriter, CanonicalImportError
-from .acquisition_journal import AcquisitionJournal, record_acquisition_observation
 from .lock import acquisition_mutex
-from .store import canonical_json
+from company_wiki.catalog_storage.encoding import canonical_json
 from .document_kinds import SOURCE_FACT_KINDS
 from .source_request import SourceRequest
 from .metadata_observation import observe_metadata
 from .source_reader import SourceVersionReader
+from .official_capture_contract import (
+    CAPTURE_SUFFIXES,
+    DOCX_MIME as _DOCX_MIME,
+    OfficialSourceError as OfficialSourceError,
+    PPTX_MIME as _PPTX_MIME,
+    attach_capture_http_observation as attach_capture_http_observation,
+    require_capture_text,
+    validate_capture_receipt as validate_capture_receipt,
+)
+from .official_capture_store import (
+    journal_capture as journal_capture,
+    official_staging_root,
+    persist_capture as persist_capture,
+    persist_completed_capture as persist_completed_capture,
+)
+from .official_json_import import import_official_json_staged
+from .official_json_subject import SourceSubjectError, validate_import_request_v2
 
 IMPORT_REQUEST_SCHEMA = "official-source-import-request/1"
 IMPORT_RESULT_SCHEMA = "official-source-import-result/1"
 _MAX_BYTES = 128 * 1024 * 1024
-_PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-_DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 _SUPPORTED_MIMES = {
     _DOCX_MIME,
     "application/pdf",
@@ -42,53 +55,6 @@ _SUPPORTED_MIMES = {
     "application/json",
     _PPTX_MIME,
 }
-_CAPTURE_SUFFIXES = {"application/pdf": ".pdf", "text/html": ".html",
-                     "application/xhtml+xml": ".html", "text/plain": ".txt",
-                     "application/json": ".json", _PPTX_MIME: ".pptx", _DOCX_MIME: ".docx"}
-
-
-class OfficialSourceError(ValueError):
-    """Named source-data refusal, not another permission gate."""
-
-
-def _attach_capture_http_observation(error: Exception, receipt: dict[str, Any]) -> None:
-    """Project the same finite captured observation at every import failure.
-
-    A completed download may fail SHA/MIME/storage after the network has
-    closed; that must not discard known HTTP usage. Local imports have no
-    such observation, and nothing is inferred from the caller's source MIME.
-    """
-    observed = receipt.get("http_observation")
-    if isinstance(observed, dict):
-        finite: dict[str, Any] = {}
-        status = observed.get("status_code")
-        if type(status) is int and 100 <= status <= 599:
-            finite["status_code"] = status
-        for field in ("mime_type", "content_encoding"):
-            value = observed.get(field)
-            if isinstance(value, str):
-                finite[field] = value[:128]
-        size = observed.get("wire_content_length")
-        if size is None or (type(size) is int and 0 <= size < 10 ** 20):
-            finite["wire_content_length"] = size
-        if finite:
-            setattr(error, "http_observation", finite)
-    wire = receipt.get("http_wire_bytes")
-    if type(wire) is int and wire >= 0:
-        setattr(error, "http_wire_bytes", wire)
-    complete = receipt.get("http_wire_usage_complete")
-    if type(complete) is bool:
-        setattr(error, "http_wire_usage_complete", complete)
-
-
-def _text(value, field):
-    if (
-        not isinstance(value, str)
-        or not value.strip()
-        or value.strip() != value
-    ):
-        raise OfficialSourceError("invalid_" + field)
-    return value
 
 
 def _metadata(value):
@@ -99,7 +65,7 @@ def _metadata(value):
         raise OfficialSourceError("unsupported_source_metadata_field")
     result = {**value}
     for field in ["entity", "document_kind", "title", "publisher", "source_url"]:
-        result[field] = _text(value.get(field), field)
+        result[field] = require_capture_text(value.get(field), field)
     if result["document_kind"] not in SOURCE_FACT_KINDS:
         raise OfficialSourceError("unknown_document_kind")
     url = urlsplit(result["source_url"])
@@ -138,7 +104,7 @@ def _metadata(value):
         "provider",
     ]:
         if result.get(field) is not None:
-            result[field] = _text(result[field], field)
+            result[field] = require_capture_text(result[field], field)
     if result.get("security_id") is not None and not re.fullmatch(
         r"[A-Za-z0-9][A-Za-z0-9.-]{0,19}", result["security_id"]
     ):
@@ -243,56 +209,10 @@ def _byte_cap(value):
     return value
 
 
-def _validate_capture_receipt(capture, *, sha, byte_size=None):
-    """Validate persisted observation shapes before reporting real capture/usage."""
-    if (not isinstance(capture, dict) or capture.get("content_sha256") != sha
-            or type(capture.get("response_bytes")) is not int
-            or not 0 <= capture["response_bytes"]
-            or (byte_size is not None and capture["response_bytes"] != byte_size)):
-        raise OfficialSourceError("capture_byte_identity_mismatch")
-    try:
-        json.dumps(capture, ensure_ascii=False, allow_nan=False).encode()
-    except (TypeError, ValueError, RecursionError) as original_error:
-        raise OfficialSourceError("invalid_capture_receipt") from original_error
-    for field in ["capture_method", "tool_name", "tool_call_id", "captured_at"]:
-        _text(capture.get(field), field)
-    try:
-        dt = datetime.fromisoformat(capture["captured_at"].replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            raise ValueError()
-    except (ValueError, TypeError) as original_error:
-        raise OfficialSourceError("invalid_capture_time") from original_error
-    if "http_status" in capture and (type(capture["http_status"]) is not int
-                                     or not 100 <= capture["http_status"] <= 599):
-        raise OfficialSourceError("invalid_capture_receipt")
-    if "http_requests" in capture and (type(capture["http_requests"]) is not int
-                                       or capture["http_requests"] < 0):
-        raise OfficialSourceError("invalid_capture_receipt")
-    for field in ("usage_complete", "provider_started"):
-        if field in capture and type(capture[field]) is not bool:
-            raise OfficialSourceError("invalid_capture_receipt")
-    for field in ("acquisition_usage", "cumulative_acquisition_usage"):
-        if field not in capture:
-            continue
-        usage = capture[field]
-        if (not isinstance(usage, dict) or usage.get("schema_version") != "1.0"
-                or type(usage.get("response_bytes")) is not int or usage["response_bytes"] < 0
-                or not isinstance(usage.get("cost_usd"), str)):
-            raise OfficialSourceError("invalid_capture_receipt")
-        from decimal import Decimal, InvalidOperation
-        try:
-            cost = Decimal(usage["cost_usd"])
-            if not cost.is_finite() or cost < 0:
-                raise ValueError()
-        except (InvalidOperation, ValueError) as original_error:
-            raise OfficialSourceError("invalid_capture_receipt") from original_error
-    return dt
-
-
 def _validate_import_header(request):
     if not isinstance(request, dict) or request.get("schema_version") != IMPORT_REQUEST_SCHEMA:
         raise OfficialSourceError("invalid_request_schema")
-    _text(request.get("request_id"), "request_id")
+    require_capture_text(request.get("request_id"), "request_id")
     _byte_cap(request.get("max_bytes"))
     sha = request.get("content_sha256")
     if not isinstance(sha, str) or not re.fullmatch("[0-9a-f]{64}", sha):
@@ -315,86 +235,14 @@ def _validate_import_request(original, request):
         raise OfficialSourceError("source_byte_limit")
     if hashlib.sha256(original).hexdigest() != request["content_sha256"]:
         raise OfficialSourceError("source_sha_mismatch")
-    dt = _validate_capture_receipt(request.get("capture_receipt"),
+    dt = validate_capture_receipt(request.get("capture_receipt"),
                                    sha=request["content_sha256"], byte_size=len(original))
     return source, dt
-
-
-def _staging_root(catalog):
-    configured = catalog.config.catalog_dir / "staging"
-    if configured.is_symlink():
-        raise OfficialSourceError("unsafe_staging_root")
-    writer = CanonicalSourceWriter(catalog)
-    if len(str(writer.staging_root).encode("utf-16-le")) // 2 + 1 + 45 > 259:
-        raise OfficialSourceError("staging_root_path_limit")
-    writer.staging_root.mkdir(parents=True, exist_ok=True)
-    if writer.staging_root.is_symlink():
-        raise OfficialSourceError("unsafe_staging_root")
-    return writer.staging_root
-
-
-def _persist_capture(catalog, original, request, *, complete=True):
-    """Persist bytes and their immutable actual observation before import.
-
-    These two staging objects are recovery material, not another task queue.
-    Failed outcomes are discoverable in the existing AcquisitionJournal; a
-    crash before journaling is still discoverable from the capture sidecar.
-    """
-    root = _staging_root(catalog)
-    capture_id = uuid.uuid4().hex
-    suffix = _CAPTURE_SUFFIXES[request["mime_type"]]
-    staged = root / (capture_id + suffix)
-    descriptor = root / (capture_id + ".capture.json")
-    state = {"schema_version": "official-source-retained-capture/1",
-             "capture_id": capture_id, "staged_name": staged.name, "request": request,
-             "complete": complete}
-    if len(str(descriptor).encode("utf-16-le")) // 2 > 259:
-        raise OfficialSourceError("staging_root_path_limit")
-    # Write-once names avoid adoption/cleanup of another call's originals.
-    try:
-        with staged.open("xb") as stream:
-            stream.write(original)
-            stream.flush()
-            os.fsync(stream.fileno())
-        with descriptor.open("x", encoding="utf-8") as stream:
-            stream.write(canonical_json(state) + "\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-    except Exception as primary:
-        # If the receipt's own storage fails, retain the raw bytes and expose
-        # the named incomplete recovery material; never pretend it is replayable.
-        receipt = dict(request["capture_receipt"])
-        setattr(primary, "capture_id", capture_id)
-        setattr(primary, "capture_receipt", receipt)
-        _attach_capture_http_observation(primary, receipt)
-        try:
-            _journal(catalog, state, outcome="failed", reason="capture_persistence_failed",
-                     error_type=type(primary).__name__, canonical_path=str(staged.resolve()),
-                     error=canonical_json({"capture_id": capture_id,
-                                           "capture_receipt": request["capture_receipt"]}))
-        except Exception as journal_error:
-            primary.add_note("capture journal failed: " + type(journal_error).__name__)
-        raise
-    return staged, descriptor, state
-
-
-def _journal(catalog, state, *, outcome, reason=None, error_type=None, canonical_path=None, error=None):
-    request = state["request"]
-    source = request.get("source") or {}
-    return AcquisitionJournal(catalog.config.catalog_dir).record(
-        request_id=request["request_id"], outcome=outcome,
-        adapter_name="official-original-import", provider="official",
-        provider_document_id=source.get("provider_document_id"),
-        source_url=source.get("source_url"),
-        content_sha256=request["content_sha256"],
-        canonical_path=canonical_path, reason=reason, error_type=error_type, error=error,
-    )
 
 
 def _import_retained(catalog, staged, descriptor, state, *, bytes_validated=False, max_bytes=None):
     request = state["request"]
     if request.get("schema_version") == "official-source-import-request/2":
-        from .official_json_import import import_official_json_staged
         return import_official_json_staged(catalog, staged, descriptor, state)
     try:
         if not state.get("complete", True):
@@ -468,7 +316,7 @@ def _import_retained(catalog, staged, descriptor, state, *, bytes_validated=Fals
         outcome = (("downloaded_new" if captured_http else "imported_original")
                    if result.status.value == "imported_new" else
                    ("deduplicated_after_download" if captured_http else "deduplicated_original"))
-        _persist_completed(catalog, state, out, outcome=outcome, canonical_path=result.canonical_path)
+        persist_completed_capture(catalog, state, out, outcome=outcome, canonical_path=result.canonical_path)
         # A durable result must survive a lost response before raw cleanup.
         writer.discard_staged(staged)
         descriptor.unlink()
@@ -477,9 +325,9 @@ def _import_retained(catalog, staged, descriptor, state, *, bytes_validated=Fals
         receipt = dict(request["capture_receipt"])
         setattr(primary, "capture_id", state["capture_id"])
         setattr(primary, "capture_receipt", receipt)
-        _attach_capture_http_observation(primary, receipt)
+        attach_capture_http_observation(primary, receipt)
         try:
-            _journal(catalog, state, outcome="failed", reason="official_import_failed",
+            journal_capture(catalog, state, outcome="failed", reason="official_import_failed",
                      error_type=type(primary).__name__, canonical_path=str(staged.resolve()))
         except Exception as journal_error:
             primary.add_note("capture journal failed: " + type(journal_error).__name__)
@@ -490,7 +338,7 @@ def import_official_source(catalog, *, original: bytes, request: dict[str, Any])
     """Register local verified original, retaining it if immutable commit fails."""
     _validate_import_request(original, request)
     _validate_bytes(original, request["mime_type"])
-    staged, descriptor, state = _persist_capture(catalog, original, request)
+    staged, descriptor, state = persist_capture(catalog, original, request)
     return _import_retained(catalog, staged, descriptor, state, bytes_validated=True)
 
 
@@ -525,7 +373,7 @@ def _read_capture_record(path, *, error_code):
 
 def _load_retained(catalog, capture_id, *, require_original=True):
     _capture_id(capture_id)
-    root = _staging_root(catalog)
+    root = official_staging_root(catalog)
     descriptor = root / (capture_id + ".capture.json")
     if not descriptor.is_file():
         raise OfficialSourceError("retained_capture_receipt_unavailable")
@@ -540,15 +388,14 @@ def _load_retained(catalog, capture_id, *, require_original=True):
         request = state["request"]
         if (isinstance(request, dict)
                 and request.get("schema_version") == "official-source-import-request/2"):
-            from .official_json_subject import SourceSubjectError, validate_import_request_v2
             try:
                 validate_import_request_v2(request)
             except SourceSubjectError as exc:
                 raise OfficialSourceError(exc.code) from exc
         else:
             _validate_import_header(request)
-        _validate_capture_receipt(request.get("capture_receipt"), sha=request["content_sha256"])
-        if name != capture_id + _CAPTURE_SUFFIXES[request["mime_type"]]:
+        validate_capture_receipt(request.get("capture_receipt"), sha=request["content_sha256"])
+        if name != capture_id + CAPTURE_SUFFIXES[request["mime_type"]]:
             raise OfficialSourceError("invalid_retained_capture")
     except OfficialSourceError as original_error:
         raise OfficialSourceError("invalid_retained_capture") from original_error
@@ -559,51 +406,10 @@ def _load_retained(catalog, capture_id, *, require_original=True):
     return staged, descriptor, state
 
 
-def _persist_completed(catalog, state, out, *, outcome, canonical_path):
-    """Durable capture-output projection with an optional journal observation.
-
-    No body, paths, queue or permission is copied here. Persistence occurs
-    before deleting recoverable raw; a failed result write retains the input.
-    Same-ID recovery uses the existing OS file mutex around result lookup/import.
-    """
-    attempt = record_acquisition_observation(
-        lambda: _journal(catalog, state, outcome=outcome, canonical_path=canonical_path),
-        request_id=state["request"]["request_id"],
-    )
-    root = _staging_root(catalog)
-    record = {"schema_version": "official-source-completed-capture/1",
-              "capture_id": state["capture_id"], "journal_attempt_id": attempt.attempt_id if attempt else None,
-              "source_ref": out["source_ref"], "status": out["status"],
-              "max_bytes": state["request"]["max_bytes"],
-              "capture_receipt": out["capture_receipt"]}
-    if out.get("schema_version") == "official-source-import-result/2":
-        record["import_schema_version"] = "official-source-import-request/2"
-        record["source_subject"] = out.get("source_subject")
-        record["layout"] = out.get("layout")
-    encoded = canonical_json(record).encode("utf-8")
-    temporary = root / (uuid.uuid4().hex + ".result.tmp")
-    completed = root / (state["capture_id"] + ".result.json")
-    created = False
-    try:
-        with temporary.open("xb") as stream:
-            created = True
-            stream.write(encoded)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, completed)
-    except Exception as primary:
-        if created:
-            try:
-                temporary.unlink(missing_ok=True)
-            except OSError as cleanup_error:
-                primary.add_note("completion projection cleanup failed: " + type(cleanup_error).__name__)
-        raise
-
-
 def _replay_completed(catalog, capture_id, *, max_bytes=None):
     from .source_reader import SourceRef
     from company_wiki.source_contract import source_id_for_sha256
-    path = _staging_root(catalog) / (capture_id + ".result.json")
+    path = official_staging_root(catalog) / (capture_id + ".result.json")
     if not path.exists() and not path.is_symlink():
         return None
     record = _read_capture_record(path, error_code="invalid_completed_capture")
@@ -625,7 +431,7 @@ def _replay_completed(catalog, capture_id, *, max_bytes=None):
                 or not isinstance(value["mime_type"], str) or value["mime_type"] not in _SUPPORTED_MIMES):
             raise OfficialSourceError("invalid_completed_capture")
         cap = _byte_cap(record.get("max_bytes"))
-        _validate_capture_receipt(record.get("capture_receipt"), sha=sha, byte_size=value["byte_size"])
+        validate_capture_receipt(record.get("capture_receipt"), sha=sha, byte_size=value["byte_size"])
     except OfficialSourceError as original_error:
         raise OfficialSourceError("invalid_completed_capture") from original_error
     if max_bytes is not None:
@@ -667,11 +473,11 @@ def _cleanup_completed_staging(catalog, capture_id, record):
     never adopted or deleted merely because its UUID matches a completed ID.
     """
     try:
-        root = _staging_root(catalog)
+        root = official_staging_root(catalog)
         descriptor = root / (capture_id + ".capture.json")
         ref = record["source_ref"]
         if not descriptor.exists() and not descriptor.is_symlink():
-            raw = root / (capture_id + _CAPTURE_SUFFIXES[ref["mime_type"]])
+            raw = root / (capture_id + CAPTURE_SUFFIXES[ref["mime_type"]])
             if raw.exists() or raw.is_symlink():
                 return {"status": "retained", "reason": "retained_capture_receipt_unavailable"}
             return None
@@ -721,7 +527,7 @@ def _cleanup_completed_staging(catalog, capture_id, record):
 def list_retained_official_captures(catalog):
     """Store-owned staging inventory; never exposes storage paths downstream."""
     result = []
-    for descriptor in sorted(_staging_root(catalog).glob("*.capture.json")):
+    for descriptor in sorted(official_staging_root(catalog).glob("*.capture.json")):
         capture_id = descriptor.name.removesuffix(".capture.json")
         try:
             staged, _, state = _load_retained(catalog, capture_id)
@@ -734,7 +540,7 @@ def list_retained_official_captures(catalog):
         except (OSError, ValueError, KeyError):
             result.append({"capture_id": capture_id, "status": "unavailable"})
     seen = {row["capture_id"] for row in result}
-    for staged in sorted(_staging_root(catalog).iterdir()):
+    for staged in sorted(official_staging_root(catalog).iterdir()):
         capture_id = staged.stem
         if re.fullmatch(r"[0-9a-f]{32}", capture_id) and staged.is_file() and capture_id not in seen:
             result.append({"capture_id": capture_id, "byte_size": staged.stat().st_size,
@@ -747,7 +553,7 @@ def recover_official_source(catalog, *, capture_id, max_bytes=None):
     _capture_id(capture_id)
     if max_bytes is not None:
         _byte_cap(max_bytes)
-    root = _staging_root(catalog)
+    root = official_staging_root(catalog)
     # Reuse the existing file mutex; the .r suffix keeps its Win32 name bounded
     # and distinct from captured raw or recovery records in inventory.
     with acquisition_mutex(root / (capture_id + ".r")):
@@ -773,7 +579,7 @@ def capture_official_source(catalog, *, request, budget=None, transport=None):
     if not isinstance(request, dict) or request.get("schema_version") != "official-source-capture-request/1":
         raise OfficialSourceError("invalid_capture_request_schema")
     source = _metadata(request.get("source"))
-    _text(request.get("request_id"), "request_id")
+    require_capture_text(request.get("request_id"), "request_id")
     cap, seconds = request.get("max_bytes"), request.get("max_seconds")
     if (type(cap) is not int or not 0 < cap or isinstance(seconds, bool)
             or not isinstance(seconds, (int, float)) or (not math.isfinite(seconds) or seconds <= 0)):
@@ -816,7 +622,7 @@ def capture_official_source(catalog, *, request, budget=None, transport=None):
                 out = recover_official_source(catalog, capture_id=retained["capture_id"], max_bytes=cap)
                 out["acquisition_usage"] = {"schema_version": "1.0", "response_bytes": 0, "cost_usd": "0"}
                 return out
-    _staging_root(catalog)  # The existing journal also needs its configured parent.
+    official_staging_root(catalog)  # The existing journal also needs its configured parent.
     before = budget.response_bytes_used
     wire_before = budget.wire_response_bytes_used
     cost_before = budget.cost_usd_used
@@ -879,14 +685,14 @@ def capture_official_source(catalog, *, request, budget=None, transport=None):
                           "usage_complete": complete, "acquisition_usage": usage,
                           "http_wire_bytes": wire_used, "http_wire_usage_complete": complete}
         setattr(primary, "capture_receipt", failed_receipt)
-        _attach_capture_http_observation(primary, failed_receipt)
+        attach_capture_http_observation(primary, failed_receipt)
         failed_request = {"schema_version": IMPORT_REQUEST_SCHEMA, "request_id": request["request_id"],
                           "source": source, "mime_type": mime, "content_sha256": failed_receipt["content_sha256"],
                           "max_bytes": cap, "capture_receipt": failed_receipt}
         try:
-            staged, _, state = _persist_capture(catalog, bytes(partial), failed_request, complete=False)
+            staged, _, state = persist_capture(catalog, bytes(partial), failed_request, complete=False)
             setattr(primary, "capture_id", state["capture_id"])
-            _journal(catalog, state, outcome="failed", reason=getattr(primary, "error_code", "http_failed"),
+            journal_capture(catalog, state, outcome="failed", reason=getattr(primary, "error_code", "http_failed"),
                      error_type=type(primary).__name__, canonical_path=str(staged.resolve()),
                      error=canonical_json({"acquisition_usage": usage,
                                            "provider_started": started, "usage_complete": complete}))
@@ -905,9 +711,9 @@ def capture_official_source(catalog, *, request, budget=None, transport=None):
         local["expected_content_sha256"] = expected
     state = None
     try:
-        staged, descriptor, state = _persist_capture(catalog, original, local)
+        staged, descriptor, state = persist_capture(catalog, original, local)
         if expected is not None and expected != sha:
-            _journal(catalog, state, outcome="failed", reason="source_sha_mismatch",
+            journal_capture(catalog, state, outcome="failed", reason="source_sha_mismatch",
                      error_type="OfficialSourceError", canonical_path=str(staged.resolve()))
             raise OfficialSourceError("source_sha_mismatch")
         out = _import_retained(catalog, staged, descriptor, state)
@@ -915,7 +721,7 @@ def capture_official_source(catalog, *, request, budget=None, transport=None):
         if state is not None:
             setattr(primary, "capture_id", state["capture_id"])
         setattr(primary, "capture_receipt", http_capture)
-        _attach_capture_http_observation(primary, http_capture)
+        attach_capture_http_observation(primary, http_capture)
         setattr(primary, "acquisition_usage", http_capture["acquisition_usage"])
         setattr(primary, "acquisition_usage_complete", True)
         setattr(primary, "provider_started", True)
@@ -924,13 +730,6 @@ def capture_official_source(catalog, *, request, budget=None, transport=None):
     out["acquisition_usage"] = http_capture["acquisition_usage"]
     return out
 
-
-# Shared owner ports for the versioned JSON import adapters.
-attach_capture_http_observation = _attach_capture_http_observation
-journal_capture = _journal
-persist_capture = _persist_capture
-persist_completed_capture = _persist_completed
-validate_capture_receipt = _validate_capture_receipt
 
 __all__ = [
     "OfficialSourceError",

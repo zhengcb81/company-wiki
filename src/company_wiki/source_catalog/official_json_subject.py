@@ -12,6 +12,8 @@ from dataclasses import dataclass
 import re
 from typing import Any
 
+from .official_capture_contract import validate_capture_receipt
+
 IMPORT_REQUEST_V2_SCHEMA = "official-source-import-request/2"
 SUBJECT_KINDS = frozenset({"single_issuer", "multi_issuer_event", "unattributed"})
 ATTRIBUTION_STATUSES = frozenset({"none", "partial", "full", "unknown"})
@@ -198,7 +200,6 @@ def validate_import_request_v2(value: Any) -> ImportRequestV2:
     receipt = value.get("capture_receipt")
     if not isinstance(receipt, dict):
         raise SourceSubjectError("invalid_capture_receipt")
-    from .official_source_flow import validate_capture_receipt
     validate_capture_receipt(receipt, sha=sha)
     expected = value.get("expected_content_sha256")
     if expected is not None and (not isinstance(expected, str)
