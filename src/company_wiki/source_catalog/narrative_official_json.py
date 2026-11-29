@@ -22,7 +22,7 @@ from company_wiki.document_model.narrative import (
 from .narrative_evidence import select_narrative_evidence
 
 from .narrative_selector_binding import bind_narrative_selector
-from .narrative_language import (
+from company_wiki.document_model import (
     NarrativeLanguageError, detect_narrative_text_language,
 )
 from .official_json_projection import (

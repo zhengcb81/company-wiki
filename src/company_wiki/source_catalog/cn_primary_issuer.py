@@ -17,6 +17,7 @@ import re
 from typing import Any
 
 from ..parser_adapters import NativePdfError, read_native_pdf_pages
+from .assertion_records import get_verified_assertion
 from .security_identity import (
     CNINFO_STOCK_URL,
     SecurityIdentityError,
@@ -277,7 +278,6 @@ def observe_cn_original(
 def extract_cn_issuer(
     catalog, ref: SourceRef, *, pages: list[str], metadata: dict[str, Any]
 ) -> dict[str, Any]:
-    from .assertion_service import get_verified_assertion
 
     assertion = get_verified_assertion(
         catalog.reader, ref.source_id, ref.content_sha256, reader="steady"

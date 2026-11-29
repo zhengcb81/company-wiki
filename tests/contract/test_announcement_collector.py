@@ -144,28 +144,19 @@ assert EvidenceSpan.__module__ == "company_wiki.source_contract.evidence_span"
     assert result.returncode == 0, result.stderr
 
 
-def test_legacy_announcement_imports_resolve_to_the_owned_implementation():
-    owned = _collector()
-    legacy = importlib.import_module("company_wiki.source_contract.announcement_collector")
+def test_announcement_service_is_exposed_by_installed_owner_command_only():
     contract = importlib.import_module("company_wiki.source_contract")
-    for name in legacy.__all__:
-        assert getattr(legacy, name) is getattr(owned, name)
-        assert getattr(contract, name) is getattr(owned, name)
-
-
-def test_legacy_announcement_cli_forwards_to_the_owned_cli(monkeypatch):
-    legacy = importlib.import_module("company_wiki.source_contract.announcement_cli")
-    owned = _cli()
-    assert legacy.build_parser().prog == owned.build_parser().prog
-    calls = []
-
-    def main(argv):
-        calls.append(argv)
-        return 13
-
-    monkeypatch.setattr(owned, "main", main)
-    assert legacy.main(["--help"]) == 13
-    assert calls == [["--help"]]
+    for name in ("collect_announcement", "download_announcement"):
+        assert name not in contract.__all__
+        assert not hasattr(contract, name)
+        assert callable(getattr(_collector(), name))
+    for name in ("announcement_collector", "announcement_cli"):
+        with pytest.raises(ModuleNotFoundError, match=name):
+            importlib.import_module(f"company_wiki.source_contract.{name}")
+    with (ROOT / "pyproject.toml").open("rb") as stream:
+        scripts = tomllib.load(stream)["project"]["scripts"]
+    assert scripts["company-wiki-collect-announcement"] == "company_wiki.source_catalog.announcement_cli:main"
+    assert _cli().build_parser().prog == "company-wiki-collect-announcement"
 
 
 @pytest.mark.parametrize(

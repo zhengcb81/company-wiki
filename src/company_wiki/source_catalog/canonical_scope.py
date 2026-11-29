@@ -10,8 +10,10 @@ from typing import Any
 from company_wiki.source_contract.source_version import SourceReadError
 
 from .acquisition_journal import AcquisitionAttempt, AcquisitionJournal, verified_download_attempt
-from .assertion_service import (
-    evidence_payload, sec_original, validate_source_facts, get_verified_assertion,
+from .assertion_records import get_verified_assertion
+from .assertion_values import evidence_payload, validate_source_facts
+from .filing_scope_qualification import (
+    observed_sec_scope_fields, proved_sec_issuer, proved_sec_identity, sec_original,
 )
 from .source_request import SourceRequest
 from .store import canonical_json
@@ -163,7 +165,6 @@ def source_scope_from_verified_assertion(ref, prior, *, market=None) -> SourceSc
             raise ValueError("source facts must be a nonempty object of known fields")
         validate_source_facts(facts, evidence)
         if sec_original(ref, facts.get("market") or market, facts.get("document_kind")):
-            from .assertion_service import proved_sec_issuer, proved_sec_identity, observed_sec_scope_fields
             if proved_sec_issuer(ref, facts, facts, evidence) is None:
                 if proved_sec_identity(ref,facts,facts,evidence) is None:
                     return SourceScope({}, {}, "primary-original-required")

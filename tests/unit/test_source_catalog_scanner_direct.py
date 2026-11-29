@@ -76,3 +76,49 @@ def test_scan_catalog_interrupts_run_on_error(tmp_path, monkeypatch):
             "SELECT status FROM scan_runs WHERE status='running'"
         ).fetchall()
     assert rows == []
+
+
+def test_scanning_owns_registration_without_assembly_or_assertion_writers(tmp_path):
+    """Exercise a real scan and SQLite location without loading higher services."""
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    canonical_source(tmp_path)
+    repo = Path(__file__).resolve().parents[2]
+    code = r"""
+import hashlib
+import sys
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+for higher in ("registration_scope", "assertion_service", "source_reader"):
+    sys.modules[f"company_wiki.source_catalog.{higher}"] = None
+from company_wiki.source_catalog.models import CatalogConfig, RootSpec
+from company_wiki.source_catalog.scanner import scan_catalog
+from company_wiki.source_catalog.store import CatalogStore
+
+project = Path.cwd() / "project"
+config = CatalogConfig(project_root=project, catalog_dir=project / ".source_catalog",
+                       roots=(RootSpec("company_raw", project / "companies", "company_raw"),))
+store = CatalogStore(config.catalog_dir)
+def registered():
+    return {
+        row["relative_path"]: (row["location_status"], row["source_id"])
+        for row in store.fetchall("SELECT relative_path, location_status, source_id FROM locations")
+    }
+
+first = scan_catalog(config, store, root_ids={"company_raw"})
+before = registered()
+second = scan_catalog(config, store, root_ids={"company_raw"})
+assert first.errors == second.errors == 0 and second.files_reused >= 1
+assert registered() == before
+source = next((project / "companies").rglob("*.txt"))
+relative = source.relative_to(project / "companies").as_posix()
+assert before[relative] == ("active", "urn:company-wiki:source:sha256:" + hashlib.sha256(source.read_bytes()).hexdigest())
+"""
+    completed = subprocess.run(
+        [sys.executable, "-I", "-B", "-X", "utf8", "-c", code, str(repo / "src")],
+        cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=30,
+    )
+    assert completed.returncode == 0, completed.stderr

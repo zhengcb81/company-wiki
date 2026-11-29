@@ -13,6 +13,7 @@ import math
 from pathlib import Path
 from typing import Any, TypedDict
 from company_wiki import document_normalization as dn
+from company_wiki.document_model import NarrativeLanguageError, detect_narrative_text_language
 from company_wiki.document_normalization.units import (
     require_parser_version,
     supported_parser_versions,
@@ -319,11 +320,6 @@ class NarrativeNormalization:
             limits=dn.NormalizationLimits(deadline=self.deadline),
         )
         text = "\n".join(unit.raw_text for unit in document.units)[:100000]
-        from .narrative_language import (
-            detect_narrative_text_language,
-            NarrativeLanguageError,
-        )
-
         try:
             detect_narrative_text_language(text)
             return text

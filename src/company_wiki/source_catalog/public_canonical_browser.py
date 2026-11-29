@@ -65,7 +65,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 from ..source_contract.source_version import SourceReadError
-from .assertion_service import sec_archive_cik, source_scope_qualification
+from .filing_scope_qualification import sec_archive_cik, source_scope_qualification
 from .document_browse_projection import (
     document_version_id,
     version_item,

@@ -129,13 +129,13 @@ def test_unproven_correct_scope_uses_single_sha_buffer_under_remaining_budget(tm
         from company_wiki.source_catalog import dayu_fiscal_metadata
         original_extract = dayu_fiscal_metadata.extract_sec_scope
         parsed = []
-        from company_wiki.source_catalog import assertion_service
-        original_identity = assertion_service.source_issuer_identity
+        from company_wiki.source_catalog import filing_scope_qualification
+        original_identity = filing_scope_qualification.source_issuer_identity
         identities = []
         def identity(*args, **kwargs):
             identities.append(args)
             return original_identity(*args, **kwargs)
-        monkeypatch.setattr(assertion_service, "source_issuer_identity", identity)
+        monkeypatch.setattr(filing_scope_qualification, "source_issuer_identity", identity)
         def extract(data):
             parsed.append(data)
             return original_extract(data)
@@ -163,14 +163,14 @@ def test_raw_preview_remains_byte_only_for_false_filing_labels(tmp_path):
 def test_complete_original_scope_proof_streams_sha_without_master_or_reparse(tmp_path, monkeypatch, entry):
     from pathlib import Path
     from company_wiki.source_catalog.local_reconcile import prepare_local_source
-    from company_wiki.source_catalog import assertion_service, dayu_fiscal_metadata
+    from company_wiki.source_catalog import filing_scope_qualification, dayu_fiscal_metadata
     cat = lake(tmp_path)
     try:
         ref, path, data = cached(cat, "correct")
         assert prepare_local_source(cat, request())["status"] == "ready"
         def forbidden(*args, **kwargs):
             raise AssertionError("complete scope proof must not reload master or parse again")
-        monkeypatch.setattr(assertion_service, "source_issuer_identity", forbidden)
+        monkeypatch.setattr(filing_scope_qualification, "source_issuer_identity", forbidden)
         from company_wiki.source_catalog import local_reconcile
         monkeypatch.setattr(local_reconcile, "_identity", forbidden)
         monkeypatch.setattr(dayu_fiscal_metadata, "extract_sec_scope", forbidden)
@@ -235,17 +235,17 @@ def test_conflicting_registered_issuer_observations_are_named(tmp_path):
 @pytest.mark.parametrize("record_id", [None, "another-record"])
 def test_incomplete_issuer_record_binding_observes_registered_company_once(tmp_path, monkeypatch, record_id):
     import json
-    from company_wiki.source_catalog import assertion_service, dayu_fiscal_metadata
+    from company_wiki.source_catalog import filing_scope_qualification, dayu_fiscal_metadata
     from company_wiki.source_catalog.local_reconcile import prepare_local_source
     cat = lake(tmp_path)
     try:
         ref, path, data = cached(cat, "correct")
         assert prepare_local_source(cat, request())["status"] == "ready"
-        prior = assertion_service.get_verified_assertion(cat.reader, ref.source_id, ref.content_sha256, reader="steady")
+        prior = filing_scope_qualification.get_verified_assertion(cat.reader, ref.source_id, ref.content_sha256, reader="steady")
         proof = json.loads(prior["evidence_json"])["source_fact_evidence"]["entity"]
         proof["issuer_record_id"] = record_id
         cat.record_source_facts(ref=ref, facts={"entity": "Acme"}, evidence={"entity": proof})
-        original_identity = assertion_service.source_issuer_identity
+        original_identity = filing_scope_qualification.source_issuer_identity
         original_extract = dayu_fiscal_metadata.extract_sec_scope
         calls = []
         def identity(*args, **kwargs):
@@ -254,7 +254,7 @@ def test_incomplete_issuer_record_binding_observes_registered_company_once(tmp_p
         def extract(data):
             calls.append("parse")
             return original_extract(data)
-        monkeypatch.setattr(assertion_service, "source_issuer_identity", identity)
+        monkeypatch.setattr(filing_scope_qualification, "source_issuer_identity", identity)
         monkeypatch.setattr(dayu_fiscal_metadata, "extract_sec_scope", extract)
         budget = LocalReadBudget(LocalPrepareLimits(max_bytes=ref.byte_size))
         SourceVersionReader(cat).verify_version(ref, purpose="filing_reuse", budget=budget)
@@ -264,7 +264,7 @@ def test_incomplete_issuer_record_binding_observes_registered_company_once(tmp_p
 
 
 def test_complete_original_company_proof_still_rejects_conflicting_url_provenance(tmp_path, monkeypatch):
-    from company_wiki.source_catalog import assertion_service, dayu_fiscal_metadata
+    from company_wiki.source_catalog import filing_scope_qualification, dayu_fiscal_metadata
     from company_wiki.source_catalog.local_reconcile import prepare_local_source
     cat = lake(tmp_path)
     try:
@@ -274,10 +274,124 @@ def test_complete_original_company_proof_still_rejects_conflicting_url_provenanc
         cat.record_source_facts(ref=ref, facts=facts, evidence=evidence(ref, facts))
         def forbidden(*args, **kwargs):
             raise AssertionError("complete company proof must not reload master or parse")
-        monkeypatch.setattr(assertion_service, "source_issuer_identity", forbidden)
+        monkeypatch.setattr(filing_scope_qualification, "source_issuer_identity", forbidden)
         monkeypatch.setattr(dayu_fiscal_metadata, "extract_sec_scope", forbidden)
         with pytest.raises(SourceReadError) as error:
             SourceVersionReader(cat).verify_version(ref, purpose="filing_reuse")
         assert error.value.reason == "primary_issuer_conflict"
     finally:
         close(cat)
+
+
+def test_real_filing_reader_does_not_load_the_source_fact_writer(tmp_path):
+    import json
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    cat = lake(tmp_path)
+    try:
+        ref, path, data = cached(cat, "correct")
+        # Verify the factory's actual source root before starting a new process.
+        assert path.read_bytes() == data
+    finally:
+        close(cat)
+    repo = Path(__file__).resolve().parents[2]
+    probe = r"""
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, sys.argv[1])
+sys.modules["company_wiki.source_catalog.assertion_service"] = None
+from company_wiki.source_contract import SourceRef
+from company_wiki.source_catalog.models import CatalogConfig, RootSpec
+from company_wiki.source_catalog.service import SourceCatalog
+from company_wiki.source_catalog.source_reader import SourceVersionReader
+
+root = Path.cwd()
+config = CatalogConfig(root, root / "catalog", (RootSpec("company_raw", root / "companies", "company_raw"),))
+ref = SourceRef.from_dict(json.load(sys.stdin))
+catalog = SourceCatalog(config)
+try:
+    result = SourceVersionReader(catalog).open_version(ref, purpose="filing_reuse")
+    assert hashlib.sha256(result.data).hexdigest() == ref.content_sha256
+finally:
+    catalog.close()
+"""
+    completed = subprocess.run(
+        [sys.executable, "-I", "-B", "-X", "utf8", "-c", probe, str(repo / "src")],
+        cwd=tmp_path, input=json.dumps(ref.to_dict()), capture_output=True, text=True,
+        encoding="utf-8", timeout=30,
+    )
+    assert completed.returncode == 0, completed.stderr
+
+
+def test_filing_read_and_resolve_use_only_the_catalog_read_port(tmp_path):
+    from types import SimpleNamespace
+
+    cat = lake(tmp_path)
+    try:
+        ref, path, original = cached(cat, "correct")
+        view = SimpleNamespace(
+            config=cat.config,
+            reader=cat.reader,
+            processing_descriptor=cat.processing_descriptor,
+            source_location_candidates=cat.source_location_candidates,
+            query_filing_candidates=cat.query_filing_candidates,
+            verify_reusable_filing=cat.verify_reusable_filing,
+        )
+        resolution = SourceResolver(view).resolve(request())
+        assert resolution.matches[0].content_sha256 == ref.content_sha256
+        matched, proof = SourceResolver(view).resolve_for_acquisition(request())
+        assert proof is not None and proof.source_ref == ref
+        assert matched.matches[0].content_sha256 == ref.content_sha256
+        content = SourceVersionReader(view).open_version(ref, purpose="filing_reuse")
+        assert content.data == original == path.read_bytes()
+    finally:
+        close(cat)
+
+
+def test_local_resolution_does_not_import_the_complete_version_reader(tmp_path):
+    import json
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    cat = lake(tmp_path)
+    try:
+        ref, path, data = cached(cat, "correct")
+        assert path.read_bytes() == data
+    finally:
+        close(cat)
+    repo = Path(__file__).resolve().parents[2]
+    probe = r"""
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, sys.argv[1])
+sys.modules["company_wiki.source_catalog.source_reader"] = None
+from company_wiki.source_catalog.models import CatalogConfig, RootSpec
+from company_wiki.source_catalog.resolver import SourceResolver
+from company_wiki.source_catalog.service import SourceCatalog
+from company_wiki.source_catalog.source_request import SourceRequest
+
+root = Path.cwd()
+expected = json.load(sys.stdin)
+catalog = SourceCatalog(CatalogConfig(root, root / "catalog", (RootSpec("company_raw", root / "companies", "company_raw"),)))
+try:
+    request = SourceRequest(**expected["request"])
+    result = SourceResolver(catalog).resolve(request)
+    assert result.matches[0].content_sha256 == expected["sha"]
+finally:
+    catalog.close()
+"""
+    payload = {"request": request().to_dict(), "sha": ref.content_sha256}
+    completed = subprocess.run(
+        [sys.executable, "-I", "-B", "-X", "utf8", "-c", probe, str(repo / "src")],
+        cwd=tmp_path, input=json.dumps(payload), capture_output=True, text=True,
+        encoding="utf-8", timeout=30,
+    )
+    assert completed.returncode == 0, completed.stderr

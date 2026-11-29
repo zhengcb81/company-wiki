@@ -43,6 +43,13 @@ def deploy_historical_reading_producer(root: Path) -> tuple[Path, Path, Path]:
     operating_source = _frozen_source(operating, "narrative_operating_relations.py", OPERATING_BLOB)
     deployed = root / "historical-v3-source/source_catalog"
     deployed.mkdir(parents=True)
+    # The frozen reader imports the public decision inventory under its old package.
+    # Current producers use the source-catalog owner directly.
+    historical_imports = deployed.parent / "document_understanding"
+    historical_imports.mkdir()
+    (historical_imports / "decision_inventory.py").write_bytes(
+        (FIXTURE / "decision_inventory.py").read_bytes()
+    )
     producer = deployed / "narrative_reading.py"
     producer.write_bytes(source)
     (deployed / "narrative_operating_relations.py").write_bytes(operating_source)
@@ -56,8 +63,10 @@ import os
 from pathlib import Path
 import sys
 import company_wiki.source_catalog as catalog
+import company_wiki.document_understanding as understanding
 from company_wiki.document_understanding import summary_input
 deployed = Path(DEPLOYED)
+understanding.__path__.insert(0, str(deployed.parent / 'document_understanding'))
 if any('company_wiki.source_catalog.' + name in sys.modules
        for name in ('narrative_reading', 'narrative_operating_relations')):
     raise SystemExit('historical producer must load before the current module')

@@ -37,11 +37,8 @@ from .narrative_artifact_store import (
 )
 from .narrative_contracts import SourceMetadataValue, SourceRefValue
 from .narrative_formats import parser_component, source_class_for
-from .narrative_language import (
-    NarrativeLanguageError,
-    detect_narrative_language,
-    narrative_language_family,
-)
+from .narrative_language import detect_narrative_language
+from company_wiki.document_model import NarrativeLanguageError, narrative_language_family
 from company_wiki.source_contract.source_version import SourceReadError
 
 from .narrative_selection import (

@@ -1,7 +1,9 @@
 """Pathless contracts shared by registered-location byte readers."""
 
 from dataclasses import dataclass
+from typing import Any, Mapping
 
+from company_wiki.source_contract import SourceRef, VerifiedVersionReceipt
 from company_wiki.source_contract.source_version import SourceByteObservation
 
 from .models import RankedSourceLocation
@@ -46,7 +48,25 @@ class RegisteredLocationDescriptor:
         return self.binding is not None and not self.status
 
 
+@dataclass(frozen=True, init=False)
+class FilingReuseObservation:
+    """The exact filing verified for one local acquisition decision."""
+
+    source_ref: SourceRef
+    receipt: VerifiedVersionReceipt
+    admitted_copy: Mapping[str, Any]
+    request_id: str
+
+    def __init__(self) -> None:
+        raise TypeError("observe filing reuse through SourceVersionReader")
+
+    @property
+    def location_id(self) -> str:
+        return str(self.admitted_copy["location_id"])
+
+
 __all__ = [
+    "FilingReuseObservation",
     "RegisteredLocationBinding",
     "RegisteredLocationDescriptor",
     "SourceLocationReadResult",

@@ -20,7 +20,8 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..layout_hints.contract import WorkBudget, WorkBudgetExceeded
-from . import _labels, _periods
+from ._labels import dedupe, scan_label, scan_value, select_scoped_units
+from ._periods import KIND_UNSPECIFIED, combine, parse_label
 
 SCHEMA_IN = "du4-table-observation/1"
 SCHEMA_OUT = "du4-table-bindings/1"
@@ -141,7 +142,7 @@ class _Binder:
         if ref not in self.label_cache:
             self.budget.charge(ref[2]-ref[1])
             text = self.unit_text[ref[0]][ref[1]:ref[2]]
-            self.label_cache[ref] = (_periods.parse_label(text), _labels.scan_label(_ref_dict(ref), text))
+            self.label_cache[ref] = (parse_label(text), scan_label(_ref_dict(ref), text))
         return self.label_cache[ref]
 
     # -- diagnostics ------------------------------------------------------
@@ -348,7 +349,7 @@ class _Binder:
             self.budget.charge(len(path_members))
             path = list(path_members)
             facts = [self.label(ref)[0] for ref in self.each(path)]
-            period, conflicted = _periods.combine(facts)
+            period, conflicted = combine(facts)
             period["raw_label_refs"] = [_ref_dict(ref) for ref in path]
             self.column_paths[native] = path
             self.column_path_sets[native] = set(path)
@@ -361,7 +362,7 @@ class _Binder:
                 self.diag("header_period_conflict", native_column=native)
             else:
                 self.column_status[native] = "bound"
-                if period["kind"] == _periods.KIND_UNSPECIFIED:
+                if period["kind"] == KIND_UNSPECIFIED:
                     self.diag("period_not_disclosed", native_column=native)
             self.columns_out.append(
                 {
@@ -463,11 +464,11 @@ class _Binder:
             path_units.extend(u_)
             path_scopes.extend(s_)
             path_quals.extend(q_)
-        cell_units = _labels.scan_value(_ref_dict(ref), value_text)
+        cell_units = scan_value(_ref_dict(ref), value_text)
 
-        unit_refs = _labels.select_scoped_units((cell_units,row_units,path_units), self.unit_text)
-        scope_refs = _labels.dedupe(row_scopes + path_scopes)
-        qualifier_refs = _labels.dedupe(row_quals + path_quals)
+        unit_refs = select_scoped_units((cell_units,row_units,path_units), self.unit_text)
+        scope_refs = dedupe(row_scopes + path_scopes)
+        qualifier_refs = dedupe(row_quals + path_quals)
 
         period_out = None
         if period is not None:

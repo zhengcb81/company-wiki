@@ -22,7 +22,8 @@ from company_wiki.source_catalog.config import load_catalog_config
 from company_wiki.source_catalog.narrative_artifact_store import (
     NarrativeArtifactNotVisibleError, NarrativeArtifactReader,
 )
-from company_wiki.source_catalog.narrative_language import detect_narrative_language, narrative_language_family
+from company_wiki.document_model import narrative_language_family
+from company_wiki.source_catalog.narrative_language import detect_narrative_language
 from company_wiki.source_catalog.narrative_normalization import NarrativeNormalization, PPTX_MIME
 from company_wiki.source_contract import SourceRef
 from company_wiki.source_catalog.source_reader import SourceVersionReader

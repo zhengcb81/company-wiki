@@ -24,8 +24,7 @@ def test_large_sidecar_availability_uses_same_actual_metadata_read_budget(tmp_pa
     if supplied:
         proof = owner.verified_availability_evidence(catalog, REF, budget=budget)
     else:
-        import company_wiki.source_catalog.local_inventory as inventory
-        monkeypatch.setattr(inventory, 'LocalReadBudget', lambda _limits: budget)
+        monkeypatch.setattr(owner, 'LocalReadBudget', lambda _limits: budget)
         proof = owner.verified_availability_evidence(catalog, REF)
     assert size > 128 * 1024
     assert proof['available_by'] == '2026-10-07'
@@ -85,14 +84,13 @@ def test_true_metadata_resource_limit_stops_before_reading(tmp_path, condition):
 
 
 def test_large_stored_availability_is_not_lost_to_inline_representation_size(monkeypatch):
-    import company_wiki.source_catalog.assertion_service as assertions
     from types import SimpleNamespace
     observed = {'schema_version': 'source-verified-open/1', 'source_ref': asdict(REF),
                 'verified_at': '2026-10-07T00:00:00Z'}
     raw = json.dumps({'source_fact_evidence': {'published_date': {'verified_open': observed}},
                       'optional_trace': 'x' * 170000})
     row = {'document_id': REF.document_id, 'evidence_basis': 'source-facts', 'evidence_json': raw}
-    monkeypatch.setattr(assertions, 'get_verified_assertion', lambda *_args, **_kw: row)
+    monkeypatch.setattr(owner, 'get_verified_assertion', lambda *_args, **_kw: row)
     budget = LocalReadBudget(LocalPrepareLimits(max_bytes=1024**2))
     proof = owner.stored_availability_evidence(SimpleNamespace(reader=object()), REF, budget=budget)
     assert proof['available_by'] == '2026-10-07'
@@ -114,14 +112,13 @@ def test_large_source_fact_evidence_validates_json_and_retains_same_scope():
 
 @pytest.mark.parametrize('stop', ['cancelled', 'deadline'])
 def test_stored_proof_obeys_stop_after_metadata_validation(monkeypatch, stop):
-    import company_wiki.source_catalog.assertion_service as assertions
     from types import SimpleNamespace
     observation = {'schema_version': 'source-verified-open/1', 'source_ref': asdict(REF),
                    'verified_at': '2026-10-07T00:00:00Z'}
     row = {'document_id': REF.document_id, 'evidence_basis': 'source-facts',
            'evidence_json': json.dumps({'source_fact_evidence': {
                'published_date': {'verified_open': observation}}})}
-    monkeypatch.setattr(assertions, 'get_verified_assertion', lambda *_args, **_kw: row)
+    monkeypatch.setattr(owner, 'get_verified_assertion', lambda *_args, **_kw: row)
     budget = LocalReadBudget(LocalPrepareLimits())
     original = owner.open_source_evidence
     def checked(*args):
@@ -139,14 +136,13 @@ def test_stored_proof_obeys_stop_after_metadata_validation(monkeypatch, stop):
 
 @pytest.mark.parametrize('scenario', ['no_proof', 'stored', 'cancelled'])
 def test_stored_proof_uses_default_resolver_parent_account(monkeypatch, scenario):
-    import company_wiki.source_catalog.assertion_service as assertions
     from company_wiki.source_catalog.read_budget import ReadBudget
     from types import SimpleNamespace
     observation = {'schema_version': 'source-verified-open/1', 'source_ref': asdict(REF),
                    'verified_at': '2026-10-07T00:00:00Z'}
     raw = json.dumps({'source_fact_evidence': {'published_date': {'verified_open': observation}}})
     row = {'document_id': REF.document_id, 'evidence_basis': 'source-facts', 'evidence_json': raw}
-    monkeypatch.setattr(assertions, 'get_verified_assertion',
+    monkeypatch.setattr(owner, 'get_verified_assertion',
                         lambda *_args, **_kw: None if scenario == 'no_proof' else row)
     budget = ReadBudget(max_bytes=1024**2)
     assert budget.charge(30) == ''
@@ -160,3 +156,30 @@ def test_stored_proof_uses_default_resolver_parent_account(monkeypatch, scenario
         proof = owner.stored_availability_evidence(SimpleNamespace(reader=object()), REF, budget=budget)
         assert (proof is None) == (scenario == 'no_proof')
         assert budget.bytes_read == 30 + (len(raw.encode()) if scenario == 'stored' else 0)
+
+
+def test_availability_budget_can_read_metadata_without_local_inventory(tmp_path):
+    """Historical availability uses the same finite byte budget without discovery."""
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    repo = Path(__file__).resolve().parents[2]
+    probe = r"""
+import sys
+from pathlib import Path
+
+sys.path[:0] = sys.argv[1:3]
+sys.modules["company_wiki.source_catalog.local_inventory"] = None
+from company_wiki.source_catalog import source_availability
+from contract.test_source_availability import REF, capture_payload, fixture_catalog
+
+catalog = fixture_catalog(Path.cwd(), capture_payload())
+proof = source_availability.verified_availability_evidence(catalog, REF)
+assert proof["available_by"] == "2026-10-07" and proof["source_sha256"] == REF.content_sha256
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-X", "utf8", "-c", probe, str(repo / "src"), str(repo / "tests")],
+        cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=30,
+    )
+    assert result.returncode == 0, result.stderr

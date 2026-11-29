@@ -10,7 +10,7 @@ with the T-CANON/T-B33 port of those modules and is not duplicated here.
 from __future__ import annotations
 
 from dataclasses import asdict
-from unittest.mock import patch
+from types import SimpleNamespace
 
 import pytest
 
@@ -72,8 +72,21 @@ def test_cn_identity_proof_consumes_complete_pages_through_the_parser_owner(monk
 
 class Catalog:
     def __init__(self, path):
-        self.config = type("Config", (), {"catalog_dir": path})()
-        self.reader = object()
+        self.config = SimpleNamespace(catalog_dir=path)
+        self.assertion_rows = [{
+            "assertion_id": "controlled-assertion",
+            "content_sha256": REF.content_sha256,
+            "evidence_basis": "source-facts",
+            "supersedes_assertion_id": None,
+        }]
+        self.reader = SimpleNamespace(
+            assertions=SimpleNamespace(visible_verified=self.visible_assertions)
+        )
+
+    def visible_assertions(self, identity, *, by_document, reader, current_epoch, active_cohorts):
+        assert identity == REF.source_id and not by_document and reader == "steady"
+        assert current_epoch is None and not active_cohorts
+        return self.assertion_rows
 
 
 def make_catalog(tmp_path):
@@ -98,14 +111,7 @@ def make_catalog(tmp_path):
 
 
 def extract(catalog, pages=PAGES, metadata=META):
-    with patch(
-        "company_wiki.source_catalog.assertion_service.get_verified_assertion",
-        return_value={
-            "assertion_id": "controlled-assertion",
-            "evidence_basis": "source-facts",
-        },
-    ):
-        return extract_cn_issuer(catalog, REF, pages=pages, metadata=metadata)
+    return extract_cn_issuer(catalog, REF, pages=pages, metadata=metadata)
 
 
 def test_uscc_checksum_and_quote_ambiguity():
@@ -184,12 +190,9 @@ def test_missing_official_cache_and_source_facts_refuse(tmp_path):
     with pytest.raises(PrimaryIssuerUnavailable, match="cache_unavailable"):
         extract(catalog)
     catalog = make_catalog(tmp_path)
-    with patch(
-        "company_wiki.source_catalog.assertion_service.get_verified_assertion",
-        return_value=None,
-    ):
-        with pytest.raises(PrimaryIssuerUnavailable, match="source_facts_missing"):
-            extract_cn_issuer(catalog, REF, pages=PAGES, metadata=META)
+    catalog.assertion_rows.clear()
+    with pytest.raises(PrimaryIssuerUnavailable, match="source_facts_missing"):
+        extract(catalog)
 
 
 # ---------------------------------------------------------------------------

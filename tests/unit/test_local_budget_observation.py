@@ -70,9 +70,9 @@ def test_discovery_limit_records_the_attempted_entry(action, limit, reason, coun
 
 
 def test_deadline_and_cancellation_are_distinct_and_do_not_claim_bytes(monkeypatch):
-    from company_wiki.source_catalog import local_inventory
+    from company_wiki.source_catalog import local_read_budget
     clock = [100.0]
-    monkeypatch.setattr(local_inventory.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(local_read_budget.time, "monotonic", lambda: clock[0])
     budget = LocalReadBudget(LocalPrepareLimits(timeout_seconds=1))
     clock[0] = 102.0
     with pytest.raises(SourceReadError, match="local_prepare_deadline"):

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from pathlib import Path
 import sqlite3
+from threading import RLock
 from typing import Any
 
 __all__ = ["ReadOnlyCatalogSession", "configure_tolerant_sqlite_text_decoding"]
@@ -32,19 +33,26 @@ class ReadOnlyCatalogSession:
             connection.close()
             raise
         self.__connection = connection
+        self.__access = RLock()
 
     def fetchone(self, sql: str, params: Sequence[Any] = ()) -> sqlite3.Row | None:
-        return self.__connection.execute(sql, tuple(params)).fetchone()
+        # The Python connection can share cached statements across cursors.
+        # Keep binding, stepping and reading the row in the same critical section.
+        with self.__access:
+            return self.__connection.execute(sql, tuple(params)).fetchone()
 
     def fetchall(self, sql: str, params: Sequence[Any] = ()) -> list[sqlite3.Row]:
-        return list(self.__connection.execute(sql, tuple(params)).fetchall())
+        with self.__access:
+            return list(self.__connection.execute(sql, tuple(params)).fetchall())
 
     def create_function(self, name: str, arity: int, function: Callable[..., Any], *, deterministic: bool) -> None:
         """Register an in-memory legacy query helper without exposing the connection."""
-        self.__connection.create_function(name, arity, function, deterministic=deterministic)
+        with self.__access:
+            self.__connection.create_function(name, arity, function, deterministic=deterministic)
 
     def close(self) -> None:
-        self.__connection.close()
+        with self.__access:
+            self.__connection.close()
 
     def __enter__(self) -> ReadOnlyCatalogSession:
         return self

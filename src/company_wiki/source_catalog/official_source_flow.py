@@ -18,7 +18,7 @@ from typing import Any
 
 from company_wiki.parser_adapters import NativePdfError, validate_native_pdf
 
-from .assertion_service import SOURCE_FACT_FIELDS
+from .assertion_values import SOURCE_FACT_FIELDS
 from .canonical_writer import CanonicalSourceWriter, CanonicalImportError
 from .acquisition_journal import AcquisitionJournal, record_acquisition_observation
 from .lock import acquisition_mutex

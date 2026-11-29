@@ -10,7 +10,7 @@ from company_wiki.document_model.narrative import NarrativeEvidencePackage, Narr
 from company_wiki.resource_budget import WorkBudget
 from company_wiki.source_catalog.narrative_evidence import NARRATIVE_SELECTOR_NAME
 from company_wiki.source_catalog.narrative_formats import parser_component
-from company_wiki.source_catalog.narrative_language import NarrativeLanguageError
+from company_wiki.document_model import NarrativeLanguageError
 from company_wiki.source_catalog.narrative_normalization import NarrativeNormalization
 from company_wiki.source_catalog.narrative_pdf_reading import PdfBytesParser, PdfReading
 from company_wiki.source_catalog.narrative_selection import (
