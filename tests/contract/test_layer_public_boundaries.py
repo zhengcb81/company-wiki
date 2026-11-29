@@ -783,3 +783,12 @@ def test_app_loader_connects_only_literal_public_owner_ports():
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef):
             assert not any(isinstance(item, (ast.Import, ast.ImportFrom)) for item in ast.walk(node)), node.name
+
+def test_feedback_ingress_and_local_action_worker_have_no_runtime_import_cycle():
+    involved = {
+        "tools.feedback_loop.intake",
+        "tools.feedback_loop.local_host",
+        "tools.feedback_loop.process_history",
+    }
+    loops = tuple(group for group in _BOUNDARIES.runtime_import_cycles() if involved.intersection(group))
+    assert not loops

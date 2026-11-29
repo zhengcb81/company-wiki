@@ -159,7 +159,7 @@ def test_two_processes_keep_both_diagnostics_while_rotating(tmp_path):
     active.write_bytes(previous)
     body = (
         "from pathlib import Path; import sys; "
-        "from tools.feedback_loop.local_host import _persist_host_stderr; "
+        "from tools.feedback_loop.native_host import _persist_host_stderr; "
         "_persist_host_stderr(Path(sys.argv[1]), 'action', 1, sys.argv[2].encode())"
     )
 
@@ -871,7 +871,7 @@ def test_owner_response_without_a_result_keeps_a_safe_failure_reason(host_config
     monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(
         args, exit_code, stdout=stdout, stderr=b"",
     ))
-    host._owner_command(request["action_id"])
+    host.run_owner_command(request["action_id"])
     reply = host.handle({**request, "method": "lookup"})
     assert reply["state"] == "unknown"
     assert reply["code"] == "native_result_unavailable"
