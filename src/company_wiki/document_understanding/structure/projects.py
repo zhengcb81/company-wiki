@@ -22,7 +22,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 import re
 
-from . import layout as layout_mod
+from .layout import Ordering, heading_depth, is_heading
 from .contract import ObservationUnit
 
 _INTRO = re.compile(
@@ -106,7 +106,7 @@ def _project_row(text: str, header_cells: Sequence[str]) -> bool:
 def _is_project_heading(unit: ObservationUnit) -> bool:
     if unit.kind in {"table_caption", "table_header", "table_row", "header", "footer"}:
         return False
-    if not (layout_mod.is_heading(unit) or _PROJECT_HEADING.match(unit.text)):
+    if not (is_heading(unit) or _PROJECT_HEADING.match(unit.text)):
         return False
     return bool(_PROJECT_HEADING.match(unit.text))
 
@@ -126,7 +126,7 @@ def _project_subject(text: str) -> str | None:
 
 def build_projects(
     units: Sequence[ObservationUnit],
-    ordering: layout_mod.Ordering,
+    ordering: Ordering,
     unit_section: dict[str, str],
     *,
     limits: dict[str, int],
@@ -218,7 +218,7 @@ def build_projects(
                 continue
 
         if _is_project_heading(unit):
-            depth = layout_mod.heading_depth(unit)
+            depth = heading_depth(unit)
             starts_new_project = _starts_new_project(current, depth)
             if starts_new_project or current is None:
                 section_ids = (
@@ -253,7 +253,7 @@ def build_projects(
             continue
 
         if current is not None:
-            if layout_mod.is_heading(unit):
+            if is_heading(unit):
                 # A real heading ends the narrative part of the project.
                 flush(current)
                 current = None
@@ -277,7 +277,7 @@ def build_projects(
                         )
                 continue
 
-        if not unit.is_table_furniture and not layout_mod.is_heading(unit):
+        if not unit.is_table_furniture and not is_heading(unit):
             pending_context.append(unit.unit_id)
 
     flush(current)

@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 import re
 
-from . import layout as layout_mod
+from .layout import Ordering
 from .contract import ObservationUnit
 from .table_purpose import operating_header, qualify_native_rows
 
@@ -93,7 +93,7 @@ def _period_row(text: str) -> bool:
     return re.search(r"\w", remainder) is None
 
 
-def _scopes(ordering: layout_mod.Ordering) -> dict[str, list[ObservationUnit]]:
+def _scopes(ordering: Ordering) -> dict[str, list[ObservationUnit]]:
     """Index actual typed table scopes once; no page-wide caption/footnote join."""
     scopes: dict[str, list[ObservationUnit]] = {}
     loose_key: str | None = None
@@ -127,7 +127,7 @@ def _scopes(ordering: layout_mod.Ordering) -> dict[str, list[ObservationUnit]]:
 
 def build_operating_tables(
     units: Sequence[ObservationUnit],
-    ordering: layout_mod.Ordering,
+    ordering: Ordering,
     unit_section: dict[str, str],
     *,
     limits: Mapping[str, int],

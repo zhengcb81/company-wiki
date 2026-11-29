@@ -824,3 +824,12 @@ def test_assessment_and_bundle_codec_do_not_form_a_runtime_cycle():
         group for group in _BOUNDARIES.runtime_import_cycles() if owners.intersection(group)
     )
     assert cycles == ()
+
+
+def test_structure_builder_and_layout_consumers_do_not_form_a_runtime_cycle():
+    package = "company_wiki.document_understanding.structure"
+    cycles = tuple(
+        group for group in _BOUNDARIES.runtime_import_cycles()
+        if any(member == package or member.startswith(package + ".") for member in group)
+    )
+    assert cycles == ()
