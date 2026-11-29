@@ -173,3 +173,31 @@ def test_parser_records_text_and_emission_in_existing_single_page_walk(monkeypat
     assert not parsed.coverage_complete  # page3 has no native prose
     if mode != "legacy":
         assert 0 < budget.used < budget.max_work_units
+
+
+def test_planned_pdf_scan_uses_the_native_session_without_importing_parser(monkeypatch):
+    import builtins
+
+    pymupdf = pytest.importorskip("pymupdf")
+    with pymupdf.open() as document:
+        for paragraph in ("FORM 10-K", "Business and Operations",
+                          "The new plant has begun commercial production."):
+            document.new_page().insert_text((72, 72), paragraph)
+        data = document.tobytes()
+    digest = sha256(data).hexdigest()
+    original_import = builtins.__import__
+
+    def checked_import(name, globals=None, locals=None, fromlist=(), level=0):
+        caller = (globals or {}).get("__name__", "").rsplit(".", 1)[-1]
+        if caller == "narrative_pdf_intent" and (
+            name.endswith("narrative_evidence") or "narrative_evidence" in (fromlist or ())
+        ):
+            raise AssertionError("geometry planning attempted to import native PDF extraction")
+        return original_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(builtins, "__import__", checked_import)
+    result = parser.parse_pdf_bytes(data, source_id=source_id_for_sha256(digest),
+        source_sha256=digest, language="en", selector_version="0.9.0")
+    assert result.page_count == 3
+    assert any(unit.raw_text == "The new plant has begun commercial production." for unit in result.units)
+    assert result.native_text_coverage["page_statuses"] == ("observed",) * 3

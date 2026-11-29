@@ -195,3 +195,38 @@ def test_character_clipping_does_not_turn_prose_into_a_self_identifying_form_lab
     route = route_document(observation, limits={"max_probe_chars": 18})
     assert route["profile_id"] == "generic" and route["family"] == "unknown"
     assert any(r["code"] == "ROUTE_PROBE_LIMIT" for r in route["reasons"])
+
+
+@pytest.mark.parametrize("operation", ["routing", "policy"])
+def test_native_primary_scope_does_not_import_attachment_routing(monkeypatch, operation):
+    import builtins
+    from dataclasses import replace
+    from company_wiki.document_understanding.profiles import resolve_reading_profile
+
+    raw = _obs("8-K", ["FORM 8-K", "Current report", "Exhibit 99.1",
+                       "Second Quarter Results", "Business Highlights",
+                       "The company announced a new product offering."])
+    raw["units"][2]["kind"] = "attachment"
+    observed = replace(parse_observation(raw), native_source_signals={})
+    route = route_document(observed)
+    assert route["profile_id"] == "generic" and route["form_type"] == "8-K"
+    attachment, = route["child_routes"]
+    assert attachment["profile_id"] == "results_release"
+    assert attachment["unit_ids"] == ["u2", "u3", "u4", "u5"]
+
+    original_import = builtins.__import__
+
+    def checked_import(name, globals=None, locals=None, fromlist=(), level=0):
+        importer = (globals or {}).get("__name__", "")
+        if (importer.rsplit(".", 1)[-1] in {"signals", "registry"}
+                and name.endswith("child_ranges") and "primary_scope" in fromlist):
+            raise AssertionError(f"{importer} crossed from input scope into attachment routing")
+        return original_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(builtins, "__import__", checked_import)
+    if operation == "routing":
+        assert route_document(observed) == route
+    else:
+        policy = resolve_reading_profile(get_profile(route["profile_id"]), observed, route)
+        assert policy["form_type"] == "8-K"
+        assert policy["policy_probe"]["probed_unit_count"] == 2

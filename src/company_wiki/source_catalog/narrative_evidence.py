@@ -19,6 +19,7 @@ import re
 from typing import Any, cast
 import unicodedata
 
+import company_wiki.source_catalog.narrative_native_ranges as native_ranges
 from company_wiki.source_contract import EvidenceCoordinates, EvidenceSpan, source_id_for_sha256
 from company_wiki.source_contract.source_version import VerifiedContent
 from company_wiki.resource_budget import WorkBudgetExceeded
@@ -63,8 +64,11 @@ from .narrative_matching import matching_document, matching_text, original_candi
 from .narrative_neighbors import NeighborRules, enrich_neighbor_context
 from .narrative_ocr_groups import build_ocr_context_groups
 from .narrative_pdf_groups import PdfGroupRules, build_pdf_context_groups
+from .narrative_pdf_intent import NativePdfTextBlock, scan_planned_pages
+from .narrative_native_ranges import PDF_PROSE_LAYOUT_FEATURE_VERSION as PDF_PROSE_LAYOUT_FEATURE_VERSION
 from .narrative_pdf_qa import (
-    QA_CELL_RANGE_VERSION, QA_FRAGMENT_VERSIONS, pdf_qa_parts, question_markers,
+    QA_ANSWER_PATTERN, QA_CELL_RANGE_VERSION, QA_FRAGMENT_VERSIONS,
+    QA_QUESTION_PATTERN, has_pdf_question, pdf_qa_parts,
 )
 from .narrative_project_context import enrich_fundraising_table_context
 from .narrative_replay import (
@@ -92,7 +96,6 @@ from .transcript_versions import (
 NARRATIVE_PARSER_NAME = "selective_narrative_parser"
 NARRATIVE_PARSER_VERSION = QA_CELL_RANGE_VERSION
 PDF_GEOMETRY_FEATURE_VERSION = "pdf-geometry/1"
-PDF_PROSE_LAYOUT_FEATURE_VERSION = "pdf-native-prose-layout/2"
 
 
 NARRATIVE_SELECTOR_NAME = "select_narrative_evidence"
@@ -539,10 +542,6 @@ _NAMED_PRODUCT_CONTEXT = re.compile(
     r"(?:新产品|新型号|新设备|新系统).{0,12}(?:研发|开发|推出|实现|量产))",
     re.IGNORECASE,
 )
-_QA_QUESTION = re.compile(
-    r"(?m)(?:^|\n|\s)(?P<number>\d{1,3}\s*[、.．]\s*)?(?:问|问题)\s*[:：]"
-)
-_QA_ANSWER = re.compile(r"(?:答复|回答|答|回复)\s*[:：]")
 _QA_TRANSITION = re.compile(
     r"(?:move\s+over\s+to|move\s+to)\s+Q\s*&\s*A|questions\s*(?:&|and)\s*answers",
     re.IGNORECASE,
@@ -653,7 +652,7 @@ def _pdf_qa_parts(
     """Split repeated investor Q&A markers inside one extracted table cell."""
     if parser_version in QA_FRAGMENT_VERSIONS:
         return pdf_qa_parts(text, group_prefix=group_prefix)
-    questions = list(_QA_QUESTION.finditer(text))
+    questions = list(QA_QUESTION_PATTERN.finditer(text))
     if not questions:
         return _unpaired_pdf_qa_parts(text)
     first_question_start = questions[0].start()
@@ -666,7 +665,7 @@ def _pdf_qa_parts(
 
 
 def _unpaired_pdf_qa_parts(text: str) -> list[dict[str, Any]]:
-    answer = _QA_ANSWER.search(text)
+    answer = QA_ANSWER_PATTERN.search(text)
     if answer is None:
         return []
     fragments: list[dict[str, Any]] = []
@@ -702,7 +701,7 @@ def _pdf_qa_prefix_parts(
 ) -> list[dict[str, Any]]:
     if not prefix.strip():
         return []
-    answer = _QA_ANSWER.search(prefix)
+    answer = QA_ANSWER_PATTERN.search(prefix)
     if answer is None:
         return [
             {
@@ -746,7 +745,7 @@ def _pdf_qa_prefix_parts(
 def _paired_pdf_qa_parts(
     text: str, question: re.Match[str], end: int, group_id: str
 ) -> list[dict[str, Any]]:
-    answer = _QA_ANSWER.search(text, question.end(), end)
+    answer = QA_ANSWER_PATTERN.search(text, question.end(), end)
     question_end = answer.start() if answer else end
     question_number = (question.group("number") or "").strip(" 、.．") or None
     fragments: list[dict[str, Any]] = []
@@ -947,6 +946,36 @@ class _PdfParseState:
     geometry_session: Any | None = None
     prose_work_budget: Any | None = None
     native_text_status: dict[int, str] = field(default_factory=dict)
+
+    def read_page(self, page: Any, number: int) -> list[NativePdfTextBlock]:
+        geometry: dict[str, Any] = {}
+        blocks = _pdf_text_blocks(page, geometry_out=geometry,
+                                  layout_collector=self.layout_collector, page_number=number)
+        self.page_geometry[number] = geometry
+        _record_pdf_native_view(self, number, blocks)
+        self.pages_read += 1
+        if not blocks:
+            self.empty_pages.add(number)
+        return blocks
+
+    def note_read_failure(self, number: int, error: Exception) -> None:
+        self.errors.append(f"page_text:{number}:{type(error).__name__}")
+        self.native_text_status[number] = "read_failed"
+        self.empty_pages.add(number)
+
+    def stage_cover_units(self, number: int, blocks: list[NativePdfTextBlock]) -> tuple[NarrativeUnit, ...]:
+        start = len(self.units)
+        _emit_pdf_text_units(self, number, blocks)
+        members = tuple(self.units[start:])
+        self.prepared_text_units[number] = members
+        del self.units[start:]
+        return members
+
+    def emit_planned_page(self, document: Any, number: int, blocks: list[NativePdfTextBlock], *,
+                          discover: bool) -> None:
+        if discover:
+            self.table_scan_pages.add(number)
+        _emit_pdf_page(self, document, number, blocks)
 
 
 def _pdf_text_blocks(
@@ -1154,7 +1183,7 @@ def _project_native_prose(
                 patch = {**patch, "upstream_hints": {**patch["upstream_hints"],
                     "spans": native_spans_by_unit.get(unit.unit_id, [])}}
             result.append(replace(unit, metadata={**unit.metadata, "reading_layout": {
-                "feature_version": PDF_PROSE_LAYOUT_FEATURE_VERSION, **patch}}) if patch else unit)
+                "feature_version": native_ranges.PDF_PROSE_LAYOUT_FEATURE_VERSION, **patch}}) if patch else unit)
         return tuple(result)
     except WorkBudgetExceeded:
         # Exhaustion remains on the shared caller account; base source text is
@@ -1363,7 +1392,7 @@ def _emit_pdf_text_units(
     blocks: Sequence[tuple[int, tuple[float, ...], str]],
 ) -> bool:
     qa_page = any(
-        _has_pdf_question(text, state.parser_version) or _QA_ANSWER.search(text)
+        has_pdf_question(text, state.parser_version) or QA_ANSWER_PATTERN.search(text)
         for _block_no, _bbox, text in blocks
     )
     prepared = state.prepared_text_units.pop(page_number, None)
@@ -1650,7 +1679,6 @@ def _parse_pdf_document(
         )
     state.page_count = len(document)
     if state.layout_collector is not None and not full_table_scan and table_pages is None:
-        from .narrative_pdf_intent import scan_planned_pages
         scan_planned_pages(state, document, reading_context=reading_context, work_budget=source_budget)
     elif state.layout_collector is not None:
         _scan_and_emit_pdf_pages(state, document, full_table_scan=full_table_scan,
@@ -2410,20 +2438,12 @@ def _topics(text: str) -> tuple[str, ...]:
     )
 
 
-def _has_pdf_question(text: str, parser_version: str) -> bool:
-    return (
-        bool(question_markers(text))
-        if parser_version in QA_FRAGMENT_VERSIONS
-        else bool(_QA_QUESTION.search(text))
-    )
-
-
 def _table_scan_signal(
     text: str, *, parser_version: str = NARRATIVE_PARSER_VERSION
 ) -> bool:
     """Limit expensive table discovery to pages with specific business events."""
     text = matching_text(text)
-    if _has_pdf_question(text, parser_version) or _QA_ANSWER.search(text):
+    if has_pdf_question(text, parser_version) or QA_ANSWER_PATTERN.search(text):
         return True
     topics = _topics(text)
     if not topics:
@@ -2774,8 +2794,6 @@ def evidence_algorithm_sha256(*, universal_newlines: bool = False) -> str:
     return code_sha256(__file__, universal_newlines=universal_newlines)
 
 
-QA_ANSWER_PATTERN = _QA_ANSWER
-has_pdf_question = _has_pdf_question
 pdf_text_blocks = _pdf_text_blocks
 record_pdf_native_view = _record_pdf_native_view
 emit_pdf_text_units = _emit_pdf_text_units

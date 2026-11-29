@@ -6,11 +6,7 @@ from company_wiki.source_catalog.narrative_evidence import (
     transcript_parser_contract,
 )
 
-NORMALIZED_MIME_TYPES = frozenset({
-    "text/html", "application/xhtml+xml",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-})
+from .narrative_carriers import NORMALIZED_MIME_TYPES, source_class_for
 
 
 def parser_component(
@@ -38,15 +34,6 @@ def parser_component(
         contract = transcript_parser_contract(parser_version)
         return contract.parser_name, contract.parser_version
     return NARRATIVE_PARSER_NAME, NARRATIVE_PARSER_VERSION
-
-
-def source_class_for(mime_type: str, document_kind: str) -> str:
-    """Route source bytes to the parser family without changing document kind."""
-    if mime_type in {"text/plain", "application/json"}:
-        return "transcript"
-    if document_kind == "investor_call_transcript" and mime_type in {"text/html", "application/xhtml+xml"}:
-        return "transcript"
-    return "filing"
 
 
 __all__ = [

@@ -10,6 +10,7 @@ from company_wiki.source_catalog import narrative_decision_inventory as decision
 @pytest.mark.parametrize("name", [
     "company_wiki.document_understanding.operating_states.relations",
     "company_wiki.document_understanding.operating_states.patterns",
+    "company_wiki.document_understanding.source_syntax",
     "company_wiki.document_understanding.operating_states.assertion_roles",
     "company_wiki.document_understanding.operating_states.text_view",
     "company_wiki.document_model.text_matching",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib import import_module
 from pathlib import Path
 
 from company_wiki.document_model.reading_identity import (
@@ -39,6 +40,12 @@ def pdf_layout_algorithm_hashes() -> dict[str, str]:
     )
 
 
+def pdf_projection_feature_version() -> str:
+    """Read the active, optional PDF projection owner on a PDF request."""
+    projector = import_module("company_wiki.document_normalization.layout_snapshots")
+    return projector.FEATURE_VERSION
+
+
 def normalized_replay_sha256() -> str:
     from . import replay
 
@@ -61,6 +68,7 @@ __all__ = [
     "normalized_parser_sha256",
     "normalized_replay_sha256",
     "pdf_layout_algorithm_hashes",
+    "pdf_projection_feature_version",
     "reading_algorithm_hashes",
     "table_shapes_sha256",
     "text_matching_sha256",

@@ -16,6 +16,7 @@ from company_wiki.document_understanding.structure.table_purpose import (
     operating_header, qualify_table,
 )
 from company_wiki.resource_budget import WorkBudget, WorkBudgetExceeded
+from .narrative_pdf_qa import QA_ANSWER_PATTERN, has_pdf_question
 
 SIGNATURE_VERSION = "pdf-measured-candidate/1"
 MAX_SPANS = 20000
@@ -249,8 +250,6 @@ def _field_eligibility(headers, body, pairs, budget):
 
 def _qa_marker(text, parser_version):
     # This is the existing source grammar, not a second Q&A classifier.
-    from .narrative_evidence import has_pdf_question, QA_ANSWER_PATTERN
-
     return has_pdf_question(text, parser_version) or bool(QA_ANSWER_PATTERN.search(text))
 
 

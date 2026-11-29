@@ -3,8 +3,7 @@ from __future__ import annotations
 
 import re
 
-from .observation import Observation
-from .signals import is_title_evidence, looks_like_cross_reference, normalize
+from .observation import Observation, is_title_evidence, looks_like_cross_reference, normalize
 
 _SUMMARY = re.compile(r"(?:(?:报告|報告|说明书|說明書|意向书|意向書|招股章程)摘要|report summary|summary (?:annual|interim|quarterly) report)")
 _AMENDED = re.compile(r"(?:修订|修訂|更正|\bamend(?:ed|ment)?\b|\bform\s+(?:10-k|10-q|20-f|s-1|f-1|8-k|6-k)/a\b)")

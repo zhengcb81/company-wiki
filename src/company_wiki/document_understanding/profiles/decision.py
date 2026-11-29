@@ -21,9 +21,21 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Sequence
 
-from . import vocabulary as v
-from .observation import Observation
-from .signals import (COVER_WINDOW_UNITS, RoutingFact, SignalBag, normalize, _cover_units, self_identification_units,
+from .vocabulary import (
+    MAX_REASON_DETAIL_CHARS,
+    REASON_ADMINISTRATIVE_PURPOSE,
+    REASON_COVER_HEADING,
+    REASON_DECLARED_KIND_MATCH,
+    REASON_LOW_INFORMATION,
+    REASON_QA_STRUCTURE,
+    REASON_SECTION_VOCABULARY,
+    REASON_SLIDE_STRUCTURE,
+    REASON_SPEAKER_TURNS,
+    REASON_TOC_STRUCTURE,
+    REGIMES,
+)
+from .observation import Observation, is_title_evidence, normalize
+from .signals import (COVER_WINDOW_UNITS, RoutingFact, SignalBag, _cover_units, self_identification_units,
                       matches_any, HK_ANNUAL_WORDS, HK_INTERIM_WORDS,
                       CN_PERIODIC_WORDS)
 
@@ -65,7 +77,7 @@ class Candidate:
             {
                 "code": code,
                 "unit_ids": list(dict.fromkeys(unit_ids)),
-                "detail": detail[: v.MAX_REASON_DETAIL_CHARS],
+                "detail": detail[: MAX_REASON_DETAIL_CHARS],
             }
             for code, unit_ids, detail in self.reasons
         ]
@@ -103,13 +115,13 @@ def _administrative_candidate(observation: Observation, bag: SignalBag) -> Candi
     document and outranks a policy-shaped title, so the Q&A family wins and the disagreement
     is still reported as a conflict.
     """
-    signal = next((item for item in bag.all if item.code == v.REASON_ADMINISTRATIVE_PURPOSE), None)
+    signal = next((item for item in bag.all if item.code == REASON_ADMINISTRATIVE_PURPOSE), None)
     if signal is None:
         return None
-    if signal.fact is RoutingFact.ADMIN_FORMAL_POLICY and _has(bag, v.REASON_QA_STRUCTURE):
+    if signal.fact is RoutingFact.ADMIN_FORMAL_POLICY and _has(bag, REASON_QA_STRUCTURE):
         return None
 
-    unit_ids = _units(bag, v.REASON_ADMINISTRATIVE_PURPOSE) or _any_unit(bag)
+    unit_ids = _units(bag, REASON_ADMINISTRATIVE_PURPOSE) or _any_unit(bag)
     subtype = _ADMINISTRATIVE_SUBTYPES.get(signal.fact or RoutingFact.ADMIN_MATERIAL, "administrative_material")
     return Candidate(
         profile_id="administrative",
@@ -118,7 +130,7 @@ def _administrative_candidate(observation: Observation, bag: SignalBag) -> Candi
         subtype=subtype,
         score=100,
         reasons=[
-            (v.REASON_ADMINISTRATIVE_PURPOSE, unit_ids, signal.detail),
+            (REASON_ADMINISTRATIVE_PURPOSE, unit_ids, signal.detail),
         ],
     )
 
@@ -139,13 +151,13 @@ def _regime_of(observation: Observation, bag: SignalBag) -> tuple[str, list[tupl
     for signal in bag.cover_signals:
         if signal.form_type is not None:
             sec_form = signal.form_type
-            reasons.append((v.REASON_COVER_HEADING, signal.unit_ids, signal.detail))
+            reasons.append((REASON_COVER_HEADING, signal.unit_ids, signal.detail))
         elif signal.fact in (*_HK_OFFERING_FACTS, *_HK_PERIODIC_FACTS):
             hk_signal = True
-            reasons.append((v.REASON_COVER_HEADING, signal.unit_ids, signal.detail))
+            reasons.append((REASON_COVER_HEADING, signal.unit_ids, signal.detail))
         elif signal.fact in _CN_OFFERING_FACTS:
             cn_signal = True
-            reasons.append((v.REASON_COVER_HEADING, signal.unit_ids, signal.detail))
+            reasons.append((REASON_COVER_HEADING, signal.unit_ids, signal.detail))
 
     sec_structure = bag.has_fact(RoutingFact.SEC_FORM_LABEL)
     for signal in (*bag.toc_signals, *bag.body_signals):
@@ -167,7 +179,7 @@ def _regime_of(observation: Observation, bag: SignalBag) -> tuple[str, list[tupl
         return "cn_exchange", reasons
 
     declared = (observation.regime_claim or "unknown").casefold()
-    if declared in v.REGIMES and declared != "unknown":
+    if declared in REGIMES and declared != "unknown":
         return declared, reasons
     return "unknown", reasons
 
@@ -191,7 +203,7 @@ def _sec_profile(observation: Observation, bag: SignalBag) -> Candidate | None:
         return Candidate(
             profile_id="prospectus", family="prospectus", regime="sec",
             subtype="sec_registration_" + form.replace("-", ""), score=80,
-            reasons=[(v.REASON_COVER_HEADING, _units(bag, "COVER_HEADING"),
+            reasons=[(REASON_COVER_HEADING, _units(bag, "COVER_HEADING"),
                       f"SEC 表单: {form.upper()}；注册发行用途，不推断首次上市")],
             form_type=form.upper(),
         )
@@ -199,7 +211,7 @@ def _sec_profile(observation: Observation, bag: SignalBag) -> Candidate | None:
         return Candidate(
             profile_id="generic", family="unknown", regime="sec",
             subtype="sec_current_report_" + form.replace("-", ""), score=90,
-            reasons=[(v.REASON_COVER_HEADING, _units(bag, "COVER_HEADING"),
+            reasons=[(REASON_COVER_HEADING, _units(bag, "COVER_HEADING"),
                       f"SEC 表单: {form.upper()}；保留容器，附件按实际同源范围阅读")],
             form_type=form.upper(),
         )
@@ -209,10 +221,10 @@ def _sec_profile(observation: Observation, bag: SignalBag) -> Candidate | None:
     profile_id = mapping[form]
     family = {"sec_10k": "annual", "sec_10q": "quarterly", "sec_20f": "annual"}[profile_id]
     reasons = [
-        (v.REASON_COVER_HEADING, _units(bag, "COVER_HEADING"), f"SEC 表单: {form.upper()}"),
+        (REASON_COVER_HEADING, _units(bag, "COVER_HEADING"), f"SEC 表单: {form.upper()}"),
         (
-            v.REASON_SECTION_VOCABULARY,
-            _units(bag, "TOC_STRUCTURE") or _units(bag, v.REASON_SECTION_VOCABULARY),
+            REASON_SECTION_VOCABULARY,
+            _units(bag, "TOC_STRUCTURE") or _units(bag, REASON_SECTION_VOCABULARY),
             "SEC Item/期间结构证据",
         ),
     ]
@@ -252,8 +264,8 @@ def _hk_candidate(observation: Observation, bag: SignalBag) -> Candidate | None:
             reasons=offering,
         )
     periodic: list[tuple[str, Sequence[str], str]] = [
-        (v.REASON_COVER_HEADING, _units(bag, "COVER_HEADING"), "港股定期报告措辞"),
-        (v.REASON_TOC_STRUCTURE, _units(bag, "TOC_STRUCTURE"), "港股双语章节"),
+        (REASON_COVER_HEADING, _units(bag, "COVER_HEADING"), "港股定期报告措辞"),
+        (REASON_TOC_STRUCTURE, _units(bag, "TOC_STRUCTURE"), "港股双语章节"),
     ]
     periodic = [reason for reason in periodic if reason[1]]
 
@@ -286,9 +298,9 @@ def _hk_offering_evidence(bag: SignalBag) -> list[tuple[str, Sequence[str], str]
     evidence: list[tuple[str, Sequence[str], str]] = []
     for signal in bag.all:
         if signal.fact in _HK_OFFERING_FACTS:
-            evidence.append((v.REASON_COVER_HEADING, signal.unit_ids, signal.detail))
+            evidence.append((REASON_COVER_HEADING, signal.unit_ids, signal.detail))
         elif signal.fact is RoutingFact.FUNDRAISING:
-            evidence.append((v.REASON_SECTION_VOCABULARY, signal.unit_ids, signal.detail))
+            evidence.append((REASON_SECTION_VOCABULARY, signal.unit_ids, signal.detail))
     return evidence
 
 
@@ -312,7 +324,7 @@ def _cn_candidate(observation: Observation, bag: SignalBag) -> Candidate | None:
     offering_reasons: list[tuple[str, Sequence[str], str]] = []
     if fundraising_units:
         offering_reasons.append(
-            (v.REASON_SECTION_VOCABULARY, fundraising_units, "募投/所得款项章节")
+            (REASON_SECTION_VOCABULARY, fundraising_units, "募投/所得款项章节")
         )
 
     if bag.has_fact(RoutingFact.CN_CONVERTIBLE):
@@ -323,7 +335,7 @@ def _cn_candidate(observation: Observation, bag: SignalBag) -> Candidate | None:
             subtype="convertible_bond",
             score=78,
             reasons=[
-                (v.REASON_COVER_HEADING, cover_units, "可转换公司债券募集说明书"),
+                (REASON_COVER_HEADING, cover_units, "可转换公司债券募集说明书"),
                 *offering_reasons,
             ],
         )
@@ -335,7 +347,7 @@ def _cn_candidate(observation: Observation, bag: SignalBag) -> Candidate | None:
             subtype="equity_offering",
             score=78,
             reasons=[
-                (v.REASON_COVER_HEADING, cover_units, "向特定对象发行A股股票募集说明书"),
+                (REASON_COVER_HEADING, cover_units, "向特定对象发行A股股票募集说明书"),
                 *offering_reasons,
             ],
         )
@@ -347,17 +359,17 @@ def _cn_candidate(observation: Observation, bag: SignalBag) -> Candidate | None:
             subtype="ipo",
             score=74,
             reasons=[
-                (v.REASON_COVER_HEADING, cover_units, "首次公开发行/招股措辞"),
+                (REASON_COVER_HEADING, cover_units, "首次公开发行/招股措辞"),
                 *[
-                    (v.REASON_TOC_STRUCTURE, signal.unit_ids, signal.detail)
+                    (REASON_TOC_STRUCTURE, signal.unit_ids, signal.detail)
                     for signal in bag.all
-                    if signal.code == v.REASON_TOC_STRUCTURE
+                    if signal.code == REASON_TOC_STRUCTURE
                 ],
             ],
         )
     # Fundraising structure without any issue-type wording: still an offering document
     # rather than a periodic report, but with a lower score so explicit wording wins.
-    if fundraising_units and _has(bag, v.REASON_TOC_STRUCTURE):
+    if fundraising_units and _has(bag, REASON_TOC_STRUCTURE):
         return Candidate(
             profile_id="offering",
             family="offering",
@@ -387,8 +399,8 @@ def _cn_periodic_candidate(observation: Observation, bag: SignalBag) -> Candidat
     if bag.has_fact(RoutingFact.FUNDRAISING) and not bag.has_fact(*_CN_PERIODIC_FACTS):
         return None
     structure: list[tuple[str, Sequence[str], str]] = [
-        (v.REASON_COVER_HEADING, _units(bag, "COVER_HEADING"), _cover_detail(bag, "定期报告")),
-        (v.REASON_TOC_STRUCTURE, _units(bag, "TOC_STRUCTURE"), "A股第N节章节编号"),
+        (REASON_COVER_HEADING, _units(bag, "COVER_HEADING"), _cover_detail(bag, "定期报告")),
+        (REASON_TOC_STRUCTURE, _units(bag, "TOC_STRUCTURE"), "A股第N节章节编号"),
     ]
     section_units = tuple(
         unit_id
@@ -401,10 +413,10 @@ def _cn_periodic_candidate(observation: Observation, bag: SignalBag) -> Candidat
         listed: list[tuple[str, Sequence[str], str]] = [(code, ids, text) for code, ids, text in structure if ids]
         if not listed and section_units:
             listed.append(
-                (v.REASON_SECTION_VOCABULARY, section_units, "A股章节结构与业务章节")
+                (REASON_SECTION_VOCABULARY, section_units, "A股章节结构与业务章节")
             )
         return listed or [
-            (v.REASON_DECLARED_KIND_MATCH, _any_unit(bag), detail),
+            (REASON_DECLARED_KIND_MATCH, _any_unit(bag), detail),
         ]
 
     if bag.has_fact(RoutingFact.CN_QUARTERLY):
@@ -442,7 +454,7 @@ def _cn_periodic_candidate(observation: Observation, bag: SignalBag) -> Candidat
             subtype="cn_periodic_unspecified",
             score=48,
             reasons=[
-                (v.REASON_SECTION_VOCABULARY, section_units, "A股章节结构与业务章节"),
+                (REASON_SECTION_VOCABULARY, section_units, "A股章节结构与业务章节"),
             ],
         )
     return None
@@ -456,21 +468,21 @@ def _cover_detail(bag: SignalBag, fallback: str) -> str:
 
 
 def _qa_candidate(_observation: Observation, bag: SignalBag, *, regime: str) -> Candidate | None:
-    if not _has(bag, v.REASON_QA_STRUCTURE):
+    if not _has(bag, REASON_QA_STRUCTURE):
         return None
-    ids = _units(bag, v.REASON_QA_STRUCTURE) or _any_unit(bag)
+    ids = _units(bag, REASON_QA_STRUCTURE) or _any_unit(bag)
     return Candidate(
         profile_id="investor_qa",
         family="investor_qa",
         regime=regime,
         subtype="ir_activity_record",
         score=76,
-        reasons=[(v.REASON_QA_STRUCTURE, ids, _detail_of(bag, v.REASON_QA_STRUCTURE))],
+        reasons=[(REASON_QA_STRUCTURE, ids, _detail_of(bag, REASON_QA_STRUCTURE))],
     )
 
 
 def _call_candidate(observation: Observation, bag: SignalBag) -> Candidate | None:
-    if not _has(bag, v.REASON_SPEAKER_TURNS):
+    if not _has(bag, REASON_SPEAKER_TURNS):
         return None
     return Candidate(
         profile_id="earnings_call",
@@ -479,27 +491,27 @@ def _call_candidate(observation: Observation, bag: SignalBag) -> Candidate | Non
         subtype="transcript",
         score=76,
         reasons=[
-            (v.REASON_SPEAKER_TURNS, _units(bag, v.REASON_SPEAKER_TURNS), "发言轮次与角色")
+            (REASON_SPEAKER_TURNS, _units(bag, REASON_SPEAKER_TURNS), "发言轮次与角色")
         ],
     )
 
 
 def _deck_candidate(observation: Observation, bag: SignalBag) -> Candidate | None:
-    if not _has(bag, v.REASON_SLIDE_STRUCTURE):
+    if not _has(bag, REASON_SLIDE_STRUCTURE):
         return None
-    ids = _units(bag, v.REASON_SLIDE_STRUCTURE)
+    ids = _units(bag, REASON_SLIDE_STRUCTURE)
     return Candidate(
         profile_id="presentation",
         family="presentation",
         regime="unknown",
         subtype="results_deck",
         score=70,
-        reasons=[(v.REASON_SLIDE_STRUCTURE, ids, "演示稿封面与指标页")],
+        reasons=[(REASON_SLIDE_STRUCTURE, ids, "演示稿封面与指标页")],
     )
 
 
 def _release_candidate(observation: Observation, bag: SignalBag) -> Candidate | None:
-    ids = _units(bag, v.REASON_SECTION_VOCABULARY) or _units(bag, "COVER_HEADING")
+    ids = _units(bag, REASON_SECTION_VOCABULARY) or _units(bag, "COVER_HEADING")
     if bag.has_fact(RoutingFact.RESULTS_RELEASE):
         return Candidate(
             profile_id="results_release",
@@ -507,7 +519,7 @@ def _release_candidate(observation: Observation, bag: SignalBag) -> Candidate | 
             regime="unknown",
             subtype="results_announcement",
             score=68,
-            reasons=[(v.REASON_SECTION_VOCABULARY, ids, "业绩发布/要点措辞")],
+            reasons=[(REASON_SECTION_VOCABULARY, ids, "业绩发布/要点措辞")],
         )
     return None
 
@@ -515,11 +527,11 @@ def _release_candidate(observation: Observation, bag: SignalBag) -> Candidate | 
 def _generic_candidate(observation: Observation, bag: SignalBag) -> Candidate:
     ids = _any_unit(bag)
     detail = "无足够类型特征，按通用来源策略保守阅读"
-    reasons: list[tuple[str, Sequence[str], str]] = [(v.REASON_LOW_INFORMATION, ids, detail)]
+    reasons: list[tuple[str, Sequence[str], str]] = [(REASON_LOW_INFORMATION, ids, detail)]
     if observation.declared_kind and observation.declared_kind != "unknown":
         reasons.append(
             (
-                v.REASON_DECLARED_KIND_MATCH,
+                REASON_DECLARED_KIND_MATCH,
                 ids,
                 f"declared_kind={observation.declared_kind} 未被正文证据支持",
             )
@@ -595,7 +607,7 @@ def decide(observation: Observation, bag: SignalBag) -> Candidate:
     ordered.sort(key=lambda item: item.score, reverse=True)
     winner = ordered[0]
     if regime_reasons and not any(
-        code == v.REASON_COVER_HEADING for code, _, _ in winner.reasons
+        code == REASON_COVER_HEADING for code, _, _ in winner.reasons
     ):
         winner.reasons.extend(regime_reasons)
     return winner
@@ -615,8 +627,6 @@ def _regime_is_structural(observation: Observation, bag: SignalBag) -> bool:
     alone cannot decide. Only units that pass ``is_title_evidence`` -- heading-like or short
     standalone lines that are not cross-references -- count as structural proof.
     """
-    from .signals import is_title_evidence
-
     structural_facts = {
         *_CN_OFFERING_FACTS, *_HK_OFFERING_FACTS, *_HK_PERIODIC_FACTS,
         RoutingFact.CN_NUMBERED_SECTIONS, RoutingFact.HK_STRUCTURE, RoutingFact.HK_PROSPECTUS_STRUCTURE,

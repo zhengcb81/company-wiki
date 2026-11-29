@@ -95,8 +95,7 @@ def understand_units(
     from .profiles import get_profile, route_document, resolve_reading_profile
     from .layout_bridge import apply_layout_hints, bind_layout_context
     from .structure import build_structure
-    from .profiles.observation import parse_observation, reprobe_observation
-    from .profiles.child_ranges import reserve_native_scope
+    from .profiles.observation import parse_observation, reprobe_observation, reserve_native_scope
 
     budget = work_budget if work_budget is not None else WorkBudget(layout_limits(limits)["max_work_units"])
     source_unit_count = len(units)

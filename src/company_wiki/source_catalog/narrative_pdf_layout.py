@@ -25,6 +25,11 @@ PDF_LAYOUT_CAPTURE_SCHEMA = "pdf-layout-capture/1"
 PDF_LAYOUT_CAPTURE_STRATEGY = "requested-pages/1"
 
 
+def pdf_layout_versions() -> tuple[str, str]:
+    """Return the current feature and capture versions of this PDF frontend."""
+    return PDF_READING_LAYOUT_FEATURE_VERSION, PDF_LAYOUT_CAPTURE_STRATEGY
+
+
 def _text(value: str) -> str:
     return unicodedata.normalize("NFC", value.replace("\r\n", "\n"))
 

@@ -288,3 +288,59 @@ def test_actual_reading_entry_borrows_native_metadata_and_reuses_one_budget(pare
     assert 19 < budget.used < budget.max_work_units
     assert result['observation']['metadata']['native_marker'] is native
     assert all(metadata['native_marker'] is native for metadata in result['parent_metadata'].values())
+
+
+@pytest.mark.parametrize("facade", [
+    "company_wiki.document_understanding",
+    "company_wiki.document_understanding.layout_hints",
+])
+def test_cold_public_composition_does_not_import_through_its_own_facade(facade):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    repo = Path(__file__).resolve().parents[3]
+    program = """
+import builtins
+from importlib import import_module
+import json
+from pathlib import Path
+import sys
+
+facade = sys.argv[1]
+original_import = builtins.__import__
+
+def checked_import(name, globals=None, locals=None, fromlist=(), level=0):
+    if (globals or {}).get("__name__") == facade and level == 1 and not name and fromlist:
+        raise AssertionError(f"{facade} looked up its owners through its own partial namespace")
+    return original_import(name, globals, locals, fromlist, level)
+
+builtins.__import__ = checked_import
+du = import_module("company_wiki.document_understanding")
+for name in ("assertion_frames", "reading_context_contract", "source_card_allocation",
+             "source_cards", "summary_tasks"):
+    assert name in du.__all__
+    assert getattr(du, name) is import_module(du.__name__ + "." + name)
+fixture = Path("tests/fixtures/document_understanding_layout_hints/inputs/cross_page_table_continuation.json")
+original = json.loads(fixture.read_text(encoding="utf-8"))
+layout = import_module("company_wiki.document_understanding.layout_hints")
+result = layout.derive_layout_hints(original)
+assert result["schema_version"] == layout.SCHEMA_OUT
+assert result["feature_version"] == layout.LAYOUT_HINTS_VERSION
+continued, = [relation for relation in result["relations"] if relation["kind"] == "continuation"]
+regions = {group["group_id"]: group for group in result["groups"] if group["kind"] == "table_region"}
+assert "u1" in regions[continued["to_group_id"]]["required_context_unit_ids"]
+"""
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", program, facade],
+        cwd=repo,
+        env={**os.environ, "PYTHONPATH": str(repo / "src")},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert result.returncode == 0, result.stderr

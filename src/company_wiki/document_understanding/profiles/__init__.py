@@ -25,18 +25,37 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from . import vocabulary as v
+from .vocabulary import (
+    MAX_REASON_DETAIL_CHARS,
+    REASON_COVER_HEADING,
+    REASON_DECLARED_KIND_CONFLICT,
+    REASON_EXTERNAL_ATTACHMENT_NOT_READ,
+    REASON_METADATA_CONFLICT,
+    REASON_NATIVE_SCAN_UNAVAILABLE,
+    REASON_NO_READABLE_BODY,
+    REASON_OPAQUE_PAGES,
+    REASON_PARTIAL_NATIVE_SCAN,
+    REASON_QA_STRUCTURE,
+    REASON_REGIME_CONFLICT,
+    REASON_ROUTE_PROBE_LIMIT,
+    REASON_SECTION_VOCABULARY,
+    REASON_SLIDE_STRUCTURE,
+    REASON_SPEAKER_TURNS,
+    REASON_TOC_STRUCTURE,
+    SCHEMA_VERSION_INPUT,
+    SCHEMA_VERSION_ROUTE,
+)
 from .decision import decide
 from .child_ranges import attachment_routes
 from .lifecycle import lifecycle_modifiers
-from .observation import Limits, Observation, ObservationError, UnitRef, parse_observation
+from .observation import Limits, Observation, ObservationError, UnitRef, normalize, parse_observation
 from .registry import (
-    profile_by_id, profile_wire, resolve_reading_profile, select_business_facets,
+    listed_profiles, profile_by_id, profile_wire, resolve_reading_profile, select_business_facets,
 )
 from .signals import RoutingFact, Signal, SignalBag, detect_signals
 
-SCHEMA_VERSION = v.SCHEMA_VERSION_ROUTE
-INPUT_SCHEMA_VERSION = v.SCHEMA_VERSION_INPUT
+SCHEMA_VERSION = SCHEMA_VERSION_ROUTE
+INPUT_SCHEMA_VERSION = SCHEMA_VERSION_INPUT
 
 #: Families that consume business narrative and therefore never low-value skip.
 _BUSINESS_FAMILIES = frozenset(
@@ -60,8 +79,6 @@ def list_profiles() -> list[dict]:
     The registry is static and frozen at import time; the returned list is a fresh copy
     each call, so a caller cannot mutate shared state.
     """
-    from .registry import listed_profiles
-
     return listed_profiles()
 
 
@@ -135,7 +152,7 @@ def _bounded_reasons(
             {
                 "code": reason["code"],
                 "unit_ids": list(unit_ids),
-                "detail": reason["detail"][: v.MAX_REASON_DETAIL_CHARS],
+                "detail": reason["detail"][: MAX_REASON_DETAIL_CHARS],
             }
         )
     return output
@@ -147,7 +164,7 @@ def _extend_coverage_reasons(parsed: Observation, reasons: list[dict]) -> None:
     if parsed.native_scan == "unavailable":
         reasons.append(
             {
-                "code": v.REASON_NATIVE_SCAN_UNAVAILABLE,
+                "code": REASON_NATIVE_SCAN_UNAVAILABLE,
                 "unit_ids": list(parsed.opaque_pages and fallback_ids or fallback_ids),
                 "detail": "原生文本不可用，需有限 OCR 后再判断",
             }
@@ -155,7 +172,7 @@ def _extend_coverage_reasons(parsed: Observation, reasons: list[dict]) -> None:
     elif parsed.native_scan == "partial":
         reasons.append(
             {
-                "code": v.REASON_PARTIAL_NATIVE_SCAN,
+                "code": REASON_PARTIAL_NATIVE_SCAN,
                 "unit_ids": list(fallback_ids),
                 "detail": "原生扫描不完整，未覆盖页按未读处理",
             }
@@ -163,7 +180,7 @@ def _extend_coverage_reasons(parsed: Observation, reasons: list[dict]) -> None:
     if parsed.opaque_pages:
         reasons.append(
             {
-                "code": v.REASON_OPAQUE_PAGES,
+                "code": REASON_OPAQUE_PAGES,
                 "unit_ids": list(fallback_ids),
                 "detail": f"{len(parsed.opaque_pages)} 个不可读页未参与判断",
             }
@@ -171,7 +188,7 @@ def _extend_coverage_reasons(parsed: Observation, reasons: list[dict]) -> None:
     if not any(unit.text.strip() for unit in parsed.units):
         reasons.append(
             {
-                "code": v.REASON_NO_READABLE_BODY,
+                "code": REASON_NO_READABLE_BODY,
                 "unit_ids": list(fallback_ids),
                 "detail": "没有可读正文，只能按有限证据保守判断",
             }
@@ -179,7 +196,7 @@ def _extend_coverage_reasons(parsed: Observation, reasons: list[dict]) -> None:
     if parsed.probe_limited:
         reasons.append(
             {
-                "code": v.REASON_ROUTE_PROBE_LIMIT,
+                "code": REASON_ROUTE_PROBE_LIMIT,
                 "unit_ids": [unit.unit_id for unit in parsed.probes[:1]],
                 "detail": (
                     f"探测到预算上限：已探测 {len(parsed.probes)}/{len(parsed.units)} 单元、"
@@ -208,7 +225,7 @@ def _extend_conflict_reasons(
     if claimed_regime in {"cn_exchange", "hkex", "sec"} and claimed_regime != winner.regime:
         reasons.append(
             {
-                "code": v.REASON_REGIME_CONFLICT,
+                "code": REASON_REGIME_CONFLICT,
                 "unit_ids": list(_fallback_unit_ids(parsed)),
                 "detail": f"元数据 regime={claimed_regime} 与正文证据 {winner.regime} 不一致",
             }
@@ -220,7 +237,7 @@ def _extend_conflict_reasons(
         if expected_family is not None and expected_family != winner.family:
             reasons.append(
                 {
-                    "code": v.REASON_DECLARED_KIND_CONFLICT,
+                    "code": REASON_DECLARED_KIND_CONFLICT,
                     "unit_ids": list(_fallback_unit_ids(parsed)),
                     "detail": f"declared_kind={parsed.declared_kind} 暗示 {expected_family}，正文证据不同",
                 }
@@ -228,7 +245,7 @@ def _extend_conflict_reasons(
     if winner.subtype and "未指定" in winner.subtype:
         reasons.append(
             {
-                "code": v.REASON_METADATA_CONFLICT,
+                "code": REASON_METADATA_CONFLICT,
                 "unit_ids": list(_fallback_unit_ids(parsed)),
                 "detail": "类型特征不完整，按同类通用策略阅读",
             }
@@ -238,7 +255,7 @@ def _extend_conflict_reasons(
     if title_tokens and declared != "unknown" and declared != title_tokens:
         reasons.append(
             {
-                "code": v.REASON_METADATA_CONFLICT,
+                "code": REASON_METADATA_CONFLICT,
                 "unit_ids": list(_fallback_unit_ids(parsed)),
                 "detail": f"标题提示 {title_tokens} 与 declared_kind={parsed.declared_kind} 不同",
             }
@@ -275,8 +292,6 @@ def _family_for_declared_kind(declared: str) -> str | None:
 
 
 def _declared_kind_token_in_title(parsed: Observation) -> str | None:
-    from .signals import normalize
-
     title = normalize(parsed.title or "")
     if not title:
         return None
@@ -298,7 +313,7 @@ def _alternatives(parsed: Observation, bag: SignalBag, winner) -> list[dict]:
         if profile_id in seen or len(alternatives) >= 3:
             return
         seen.add(profile_id)
-        alternatives.append({"profile_id": profile_id, "reason": reason[: v.MAX_REASON_DETAIL_CHARS]})
+        alternatives.append({"profile_id": profile_id, "reason": reason[: MAX_REASON_DETAIL_CHARS]})
 
     prospectus = bag.has_fact(RoutingFact.CN_IPO, RoutingFact.CN_PROSPECTUS_STRUCTURE,
                               RoutingFact.HK_GLOBAL_OFFERING, RoutingFact.HK_PROSPECTUS,
@@ -311,7 +326,7 @@ def _alternatives(parsed: Observation, bag: SignalBag, winner) -> list[dict]:
         add("cn_interim", "同时出现半年度措辞")
     if winner.profile_id == "cn_interim" and bag.has_fact(RoutingFact.CN_ANNUAL):
         add("cn_annual", "同时出现年度报告措辞")
-    if winner.profile_id == "results_release" and v.REASON_SLIDE_STRUCTURE in bag.codes():
+    if winner.profile_id == "results_release" and REASON_SLIDE_STRUCTURE in bag.codes():
         add("presentation", "同时出现演示稿特征")
     if winner.profile_id == "administrative" and prospectus:
         add("prospectus", "标题含招股措辞但正文为行政用途")
@@ -347,7 +362,7 @@ def _child_routes(
         return child_routes
 
     for signal in bag.all:
-        if signal.code != v.REASON_EXTERNAL_ATTACHMENT_NOT_READ:
+        if signal.code != REASON_EXTERNAL_ATTACHMENT_NOT_READ:
             continue
         for unit_id in signal.unit_ids:
             if len(child_routes) >= cap:
@@ -356,7 +371,7 @@ def _child_routes(
                 {
                     "unit_ids": [unit_id],
                     "profile_id": "generic",
-                    "reason": v.REASON_EXTERNAL_ATTACHMENT_NOT_READ,
+                    "reason": REASON_EXTERNAL_ATTACHMENT_NOT_READ,
                 }
             )
 
@@ -365,7 +380,7 @@ def _child_routes(
     reasons.extend(gaps)
 
     for signal in bag.all:
-        if signal.code != v.REASON_QA_STRUCTURE:
+        if signal.code != REASON_QA_STRUCTURE:
             continue
         for unit_id in signal.unit_ids:
             if len(child_routes) >= cap:
@@ -428,19 +443,19 @@ def _confidence(
     structural = {
         signal.code
         for signal in bag.cover_signals + bag.toc_signals
-        if signal.code in {v.REASON_COVER_HEADING, v.REASON_TOC_STRUCTURE, "SLIDE_STRUCTURE"}
+        if signal.code in {REASON_COVER_HEADING, REASON_TOC_STRUCTURE, "SLIDE_STRUCTURE"}
     }
     body_evidence = {signal.code for signal in bag.body_signals}
 
     score = 0
-    if v.REASON_COVER_HEADING in structural or "SLIDE_STRUCTURE" in structural:
+    if REASON_COVER_HEADING in structural or "SLIDE_STRUCTURE" in structural:
         score += 2
-    if v.REASON_TOC_STRUCTURE in structural:
+    if REASON_TOC_STRUCTURE in structural:
         score += 1
     if body_evidence & {
-        v.REASON_SECTION_VOCABULARY,
-        v.REASON_QA_STRUCTURE,
-        v.REASON_SPEAKER_TURNS,
+        REASON_SECTION_VOCABULARY,
+        REASON_QA_STRUCTURE,
+        REASON_SPEAKER_TURNS,
     }:
         score += 1
 

@@ -19,23 +19,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum, auto
 import re
-import unicodedata
 from typing import Final, Iterable, Sequence
 
-from .observation import Observation, UnitRef
-
-# --- text normalization ---------------------------------------------------------------
-
-_WS = re.compile(r"[\s\u00a0\u3000]+")
-
-
-def normalize(text: str) -> str:
-    """Fold case, full-width forms and whitespace so aliases match reliably."""
-    if not text:
-        return ""
-    folded = unicodedata.normalize("NFKC", text).casefold()
-    return _WS.sub(" ", folded).strip()
-
+from .observation import (
+    URL_PATTERN,
+    Observation,
+    UnitRef,
+    is_title_evidence,
+    normalize,
+    primary_scope,
+)
 
 def matches_any(normalized_text: str, aliases: Iterable[str]) -> str | None:
     """Return the first alias present in the text, or ``None``."""
@@ -61,64 +54,6 @@ def is_speaker_turn(text: str) -> bool:
         return False
     label = normalize((text or "").split(":", 1)[0])
     return label not in NON_SPEAKER_LABELS
-
-
-#: Cross-reference cues. A form or document name mentioned next to one of these is a
-#: pointer to another document, not evidence about this one. ``design.md`` section 5
-#: names this explicitly: "把目录/交叉引用当正文" is a must-avoid error.
-_CROSS_REFERENCE_CUES = (
-    "详见",
-    "参见",
-    "见本",
-    "根据",
-    "引用",
-    "提到",
-    "see ",
-    "refer to",
-    "referred to",
-    "as described in",
-    "for details",
-    "disclosed in",
-    "详见本公司",
-    "详见公司",
-)
-
-
-def looks_like_cross_reference(text: str) -> bool:
-    """True when a unit mentions another document rather than being one.
-
-    The test is deliberately conservative and evidence-based: the unit must both name a
-    document/form and contain an explicit pointing cue. Narrative prose that happens to
-    contain ``年度报告`` is not enough on its own; it must also be *pointing* somewhere.
-    """
-    folded = normalize(text)
-    if not folded:
-        return False
-    return any(normalize(cue) in folded for cue in _CROSS_REFERENCE_CUES)
-
-
-def is_title_evidence(unit: UnitRef) -> bool:
-    """True when a unit can serve as this document's *own* title/cover line.
-
-    Only heading-like or short standalone lines qualify, and a line that points at
-    another document never does. A long prose sentence that happens to embed a document
-    name is prose *about* a document, not a self-identification.
-    """
-    if not (unit.text or "").strip():
-        return False
-    if looks_like_cross_reference(unit.text):
-        return False
-    if unit.kind in {"heading", "title"} or unit.heading_level is not None:
-        return True
-    if unit.text_clipped:
-        return False
-    # A bare short line (a cover/letterhead fragment) also counts, but only when it does
-    # not read as a sentence -- prose that merely mentions a document name is excluded by
-    # the punctuation and length test below.
-    stripped = unit.text.strip()
-    if len(stripped) > 80:
-        return False
-    return not re.search(r"[。；;]\s*$", stripped) and "，" not in stripped
 
 
 def self_identification_units(units: Sequence[UnitRef]) -> list[UnitRef]:
@@ -441,7 +376,6 @@ NON_SPEAKER_LABELS: Final[frozenset[str]] = frozenset(
 SLIDE_MARKERS = ("results presentation", "presentation", "slide", "investor day", "業績演示")
 
 ATTACHMENT_KINDS = ("attachment", "link", "external_link", "reference")
-URL_PATTERN = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
 
 
 class RoutingFact(Enum):
@@ -594,7 +528,6 @@ def _is_toc_unit(unit: UnitRef) -> bool:
 
 def detect_signals(observation: Observation) -> SignalBag:
     """Extract an inspectable signal bag from the probed units."""
-    from .child_ranges import primary_scope
     observation = primary_scope(observation)
     bag = SignalBag(
         probe_limit_hit=observation.probe_limited,

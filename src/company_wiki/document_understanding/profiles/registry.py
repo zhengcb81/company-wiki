@@ -20,10 +20,21 @@ import unicodedata
 
 from company_wiki.document_model.text_matching import matching_script_text
 
-from . import vocabulary as v
+from .vocabulary import (
+    DEFAULT_MAX_CHILD_ROUTES,
+    DEFAULT_MAX_PROBE_CHARS,
+    DEFAULT_MAX_PROBE_UNITS,
+)
 from .geometry_policy import normalize_geometry_intent
 from .model import Profile, SectionPriority
-from .observation import Limits, Observation, UnitRef, parse_observation
+from .observation import (
+    Limits,
+    Observation,
+    UnitRef,
+    parse_observation,
+    primary_scope,
+    reprobe_observation,
+)
 
 _CATALOG = json.loads(files(__package__).joinpath("reading_catalog.json").read_text(encoding="utf-8"))
 if _CATALOG.get("schema_version") != "du-reading-catalog/1":
@@ -256,13 +267,12 @@ def _policy_score(record: Mapping, parsed: Observation) -> tuple[int, int]:
 
 def _bounded_observation(observation: Mapping | Observation, route: Mapping, limits: Mapping | None) -> Observation:
     if isinstance(observation, Observation):
-        from .child_ranges import primary_scope
         observation = primary_scope(observation)
     resolved = (observation.probe_limits if limits is None and isinstance(observation, Observation)
                 else Limits.from_mapping(limits))
-    capped = {"max_probe_units": min(resolved.max_probe_units, v.DEFAULT_MAX_PROBE_UNITS),
-              "max_probe_chars": min(resolved.max_probe_chars, v.DEFAULT_MAX_PROBE_CHARS),
-              "max_child_routes": min(resolved.max_child_routes, v.DEFAULT_MAX_CHILD_ROUTES)}
+    capped = {"max_probe_units": min(resolved.max_probe_units, DEFAULT_MAX_PROBE_UNITS),
+              "max_probe_chars": min(resolved.max_probe_chars, DEFAULT_MAX_PROBE_CHARS),
+              "max_child_routes": min(resolved.max_child_routes, DEFAULT_MAX_CHILD_ROUTES)}
     scoped = observation
     if "unit_ids" in route:
         scope = route["unit_ids"]
@@ -270,7 +280,6 @@ def _bounded_observation(observation: Mapping | Observation, route: Mapping, lim
             raise ValueError("policy scope unit_ids must be a sequence")
         scope_ids = set(scope)
         if isinstance(observation, Observation):
-            from .observation import reprobe_observation
             units = tuple(unit for unit in observation.units if unit.unit_id in scope_ids)
             scoped = reprobe_observation(observation, units=units, limits=Limits.from_mapping(capped))
         else:
@@ -388,7 +397,7 @@ def select_business_facets(material: Sequence[Mapping], *, max_facets: int = 4, 
     actual billing, stage or quantities. No number is required unless a claim emits it.
     """
     cap = _nonnegative(max_facets, "max_facets")
-    budget = min(_nonnegative(max_probe_chars, "max_probe_chars"), v.DEFAULT_MAX_PROBE_CHARS)
+    budget = min(_nonnegative(max_probe_chars, "max_probe_chars"), DEFAULT_MAX_PROBE_CHARS)
     if not isinstance(material, Sequence) or isinstance(material, (str, bytes)):
         raise TypeError("material must be a sequence of original-member mappings")
     if not cap or not budget:

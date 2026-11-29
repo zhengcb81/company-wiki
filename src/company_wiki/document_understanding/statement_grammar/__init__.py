@@ -15,7 +15,7 @@ from pathlib import Path
 import re
 from typing import Any, TYPE_CHECKING
 
-from company_wiki.document_understanding.operating_states.patterns import COMPOUND_HEAD
+from ..source_syntax import COMPOUND_HEAD
 from .predicate_arguments import PredicateArgumentScope, predicate_argument_scopes
 
 if TYPE_CHECKING:

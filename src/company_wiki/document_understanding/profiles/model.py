@@ -13,7 +13,12 @@ import json
 from typing import Iterable
 import unicodedata
 
-from . import vocabulary as v
+from .vocabulary import (
+    FAMILIES,
+    REGIMES,
+    SECTION_ROLES,
+    SEMANTIC_UNITS,
+)
 
 
 @dataclass(frozen=True)
@@ -25,7 +30,7 @@ class SectionPriority:
     priority: int
 
     def __post_init__(self) -> None:
-        if self.section_role not in v.SECTION_ROLES:
+        if self.section_role not in SECTION_ROLES:
             raise ValueError(f"unknown section_role: {self.section_role!r}")
         if self.priority not in (1, 2, 3):
             raise ValueError(f"priority must be 1..3, got {self.priority!r}")
@@ -59,14 +64,14 @@ class Profile:
     def __post_init__(self) -> None:
         if not self.profile_id:
             raise ValueError("profile_id must be non-empty")
-        if self.family not in v.FAMILIES:
+        if self.family not in FAMILIES:
             raise ValueError(f"unknown family: {self.family!r}")
-        if self.regime not in v.REGIMES:
+        if self.regime not in REGIMES:
             raise ValueError(f"unknown regime: {self.regime!r}")
         if not self.section_priorities:
             raise ValueError(f"{self.profile_id} needs at least one section priority")
         for semantic_unit in self.semantic_units:
-            if semantic_unit not in v.SEMANTIC_UNITS:
+            if semantic_unit not in SEMANTIC_UNITS:
                 raise ValueError(f"unknown semantic unit: {semantic_unit!r}")
         if not self.summary_focus:
             raise ValueError(f"{self.profile_id} needs a summary focus")

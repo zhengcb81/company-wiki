@@ -20,6 +20,7 @@ from company_wiki.source_contract import EvidenceCoordinates, EvidenceSpan
 from .narrative_document import NarrativeUnit
 
 NATIVE_PAGE_VIEW_FEATURE_VERSION = "native-pdf-page-view/1"
+PDF_PROSE_LAYOUT_FEATURE_VERSION = "pdf-native-prose-layout/2"
 NATIVE_RANGE_SCHEMA_VERSION = "native-pdf-range/1"
 NATIVE_RANGE_PARSER_NAME = "native_pdf_range_parser"
 NATIVE_RANGE_PARSER_VERSION = "0.1.0"
@@ -333,6 +334,7 @@ __all__ = [
     "NATIVE_RANGE_PARSER_NAME",
     "NATIVE_RANGE_PARSER_VERSION",
     "NATIVE_RANGE_BASE_PARSER_VERSION",
+    "PDF_PROSE_LAYOUT_FEATURE_VERSION",
     "build_native_page_view",
     "native_range_unit",
     "native_range_limits",
