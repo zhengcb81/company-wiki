@@ -79,9 +79,9 @@
       "failure_replay_progress": "../ecosystem-quality-audit-2026-11-27/progress.md#当前验收与发布",
       "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-04", "P3-05", "P3-06", "P3-07"],
       "phase_3_parallel_lanes": {
-        "P3-03A": {"module":"StockWiki","state":"DISPATCHED","worktree":"C:/Temp/s6a/sw34","candidate_branch":"codex/s6-p3-03-assessment-registry","base_sha":"e458beaac0b039bed743f82e90e56f190e6c716c","plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-03-stockwiki-assessment-registry.md"},
-        "P3-05A": {"module":"investment-dashboard","state":"DISPATCHED","worktree":"C:/Temp/s6a/dash35","candidate_branch":"codex/s6-p3-05-feedback-storage","base_sha":"a9a4598fc2279e3d28b7c6c14dd8e32412d99628","plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-05-dashboard-feedback-storage.md"},
-        "P3-06A": {"module":"invest-quick-scan","state":"DISPATCHED","worktree":"C:/Temp/s6a/iqs36","candidate_branch":"codex/s6-p3-06-offline-temporal","base_sha":"773dd5f0c577603f3ff199d0710d2490f54f0fee","plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-06-iqs-offline-temporal.md"},
+        "P3-03A": {"module":"StockWiki","state":"REVIEWED_WAITING_ACTIVE_CHECKOUT","worktree":"C:/Temp/s6a/sw34","candidate_branch":"codex/s6-p3-03-assessment-registry","base_sha":"e458beaac0b039bed743f82e90e56f190e6c716c","reviewed_sha":"d14d2abaf30683e37da1171cf56933053ccff0a6","plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-03-stockwiki-assessment-registry.md"},
+        "P3-05A": {"module":"investment-dashboard","state":"EXACT_CI_RUNNING","worktree":"C:/Temp/s6a/dash35","candidate_branch":"codex/s6-p3-05-feedback-ledger","base_sha":"a9a4598fc2279e3d28b7c6c14dd8e32412d99628","tested_candidate":"6f466e75f4f06c9e20e66c3d803c0210b6177ded","ci_run":46271018438,"plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-05-dashboard-feedback-storage.md"},
+        "P3-06A": {"module":"invest-quick-scan","state":"ACCEPTED_RELEASED","worktree":"C:/Temp/s6a/iqs36","candidate_branch":"codex/s6-p3-06-wheel-isolation","base_sha":"773dd5f0c577603f3ff199d0710d2490f54f0fee","released_source_sha":"18773f08f8cf6e7ce67a508443db2cc1f6936c28","remote_doc_tip":"9b956d83739d8ace43777e4c97e3922fa0a6c040","ci_run":46269157959,"plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-06-iqs-offline-temporal.md"},
         "P3-07A": {"module":"filing-fetch","state":"DISPATCHED","worktree":"C:/Temp/s6a/ff37","candidate_branch":"codex/s6-p3-07-filing-usecase","base_sha":"a2c2fc5cb70d40f95cbd563f57efe74521d6bf50","plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-07-ff-filing-usecase.md"}
       },
       "phase_3_completed_cards": {
@@ -100,6 +100,8 @@
         "StockWiki_assessment_cause_released_local": "e458beaac0b039bed743f82e90e56f190e6c716c",
         "revenue-forecast-audit_role_events_released_local": "7bf1035e4bc0f20f18da855f5d581f5c25415aa5",
         "revenue-forecast_install_and_index_released": "732e871d2ba5494046fbee65acc74e92b529bbfb",
+        "revenue-forecast_standard_package_released": {"source_sha":"a97c7f5a54eaa859d93a0944d0e70c427804b9e1","ci_run":46270168795,"mainline_version_verified":true},
+        "company-wiki_acquisition_deadline_released": {"source_sha":"ab24a72df8e5c3088c9cb0139f105e7abb09cf4c","ci_run":46269285122,"source_system_run":46269285140,"jobs_passed":27},
         "filing-fetch_feedback_routing_released": "a2c2fc5cb70d40f95cbd563f57efe74521d6bf50",
         "StockQAbyLLM_read_owner_released": "b66f3eff0549200d2c668096473ebb98ad7430b9",
         "investment-dashboard_identity_and_diagnostic_released": "a9a4598fc2279e3d28b7c6c14dd8e32412d99628",

@@ -1,6 +1,6 @@
 # 当前交接
 
-先读 [S6 Phase 2](../ecosystem-quality-audit-2026-11-27/task_plan.md#phase-2--全-12-仓统一双层可追溯日志与错误传播体系闭合) 和[最新各仓证据](../ecosystem-quality-audit-2026-11-27/progress.md#2026-11-29phase-3-逐仓收口)。S6 Phase 2 的 12 仓已并入各自主线，并以发布版本复查失败能否冷读和复现。StockWiki 本地 `master` 已快进到 `615dcc51`，保留原工作区的并行改动。Phase 3 已进入逐仓收口。ET P3-08、IR P3-11、MeetingConverter P3-12 已推远端主线，Audit P3-10 已快进本地主线（无远端）。StockInfoDLSimple P3-09 已推实际发布线 `v2-clean-rewrite`。五张均通过双平台、独审及洁净安装，其余 7 张仍在实施或验收。四张独立卡已发出，写入范围和工作目录见 [Phase 3 派发入口](../ecosystem-quality-audit-2026-11-27/task_plan.md#phase-3-可独立派发项)。Phase 4、Phase 5 待办，W12 保持原作业。
+S6 Phase 2 的 12 仓已并入各自主线，并以发布版本复查失败冷读。Phase 3 已验收五张整卡。ET、IR、MeetingConverter 已推各自远端主线，StockInfoDLSimple 已推实际发布线，Audit 已快进无远端的本地主线。RF 安装与作业及 IQS 离线时间规则切片已推各自主线。CWP 下载修复的双平台整仓和跨仓测试均已通过。StockWiki 本地 master 为 `e458bea`，后续评估仓储候选已独审，等并行工作区可安全同步。Phase 3 的七张整卡仍开放。Phase 4、Phase 5 待办，W12 保持原作业。以 [最新精确证据](../ecosystem-quality-audit-2026-11-27/progress.md#2026-11-29phase-3-逐仓收口)和 [并行卡的接口与边界](../ecosystem-quality-audit-2026-11-27/task_plan.md#phase-3-可独立派发项)为执行入口。
 
 **F4 已验收，S6 正在复查失败记录，W12 停在原检查点。** StockWiki `master` 已快进独审候选 `615dcc5110a14d1fe1699e35ef8fa6769ecec651`。其他 S6 阶段按总计划执行。原入口、双平台、独审和无窗隔离证据见 S6 台账。正式 T3 绑定另行验收。原 W12 `/8` 作业身份和未知费用依原回执保留。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [W12 检查点](review/w12-wuxi-resume-20261120/README.md#w04-正式请求与原作业查证)。
 
