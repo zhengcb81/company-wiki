@@ -368,3 +368,63 @@ def test_fc503_inventory_read_only_and_deterministic(tmp_path):
     }
     assert files_after == files_before
     assert first["writes"] == 0
+
+
+def test_operational_inventory_uses_one_catalog_storage_owner_and_reads_live_wal(tmp_path, monkeypatch):
+    from contextlib import closing
+
+    from company_wiki.source_catalog.canary_registry import exclusive_of_other_roots
+    from company_wiki.source_catalog.catalog_size_report import catalog_size_report
+    from company_wiki.source_catalog.dropbox_governance import inventory_dropbox
+
+    root = _dropbox_root(tmp_path)
+    body = b"%PDF-1.4 retained account with exact duplicate bytes"
+    digest = hashlib.sha256(body).hexdigest()
+    _write_sidecar(root.path, "2025.pdf", body, content_sha256="b" * 64)
+    catalog_root = tmp_path / "资料 #100%"
+    catalog_root.mkdir()
+    database = _mini_catalog(catalog_root, {
+        "sources": [("source-a", digest, len(body), "application/pdf")],
+        "documents": [("document-a", "source-a", "Retained report", "active")],
+        "locations": [("location-a", "company_raw", "2025.pdf", "fixture-path",
+                       "source-a", "document-a", "original_primary", "missing")],
+    })
+    actual_connect = sqlite3.connect
+    opened = []
+
+    def tracked_connect(path, /, **options):
+        opened.append((sys._getframe(1).f_globals["__name__"], path, options))
+        return actual_connect(path, **options)
+
+    with closing(sqlite3.connect(database)) as writer:
+        assert writer.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute("CREATE TABLE evidence_spans(span_id TEXT NOT NULL)")
+        writer.execute("INSERT INTO evidence_spans VALUES ('span-a')")
+        writer.commit()
+        writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        writer.execute("UPDATE locations SET location_status='active'")
+        writer.execute("UPDATE documents SET source_status='retired'")
+        writer.commit()
+        wal = database.with_name(database.name + "-wal")
+        assert wal.stat().st_size > 0
+        original_bytes = database.read_bytes(), wal.read_bytes()
+        entries = set(catalog_root.iterdir())
+
+        monkeypatch.setattr(sqlite3, "connect", tracked_connect)
+        capacities = catalog_size_report(database)
+        assert (capacities.documents_total, capacities.documents_retired, capacities.evidence_spans_total) == (1, 1, 1)
+        assert not exclusive_of_other_roots(database, digest, ("company_raw",))
+        report = inventory_dropbox(root, catalog=database, other_root_ids=("company_raw",))
+        assert report["catalog_counts"] == (1, 1, 1)
+        assert report["duplicate_location_sets"] == {"count": 1, "samples": [{
+            "content_sha256": digest, "relative_path": "2025.pdf",
+            "root_ids": ["company_raw"], "other_root_locations": 1,
+        }]}
+        assert report["writes"] == 0
+        assert (database.read_bytes(), wal.read_bytes()) == original_bytes
+        assert set(catalog_root.iterdir()) == entries
+
+    assert [entry[0] for entry in opened] == ["company_wiki.catalog_storage.reader"] * 4
+    assert all(uri == database.resolve().as_uri() + "?mode=ro" and opts["uri"]
+               for _, uri, opts in opened)

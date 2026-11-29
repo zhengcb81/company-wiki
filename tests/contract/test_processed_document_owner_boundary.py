@@ -153,3 +153,104 @@ def test_source_failure_survives_parser_session_close_failure(caplog):
 
     assert caught.value.reason == "source_read_failed"
     assert "Parser session cleanup also failed" in caplog.text
+
+
+def test_cold_processed_document_ports_need_no_persistence_runtime():
+    import os
+    import subprocess
+    import sys
+
+    program = """
+from hashlib import sha256
+from importlib import import_module
+import sys
+from types import SimpleNamespace
+
+blocked = ("sqlite3", "company_wiki.catalog_storage", "company_wiki.source_catalog.store",
+           "company_wiki.source_catalog.service", "company_wiki.source_catalog.source_reader",
+           "company_wiki.automation")
+class RefuseRuntime:
+    def find_spec(self, fullname, path=None, target=None):
+        if any(fullname == prefix or fullname.startswith(prefix + ".") for prefix in blocked):
+            raise AssertionError("concrete runtime reached: " + fullname)
+        return None
+
+sys.meta_path.insert(0, RefuseRuntime())
+try:
+    import_module("sqlite3")
+except AssertionError as error:
+    assert str(error) == "concrete runtime reached: sqlite3"
+else:
+    raise AssertionError("the negative control did not block SQLite")
+
+from company_wiki.source_catalog.processed_document_contract import ProcessedParseOutcome
+assert "company_wiki.source_catalog.processed_document_parser" not in sys.modules
+from company_wiki.source_catalog.processed_document import read_processed_document
+from company_wiki.source_catalog.processed_document_parser import ProcessedParseOutcome as LegacyResult
+assert LegacyResult is ProcessedParseOutcome
+from company_wiki.source_contract import (
+    SourceProcessingDescriptor, SourceRef, VerifiedContent, source_id_for_sha256,
+)
+
+original = b"Product shipments remain subject to customer approval."
+digest = sha256(original).hexdigest()
+ref = SourceRef(document_id="d-a", source_id=source_id_for_sha256(digest),
+                content_sha256=digest, byte_size=len(original), mime_type="text/html")
+descriptor = SourceProcessingDescriptor(
+    source_ref=ref, format_hint="html", source_type="filing", entity_ids=("entity-a",),
+    published_date=None, retrieved_at="2026-01-01T00:00:00Z", collector_name="fixture",
+    collector_version="1.0.0", immutable_status="immutable",
+)
+opened = VerifiedContent(document_id=ref.document_id, source_id=ref.source_id,
+    content_sha256=digest, data=original, byte_size=len(original),
+    read_at="2026-01-01T00:00:00Z", policy_sha256="a" * 64, source_read_policy_sha256="b" * 64)
+manifest = {"document_id": ref.document_id, "source_id": ref.source_id}
+calls = []
+
+def describe(requested):
+    assert requested == ref
+    calls.append("descriptor")
+    return descriptor
+
+def read_manifest(requested):
+    assert requested == ref
+    calls.append("manifest")
+    return manifest
+
+def open_version(requested, *, purpose, budget):
+    assert requested == ref and purpose == "source_export" and budget is None
+    calls.append("bytes")
+    return opened
+
+def require_direct(requested):
+    assert requested is descriptor
+    return True
+
+def parse(contents, requested):
+    assert contents is opened and requested is descriptor
+    calls.append("parse")
+    return ProcessedParseOutcome("wire-parser", "1", "complete", (), True, None, (), None,
+                                 ({"unit_id": "u-a", "raw_text": original.decode()},))
+
+reader = SimpleNamespace(describe_processing_version=describe, describe_version=read_manifest,
+                         open_version=open_version)
+parser = SimpleNamespace(requires_verified_content=require_direct, parse_verified_content=parse)
+output = read_processed_document(reader, {"schema_version": "company-wiki-processed-document/1",
+                                           "source_ref": ref.to_dict()}, parser=parser)
+assert calls == ["descriptor", "manifest", "bytes", "parse"]
+assert output["status"] == "complete" and output["source_ref"] == ref.to_dict()
+assert output["manifest"] == manifest and output["units"][0]["raw_text"] == original.decode()
+assert not any(module.startswith(blocked) for module in sys.modules)
+"""
+    completed = subprocess.run(
+        [sys.executable, "-B", "-c", program],
+        cwd=ROOT,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=25,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert completed.returncode == 0, completed.stderr
