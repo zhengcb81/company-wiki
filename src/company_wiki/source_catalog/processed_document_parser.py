@@ -8,13 +8,12 @@ endpoint. Source lookup and byte verification remain with SourceVersionPort.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 import hashlib
 import json
 import logging
 import tempfile
 from pathlib import Path
-from typing import Any, BinaryIO, Protocol
+from typing import Any, BinaryIO
 
 from company_wiki.canonical_ingest import ParserResult
 from company_wiki.document_normalization import (
@@ -27,7 +26,6 @@ from company_wiki.document_normalization import (
 from company_wiki.source_contract import (
     EvidenceCoordinates,
     ParseStatus,
-    SourceChunkSink,
     SourceChunkSinkError,
     SourceProcessingDescriptor,
     SourceReadError,
@@ -45,6 +43,12 @@ from .normalizer import (
     escape_table_cell,
     run_parser_isolated,
     unsupported_result,
+)
+
+from .processed_document_contract import (
+    ProcessedDocumentParserPort as ProcessedDocumentParserPort,
+    ProcessedParseOutcome,
+    ProcessedParseSessionPort,
 )
 
 PROCESSED_DIRECT_FORMATS = {
@@ -67,47 +71,6 @@ _STATUS_BY_CATALOG_STATUS = {
     "partial": "partial",
     "unsupported": "unsupported",
 }
-
-
-@dataclass(frozen=True)
-class ProcessedParseOutcome:
-    """Parser result in the stable unit vocabulary used by the endpoint."""
-
-    parser_name: str
-    parser_version: str
-    status: str
-    quality_flags: tuple[str, ...]
-    coverage_complete: bool | None
-    page_count: int | None
-    errors: tuple[str, ...]
-    reason: str | None
-    units: tuple[dict[str, Any], ...]
-
-
-class ProcessedParseSessionPort(SourceChunkSink, Protocol):
-    """Parser-owned staging session for a source reader's verified stream."""
-
-    def parse_verified(
-        self, receipt: VerifiedVersionReceipt,
-    ) -> ProcessedParseOutcome: ...
-
-    def close(self) -> None: ...
-
-
-class ProcessedDocumentParserPort(Protocol):
-    """Public parser interface; it receives verified values, never storage."""
-
-    def requires_verified_content(
-        self, descriptor: SourceProcessingDescriptor,
-    ) -> bool: ...
-
-    def parse_verified_content(
-        self, content: VerifiedContent, descriptor: SourceProcessingDescriptor,
-    ) -> ProcessedParseOutcome: ...
-
-    def begin_stream(
-        self, descriptor: SourceProcessingDescriptor,
-    ) -> ProcessedParseSessionPort: ...
 
 
 def _format_suffix(descriptor: SourceProcessingDescriptor) -> str:

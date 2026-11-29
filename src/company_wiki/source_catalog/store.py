@@ -5,13 +5,13 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
-import json
 from pathlib import Path
 import sqlite3
 import time
 from typing import Any, Iterator, Sequence
 import uuid
 
+from company_wiki.catalog_metadata import metadata_object as metadata_object, metadata_state as metadata_state
 from company_wiki.catalog_storage import (
     canonical_json as canonical_json,
     configure_tolerant_sqlite_text_decoding,
@@ -20,6 +20,7 @@ from company_wiki.catalog_storage import (
 from .admission import processing_priority_sql
 from .assertion_records import AssertionRecords, FactWriteTransaction
 from .financial_statements.schema import FINANCIAL_STATEMENTS_DDL
+from .fingerprint_storage_port import FingerprintLocationReadError, FingerprintSourceLocation
 from .models import CATALOG_SCHEMA_VERSION, FingerprintStatus, NORMALIZER_VERSION
 from .pipeline_status import read_pipeline_status as read_pipeline_status
 
@@ -517,50 +518,6 @@ def restore_document(
         "audit_id": audit_id,
         "created_at": now,
     }
-
-
-def metadata_state(raw: Any) -> tuple[dict[str, Any], str | None]:
-    """The reporting half of the single chain: the column as ``(object, state)``.
-
-    ``metadata_object`` is the plain half; this adds WHY the content is not a usable object,
-    so the callers that report state (``service.metadata_problem``, the resolver's conflict
-    reasons) can share the ONE parse implementation instead of keeping their own guards
-    (B10-3).  ``state`` is ``None`` when the content parsed into a JSON object, otherwise:
-
-    * ``"unreadable"`` - not valid JSON, not decodable, too deeply nested, or not a string;
-    * ``"not_object"`` - valid JSON that is not an object (an array, a number, a string).
-
-    FALSY contract (measured, and stated here because the first version left it implicit):
-    ``None``, ``""``, ``0``, ``[]`` and ``False`` all take the ``raw or "{}"`` path, so they
-    come back as ``({}, None)`` - "no metadata", NOT "unreadable metadata".  A caller that
-    must distinguish "absent" from "broken" has to test the raw value itself, which is what
-    ``normalizer._frontmatter`` does for its quality flag (B-VR-B10R2-03).
-    """
-    try:
-        value = json.loads(raw or "{}")
-    except (json.JSONDecodeError, TypeError, RecursionError, UnicodeDecodeError):
-        return {}, "unreadable"
-    if isinstance(value, dict):
-        return value, None
-    return {}, "not_object"
-
-
-def metadata_object(raw: Any) -> dict[str, Any]:
-    """The shared ``documents.metadata_json`` column as an object, never raising.
-
-    One implementation for every reader of that column (B-VR05M2-02/-03, work package
-    b05-read-side-malformed-columns): a JSON array used to raise AttributeError, deep
-    nesting RecursionError, an unreadable value JSONDecodeError, and each caller carried
-    its own partial guard.  Malformed content means "no readable metadata" - the caller
-    that also REPORTS state (``metadata_status``/``metadata_problem``) is the one that
-    says so.  A function rather than inline branches because the FC-1204 complexity
-    ratchet is frozen per file and inline copies pushed two modules over it (26 > 25 and
-    22 > 21), which is the sanctioned "new judgement, new function" split.
-
-    B10: this is the plain half of the single chain - the reporting half is
-    ``metadata_state`` (same parse, one implementation).
-    """
-    return metadata_state(raw)[0]
 
 
 def _catalog_schema_version(connection: sqlite3.Connection) -> str | None:
@@ -1209,6 +1166,28 @@ class CatalogStore:
         if limit is None:
             return self.fetchall(base_sql, (now_iso,))
         return self.fetchall(base_sql + " LIMIT ?", (now_iso, limit))
+
+    def read_fingerprint_location(
+        self, *, document_id: str, source_id: str,
+    ) -> FingerprintSourceLocation | None:
+        """Read the current first-ranked original location for a fingerprint job."""
+        try:
+            rows = self.fetchall(
+                """SELECT l.*,r.path AS root_path FROM locations l JOIN roots r ON r.root_id=l.root_id
+                WHERE l.document_id=? AND l.location_status='active' AND l.role='original_primary'
+                AND l.source_id=? ORDER BY r.priority,l.relative_path""",
+                (document_id, source_id),
+            )
+        except sqlite3.Error as exc:
+            raise FingerprintLocationReadError(str(exc), error_type=type(exc).__name__) from exc
+        if not rows:
+            return None
+        row = rows[0]
+        return FingerprintSourceLocation(
+            absolute_path=row["absolute_path"],
+            root_path=row["root_path"],
+            manifest_json=row["manifest_json"],
+        )
 
     def record_fingerprint_outcome(
         self,

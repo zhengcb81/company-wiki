@@ -14,7 +14,6 @@ import math
 import multiprocessing
 from multiprocessing.process import BaseProcess
 import os
-import sqlite3
 from pathlib import Path
 import re
 import signal
@@ -29,6 +28,7 @@ from typing import Any, Callable, Iterable, cast
 
 from company_wiki.atomic_file import atomic_output
 from company_wiki.canonical_ingest import ParserResult
+from company_wiki.catalog_metadata import metadata_state
 from company_wiki.parser_adapters import (
     PAGE_AWARE_PDF_PARSER_NAME,
     PageAwarePDFResult,
@@ -47,7 +47,7 @@ from company_wiki.source_contract import (
 from company_wiki.source_contract.source_manifest import SourceManifestMismatchError
 
 from .models import CatalogConfig, ProcessingReport
-from .store import CatalogStore, metadata_state
+from .fingerprint_storage_port import FingerprintLocationReadError, FingerprintStoragePort
 
 
 _SENTENCE_BREAK_RE = re.compile(r"\n\s*\n+")
@@ -1477,7 +1477,7 @@ def run_parser_isolated(
 
 def backfill_text_fingerprints(
     config: CatalogConfig,
-    store: CatalogStore,
+    store: FingerprintStoragePort,
     *,
     limit: int | None = None,
     progress: Callable[..., None] | None = None,
@@ -1547,15 +1547,10 @@ def backfill_text_fingerprints(
         # even accept the outcome row is a hard stop, not a per-document condition, and
         # swallowing it would silently drop the record.
         try:
-            locations = store.fetchall(
-                """SELECT l.*,r.path AS root_path FROM locations l JOIN roots r ON r.root_id=l.root_id
-                WHERE l.document_id=? AND l.location_status='active' AND l.role='original_primary'
-                AND l.source_id=? ORDER BY r.priority,l.relative_path""",
-                (document_id, source_id),
-            )
-        except sqlite3.Error as exc:
+            location = store.read_fingerprint_location(document_id=document_id, source_id=source_id)
+        except FingerprintLocationReadError as exc:
             next_attempt = attempt_count + 1
-            error_code = f"locations_read_failed:{type(exc).__name__}"
+            error_code = f"locations_read_failed:{exc.error_type}"
             if next_attempt >= retry_limit:
                 store.record_fingerprint_outcome(
                     document_id=document_id,
@@ -1587,7 +1582,7 @@ def backfill_text_fingerprints(
                 )
             failed += 1
             continue
-        if not locations:
+        if location is None:
             store.record_fingerprint_outcome(
                 document_id=document_id,
                 source_id=source_id,
@@ -1603,7 +1598,7 @@ def backfill_text_fingerprints(
                 terminal_reasons.get("no_original_location", 0) + 1
             )
             continue
-        source_path = Path(locations[0]["absolute_path"])
+        source_path = Path(location.absolute_path)
         if progress is not None:
             progress(
                 current_path=str(source_path.resolve(strict=False)),
@@ -1613,7 +1608,7 @@ def backfill_text_fingerprints(
             )
         # B-VR-B10R4-01 (P2): same shape, same treatment as in normalize_catalog - a damaged
         # manifest column is a per-document outcome, never a dead run.
-        manifest, manifest_problem = _manifest_from_column(locations[0]["manifest_json"])
+        manifest, manifest_problem = _manifest_from_column(location.manifest_json)
         if manifest_problem is not None:
             store.record_fingerprint_outcome(
                 document_id=document_id,
@@ -1645,7 +1640,7 @@ def backfill_text_fingerprints(
                 raise SourceManifestMismatchError("manifest column is empty")
             if manifest.source_id != source_id or manifest.content_sha256 != source_sha256:
                 raise SourceManifestMismatchError("fingerprint source does not match its manifest")
-            source_root = Path(locations[0]["root_path"])
+            source_root = Path(location.root_path)
             manifest.verify_file(root=source_root, file_path=source_path)
             normalized = _run_parser_isolated(
                 source_path,

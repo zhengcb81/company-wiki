@@ -36,10 +36,8 @@ from company_wiki.source_contract import (
     SourceRef,
     SourceVersionPort,
 )
-from .processed_document_parser import (
-    DefaultProcessedDocumentParser,
-    ProcessedDocumentParserPort,
-)
+from .processed_document_contract import ProcessedDocumentParserPort
+from .processed_document_parser import DefaultProcessedDocumentParser
 
 PROCESSED_DOCUMENT_SCHEMA_VERSION = "company-wiki-processed-document/1"
 _PROCESSED_UNIT_URN_PREFIX = "urn:company-wiki:processed-unit:sha256:"
