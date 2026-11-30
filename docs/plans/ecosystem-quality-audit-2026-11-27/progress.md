@@ -1,6 +1,6 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
-**当前节点**　Phase 3 已验收 7/12 张整卡。FF 与 CWP 已对同一原作业用量完成原生两仓验证。CWP #25 修订已推，IQS #16 双平台通过，StockWiki 的原生登记已本地并线。各整卡出口继续验收。
+**当前节点**　Phase 3 已验收 7/12 张整卡。总控完成当前节点后按用户要求暂停。CWP #25、FF #18 已正式发布，StockWiki 已本地合并原回执并补齐 Ubuntu 洁净安装。五张未关闭整卡与两张独立外派卡的交接如下。
 
 ## 2026-11-29　Phase 3 逐仓收口
 
@@ -13,12 +13,12 @@
 
 | 卡 | 最近通过的工作 | 下一项验收 |
 | --- | --- | --- |
-| P3-01 StockQA | `7773f77` 外部回执以 237 项定向、4 项实际 IQS 组合与双平台 CI 通过，已推 master。 [正式 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46526392597) | 原生 RED 复现两个终态读入口重建失踪账本。两个查询已转到原生只读 owner，原公开 API 检查 16 项通过。独审发现的正向已结算资料包依赖已复现并复验。后续 checkpoint 作者独立工作，P3-01D 已派发。 |
-| P3-02 company-wiki | 原摘要恢复主线 `5c32e6da2`。#25 `c3a90e7e7` 统一历史存储、旧调度和叙述结果读写，61 项与独审通过，已推候选。 [正式 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46532746181) · [来源集成](https://github.com/zhengcb81/company-wiki/actions/runs/46532746158) | 下一候选合成 `c18ea63fa`，结果读取无需初始化 writer，采集后异常使用绑定请求的公开机器回执。该候选与 FF 继续组合。 |
-| P3-03 StockWiki | Windows 安装与原 F4 通过本地 master。评估登记同交易修复 `fb25d71` 已快进本地 master，16 项合成定向及独审通过。 | 原观察提交后立即强停及跨版本错误重绑已由独审原生复现。修复 `41dabef` 74 项通过，按原 package_id 查回同一 ACK，等精确独审和合成。Linux 安装仍待独立环境。 |
+| P3-01 StockQA | `7773f77` 外部回执已推 master，双平台 CI 与原 IQS 组合通过。 [正式 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46526392597) | 两个终态读入口已在 `C:/Temp/s6a/qa-tr` 冻结 `a182c0e`，4 项精确原生检查与正式钩子通过。检查点写入 `C:/Temp/s6a/qa-cp2` 冻结 `eed604d`，39 项通过。恢复后合成两个 owner，并按原范围签收外派 P3-01D。 |
+| P3-02 company-wiki | #25 `c3a90e7e7` 通过独审、61 项原生、27 项双平台 CI 和实际 FF→CWP→ET 入口，已并入 master `b5c5d84ac`。 [正式 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46532746181) · [来源组合](https://github.com/zhengcb81/company-wiki/actions/runs/46532746158) | `C:/Temp/s6a/cw-fc` 的 `f005fe61e` 合成结果只读、绑定机器回执和 SQLite 并发读，23 项精确复验与正常钩子通过。恢复后跑正式发布 CI，继续剩余目录与解析的边界。 |
+| P3-03 StockWiki | 原观察提交即强停、按原包号读回真实 ACK、跨发布错误绑定三项合成复验通过。Linux 3.12.3 洁净包的 13 条命令、26 项行为通过，本地 master `12d2a5b`。 [本仓安装收据](C:/Temp/s6a/sw-r3z/docs/plans/s6-p3-stockwiki/review/p3-03-installed-owner-commands.md) | C06 去掉两次重复验证，`C:/Temp/s6a/sw-qh` 冻结源码 `8eaf7a8`，文档 `bd70628`。政策和原捕获局部测试分别通过 56 与 10。恢复后合成并按原协议做一次完整原 C06，无新运行门禁。 |
 | P3-05 Dashboard | `4e7139d` 已推远端 main。Windows Job Object 原生错误按原请求冷读，35 项无窗与架构测试、4 项真实 CWP 流式合同、双平台 CI 通过。 [同版 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46288021006) | **整卡完成**。远端 main c7a4faf。源码 f253fc4 的[精确双平台 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46292129199)和空目录 wheel B-01/B-02/B-03 通过，81 模块生产导入图零循环。前端 372 项及实际构建通过，保留并行文档 15dbe44。 |
-| P3-06 IQS | master `c829f1c` 已含原单批次。最终旧公开入口 #16 `1cdae0e` Windows 与 Linux 六项正式 CI 已通过。 [正式 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46530536280) | 原 C06 的一个公开 preview 在 80 秒时超时，独立重放约 146.8 秒读得原 ready。原回执阶段按实测继续，旧入口候选保留。工作台原引用 owner `d4eb405` 测试和独审已通过。P3-06D 底层合同独立。 |
-| P3-07 filing-fetch | 持久作业 `4a11d15` 完成 25 原生、2 安装、7 项正式 CI，并已推 main。 [正式 CI](https://github.com/zhengcb81/filing-fetch/actions/runs/46528130720) | #18 `36671df` 的真实组合保留原 92 字节与模拟 $0.02，即使人读诊断长达 72,770 字节。旧用量冷读和未知费用保护通过，正式 CI 正在运行。 [候选与 CI](https://github.com/zhengcb81/filing-fetch/pull/18) |
+| P3-06 IQS | 原批次 master `c829f1c`，最后旧公开入口 #16 `1cdae0e` 的六项正式 CI 已绿。 [正式 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46530536280) | `C:/Temp/s6a/iq-rf` 的原执行引用 owner `d4eb405` 有独审和 6 项原生测试。C06 原公开预览单步读回原 ready 用时 146.8 秒，待用上游重复验证候选组合复验。底层合同 P3-06D 由原外派范围负责。 |
+| P3-07 filing-fetch | #18 `36671df` 已推 main，七项双平台 CI 全绿。精确 CWP 组合在 794 与 72,770 字节诊断两种情况下均保留原 92 字节与模拟 $0.02，每例一次原 owner 调用。 [正式 CI](https://github.com/zhengcb81/filing-fetch/actions/runs/46533524791) | 待验 CWP 生产方同版发布及显式协议接线，继续清理剩余跨层入口、现有独立 checkout 调用与源码布局的兼容，以及整卡 B-01–B-03。 |
 
 整卡总数现为 7/12。Dashboard 已完成，剩余五个模块继续按明确出口验收。发布表记录的是已验收的具体源码。Dashboard 和 StockQA 主线快进未触发本机部署或定时任务，StockWiki 无远端。其余便于复验的作业沿各 owner 的独立工区继续。
 

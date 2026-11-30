@@ -1,10 +1,10 @@
 # 当前交接
 
-**总控恢复入口。** 先验收 FF #18、CWP #25 与新机器回执组合的正式发布。StockWiki 合成并复验按真正最早提交点强停和跨发布范围的回执绑定。IQS #16 六项 CI 已通过，按旧原 C06 公开路径追预览串行子进程。StockQA 继续原结算证据与 checkpoint 存储职责。 [S6 逐仓状态](../ecosystem-quality-audit-2026-11-27/progress.md#phase-3-最新证据)
+**总控恢复入口。** 当前暂停，恢复时先核对 CWP `f005fe61e`、StockQA `a182c0e` 与 `eed604d`、StockWiki `bd70628` 以及 IQS `1cdae0e` 与 `d4eb405` 的原收据和分仓边界。优先走 FF 的 CWP 生产方组合、再跑原 C06 正式兼容。两张已外派卡从各自交接接收。 [S6 逐仓状态](../ecosystem-quality-audit-2026-11-27/progress.md#phase-3-最新证据)
 
-S6 Phase 2 的 12 仓已验收。Phase 3 已验收 7/12 张整卡。FF 与 CWP 的新机器回执已完成原生组合。CWP 更新的 #25 进入正式验收，IQS #16 已绿，StockWiki 同交易登记已本地并线，两张外派卡保持独立。Phase 4–5 等待。
+S6 Phase 2 的 12 仓已验收。Phase 3 已验收 7/12 张整卡。CWP #25 和 FF #18 已通过双平台并推主线，StockWiki 原 ACK 本地并线且 Ubuntu 安装通过。总控在当前节点完成后暂停，五张待完成卡及独立外派范围见 S6 逐仓台账。
 
-**F4 已验收，S6 Phase 3 总控已恢复，W12 停在原检查点。** StockWiki 的 Phase 2 失败回放曾发布为 `615dcc5110a14d1fe1699e35ef8fa6769ecec651`。其他 S6 阶段按总计划执行。原入口、双平台、独审和无窗隔离证据见 S6 台账。正式 T3 绑定另行验收。原 W12 `/8` 作业身份和未知费用依原回执保留。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [W12 检查点](review/w12-wuxi-resume-20261120/README.md#w04-正式请求与原作业查证)。
+**F4 已验收，S6 Phase 3 总控已暂停，W12 停在原检查点。** StockWiki 的 Phase 2 失败回放曾发布为 `615dcc5110a14d1fe1699e35ef8fa6769ecec651`。其他 S6 阶段按总计划执行。原入口、双平台、独审和无窗隔离证据见 S6 台账。正式 T3 绑定另行验收。原 W12 `/8` 作业身份和未知费用依原回执保留。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [W12 检查点](review/w12-wuxi-resume-20261120/README.md#w04-正式请求与原作业查证)。
 
 2026-11-26 历史部署检查点。先读 [当前状态](CURRENT_STATUS.md) 和 [F4 正式部署](../feedback-loop-2026-11-17/deployment-acceptance-20261126.md)。共享恢复及本轮 33 份分诊回执已从原任务验证。当时剩两个私有 CI 和 RF 两个 SYSTEM 任务的证据，后续回执见本页顶部及 F4 收尾。业务目标仍停在 W12。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md)
 
