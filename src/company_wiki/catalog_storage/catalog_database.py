@@ -11,6 +11,7 @@ import sqlite3
 import time
 from typing import Any
 
+from .narrative_bundle_versions import NarrativeArtifactVersion
 from .reader import (
     ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding, read_catalog_format_version,
 )
@@ -131,6 +132,15 @@ class CatalogDatabase:
         return ReadOnlyCatalogSession(
             self.database_path, timeout=_SQLITE_TIMEOUT_SECONDS, snapshot=snapshot,
         )
+
+    def committed_prepared_narrative_bundles(
+        self, *, limit: int, allowed_effect_ids: tuple[str, ...] | None,
+    ) -> tuple[NarrativeArtifactVersion, ...]:
+        """List committed recovery work without opening or borrowing a writer."""
+        with self._read_session() as session:
+            return session.prepared_narrative_bundles(
+                limit=limit, allowed_effect_ids=allowed_effect_ids,
+            )
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.database_path, timeout=_SQLITE_TIMEOUT_SECONDS)

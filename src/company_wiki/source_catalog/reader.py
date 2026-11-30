@@ -34,7 +34,10 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Protocol, Sequence, runtime_checkable
 
-from company_wiki.catalog_storage import LocalNarrativeReadObservation, ReadOnlyCatalogSession
+from company_wiki.catalog_storage import (
+    LocalNarrativeReadObservation,
+    ReadOnlyCatalogSession,
+)
 
 from .assertion_records import AssertionRecords
 from .error_taxonomy import CatalogReaderUnavailable as CatalogReaderUnavailable
@@ -225,6 +228,12 @@ class ReadOnlyCatalogReader:
     def catalog_schema_version(self, *, compatible_versions: frozenset[str]) -> str | None:
         return self._session.catalog_schema_version(compatible_versions=compatible_versions)
 
+    def observe_latest_local_narrative_read(
+        self, *, document_id: str, source_id: str, source_sha256: str,
+    ) -> LocalNarrativeReadObservation | None:
+        return self._session.observe_latest_local_narrative_read(
+            document_id=document_id, source_id=source_id, source_sha256=source_sha256,
+        )
 
     def observe_local_narrative_read(
         self, *, artifact_version_id: str, document_id: str, source_id: str, source_sha256: str,

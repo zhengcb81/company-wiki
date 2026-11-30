@@ -42,6 +42,7 @@ from .legacy_question_registry import QuestionRegistry, load_questions_from_pilo
 from .legacy_run_store import RunStore
 from .legacy_scheduler import Budget, Job, JobStatus, SchedulerDB, Step, StepStatus, WriteMode
 from .legacy_source_registry import SourceRegistry
+from .narrative_bundle_versions import NarrativeArtifactVersion, insert_prepared_bundle_version
 from .narrative_local_reads import LocalNarrativeReadObservation, NarrativeReadResultVersion, insert_local_read_result
 from .pipeline_inventory import PipelineInventory, PipelineInventoryUnavailable, read_pipeline_inventory
 from .reader import ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding
@@ -55,6 +56,7 @@ __all__ = [
     "StepStatus",
     "WriteMode",
     "insert_local_read_result",
+    "insert_prepared_bundle_version",
     "ActiveContentLocations",
     "CatalogCapacity",
     "CatalogDatabase",
@@ -66,6 +68,7 @@ __all__ = [
     "JOURNAL_TABLE",
     "LegacySQLiteDatabase",
     "LocalNarrativeReadObservation",
+    "NarrativeArtifactVersion",
     "NarrativeReadResultVersion",
     "PipelineInventory",
     "PipelineInventoryUnavailable",
