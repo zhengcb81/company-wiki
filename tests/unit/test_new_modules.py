@@ -8,9 +8,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from company_wiki.config import load_config, ConfigError, ScheduleConfig
 from company_wiki.graph_adapter import GraphAdapter
-from company_wiki.source_registry import SourceRegistry
-from company_wiki.run_store import RunStore
-from company_wiki.question_registry import QuestionRegistry
+from company_wiki.catalog_storage import QuestionRegistry, RunStore, SourceRegistry
 from company_wiki.domain import (
     SourceKind, Question, AnswerState,
 )

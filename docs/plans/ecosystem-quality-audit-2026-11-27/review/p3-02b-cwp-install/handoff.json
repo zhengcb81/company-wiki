@@ -1,0 +1,263 @@
+{
+  "schema_version": "p3-02b-handoff/1",
+  "card": "P3-02B",
+  "title": "company-wiki clean-room installed package acceptance (S6 Phase 3 / P3-02 / B-03)",
+  "repository": "company-wiki",
+  "worktree": "C:/Temp/s6a/cw-wl",
+  "branch": "codex/s6-p3-cwp-install-verification",
+  "base_sha": "0616e39a55eb954aa9a0ff7533154170e9e41564",
+  "source_sha": "59b2d5511",
+  "commits": [
+    {
+      "sha": "27abd5b5c",
+      "subject": "build(s6): declare the identity HTML parser as a base dependency",
+      "content": "packaging metadata fix plus the new clean-room acceptance module and its dedicated fixtures"
+    },
+    {
+      "sha": "a7dacb3b2",
+      "subject": "test(s6): make the installed-package acceptance assertions unforgiving",
+      "content": "the dependency-closure check now also requires every public command to start and print usage; the resource probe asserts the packaged schema"
+    },
+    {
+      "sha": "90b7d0a8f",
+      "subject": "test(s6): prove the packaged schema is whole, not a printed head",
+      "content": "the provenance probe parses the whole packaged evidence-span schema and reports its byte size and top-level keys instead of printing a prefix"
+    },
+    {
+      "sha": "ac08b0035",
+      "subject": "test(s6): read the base command surface from the repository that owns it",
+      "content": "the acceptance module now reads the seven base console scripts from the installed-entrypoint contract instead of repeating them"
+    },
+    {
+      "sha": "a1c9609f8",
+      "subject": "test(s6): close the independent review findings on the acceptance module",
+      "content": "marker-parsed requirement closure with a loud missing-distribution failure, non-vacuous refusal set, declared-extra refusal for commands outside the base surface, any-checkout leak detection, diagnostic-channel refusal for machine-stderr commands, retrying cleanup with a reported survivor, PYTHONHOME/PYTHONSTARTUP cleared"
+    },
+    {
+      "sha": "ae7b7ac8c",
+      "subject": "test(s6): restore the base-surface guard and take the proof to Linux",
+      "content": "the base-only test again requires the seven base commands to start in a base-only install (the executable guard for the packaging fix), keeps the starts-or-declared-extra rule for commands outside the base surface, narrows the refusal detection in the declared-universe test to the proof's own message, parses the extras with packaging markers, and documents the tolerant universe closure (the wheel's test extra declares tomli only below Python 3.11, which is a host capability difference, not a product defect)"
+    },
+    {
+      "sha": "59b2d5511",
+      "subject": "test(s6): close the final review's residuals and record the third pass",
+      "content": "extras classified by walking the parsed marker for the extra variable (a marker whose value contains the word is not an extra), the checkout-leak host requirement documented in the module docstring, the Linux runner script records an unresolvable worktree state instead of a wrong exit code, and the final review report is committed with the handoff and disposition"
+    }
+  ],
+  "linux_run": {
+    "host": "WSL2 Ubuntu, uv-managed CPython 3.12.13",
+    "environment": "the repository's CI recipe: pip install -r requirements.txt -r requirements-test.txt -e . (pip check and dependency parity exit 0). The editable install only equips the test runner; the acceptance module builds its own wheel from a publish-layout copy and installs it into its own disposable venv, so the proof stays clean-room",
+    "commands": [
+      {
+        "command": "python -m pytest tests/contract/test_installed_package_acceptance.py tests/contract/test_packaging_contract.py -p no:cacheprovider --no-header -q",
+        "exit_code": 0,
+        "result": "14 passed in 88.42s (final run with every review residual closed; the earlier recorded run was 64.56s)"
+      },
+      {
+        "command": "python -m pytest tests/contract/test_installed_public_entrypoints.py tests/contract/test_module_owner_isolation.py -p no:cacheprovider --no-header -q",
+        "exit_code": 0,
+        "result": "22 passed in 87.22s (final run; the earlier recorded run was 66.15s)"
+      }
+    ],
+    "host_notes": "Ubuntu strips ensurepip from python3.12, so the stdlib venv the tests use cannot bootstrap; a uv-managed CPython provides the full standard library. A linked Windows worktree's .git pointer is a Windows absolute path, so git status cannot resolve from inside WSL; the worktree state is recorded from the Windows side. The earlier recorded run's worktree section printed a wrong 'git status exit: 0' for the failing invocation; the runner script was fixed and the committed log now records 'worktree state: not resolvable from WSL' instead.",
+    "evidence": "acceptance/linux-acceptance-run.log"
+  },
+  "review": {
+    "verdict": "accept with open items",
+    "reviewed_source_sha": "ac08b0035",
+    "reviewer": "independent review agent (not the card author)",
+    "report": "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/independent-review.md",
+    "disposition": "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/review-disposition.md",
+    "findings": 11,
+    "fixed_here": 7,
+    "recorded": 4,
+    "revert_experiment": "the reviewer rebuilt a wheel with beautifulsoup4 removed from the base dependencies and confirmed test_base_console_commands_start_without_the_optional_sdks fails (four base commands exit 1) while the static packaging contract fails as well"
+  },
+  "review_followup": {
+    "verdict": "five of seven findings verified closed; one regression caught in the implementer's own fix (the base-surface assertion had been dropped), now restored; two evidence files were uncommitted at the time of the follow-up and are committed in this card's closing commit",
+    "reviewed_tree": "849b28ddb plus the working tree",
+    "report": "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/independent-review-followup.md",
+    "required_command": "14 passed in 280.80s, exit 0",
+    "regression_fix_commit": "ae7b7ac8c"
+  },
+  "platform": "Windows 10.0.26300 x64 (win32), Git Bash, CPython 3.13.9 (C:/Miniconda/python.exe)",
+  "status": "IMPLEMENTED_TESTED_COMMITTED_AWAIT_ROOT_RECEPTION",
+  "summary": "Clean-room wheel acceptance passed. One real packaging defect was found and fixed in this card: beautifulsoup4 was declared only in the optional catalog extra although four of the seven base console commands import the exchange listing-evidence parser at import time, so a base-only install could not start them.",
+  "installed_cold_read_followup": {
+    "author_handoff_sha": "2c0d5ad12cba6ae7d108001a17fb056fb970937f",
+    "test": "test_installed_source_read_failure_survives_the_original_process",
+    "producer": "company-wiki-source-read with a missing synthetic catalog configuration",
+    "cold_reader": "installed python -I -m company_wiki.runtime_trace by original run and attempt",
+    "expected_exact_cause": "FileNotFoundError",
+    "wrong_attempt": "not_found",
+    "original_acceptance_snapshot": "acceptance/final-acceptance.json",
+    "final_cleanup_receipt": "acceptance/cleanup-receipt.json",
+    "supplemental_result_and_cleanup": "acceptance/installed-cold-read.json",
+    "cleanup_note": "F9 removed_after=false describes the earlier snapshot; the exact scratch root was subsequently absent."
+  },
+  "changed_paths": [
+    {
+      "path": "pyproject.toml",
+      "change": "packaging metadata: added beautifulsoup4>=4.12.0 to [project].dependencies (kept in the catalog extra as well)"
+    },
+    {
+      "path": "tests/contract/test_packaging_contract.py",
+      "change": "two static contracts: every declared console-script target exists in src/, and the identity HTML parser is a base dependency"
+    },
+    {
+      "path": "tests/contract/installed_package_acceptance_fixtures.py",
+      "change": "new: dedicated fixtures for the clean-room proof (publish-layout copy, offline wheel build, disposable venv, borrowed dependency environment, negative environment)"
+    },
+    {
+      "path": "tests/contract/test_installed_package_acceptance.py",
+      "change": "new: independent acceptance module (wheel content, eleven console scripts, base-only environment, dependency closure, provenance, real read, published refusal, offline replayable batch)"
+    }
+  ],
+  "commands": [
+    {
+      "command": "python -m pip wheel --no-index --no-deps --no-build-isolation --wheel-dir <wheels> <publish-layout-copy>",
+      "purpose": "build the real wheel from the publish layout, outside the checkout",
+      "exit_code": 0
+    },
+    {
+      "command": "python -m venv <clean-room>/venv && <clean-room>/venv/Scripts/python.exe -m pip install --no-index --no-deps --no-cache-dir <wheel>",
+      "purpose": "install exactly that wheel into a disposable environment",
+      "exit_code": 0
+    },
+    {
+      "command": "<clean-room>/venv/Scripts/company-wiki-<name>.exe --help",
+      "purpose": "start every declared console script from an empty working directory, eleven commands, no PYTHONPATH",
+      "exit_code": 0,
+      "count": 11
+    },
+    {
+      "command": "<clean-room>/venv/Scripts/company-wiki-source-read.exe --config <root>/config/catalog.json --document-id <id> --source-id <id> --content-sha256 <sha>",
+      "purpose": "read one local source version through the installed command",
+      "exit_code": 0
+    },
+    {
+      "command": "<clean-room>/venv/Scripts/company-wiki-source-read.exe --config <root>/config/catalog.json --document-id <id> --source-id <id> --content-sha256 0000000000000000000000000000000000000000000000000000000000000000",
+      "purpose": "prove the published refusal for an unknown version",
+      "exit_code": 2
+    },
+    {
+      "command": "<clean-room>/venv/Scripts/company-wiki-source-read.exe --config <root>/config/catalog.json --document-id <id> --source-id <id> --content-sha256 not-a-digest",
+      "purpose": "prove the published refusal for an invalid request",
+      "exit_code": 2
+    },
+    {
+      "command": "<clean-room>/venv/Scripts/company-wiki-narrative-batch.exe --project-root <root> --catalog-config <root>/config/catalog.json --automation-db <root>/automation.db --work-dir <root>/run-work --request <root>/request.json",
+      "purpose": "run one finite summary batch offline and replay it",
+      "exit_code": 0,
+      "notes": "second execution returns the same documents and budget and the loopback model is called once"
+    }
+  ],
+  "tests": [
+    {
+      "command": "python -m pytest tests/contract/test_installed_package_acceptance.py tests/contract/test_packaging_contract.py -p no:cacheprovider --no-header -q",
+      "environment": "Windows, CPython 3.13.9, repository basetemp, offline wheel build",
+      "exit_code": 0,
+      "result": "14 passed"
+    },
+    {
+      "command": "python -m pytest tests/contract/test_installed_public_entrypoints.py tests/contract/test_module_owner_isolation.py -p no:cacheprovider --no-header -q",
+      "environment": "Windows, CPython 3.13.9, repository basetemp, offline wheel build",
+      "exit_code": 0,
+      "result": "6 passed and 22 passed"
+    },
+    {
+      "command": "python -m ruff check <CI lint scope>",
+      "environment": "Windows, CPython 3.13.9",
+      "exit_code": 0,
+      "result": "All checks passed"
+    },
+    {
+      "command": "python tools/check_dependencies.py",
+      "environment": "Windows, CPython 3.13.9",
+      "exit_code": 0,
+      "result": "Runtime dependency declarations match"
+    }
+  ],
+  "failing_test_first": {
+    "before_fix": [
+      "test_base_console_commands_start_without_the_optional_sdks: company-wiki-source-read returned exit 1 with {\"reason\":\"reader_unavailable\",...} because bs4 was refused in the base-only environment",
+      "test_no_public_command_imports_an_undeclared_dependency: company-wiki-identify was refused with ImportError: optional dependency outside the declared install: bs4"
+    ],
+    "after_fix": "both pass; the base-only environment now provides the parser because the wheel declares it",
+    "reproduction": "remove beautifulsoup4 from [project].dependencies and rerun the module"
+  },
+  "review_sha": "ac08b0035",
+  "cleanup": {
+    "outside_repository": "wheel, venv, publish-layout copy, synthetic catalog, batch work directory and the loopback stub state all live under a disposable system-temporary root outside the checkout and are removed when the fixture tears down",
+    "home_isolation": "HOME and USERPROFILE point at the disposable root, so the runtime diagnostic channel writes no state into the repository",
+    "pytest_basetemp": "the repository's own CW-BASETEMP-CLEANUP hook removed the basetemp after the run",
+    "repository_state": "git status --short was empty before and after the acceptance runs; the only changes are the four paths of this card, committed as 27abd5b5c",
+    "no_side_effects": "no fee and no production write; the model was a 127.0.0.1 loopback stub and the sources were synthetic fixtures. Downloads are recorded honestly: the two standalone evidence installs (acceptance.json E3a/E4a) fetched the wheel's own declared dependency set from PyPI (base, and base plus the catalog extra) to prove the dependency install, the same set repository CI installs from requirements.txt; the committed test itself is offline end to end (--no-index) with no company-material download"
+  },
+  "open_items": [
+    {
+      "id": "OI-1",
+      "severity": "P1",
+      "owner": "runtime configuration / composition root",
+      "summary": "An installed wheel has no config/ directory, so resource_budget.budget_policy_path() and model_config.repository_models_path() resolve Path(__file__).resolve().parents[2]/config/... outside the package. company-wiki-narrative-batch exits 1 with NARRATIVE_BATCH_FileNotFoundError unless the operator sets COMPANY_WIKI_BUDGET_CONFIG or supplies <config dir>/config/models.yaml.",
+      "evidence": "open-items.md#oi-1",
+      "fixed_here": false
+    },
+    {
+      "id": "OI-2",
+      "severity": "P2",
+      "owner": "document normalization",
+      "summary": "document_normalization imports docx_parser eagerly, so company-wiki-narrative-read and company-wiki-narrative-batch need the catalog extra (lxml) to start. lxml is declared; only the eager import is outside this card.",
+      "evidence": "open-items.md#oi-2",
+      "fixed_here": false
+    },
+    {
+      "id": "OI-3",
+      "severity": "P2",
+      "owner": "documentation",
+      "summary": "The deployment install shape (base plus the catalog families) is only recorded in requirements.txt; a plain pip install company-wiki does not start the four non-base commands.",
+      "evidence": "open-items.md#oi-3",
+      "fixed_here": false
+    },
+    {
+      "id": "OI-4",
+      "severity": "P3",
+      "owner": "typing surface",
+      "summary": "The wheel ships no py.typed marker although the package is annotated and type checked.",
+      "evidence": "open-items.md#oi-4",
+      "fixed_here": false
+    },
+    {
+      "id": "OI-5",
+      "severity": "P3",
+      "owner": "none, recorded",
+      "summary": "Two package files are deliberately not shipped: reading_defaults.json (compile-time input of the reading catalog compiler) and layout_hints/README.md (package documentation). The acceptance test asserts this as an explicit whitelist.",
+      "evidence": "open-items.md#oi-5",
+      "fixed_here": true
+    }
+  ],
+  "artifacts": [
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/handoff.md",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/handoff.json",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/open-items.md",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/independent-review.md",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/acceptance/final-acceptance.json",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/acceptance/first-report-base-only-install.json",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/acceptance/first-report-console-help-all-eleven.json",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/acceptance/first-report-wheel-build.log",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/acceptance/cleanup-receipt.json",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/acceptance/linux-acceptance-run.log",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/independent-review-followup.md",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/review-disposition.md"
+  ],
+  "notes": "The candidate install test verifies this card's own version only; the root controller reruns the same module on the real whole-card candidate.",
+  "review_final": {
+    "verdict": "accept",
+    "reviewed_tree": "f60633fd3",
+    "report": "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/independent-review-final.md",
+    "required_command": "14 passed in 240.87s, exit 0",
+    "revert_experiment": "with the committed test functions executed against a reverted wheel, test_base_console_commands_start_without_the_optional_sdks fails on company-wiki-company-sources (rc 1), so the clean-room module guards the packaging fix again",
+    "residuals": 4,
+    "residuals_closed": "commit 59b2d5511"
+  }
+}

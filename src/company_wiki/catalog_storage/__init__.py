@@ -1,5 +1,10 @@
 """Public storage ports for the company-wiki source catalog."""
 
+from .automation_database import (
+    automation_schema_reference,
+    open_automation_readonly_connection,
+    open_automation_writable_connection,
+)
 from .catalog_database import CatalogDatabase, CatalogDatabaseSchema
 from .catalog_evidence import CatalogEvidenceSnapshot, read_section_artifact
 from .catalog_inventory import (
@@ -32,10 +37,24 @@ from .financial_statement_reads import (
     query_financial_statements_readonly,
 )
 from .historical_maintenance import CatalogHistoryMaintenance, open_catalog_history_maintenance
+from .legacy_database import LegacySQLiteDatabase
+from .legacy_question_registry import QuestionRegistry, load_questions_from_pilot
+from .legacy_run_store import RunStore
+from .legacy_scheduler import Budget, Job, JobStatus, SchedulerDB, Step, StepStatus, WriteMode
+from .legacy_source_registry import SourceRegistry
+from .narrative_local_reads import LocalNarrativeReadObservation, NarrativeReadResultVersion, insert_local_read_result
 from .pipeline_inventory import PipelineInventory, PipelineInventoryUnavailable, read_pipeline_inventory
 from .reader import ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding
 
 __all__ = [
+    "Budget",
+    "Job",
+    "JobStatus",
+    "SchedulerDB",
+    "Step",
+    "StepStatus",
+    "WriteMode",
+    "insert_local_read_result",
     "ActiveContentLocations",
     "CatalogCapacity",
     "CatalogDatabase",
@@ -45,11 +64,18 @@ __all__ = [
     "CatalogMigrationBatch",
     "FinancialStatementReads",
     "JOURNAL_TABLE",
+    "LegacySQLiteDatabase",
+    "LocalNarrativeReadObservation",
+    "NarrativeReadResultVersion",
     "PipelineInventory",
     "PipelineInventoryUnavailable",
+    "QuestionRegistry",
     "ROLLBACK_JOURNAL_TABLE",
+    "RunStore",
+    "SourceRegistry",
     "ReadOnlyCatalogSession",
     "StatementReadError",
+    "automation_schema_reference",
     "canonical_json",
     "configure_tolerant_sqlite_text_decoding",
     "copy_catalog_migration",
@@ -57,6 +83,9 @@ __all__ = [
     "edit_catalog_migration",
     "has_active_content_in_roots",
     "has_narrative_artifacts",
+    "load_questions_from_pilot",
+    "open_automation_readonly_connection",
+    "open_automation_writable_connection",
     "open_catalog_history_maintenance",
     "quality_document_rows",
     "quality_evidence_rows",

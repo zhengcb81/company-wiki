@@ -16,6 +16,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS_PATH = ROOT / "src" / "company_wiki" / "automation" / "migrations.py"
 STORE_PATH = ROOT / "src" / "company_wiki" / "automation" / "store.py"
+AUTO_DATABASE_PATH = ROOT / "src" / "company_wiki" / "catalog_storage" / "automation_database.py"
 REGISTRY_PATH = ROOT / "src" / "company_wiki" / "automation" / "registry.py"
 POLICY_PATH = ROOT / "src" / "company_wiki" / "automation" / "policy.py"
 PLANNER_PATH = ROOT / "src" / "company_wiki" / "automation" / "planner.py"
@@ -70,12 +71,13 @@ def test_store_module_exists():
     assert STORE_PATH.is_file(), "expected red: automation/store.py is not implemented"
 
 
-def _migration_violations(source):
+def _migration_violations(source, *, connection_owner=False):
     # Only WAL setup may yield while SQLite's journal-mode lock is held.
     # Actual termination/peer progress are covered by the two existing
     # test_wal_connection_* behavior tests; all other boundary bans still apply.
     retry = next((node for node in ast.parse(source).body
-                  if isinstance(node, ast.FunctionDef) and node.name == "open_writable_connection"), None)
+                  if isinstance(node, ast.FunctionDef)
+                  and node.name == "open_automation_writable_connection"), None) if connection_owner else None
     lines = source.splitlines(keepends=True)
     outside_retry = source if retry is None else "".join(
         lines[:retry.lineno - 1] + lines[retry.end_lineno:]
@@ -87,13 +89,14 @@ def _migration_violations(source):
 def test_b01_migrations_no_forbidden_tokens():
     source = MIGRATIONS_PATH.read_text(encoding="utf-8")
     assert not _migration_violations(source)
+    assert not _migration_violations(AUTO_DATABASE_PATH.read_text(encoding="utf-8"), connection_owner=True)
 
 
 @pytest.mark.parametrize("waiting", ["time.sleep(1)", "while True: pass"])
 def test_migration_wait_exception_does_not_allow_other_daemon_loops(waiting):
-    source = "def open_writable_connection(path): pass\ndef unexpected_wait():\n    " + waiting
+    source = "def open_automation_writable_connection(path): pass\ndef unexpected_wait():\n    " + waiting
     token = "time.sleep" if waiting.startswith("time.sleep") else "while True"
-    assert token in _migration_violations(source)
+    assert token in _migration_violations(source, connection_owner=True)
 
 
 def test_b01_store_no_forbidden_tokens():

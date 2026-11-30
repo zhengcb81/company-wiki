@@ -8,7 +8,7 @@ import math
 from typing import Any
 import unicodedata
 
-from ..canonical_ingest import ParserResult
+from ..document_model import ParserResult
 from ..source_contract import (
     EvidenceCoordinates,
     ImmutableStatus,

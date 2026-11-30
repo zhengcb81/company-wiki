@@ -27,7 +27,7 @@ from typing import Any, Callable, Iterable, cast
 
 
 from company_wiki.atomic_file import atomic_output
-from company_wiki.canonical_ingest import ParserResult
+from company_wiki.document_model import ParserResult
 from company_wiki.catalog_metadata import metadata_state
 from company_wiki.parser_adapters import (
     PAGE_AWARE_PDF_PARSER_NAME,

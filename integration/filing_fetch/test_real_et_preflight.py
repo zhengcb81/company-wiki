@@ -11,6 +11,7 @@ import json
 
 
 import sys
+import subprocess
 
 
 import time
@@ -34,7 +35,7 @@ SENTINEL = "w07-synthetic-credential-never-public"
 @pytest.fixture(autouse=True)
 def isolated_launch_environment(monkeypatch, tmp_path):
     # A failing mock must never expose the host process environment.
-    safe = {name: transport_module.os.environ[name] for name in ("SYSTEMROOT", "PATH", "TEMP", "TMP", "PYTHONUTF8", "W07_ET_TOOL") if name in transport_module.os.environ}
+    safe = {name: transport_module.os.environ[name] for name in ("SYSTEMROOT", "PATH", "TEMP", "TMP", "PYTHONUTF8", "PYTHON_DOTENV_DISABLED", "W07_ET_TOOL", "FILING_FETCH_V2_WIKI_SRC") if name in transport_module.os.environ}
     safe["USERPROFILE"] = str(tmp_path / "synthetic-profile")
     safe["HOME"] = str(tmp_path / "synthetic-profile")
     monkeypatch.setattr(transport_module.os, "environ", safe)
@@ -66,7 +67,7 @@ def _failure(error_code="provider_entitlement_required"):
 
 @pytest.mark.parametrize("exchange,reason", [("HKEX", "unsupported_market"),
     ("NASDAQ", "provider_credentials_missing"), ("TOKYO", "unsupported_exchange")])
-def test_ff_real_et_cli_preserves_filing_and_measured_pre_http_zero(tmp_path, exchange, reason):
+def test_ff_real_et_cli_preserves_filing_and_measured_pre_http_zero(tmp_path, monkeypatch, exchange, reason):
     from transcript_companion import resolve_companion_transcript
     from ff_v2_envelope import success_envelope
     from test_transcript_companion_transport import _request as companion_request, _filing
@@ -75,22 +76,39 @@ def test_ff_real_et_cli_preserves_filing_and_measured_pre_http_zero(tmp_path, ex
         pytest.skip("W07 real ET checkout integration requires an explicit test tool path")
     tool = Path(configured)
     assert tool.is_file()
-    transport = transport_module.EarningsTranscriptsTransport(wiki_root=tmp_path,
-        transcript_tool=tool, deadline=time.monotonic() + 30)
-    def empty_cwp_lookup(**kwargs):
-        transport._pending = {"request_id": "w07", "kwargs": kwargs,
-            "source_request": transport._source_request(identity=kwargs["identity"],
-                fiscal_year=kwargs["fiscal_year"], fiscal_quarter=kwargs["fiscal_quarter"],
-                as_of_date=kwargs["as_of_date"], allow_download=False,
-                provider=kwargs.get("provider"))}
-        return None
-    transport.lookup_exact = empty_cwp_lookup
+    monkeypatch.setenv("PYTHONPATH", str(Path(os.environ["FILING_FETCH_V2_WIKI_SRC"]).resolve(strict=True)))
+    (tmp_path / "companies").mkdir()
+    catalog = tmp_path / "config" / "source_catalog.yaml"
+    catalog.parent.mkdir()
+    catalog.write_text(
+        "schema_version: '1.0'\n"
+        "catalog_dir: .source_catalog\n"
+        "roots:\n"
+        "  - root_id: company_raw\n"
+        "    path: companies\n"
+        "    kind: company_raw\n"
+        "    priority: 10\n"
+        "    adapter_id: company_raw_v1\n"
+        "    read_only: false\n",
+        encoding="utf-8",
+    )
+    bootstrap = subprocess.run(
+        [sys.executable, "-B", "-m", "company_wiki.source_catalog.cli",
+         "--config", str(catalog), "scan", "--root-id", "company_raw"],
+        cwd=tmp_path, env=dict(os.environ), capture_output=True, text=True, encoding="utf-8",
+        timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert bootstrap.returncode == 0, bootstrap.stderr
+    transport = transport_module.EarningsTranscriptsTransport(
+        wiki_root=tmp_path, transcript_tool=tool, deadline=time.monotonic() + 30,
+    )
     filing = _filing()
     filing["company_identity"]["exchange"] = exchange
     if exchange == "HKEX":
         filing["company_identity"].update(market="HK", security_id="00700", ticker="00700")
     result = resolve_companion_transcript(request=companion_request(), filing_handle=filing, transport=transport)
     assert result["status"] == "provider_unavailable", result.get("reason")
+    assert transport.company_wiki_calls == 1
     assert result["reason"] == reason
     assert result["provider_calls"] == 0
     assert result["provider_requests"] == 0

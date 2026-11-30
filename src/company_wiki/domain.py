@@ -190,3 +190,19 @@ class KnowledgePatch:
     prompt_version: str = ""
     schema_version: str = ""
     created_at: datetime = field(default_factory=datetime.now)
+
+__all__ = [
+    "AnswerState",
+    "Claim",
+    "ClaimType",
+    "Company",
+    "Entity",
+    "EntityType",
+    "EvidenceSpan",
+    "KnowledgePatch",
+    "Question",
+    "Sector",
+    "SourceKind",
+    "SourceRecord",
+    "Theme",
+]

@@ -1,0 +1,39 @@
+{
+  "schema_version": "p3-02b-cleanup/2",
+  "card": "P3-02B",
+  "recorded_at": "2026-11-30",
+  "repository_worktree": "C:/Temp/s6a/cw-wl",
+  "created_by_the_run_then_removed": {
+    "note": "the before-cleanup manifest: everything a clean-room session creates, all outside the repository, removed by the fixture teardown (retried removal, surviving path reported as a RuntimeWarning)",
+    "scratch_root_pattern": "%TEMP%/cwp-install-acceptance-*",
+    "scratch_root_contents": [
+      "publish/  (copy of pyproject.toml, README.md and src/)",
+      "wheels/  (the built company_wiki-0.1.0-py3-none-any.whl)",
+      "venv/  (disposable environment with the wheel and the borrowed dependency .pth)",
+      "cwd/  (the empty working directory the console scripts run in)",
+      "data/  (synthetic source catalog, automation database, batch work directory, synthesized budget policy)"
+    ],
+    "diagnostic_state": "cwd/.local/state/company-wiki/  (the commands write their diagnostic channel under HOME, which points at the disposable root)",
+    "pytest_basetemp": "C:/Temp/s6a/cw-wl/.cwpt-<hex>  (the repository's own basetemp fallback; removed by CW-BASETEMP-CLEANUP after each session)"
+  },
+  "after_acceptance_runs": {
+    "git_status_porcelain": "(empty; the only untracked path is this card's own review directory while it was still uncommitted, committed afterwards as 849b28ddb)",
+    "tracked_file_count": 15604,
+    "untracked_outside_review_dir": [],
+    "scratch_roots_remaining_outside_the_repository": [],
+    "note": "verified after every run, including the stale root of one interrupted session removed by hand"
+  },
+  "writes_inside_the_repository": [
+    "pyproject.toml (packaging metadata)",
+    "tests/contract/test_packaging_contract.py",
+    "tests/contract/installed_package_acceptance_fixtures.py",
+    "tests/contract/test_installed_package_acceptance.py",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/ (this card's review directory)"
+  ],
+  "production_state": {
+    "production_config_read": "none: the budget policy is synthesized by the repository's budget contract fixture (unit.test_resource_budget_policy.write_policy), so no config file of the deployment is read or copied",
+    "production_catalog_touched": "none",
+    "download": "the two standalone evidence installs (acceptance.json E3a/E4a) fetched the wheel's own declared dependency set from PyPI to prove the dependency install; the committed test is offline end to end (--no-index) and downloads no company material",
+    "fee": "none: the model was a 127.0.0.1 loopback stub over synthetic fixtures"
+  }
+}

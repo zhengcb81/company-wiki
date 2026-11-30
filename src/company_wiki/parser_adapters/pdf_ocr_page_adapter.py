@@ -13,7 +13,7 @@ from operator import attrgetter
 from typing import Any
 import unicodedata
 
-from ..canonical_ingest import ParserResult
+from ..document_model import ParserResult
 from ..document_normalization.ocr_page_text import (
     DEFER_AMBIGUOUS_ORDER,
     DEFER_LIMIT,

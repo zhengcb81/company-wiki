@@ -5,16 +5,15 @@ tests/unit/test_scheduler.py — 调度器测试
 
 import pytest
 
-from company_wiki.scheduler import (
+from company_wiki.app.legacy_scheduler import Scheduler, create_scheduler
+from company_wiki.catalog_storage import (
     Budget,
     Job,
     JobStatus,
-    Scheduler,
     SchedulerDB,
     Step,
     StepStatus,
     WriteMode,
-    create_scheduler,
 )
 
 

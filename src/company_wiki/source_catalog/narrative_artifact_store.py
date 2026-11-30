@@ -24,7 +24,7 @@ from company_wiki.narrative_subject import NarrativeSubject
 
 from .lock import CatalogOperationLock
 from .store import CatalogStore
-from company_wiki.catalog_storage import ReadOnlyCatalogSession
+from company_wiki.catalog_storage import NarrativeReadResultVersion, ReadOnlyCatalogSession, insert_local_read_result
 from .reader import ReadOnlyCatalogReader
 
 
@@ -54,9 +54,6 @@ _EFFECT_VISIBLE_SQL = "SELECT * FROM narrative_artifact_versions WHERE effect_id
 _LATEST_VISIBLE_READ_RESULT_SQL = """SELECT * FROM narrative_read_results
     WHERE document_id=? AND source_id=? AND source_sha256=? AND status='visible'
     ORDER BY activated_at DESC, created_at DESC, artifact_version_id DESC LIMIT 1"""
-_EXACT_VISIBLE_READ_RESULT_SQL = """SELECT * FROM narrative_read_results
-    WHERE artifact_version_id=? AND document_id=? AND source_id=? AND source_sha256=?
-      AND status='visible'"""
 _CURRENT_SOURCE_SQL = """SELECT d.primary_source_id, d.source_status, s.content_sha256
     FROM documents AS d LEFT JOIN sources AS s ON s.source_id=d.primary_source_id
     WHERE d.document_id=?"""
@@ -160,37 +157,6 @@ class NarrativeArtifactVersion:
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> "NarrativeArtifactVersion":
-        return cls(**{key: row[key] for key in cls.__dataclass_fields__})
-
-
-@dataclass(frozen=True)
-class NarrativeReadResultVersion:
-    """One visible local reading product of one exact original.
-
-    Read results live in their own additive table: they have no outbox effect
-    and must never be mistaken for a narrative bundle of the same source.
-    """
-
-    artifact_version_id: str
-    work_key: str
-    document_id: str
-    source_id: str
-    source_sha256: str
-    object_key: str
-    content_sha256: str
-    byte_size: int
-    producer_name: str
-    producer_version: str
-    policy_sha256: str
-    selection_status: str
-    quality_status: str
-    metadata_json: str
-    status: str
-    created_at: str
-    activated_at: str | None
-
-    @classmethod
-    def from_row(cls, row: sqlite3.Row) -> "NarrativeReadResultVersion":
         return cls(**{key: row[key] for key in cls.__dataclass_fields__})
 
 
@@ -644,16 +610,7 @@ class NarrativeArtifactStore:
                 created_at=draft.created_at,
                 activated_at=None,
             )
-            connection.execute(
-                """INSERT INTO narrative_read_results (
-                    artifact_version_id, work_key, document_id, source_id,
-                    source_sha256, object_key, content_sha256, byte_size,
-                    producer_name, producer_version, policy_sha256,
-                    selection_status, quality_status, metadata_json, status,
-                    created_at, activated_at
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                tuple(getattr(version, field) for field in version.__dataclass_fields__),
-            )
+            insert_local_read_result(connection, version)
             return version
 
     def activate_read_result(
@@ -1215,16 +1172,15 @@ class NarrativeArtifactReader:
             raise ValueError("artifact_version_id must be non-empty text")
         if not _SHA256.fullmatch(source_sha256):
             raise ValueError("source_sha256 must be lowercase SHA-256")
-        row = self._fetchone(
-            _EXACT_VISIBLE_READ_RESULT_SQL,
-            (artifact_version_id, document_id, source_id, source_sha256),
+        observed = self._reader.observe_local_narrative_read(
+            artifact_version_id=artifact_version_id, document_id=document_id,
+            source_id=source_id, source_sha256=source_sha256,
         )
-        if row is None:
-            raise NarrativeArtifactNotVisibleError(
-                "the exact read result is not visible"
-            )
-        self._require_row_current(row, None)
-        version = NarrativeReadResultVersion.from_row(row)
+        if observed is None:
+            raise NarrativeArtifactNotVisibleError("the exact read result is not visible")
+        if not observed.parent_current:
+            raise NarrativeSourceNotCurrentError("artifact parent is no longer the active primary")
+        version = observed.version
         if (expected_sha256 is not None and version.content_sha256 != expected_sha256) or (
             expected_size is not None and version.byte_size != expected_size
         ):
@@ -1233,14 +1189,16 @@ class NarrativeArtifactReader:
             version.object_key, expected_sha256=version.content_sha256,
             expected_size=version.byte_size,
         )
-        current = self._fetchone(
-            _EXACT_VISIBLE_READ_RESULT_SQL,
-            (artifact_version_id, document_id, source_id, source_sha256),
+        current = self._reader.observe_local_narrative_read(
+            artifact_version_id=artifact_version_id, document_id=document_id,
+            source_id=source_id, source_sha256=source_sha256,
         )
         if current is None:
             raise NarrativeArtifactNotVisibleError("the exact read result changed while reading")
-        if NarrativeReadResultVersion.from_row(current) != version:
+        if current.version != version:
             raise NarrativeArtifactConflictError("read result metadata changed while reading")
+        if not current.parent_current:
+            raise NarrativeSourceNotCurrentError("source changed while reading the artifact")
         return version, data
 
 

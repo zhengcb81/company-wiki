@@ -1,0 +1,69 @@
+{
+  "schema_version": "p3-02b-first-report/1",
+  "card": "P3-02B",
+  "recorded_at": "2026-11-29",
+  "platform": "Windows 10.0.26300 x64 (win32), Git Bash shell",
+  "interpreter": "C:/Miniconda/python.exe (CPython 3.13.9)",
+  "scenario": "Base-only install: the wheel plus exactly the distributions that pyproject.toml declared as base dependencies, installed into a disposable virtual environment outside the repository, each console script started with --help from an empty working directory.",
+  "wheel": {
+    "built_from": "C:/Temp/s6a/cwp-inst-p302b/publish (copy of pyproject.toml + README.md + src/)",
+    "command": "python -m pip wheel --no-index --no-deps --no-build-isolation --wheel-dir <wheels> <publish>",
+    "result": "company_wiki-0.1.0-py3-none-any.whl, sha256 25f7dccbe5b42cf18d5ef7928cc0f27b9caa9a8c68fb86110e13edaa62d07dff, 5551644 bytes"
+  },
+  "base_dependencies_at_that_time": [
+    "pyyaml>=6.0", "requests>=2.28.0", "httpx>=0.27,<1", "openai>=1.0.0",
+    "python-dotenv>=1.0,<2", "nltk==3.10.3", "jieba==0.42.1"
+  ],
+  "results": [
+    {
+      "command": "company-wiki-source-export --help",
+      "exit_code": 0,
+      "stderr": ""
+    },
+    {
+      "command": "company-wiki-collect-announcement --help",
+      "exit_code": 0,
+      "stderr": ""
+    },
+    {
+      "command": "company-wiki-source-read --help",
+      "exit_code": 1,
+      "stdout_bytes": 0,
+      "stderr": "{\"reason\":\"reader_unavailable\",\"schema_version\":\"2.1\",\"status\":\"unavailable\"}",
+      "diagnosis": "company_wiki.source_catalog.security_listing_evidence imports bs4 while it imports; the reader therefore cannot be constructed."
+    },
+    {
+      "command": "company-wiki-source-query --help",
+      "exit_code": 1,
+      "stdout_bytes": 0,
+      "stderr_tail": "File \"...\\site-packages\\company_wiki\\source_catalog\\security_listing_evidence.py\", line 19, in <module>\n    from bs4 import BeautifulSoup\nModuleNotFoundError: No module named 'bs4'",
+      "diagnosis": "Same root cause; the command surfaces the native ImportError."
+    },
+    {
+      "command": "company-wiki-company-sources --help",
+      "exit_code": 1,
+      "stdout_bytes": 0,
+      "stderr": "",
+      "diagnosis": "machine_stderr command: the refusal is recorded in the diagnostic channel instead of the wire."
+    },
+    {
+      "command": "company-wiki-source-export-v2 --help",
+      "exit_code": 1,
+      "stdout_bytes": 0,
+      "stderr": "",
+      "diagnosis": "Same as company-wiki-company-sources."
+    },
+    {
+      "command": "company-wiki-transcript-import --help",
+      "exit_code": 0,
+      "stderr": ""
+    }
+  ],
+  "conclusion": "Four of the seven base console commands could not start from a base-only install. The parser they import was declared only in the optional catalog extra, so the wheel's own base dependency set did not cover the commands the repository publishes as its base surface.",
+  "counter_check": {
+    "scenario": "The same base-only environment with beautifulsoup4 added by hand.",
+    "result": "All seven base console commands returned exit code 0 and printed their usage.",
+    "conclusion": "beautifulsoup4 is the single missing base dependency."
+  },
+  "not_affected": "The four remaining commands (company-wiki-identify, company-wiki-narrative-read, company-wiki-narrative-batch, company-wiki-source-catalog) are outside the repository's own base list and need the catalog extra; the repository's deployment set is requirements.txt, which already installs the catalog families."
+}

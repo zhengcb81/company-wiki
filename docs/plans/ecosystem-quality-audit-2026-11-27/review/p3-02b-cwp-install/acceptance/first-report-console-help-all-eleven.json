@@ -1,0 +1,119 @@
+{
+  "python": "C:\\Temp\\s6a\\cwp-inst-p302b\\venv\\Scripts\\python.exe",
+  "purelib": "C:\\Miniconda\\Lib\\site-packages",
+  "cwd": "C:\\Temp\\s6a\\cwp-inst-p302b\\cwd",
+  "cwd_entries": [],
+  "pythonpath_present": false,
+  "results": [
+    {
+      "name": "company-wiki-collect-announcement",
+      "present": true,
+      "returncode": 0,
+      "stdout_bytes": 537,
+      "stderr_bytes": 0,
+      "stdout_head": "usage: company-wiki-collect-announcement [-h] --root ROOT --company COMPANY\n                                         --entity-id ENTITY_ID --url URL\n                                         --title TITLE\n                                         --published-date PUBLISHED_DATE\n\nCreate one immutable announcement from an explicit official exchange URL\n\noptions:\n  -h, --help            show this help ",
+      "stderr_head": "",
+      "has_usage": true
+    },
+    {
+      "name": "company-wiki-company-sources",
+      "present": true,
+      "returncode": 0,
+      "stdout_bytes": 379,
+      "stderr_bytes": 0,
+      "stdout_head": "usage: company-wiki-company-sources [-h] --config CONFIG\n\nJSON transport for the company-level source index. Success writes one compact\nJSON object to stdout. A refusal writes one compact JSON object to stderr and\nexits 2, so a consumer never mistakes an empty page for \"the company has no\nsources\".\n\noptions:\n  -h, --help       show this help message and exit\n  --config CONFIG\n",
+      "stderr_head": "",
+      "has_usage": true
+    },
+    {
+      "name": "company-wiki-identify",
+      "present": true,
+      "returncode": 0,
+      "stdout_bytes": 714,
+      "stderr_bytes": 0,
+      "stdout_head": "usage: company-wiki-identify [-h] [--cache-dir CACHE_DIR]\n                             [--market {CN,HK,US}] [--exchange EXCHANGE]\n                             [--refresh] [--pretty]\n                             query\n\nResolve a company name, alias, or ticker to a verified listed security.\n\npositional arguments:\n  query                 company name, alias, or ticker\n\noptions:\n  -h, --help         ",
+      "stderr_head": "",
+      "has_usage": true
+    },
+    {
+      "name": "company-wiki-narrative-batch",
+      "present": true,
+      "returncode": 0,
+      "stdout_bytes": 537,
+      "stderr_bytes": 0,
+      "stdout_head": "usage: company-wiki-narrative-batch [-h] --project-root PROJECT_ROOT\n                                    --catalog-config CATALOG_CONFIG\n                                    --automation-db AUTOMATION_DB\n                                    --work-dir WORK_DIR --request REQUEST\n\nProcess explicit source references without translation\n\noptions:\n  -h, --help            show this help message and exit\n ",
+      "stderr_head": "",
+      "has_usage": true
+    },
+    {
+      "name": "company-wiki-narrative-read",
+      "present": true,
+      "returncode": 0,
+      "stdout_bytes": 938,
+      "stderr_bytes": 0,
+      "stdout_head": "usage: company-wiki-narrative-read [-h] --config CONFIG\n                                   [--operation {reference,read,evidence-list,evidence-lookup,evidence-search,business-summary}]\n                                   [--limit LIMIT] [--offset OFFSET]\n                                   [--span-id SPAN_ID] [--locator LOCATOR]\n                                   [--query QUERY] [--claim-id CLAIM_ID",
+      "stderr_head": "",
+      "has_usage": true
+    },
+    {
+      "name": "company-wiki-source-catalog",
+      "present": true,
+      "returncode": 0,
+      "stdout_bytes": 4018,
+      "stderr_bytes": 0,
+      "stdout_head": "usage: company-wiki-source-catalog [-h] [--config CONFIG]\n                                   {official,discover-incremental,read-incremental,scan,register,source-facts,fingerprint-backfill,export,policy-export,derived-audit,status,documents,identity-enrichment,identify,identity-link,query,reconcile-retire,size-report,extraction-quality,duplicates,resolve,ensure,close-gap,import-portfolio,worker-st",
+      "stderr_head": "",
+      "has_usage": true
+    },
+    {
+      "name": "company-wiki-source-export",
+      "present": true,
+      "returncode": 0,
+      "stdout_bytes": 272,
+      "stderr_bytes": 0,
+      "stdout_head": "usage: company-wiki-source-export [-h] {export} ...\n\nRead-only deterministic source-contract export to stdout\n\npositional arguments:\n  {export}\n    export    verify immutable raw and emit one canonical export bundle\n\noptions:\n  -h, --help  show this help message and exit\n",
+      "stderr_head": "",
+      "has_usage": true
+    },
+    {
+      "name": "company-wiki-source-export-v2",
+      "present": true,
+      "returncode": 0,
+      "stdout_bytes": 209,
+      "stderr_bytes": 0,
+      "stdout_head": "usage: company-wiki-source-export-v2 [-h] --config CONFIG\n\nPublish a verified, pathless SourceExport v2 bundle from catalog refs.\n\noptions:\n  -h, --help       show this help message and exit\n  --config CONFIG\n",
+      "stderr_head": "",
+      "has_usage": true
+    },
+    {
+      "name": "company-wiki-source-query",
+      "present": true,
+      "returncode": 0,
+      "stdout_bytes": 208,
+      "stderr_bytes": 0,
+      "stdout_head": "usage: company-wiki-source-query [-h] --config CONFIG\n\nLocal, zero-acquisition query transport for path-independent source refs.\n\noptions:\n  -h, --help       show this help message and exit\n  --config CONFIG\n",
+      "stderr_head": "",
+      "has_usage": true
+    },
+    {
+      "name": "company-wiki-source-read",
+      "present": true,
+      "returncode": 0,
+      "stdout_bytes": 1659,
+      "stderr_bytes": 0,
+      "stdout_head": "usage: company-wiki-source-read [-h] --config CONFIG --document-id DOCUMENT_ID\n                                --source-id SOURCE_ID\n                                --content-sha256 CONTENT_SHA256\n                                [--purpose PURPOSE] [--exact-pair]\n                                [--expected-read-policy-sha256 EXPECTED_READ_POLICY_SHA256]\n                                [--include-a",
+      "stderr_head": "",
+      "has_usage": true
+    },
+    {
+      "name": "company-wiki-transcript-import",
+      "present": true,
+      "returncode": 0,
+      "stdout_bytes": 1377,
+      "stderr_bytes": 0,
+      "stdout_head": "usage: company-wiki-transcript-import [-h] --wiki-root WIKI_ROOT\n                                      [--max-original-bytes MAX_ORIGINAL_BYTES]\n                                      [--max-envelope-bytes MAX_ENVELOPE_BYTES]\n\nBounded stdin bridge for canonical import of one transcript tool result. The\ninbound JSON is a *public, versioned wire*, not a serialization of the\ncompany-wiki owner models.",
+      "stderr_head": "",
+      "has_usage": true
+    }
+  ]
+}

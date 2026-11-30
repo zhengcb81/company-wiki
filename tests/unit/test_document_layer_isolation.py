@@ -34,6 +34,8 @@ RUNTIME_PREFIXES = (
     "company_wiki.automation",
     "company_wiki.ingest",
     "company_wiki.canonical_ingest",
+    "company_wiki.catalog_storage",
+    "company_wiki.app",
     "company_wiki.run_store",
     "company_wiki.scheduler",
     "company_wiki.wiki_repository",
@@ -51,8 +53,18 @@ MODEL_PREFIXES = (
     "company_wiki.resource_budget",
     "company_wiki.source_contract",
 )
-# The source contract uses this leaf for JSON wire decoding.
-MODEL_EXACT = ("company_wiki.wire_json",)
+# The Office normalization owner may load its verified adapter. Package
+# exports also load the pure PDF wire adapters, but importing a storage or
+# orchestration owner from that package must still fail the runtime block.
+MODEL_EXACT = (
+    "company_wiki.wire_json",
+    "company_wiki.parser_adapters",
+    "company_wiki.parser_adapters._pdf_values",
+    "company_wiki.parser_adapters.native_office_xml",
+    "company_wiki.parser_adapters.native_pdf",
+    "company_wiki.parser_adapters.pdf_extract_v3",
+    "company_wiki.parser_adapters.pdf_page_aware",
+)
 
 
 class RefuseRuntime(importlib.abc.MetaPathFinder):

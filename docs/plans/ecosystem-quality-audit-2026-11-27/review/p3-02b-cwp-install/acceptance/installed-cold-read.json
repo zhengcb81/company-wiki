@@ -1,0 +1,38 @@
+{
+  "schema_version": "p3-02b-installed-cold-read/1",
+  "runtime_source": "2c0d5ad12cba6ae7d108001a17fb056fb970937f",
+  "test_path": "tests/contract/test_installed_package_acceptance.py",
+  "test_sha256": "31822bcfb421f3e6fcff72adfe0f9f5e914d3a942a4577e24105e486019f0192",
+  "platform": {
+    "os": "Windows",
+    "python": "3.13.9",
+    "no_window": true,
+    "network": "none",
+    "repository_source": "isolated author handoff build"
+  },
+  "result": {
+    "tests": 2,
+    "passed": 2,
+    "failures": 0,
+    "original_run_id": "installed-source-read",
+    "original_attempt_id": "missing-catalog-config",
+    "native_reason": "reader_unavailable",
+    "original_cause": "FileNotFoundError",
+    "unrelated_attempt": "not_found"
+  },
+  "test_cases": [
+    "test_installed_source_read_failure_survives_the_original_process",
+    "test_installed_source_read_refusal_keeps_its_published_code"
+  ],
+  "junit_sha256": "b7d9be52bc97ed2da2e25d55769f2b1a869febd0e7ae9434171138a0ba6366d5",
+  "cleanup": {
+    "native_wheel_temp_root_empty_after_fixture": true,
+    "removed_test_root_children": [
+      "ct",
+      "final-tmp",
+      "t"
+    ],
+    "missing_config_still_absent": true,
+    "production_writes": 0
+  }
+}

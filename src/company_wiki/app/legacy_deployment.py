@@ -10,7 +10,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Optional
 
-from .scheduler import SchedulerDB, WriteMode
+from company_wiki.catalog_storage import SchedulerDB, WriteMode
 
 
 class DeploymentStage(str, Enum):

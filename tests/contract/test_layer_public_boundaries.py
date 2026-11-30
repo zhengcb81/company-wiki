@@ -425,14 +425,15 @@ def test_cross_package_names_are_declared_by_the_provider_public_api():
     "layer,forbidden",
     [
         ("source_contract", {"catalog_storage", "document_model", "document_normalization", "document_understanding",
-                             "parser_adapters", "source_catalog", "automation"}),
+                             "parser_adapters", "projection", "source_catalog", "automation"}),
         ("document_model", {"catalog_storage", "document_normalization", "document_understanding", "parser_adapters",
-                            "source_catalog", "automation"}),
-        ("catalog_storage", {"app", "automation", "source_catalog", "parser_adapters",
+                            "projection", "source_catalog", "automation"}),
+        ("catalog_storage", {"app", "automation", "source_catalog", "projection", "parser_adapters",
                              "document_normalization", "document_understanding"}),
-        ("document_normalization", {"document_understanding", "source_catalog", "automation"}),
-        ("document_understanding", {"document_normalization", "parser_adapters", "source_catalog", "automation"}),
-        ("parser_adapters", {"document_understanding", "source_catalog", "automation"}),
+        ("document_normalization", {"document_understanding", "projection", "source_catalog", "automation"}),
+        ("document_understanding", {"document_normalization", "projection", "source_catalog", "automation", "parser_adapters"}),
+        ("parser_adapters", {"document_understanding", "projection", "source_catalog", "automation"}),
+        ("projection", {"app", "automation", "source_catalog"}),
         ("source_catalog", {"automation"}),
     ],
 )
@@ -639,7 +640,7 @@ def test_retired_document_inventory_alias_cannot_load_the_source_catalog():
 
 
 def test_processed_document_uses_source_contract_not_automation_dto():
-    path = SOURCE_ROOT / "source_catalog" / "processed_document.py"
+    path = SOURCE_ROOT / "projection" / "processed_document.py"
     tree = ast.parse(path.read_text(encoding="utf-8-sig"))
     imports = [
         node.module or ""
