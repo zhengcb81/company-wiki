@@ -25,6 +25,7 @@ from .catalog_quality_reads import (
     quality_location_counts,
 )
 from .encoding import canonical_json
+from .historical_maintenance import CatalogHistoryMaintenance, open_catalog_history_maintenance
 from .pipeline_inventory import PipelineInventory, PipelineInventoryUnavailable, read_pipeline_inventory
 from .reader import ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding
 
@@ -32,6 +33,7 @@ __all__ = [
     "ActiveContentLocations",
     "CatalogCapacity",
     "CatalogEvidenceSnapshot",
+    "CatalogHistoryMaintenance",
     "CatalogMigrationBatch",
     "JOURNAL_TABLE",
     "PipelineInventory",
@@ -45,6 +47,7 @@ __all__ = [
     "edit_catalog_migration",
     "has_active_content_in_roots",
     "has_narrative_artifacts",
+    "open_catalog_history_maintenance",
     "quality_document_rows",
     "quality_evidence_rows",
     "quality_location_counts",

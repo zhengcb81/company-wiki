@@ -1,14 +1,19 @@
 """Real finite batch recovers paid bytes after a test-only decoder fault."""
 
+from contextlib import contextmanager
 from dataclasses import asdict, replace
 import hashlib
 import json
 from pathlib import Path
 
 from company_wiki.automation import narrative_batch as batch
+from company_wiki.automation.narrative_batch_ports import BatchCatalogPorts
 from company_wiki.automation.narrative_run_store import NarrativeRunStore
 from company_wiki.automation.store import AutomationStore
 from company_wiki.automation.supervisor import AutomationSupervisor
+from company_wiki.source_catalog import SourceCatalog
+from company_wiki.source_catalog.narrative_batch_access import CatalogNarrativeFiles, CatalogNarrativePublication
+from company_wiki.source_catalog.source_reader import SourceVersionReader
 from integration.test_narrative_legacy_effort_history import _request, _database_dump
 from support import narrative_batch_fixtures as fixtures
 from support.scoped_model_response import source_grounded_scoped_reply
@@ -51,6 +56,14 @@ def test_real_batch_recovers_paid_response_without_key_resend_or_duplicate_fee(
 ):
     monkeypatch.setattr(fixtures, "response_draft", source_grounded_scoped_reply)
     monkeypatch.setattr(batch, "AutomationSupervisor", Du11FaultSupervisor)
+    coordinator_readers = []
+    native_constructor = SourceVersionReader.__init__
+
+    def observe_reader(reader, catalog):
+        native_constructor(reader, catalog)
+        coordinator_readers.append(reader)
+
+    monkeypatch.setattr(SourceVersionReader, "__init__", observe_reader)
     expected_owner = (
         Path(__file__).resolve().parents[3]
         / "src/company_wiki/automation/narrative_batch.py"
@@ -70,6 +83,7 @@ def test_real_batch_recovers_paid_response_without_key_resend_or_duplicate_fee(
                 db_path=root / "automation.db",
                 work_dir=root / "work",
             )
+            reader_count_before_batch = len(coordinator_readers)
             failed = batch.run_batch(request, **kwargs)
             store = AutomationStore(root / "automation.db")
             jobs = store.list_jobs()
@@ -144,6 +158,99 @@ def test_real_batch_recovers_paid_response_without_key_resend_or_duplicate_fee(
             assert database_bytes(state.catalog.config.database_path) == before_catalog
             assert _database_dump(root / "automation.db") == logical_before
             assert len(loopback_model_server.requests) == 1
+            assert {p: p.read_bytes() for p in protected} == protected
+            assert len(coordinator_readers) - reader_count_before_batch == 3
+
+            original = SourceVersionReader(state.catalog)
+            request_reference, = request.sources
+            reference = original.query_ref(
+                request_reference.document_id, request_reference.source_id, request_reference.content_sha256,
+            )
+            source_metadata = original.describe_version(reference)
+            read_policy = original.read_policy_sha256(reference)
+            opened = original.open_version(
+                reference, purpose="narrative_derivation", expected_read_policy_sha256=read_policy,
+            )
+            export_content = original.open_described_version(reference, purpose="source_export")
+            availability = original.availability_evidence(reference)
+            calls = []
+            replay_calls = []
+
+            class SourcePort:
+                __slots__ = ()
+
+                def query_ref(self, document_id, source_id, expected_sha256):
+                    assert (document_id, source_id, expected_sha256) == (
+                        reference.document_id, reference.source_id, reference.content_sha256,
+                    )
+                    calls.append("query_ref")
+                    return reference
+
+                def describe_version(self, ref):
+                    assert ref == reference
+                    calls.append("describe_version")
+                    return source_metadata
+
+                def read_policy_sha256(self, ref):
+                    assert ref == reference
+                    calls.append("read_policy_sha256")
+                    return read_policy
+
+                def open_version(self, ref, *, purpose, expected_read_policy_sha256):
+                    assert (ref, purpose, expected_read_policy_sha256) == (
+                        reference, "narrative_derivation", read_policy,
+                    )
+                    calls.append("open_version")
+                    return opened
+
+            class ReplayPort:
+                __slots__ = ()
+
+                def query_ref(self, document_id, source_id, expected_sha256):
+                    assert (document_id, source_id, expected_sha256) == (
+                        reference.document_id, reference.source_id, reference.content_sha256,
+                    )
+                    replay_calls.append("query_ref")
+                    return reference
+
+                def open_described_version(self, ref, *, purpose):
+                    assert ref == reference and purpose == "source_export"
+                    replay_calls.append("open_described_version")
+                    return export_content
+
+                def availability_evidence(self, ref):
+                    assert ref == reference
+                    replay_calls.append("availability_evidence")
+                    return availability
+
+            def unexpected_projection(_subject):
+                raise AssertionError("raw history cannot open an official projection")
+
+            @contextmanager
+            def open_ports(*, project_root, catalog_config_path, deadline):
+                assert project_root == root and catalog_config_path == state.config_path
+                assert deadline > 0
+                yield BatchCatalogPorts(
+                    reader=SourcePort(), replay_reader=ReplayPort(),
+                    projection_loader=unexpected_projection,
+                    storage=CatalogNarrativeFiles(state.catalog.config),
+                    publication=CatalogNarrativePublication(state.catalog.config),
+                )
+
+            def no_concrete_reader(*_args, **_kwargs):
+                raise AssertionError("an injected source port was replaced with the local catalog")
+
+            with monkeypatch.context() as boundary:
+                boundary.setattr(SourceCatalog, "__init__", no_concrete_reader)
+                boundary.setattr(SourceVersionReader, "__init__", no_concrete_reader)
+                public_read = batch.run_batch_with_ports(request, open_ports=open_ports, **kwargs)
+            assert set(calls) >= {"query_ref", "describe_version", "read_policy_sha256"}
+            assert set(replay_calls) == {"query_ref", "open_described_version", "availability_evidence"}
+            assert public_read == read
+            assert len(loopback_model_server.requests) == 1
+            assert database_bytes(root / "automation.db") == before_auto
+            assert database_bytes(state.catalog.config.database_path) == before_catalog
+            assert _database_dump(root / "automation.db") == logical_before
             assert {p: p.read_bytes() for p in protected} == protected
         finally:
             state.catalog.close()

@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import hashlib
 import re
-import sqlite3
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
+
+from company_wiki.catalog_storage import CatalogHistoryMaintenance, open_catalog_history_maintenance
 
 
 _FM_DELIM = re.compile(r"^---\s*$", re.MULTILINE)
@@ -68,160 +69,145 @@ def reconcile(
     dry_run: bool = True,
 ) -> ReconciliationReport:
     report = ReconciliationReport(role=role)
-    conn = sqlite3.connect(str(catalog_path))
-    conn.row_factory = sqlite3.Row
+    with open_catalog_history_maintenance(catalog_path, dry_run=dry_run) as store:
+        suffix = f"{role}.md"
+        files = sorted(derived_dir.rglob(suffix))
+        report.total = len(files)
+        count = 0
 
-    suffix = f"{role}.md"
-    files = sorted(derived_dir.rglob(suffix))
-    report.total = len(files)
-    count = 0
+        for file_path in files:
+            count += 1
+            if limit and count > limit:
+                break
 
-    for file_path in files:
-        count += 1
-        if limit and count > limit:
-            break
-
-        rel = file_path.relative_to(derived_dir)
-        parts = rel.parts
-        if len(parts) < 3 or parts[-1] != suffix:
-            report.detached += 1
-            report.rows.append(
-                ReconciliationRow(
-                    path=str(rel),
-                    file_sha="",
-                    role=role,
-                    verdict="detached",
-                    reason="unexpected_path_pattern",
+            rel = file_path.relative_to(derived_dir)
+            parts = rel.parts
+            if len(parts) < 3 or parts[-1] != suffix:
+                report.detached += 1
+                report.rows.append(
+                    ReconciliationRow(
+                        path=str(rel),
+                        file_sha="",
+                        role=role,
+                        verdict="detached",
+                        reason="unexpected_path_pattern",
+                    )
                 )
-            )
-            continue
+                continue
 
-        file_sha = parts[1]
-        fm = _parse_frontmatter(file_path)
-        if fm is None:
-            report.missing_frontmatter += 1
-            report.rows.append(
-                ReconciliationRow(
-                    path=str(rel),
-                    file_sha=file_sha,
-                    role=role,
-                    verdict="missing_frontmatter",
-                    reason="cannot_parse_yaml",
+            file_sha = parts[1]
+            fm = _parse_frontmatter(file_path)
+            if fm is None:
+                report.missing_frontmatter += 1
+                report.rows.append(
+                    ReconciliationRow(
+                        path=str(rel),
+                        file_sha=file_sha,
+                        role=role,
+                        verdict="missing_frontmatter",
+                        reason="cannot_parse_yaml",
+                    )
                 )
-            )
-            continue
+                continue
 
-        doc_id = fm.get("document_id", "")
-        src_id = fm.get("source_id", "")
-        fm_sha = fm.get("source_sha256", "")
-        fm_role = fm.get("artifact_role", "")
-        parser = fm.get("parser_name", "")
-        pxver = fm.get("parser_version", "")
+            doc_id = fm.get("document_id", "")
+            src_id = fm.get("source_id", "")
+            fm_sha = fm.get("source_sha256", "")
+            fm_role = fm.get("artifact_role", "")
+            parser = fm.get("parser_name", "")
+            pxver = fm.get("parser_version", "")
 
-        if fm_role != role:
-            report.detached += 1
-            report.rows.append(
-                ReconciliationRow(
-                    path=str(rel),
-                    file_sha=file_sha,
-                    role=role,
-                    document_id=doc_id,
-                    source_id=src_id,
-                    verdict="detached",
-                    reason=f"role_mismatch: {fm_role}",
+            if fm_role != role:
+                report.detached += 1
+                report.rows.append(
+                    ReconciliationRow(
+                        path=str(rel),
+                        file_sha=file_sha,
+                        role=role,
+                        document_id=doc_id,
+                        source_id=src_id,
+                        verdict="detached",
+                        reason=f"role_mismatch: {fm_role}",
+                    )
                 )
-            )
-            continue
+                continue
 
-        source = conn.execute(
-            "SELECT source_id, content_sha256 FROM sources WHERE source_id=?",
-            (src_id,),
-        ).fetchone()
-        if source is None:
-            report.detached += 1
-            report.rows.append(
-                ReconciliationRow(
-                    path=str(rel),
-                    file_sha=file_sha,
-                    role=role,
-                    document_id=doc_id,
-                    source_id=src_id,
-                    verdict="detached",
-                    reason="source_not_in_catalog",
+            source = store.source_for_reconciliation(src_id)
+            if source is None:
+                report.detached += 1
+                report.rows.append(
+                    ReconciliationRow(
+                        path=str(rel),
+                        file_sha=file_sha,
+                        role=role,
+                        document_id=doc_id,
+                        source_id=src_id,
+                        verdict="detached",
+                        reason="source_not_in_catalog",
+                    )
                 )
-            )
-            continue
+                continue
 
-        doc = conn.execute(
-            "SELECT document_id FROM documents WHERE document_id=? AND primary_source_id=?",
-            (doc_id, src_id),
-        ).fetchone()
-        if doc is None:
-            report.detached += 1
-            report.rows.append(
-                ReconciliationRow(
-                    path=str(rel),
-                    file_sha=file_sha,
-                    role=role,
-                    document_id=doc_id,
-                    source_id=src_id,
-                    verdict="detached",
-                    reason="document_not_in_catalog",
+            if not store.document_binds_source(doc_id, src_id):
+                report.detached += 1
+                report.rows.append(
+                    ReconciliationRow(
+                        path=str(rel),
+                        file_sha=file_sha,
+                        role=role,
+                        document_id=doc_id,
+                        source_id=src_id,
+                        verdict="detached",
+                        reason="document_not_in_catalog",
+                    )
                 )
-            )
-            continue
+                continue
 
-        db_sha = source["content_sha256"]
-        if db_sha != fm_sha or db_sha != file_sha:
-            report.hash_mismatch += 1
-            report.rows.append(
-                ReconciliationRow(
-                    path=str(rel),
-                    file_sha=file_sha,
-                    role=role,
-                    document_id=doc_id,
-                    source_id=src_id,
-                    verdict="hash_mismatch",
-                    reason=f"db={db_sha[:12]} fm={fm_sha[:12]} path={file_sha[:12]}",
+            db_sha = source["content_sha256"]
+            if db_sha != fm_sha or db_sha != file_sha:
+                report.hash_mismatch += 1
+                report.rows.append(
+                    ReconciliationRow(
+                        path=str(rel),
+                        file_sha=file_sha,
+                        role=role,
+                        document_id=doc_id,
+                        source_id=src_id,
+                        verdict="hash_mismatch",
+                        reason=f"db={db_sha[:12]} fm={fm_sha[:12]} path={file_sha[:12]}",
+                    )
                 )
-            )
-            continue
+                continue
 
-        existing = conn.execute(
-            "SELECT artifact_id FROM artifacts WHERE document_id=? AND artifact_role=?",
-            (doc_id, role),
-        ).fetchone()
-        if existing:
-            report.already_indexed += 1
-            report.rows.append(
-                ReconciliationRow(
-                    path=str(rel),
-                    file_sha=file_sha,
-                    role=role,
-                    document_id=doc_id,
-                    source_id=src_id,
-                    verdict="already_indexed",
-                    reason=f"artifact_id={existing['artifact_id']}",
+            existing = store.artifact_for_role(doc_id, role)
+            if existing:
+                report.already_indexed += 1
+                report.rows.append(
+                    ReconciliationRow(
+                        path=str(rel),
+                        file_sha=file_sha,
+                        role=role,
+                        document_id=doc_id,
+                        source_id=src_id,
+                        verdict="already_indexed",
+                        reason=f"artifact_id={existing['artifact_id']}",
+                    )
                 )
+                continue
+
+            report.matched += 1
+            row = ReconciliationRow(
+                path=str(rel),
+                file_sha=file_sha,
+                role=role,
+                document_id=doc_id,
+                source_id=src_id,
+                verdict="matched",
+                reason="",
             )
-            continue
-
-        report.matched += 1
-        row = ReconciliationRow(
-            path=str(rel),
-            file_sha=file_sha,
-            role=role,
-            document_id=doc_id,
-            source_id=src_id,
-            verdict="matched",
-            reason="",
-        )
-        if not dry_run:
-            _apply_match(conn, file_path, row, parser, pxver)
-        report.rows.append(row)
-
-    conn.commit()
-    conn.close()
+            if not dry_run:
+                _apply_match(store, file_path, row, parser, pxver)
+            report.rows.append(row)
     return report
 
 
@@ -230,7 +216,7 @@ reconcile_artifacts = reconcile
 
 
 def _apply_match(
-    conn: sqlite3.Connection,
+    store: CatalogHistoryMaintenance,
     file_path: Path,
     row: ReconciliationRow,
     parser_name: str,
@@ -242,22 +228,8 @@ def _apply_match(
     from datetime import datetime
 
     now = datetime.now().isoformat()
-    conn.execute(
-        """INSERT INTO artifacts
-               (artifact_id, document_id, source_id, artifact_role, path,
-                content_sha256, byte_size, mime_type, generator_name, generator_version,
-                status, error, metadata_json, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, 'text/markdown', ?, ?, 'completed', NULL, '{}', ?)""",
-        (
-            artifact_id,
-            row.document_id,
-            row.source_id,
-            row.role,
-            str(file_path.resolve(strict=False)),
-            sha,
-            file_size,
-            parser_name,
-            parser_version,
-            now,
-        ),
+    store.record_reconciled_artifact(
+        artifact_id=artifact_id, document_id=row.document_id, source_id=row.source_id, role=row.role,
+        path=file_path.resolve(strict=False), content_sha256=sha, byte_size=file_size,
+        generator=parser_name, version=parser_version, created_at=now,
     )

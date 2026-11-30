@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from company_wiki.automation import narrative_batch_host
 from unit.test_narrative_batch import SparseMetadataReader, _module, _request
 from company_wiki.source_contract import source_id_for_sha256
 
@@ -64,9 +65,9 @@ def test_expired_preparation_never_starts_next_source_or_materializes_jobs(tmp_p
         pytest.fail('expired preparation reached AUTO initialization')
 
     monkeypatch.setattr(module.time, 'monotonic', lambda: clock.now)
-    monkeypatch.setattr(module, 'load_catalog_config', load)
-    monkeypatch.setattr(module, 'SourceCatalog', catalog)
-    monkeypatch.setattr(module, 'SourceVersionReader', lambda _catalog: reader)
+    monkeypatch.setattr(narrative_batch_host, 'load_catalog_config', load)
+    monkeypatch.setattr(narrative_batch_host, 'SourceCatalog', catalog)
+    monkeypatch.setattr(narrative_batch_host, 'SourceVersionReader', lambda _catalog: reader)
     monkeypatch.setattr(module, 'AutomationStore', materialize)
     with pytest.raises(TimeoutError, match='BATCH_PREPARATION_DEADLINE_EXCEEDED'):
         module.run_batch(replace(request, max_seconds=1), project_root=tmp_path,

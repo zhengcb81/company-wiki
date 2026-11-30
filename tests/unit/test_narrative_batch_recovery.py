@@ -194,21 +194,23 @@ def _resume_harness(tmp_path, monkeypatch, *, status, completed):
     jobs = (SimpleNamespace(status=status, last_error_code=None),)
     db = tmp_path / "auto.db"
     db.touch()
-    monkeypatch.setattr(batch, "SourceVersionReader", lambda catalog: object())
     monkeypatch.setattr(batch, "AutomationStore", lambda path: store)
     monkeypatch.setattr(batch, "NarrativeRunStore", lambda path: runs)
     monkeypatch.setattr(batch, "_resume_binding", lambda *args, **kwargs: (binding, batch._execution_versions(request), jobs))
-    monkeypatch.setattr(batch, "_storage_guard", lambda *args, **kwargs: object())
+    monkeypatch.setattr(batch, "build_batch_storage_budget", lambda *args, **kwargs: object())
     monkeypatch.setattr(batch, "_paid_summary_recovery_candidates", lambda *args: ())
     artifacts = SimpleNamespace(close=lambda: None)
     monkeypatch.setattr(batch, "_final_documents", lambda *args, **kwargs: [
         {"status": "completed" if completed else "activation_pending"},
     ])
     monkeypatch.setattr(batch, "_receipt", lambda *args: "read-only receipt")
-    catalog = SimpleNamespace(open_narrative_artifact_reader=lambda: artifacts)
-    return lambda: batch._run_prepared(request, catalog, tmp_path, tmp_path / "config.json", db, tmp_path / "work",
-        deadline=None, prepared_sources=((), ()), manifests={}, legacy_owners={}, normalization=None,
+    ports = batch.BatchCatalogPorts(
+        reader=SimpleNamespace(), replay_reader=SimpleNamespace(), storage=SimpleNamespace(),
+        publication=SimpleNamespace(open_narrative_artifact_reader=lambda: artifacts),
         projection_loader=lambda _subject: pytest.fail("raw recovery must not read official projections"),
+    )
+    return lambda: batch._run_prepared(request, ports, tmp_path, tmp_path / "config.json", db, tmp_path / "work",
+        deadline=None, prepared_sources=((), ()), manifests={}, legacy_owners={}, normalization=None,
         work_budget_factory=lambda: pytest.fail("read-only recovery must not start document work"),
         effective_versions=batch._execution_versions(request))
 

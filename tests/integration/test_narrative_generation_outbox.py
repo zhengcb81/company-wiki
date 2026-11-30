@@ -157,7 +157,7 @@ if __name__ == "__main__":
 def test_published_unknown_usage_reuses_artifact_without_refund_or_another_post(
     loopback_model_server, monkeypatch,
 ):
-    from company_wiki.automation.narrative_batch import _generation_owner_finished
+    from company_wiki.automation.narrative_batch_storage import generation_owner_finished
 
     monkeypatch.setenv("DEEPSEEK_API_KEY", official.batch_fixtures.KEY)
     loopback_model_server.response_usage = {}
@@ -173,7 +173,7 @@ def test_published_unknown_usage_reuses_artifact_without_refund_or_another_post(
         # This legacy generative fixture has no paid-response pin; output and
         # actual publication still prove successful reuse despite unknown usage.
         assert old[0]["output_bytes"] > 0 and old[0]["output_sha256"] is not None
-        assert _generation_owner_finished(root / "AUTO.sqlite", "unknown-published")
+        assert generation_owner_finished(root / "AUTO.sqlite", "unknown-published")
         next_path = request_path(root, imported, loopback_model_server.endpoint, "unknown-reuse")
         process, reused = invoke(root, config, next_path, llm, "unknown-reuse")
         assert process.returncode == 0 and reused["status"] == "completed", reused

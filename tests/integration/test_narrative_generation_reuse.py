@@ -396,6 +396,8 @@ def test_refresh_success_exact_resume_and_changed_refresh_intent_conflict(
 def test_failed_refresh_preserves_visible_pin_and_known_charge_then_allows_new_refresh(
     loopback_model_server, monkeypatch
 ):
+    from company_wiki.automation.narrative_paid_reuse import GenerationOwner
+
     monkeypatch.setenv("DEEPSEEK_API_KEY", official.batch_fixtures.KEY)
     with setup_source(loopback_model_server.endpoint) as (
         root,
@@ -421,7 +423,11 @@ def test_failed_refresh_preserves_visible_pin_and_known_charge_then_allows_new_r
         )
         launcher = root / "hold-known-terminal-pointer.py"
         launcher.write_text(
-            "import company_wiki.automation.narrative_batch as batch\nfrom narrative_batch_configured import main\nif __name__ == '__main__':\n    batch._generation_owner_finished = lambda *args: False\n    raise SystemExit(main())\n",
+            "import company_wiki.automation.narrative_batch as batch\n"
+            "from narrative_batch_configured import main\n"
+            "if __name__ == '__main__':\n"
+            "    batch.generation_owner_finished = lambda *args: False\n"
+            "    raise SystemExit(main())\n",
             encoding="utf-8",
         )
         process, failed = invoke(
@@ -435,7 +441,8 @@ def test_failed_refresh_preserves_visible_pin_and_known_charge_then_allows_new_r
         reference, current, receipt = public_read(root, config, imported, kind)
         assert reference == original_ref and current == bundle
         assert len(loopback_model_server.requests) == 2
-        assert list((root / "catalog/narrative-generations").glob("*.json"))
+        pointers = (root / "catalog/narrative-generations").glob("*.json")
+        assert [GenerationOwner.from_pointer(pointer).run_id for pointer in pointers] == ["failure-b"]
         record_proof(
             "refresh-failure-old-readable", loopback_model_server, failed, receipt
         )
@@ -559,11 +566,9 @@ def test_older_compatible_generation_is_pinned_behind_newer_model_setting(
 def test_mixed_batch_creates_jobs_and_charge_for_only_actual_miss(
     loopback_model_server, monkeypatch
 ):
-    from company_wiki.automation.narrative_batch import (
-        _generation_pointer,
-        _thaw_generations,
-        _write_generation_owner,
-    )
+    from company_wiki.automation.narrative_batch_storage import generation_pointer, write_generation_owner
+    from company_wiki.automation.narrative_generation_binding import thaw_generation_manifests
+    from company_wiki.source_catalog.narrative_batch_access import CatalogNarrativeFiles
 
     monkeypatch.setenv("DEEPSEEK_API_KEY", official.batch_fixtures.KEY)
     with setup_source(loopback_model_server.endpoint) as (
@@ -579,11 +584,11 @@ def test_mixed_batch_creates_jobs_and_charge_for_only_actual_miss(
         assert process.returncode == 0
         runs = NarrativeRunStore(root / "AUTO.sqlite")
         origin = runs.get_run("mixed-a")
-        manifest = _thaw_generations(json.loads(origin.binding_json))[
+        manifest = thaw_generation_manifests(json.loads(origin.binding_json))[
             imported["source_ref"]["document_id"]
         ]
-        pointer = _generation_pointer(catalog, manifest)
-        _write_generation_owner(pointer, root / "AUTO.sqlite", origin.run_id)
+        pointer = generation_pointer(CatalogNarrativeFiles(catalog.config), manifest)
+        write_generation_owner(pointer, root / "AUTO.sqlite", origin.run_id)
         original_locator = pointer.read_bytes()
 
         other = official._public_official_import(
@@ -621,12 +626,10 @@ def test_mixed_batch_creates_jobs_and_charge_for_only_actual_miss(
 def test_visible_origin_recovery_pointer_does_not_block_explicit_refresh(
     loopback_model_server, monkeypatch
 ):
-    from company_wiki.automation.narrative_batch import (
-        _thaw_generations,
-        _generation_pointer,
-        _write_generation_owner,
-    )
-    from company_wiki._file_mutex import os_file_mutex
+    from company_wiki.file_mutex import os_file_mutex
+    from company_wiki.automation.narrative_batch_storage import generation_pointer, write_generation_owner
+    from company_wiki.automation.narrative_generation_binding import thaw_generation_manifests
+    from company_wiki.source_catalog.narrative_batch_access import CatalogNarrativeFiles
 
     monkeypatch.setenv("DEEPSEEK_API_KEY", official.batch_fixtures.KEY)
     with setup_source(loopback_model_server.endpoint) as (
@@ -641,14 +644,14 @@ def test_visible_origin_recovery_pointer_does_not_block_explicit_refresh(
         process, first = invoke(root, config, path, llm, "visible-a")
         assert process.returncode == 0
         run = NarrativeRunStore(root / "AUTO.sqlite").get_run("visible-a")
-        manifest = _thaw_generations(json.loads(run.binding_json))[
+        manifest = thaw_generation_manifests(json.loads(run.binding_json))[
             imported["source_ref"]["document_id"]
         ]
-        pointer = _generation_pointer(catalog, manifest)
+        pointer = generation_pointer(CatalogNarrativeFiles(catalog.config), manifest)
         # Replay the minimal recovery locator after the origin's real visible
         # publication; neither jobs nor receipts are changed or fabricated.
         with os_file_mutex(pointer.with_suffix(".lock")):
-            _write_generation_owner(pointer, root / "AUTO.sqlite", "visible-a")
+            write_generation_owner(pointer, root / "AUTO.sqlite", "visible-a")
         path = request_path(
             root, imported, loopback_model_server.endpoint, "visible-b", refresh=True
         )

@@ -14,12 +14,12 @@ import pytest
 
 from company_wiki.source_catalog import narrative_artifact_store as artifacts
 from company_wiki.source_catalog.models import CatalogConfig, RootSpec
-from company_wiki.source_catalog.service import SourceCatalog
+from company_wiki.source_catalog.narrative_batch_access import CatalogNarrativeFiles
 
 
-def _source_catalog(tmp_path, catalog_dir):
+def _catalog_config(tmp_path, catalog_dir):
     roots = (RootSpec("raw", tmp_path / "raw", "company_raw"),)
-    return SourceCatalog(CatalogConfig(tmp_path, catalog_dir, roots))
+    return CatalogConfig(tmp_path, catalog_dir, roots)
 
 
 @pytest.mark.parametrize("race", [False, True])
@@ -70,7 +70,7 @@ def test_cas_reused_object_is_not_rewritten(tmp_path):
 
 
 def test_batch_storage_does_not_attribute_other_catalog_writers(tmp_path):
-    from company_wiki.automation.narrative_batch import _storage_guard
+    from company_wiki.automation.narrative_batch_storage import build_batch_storage_budget
     from company_wiki.automation.store import AutomationStore
     db = tmp_path / "auto.db"
     AutomationStore(db)
@@ -78,14 +78,15 @@ def test_batch_storage_does_not_attribute_other_catalog_writers(tmp_path):
     catalog_dir.mkdir()
     work = tmp_path / "work"
     work.mkdir()
-    catalog = _source_catalog(tmp_path, catalog_dir)
+    catalog = _catalog_config(tmp_path, catalog_dir)
+    files = CatalogNarrativeFiles(catalog)
     request = SimpleNamespace(run_id="run-a", max_persistent_bytes=100_000,
                               max_scratch_bytes=100_000)
-    guard = _storage_guard(request, catalog, db, work, "a" * 64)
+    guard = build_batch_storage_budget(request, files, db, work, "a" * 64)
     before = guard.snapshot().persistent_added_bytes
     foreign = artifacts.LocalNarrativeObjectStore(catalog_dir)
     foreign.put(b"another writer's source output")
-    catalog.config.database_path.write_bytes(b"another writer's SQLite growth")
+    catalog.database_path.write_bytes(b"another writer's SQLite growth")
     assert guard.snapshot().persistent_added_bytes == before
 
 
@@ -194,7 +195,7 @@ def test_concurrent_cas_winner_is_not_charged_to_loser(tmp_path, monkeypatch):
 
 def test_old_active_baseline_is_frozen_once_then_uses_owner_accounting(tmp_path):
     import json
-    from company_wiki.automation.narrative_batch import _storage_guard
+    from company_wiki.automation.narrative_batch_storage import build_batch_storage_budget
     _run_guard(tmp_path, limit=10_000_000)
     catalog_dir = tmp_path / "catalog"
     catalog_dir.mkdir()
@@ -203,17 +204,18 @@ def test_old_active_baseline_is_frozen_once_then_uses_owner_accounting(tmp_path)
     baseline = work / "storage-baseline.json"
     baseline.write_text(json.dumps({"input_hash": "a" * 64, "sizes": [0] * 8}), encoding="utf-8")
     original = baseline.read_bytes()
-    catalog = _source_catalog(tmp_path, catalog_dir)
+    catalog = _catalog_config(tmp_path, catalog_dir)
+    files = CatalogNarrativeFiles(catalog)
     request = SimpleNamespace(run_id="run-a", max_persistent_bytes=10_000_000,
                               max_scratch_bytes=100_000)
-    guard = _storage_guard(request, catalog, tmp_path / "auto.db", work, "a" * 64, read_only=True)
+    guard = build_batch_storage_budget(request, files, tmp_path / "auto.db", work, "a" * 64, read_only=True)
     assert guard.owned_accounting is None
     guard.adopt_owned_accounting(tmp_path / "auto.db", "run-a", work, create_floor=True)
     before = guard.snapshot().persistent_added_bytes
     artifacts.LocalNarrativeObjectStore(catalog_dir).put(b"foreign after resume")
-    catalog.config.database_path.write_bytes(b"foreign database after resume")
+    catalog.database_path.write_bytes(b"foreign database after resume")
     assert guard.snapshot().persistent_added_bytes == before
-    restored = _storage_guard(request, catalog, tmp_path / "auto.db", work, "a" * 64, read_only=True)
+    restored = build_batch_storage_budget(request, files, tmp_path / "auto.db", work, "a" * 64, read_only=True)
     assert restored.snapshot().persistent_added_bytes == before
     assert baseline.read_bytes() == original
 
@@ -352,12 +354,12 @@ ledger.account_storage_write(run_id='run-a',store_id=sys.argv[2],max_bytes=100,w
 
 
 def test_control_locator_uses_local_only_snapshot_for_atomic_admission(tmp_path, monkeypatch):
-    from company_wiki.automation.narrative_batch import _write_generation_owner
+    from company_wiki.automation.narrative_batch_storage import write_generation_owner
     db = tmp_path / "auto.db"
     control = tmp_path / "control"
     control.mkdir()
     pointer = control / "generation.json"
-    _write_generation_owner(pointer, db, "run-a")
+    write_generation_owner(pointer, db, "run-a")
     size = pointer.stat().st_size
     pointer.unlink()
     guard = _run_guard(tmp_path, limit=size + 30)
@@ -374,6 +376,6 @@ def test_control_locator_uses_local_only_snapshot_for_atomic_admission(tmp_path,
         return observed
     monkeypatch.setattr(guard, "snapshot", interleaved)
     with pytest.raises(ValueError, match="PERSISTENT_BYTES_EXCEEDED"):
-        _write_generation_owner(pointer, db, "run-a", storage_guard=guard)
+        write_generation_owner(pointer, db, "run-a", storage_guard=guard)
     assert not pointer.exists()
     assert guard.accounting_store().storage_bytes("run-a") == 60
