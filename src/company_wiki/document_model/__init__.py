@@ -38,6 +38,11 @@ from .narrative_language import (
     detect_narrative_text_language,
     narrative_language_family,
 )
+from .processed_document import (
+    ProcessedDocumentParserPort,
+    ProcessedParseOutcome,
+    ProcessedParseSessionPort,
+)
 from .turns import (
     END,
     NATURAL_START,
@@ -57,6 +62,9 @@ __all__ = [
     "NarrativeLanguageError",
     "NarrativeParseResult",
     "NarrativeUnit",
+    "ProcessedDocumentParserPort",
+    "ProcessedParseOutcome",
+    "ProcessedParseSessionPort",
     "QA_HEADING",
     "AnonymousTurnObserver",
     "body_start",

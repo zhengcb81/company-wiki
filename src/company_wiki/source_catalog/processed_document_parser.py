@@ -45,7 +45,7 @@ from .normalizer import (
     unsupported_result,
 )
 
-from .processed_document_contract import (
+from company_wiki.document_model import (
     ProcessedDocumentParserPort as ProcessedDocumentParserPort,
     ProcessedParseOutcome,
     ProcessedParseSessionPort,
