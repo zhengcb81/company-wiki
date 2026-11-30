@@ -65,6 +65,7 @@ from .startup import (
 from .lock import CatalogOperationLockedError
 from .acquisition_failure import attach_acquisition_failure, published_acquisition_failure
 from .acquisition_failure import failure_from_result
+from .acquisition_observation import observation_from_budget, validated_observation
 from .acquisition_journal import AcquisitionJournal
 from .assertion_service import preview_assertion, verify_assertion, reject_assertion
 from .catalog_size_report import catalog_size_report
@@ -185,6 +186,11 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path("config/source_catalog.yaml"),
         help="versioned source-catalog YAML configuration",
+    )
+    parser.add_argument(
+        "--failure-result-v1",
+        action="store_true",
+        help="emit a structured result on a bound ensure or close-gap error with --source-ref-v2",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser(
@@ -783,13 +789,31 @@ def _policy_export_payload(config) -> dict[str, Any]:
     }
 
 
-def _report_error(exc: Exception) -> int:
-
+def _report_error(
+    exc: Exception,
+    *,
+    operation: str,
+    request: SourceRequest | None,
+    budget: AcquisitionBudget | None,
+) -> int:
     diagnostic = structured_error(exc)
     runtime_feedback.record(
         "source-catalog", "failed", reason=diagnostic.get("reason") or diagnostic["error_type"], error=exc,
     )
     print(json.dumps(diagnostic, ensure_ascii=False, sort_keys=True), file=sys.stderr)
+    if request is not None:
+        observation = diagnostic.get("acquisition_observation") or validated_observation(
+            observation_from_budget(budget, outcome="failed")
+        )
+        failure_result = {
+            "schema_version": "source-operation-failure/1",
+            "operation": operation,
+            "request_id": request.request_id,
+            "error_type": diagnostic["error_type"],
+            "acquisition_failure": diagnostic.get("acquisition_failure"),
+            "acquisition_observation": observation,
+        }
+        print(json.dumps(failure_result, ensure_ascii=False, sort_keys=True))
     return 1
 
 
@@ -881,9 +905,17 @@ def execute(argv: Sequence[str] | None = None) -> int:
             )
         return result
 
+    emit_failure_result = (
+        args.failure_result_v1
+        and getattr(args, "source_ref_v2", False)
+        and args.command in {"ensure", "close-gap"}
+    )
+    failure_request: SourceRequest | None = None
+
     def source_request(
         *, allow_download: bool = False
     ) -> tuple[SourceRequest, IdentityResult | None]:
+        nonlocal failure_request
         identity = identify_company() if args.company_query else None
         resolved = identity.resolved if identity else None
         request = SourceRequest(
@@ -916,7 +948,15 @@ def execute(argv: Sequence[str] | None = None) -> int:
                 else "1.0"
             ),
         )
+        if emit_failure_result:
+            failure_request = request
         return request, identity
+
+    def report_error(exc: Exception) -> int:
+        return _report_error(
+            exc, operation=args.command, request=failure_request,
+            budget=getattr(args, "_acquisition_budget", None),
+        )
 
     try:
         if args.command == "scan":
@@ -1293,7 +1333,7 @@ def execute(argv: Sequence[str] | None = None) -> int:
         if hasattr(args, "_acquisition_budget"):
             if published_acquisition_failure(exc) is None:
                 attach_acquisition_failure(exc, budget=args._acquisition_budget, code="acquisition_validation_failed")
-        return _report_error(exc)
+        return report_error(exc)
     diagnostic = failure_from_result(result)
     if diagnostic is not None:
         result["acquisition_failure"] = diagnostic
@@ -1308,7 +1348,7 @@ def execute(argv: Sequence[str] | None = None) -> int:
                 setattr(exc, "acquisition_failure", diagnostic)
             elif hasattr(args, "_acquisition_budget"):
                 attach_acquisition_failure(exc, budget=args._acquisition_budget, code="acquisition_validation_failed")
-            return _report_error(exc)
+            return report_error(exc)
     print(json.dumps(_plain(result), ensure_ascii=False, sort_keys=True))
     return 0
 
