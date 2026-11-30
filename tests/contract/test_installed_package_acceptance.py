@@ -205,6 +205,8 @@ def test_no_public_command_imports_an_undeclared_dependency(clean_room):
             completed = _installed(clean_room, name, "--help")
             refused = _refused_modules(completed.stderr)
             assert not refused, (name, refused, completed.stderr)
+            assert completed.returncode == 0, (name, completed.returncode, completed.stderr)
+            assert "usage" in (completed.stdout + completed.stderr).lower(), name
     finally:
         remove_negative_environment(site_packages)
 
@@ -237,7 +239,7 @@ def test_installed_package_serves_the_modules_and_the_resources(clean_room):
         and Path(entry).resolve().is_relative_to(repository_root().resolve())
     ]
     assert not leaked, (leaked, entries)
-    assert "evidence_span" in lines[3] or "{" in lines[3]
+    assert lines[3].startswith("{"), lines[3]
 
 
 def test_installed_source_read_returns_the_verified_bytes(clean_room):
