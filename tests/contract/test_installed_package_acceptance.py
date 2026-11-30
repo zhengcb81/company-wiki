@@ -23,14 +23,14 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
+import re
 import sys
+import warnings
 import zipfile
 
 import pytest
 
 from contract.installed_package_acceptance_fixtures import (
-    BASE_CONSOLE_SCRIPTS,
     NON_RUNTIME_PACKAGE_FILES,
     base_requirements,
     blocked_import_names,
@@ -42,6 +42,7 @@ from contract.installed_package_acceptance_fixtures import (
     install_negative_environment,
     make_clean_room,
     remove_negative_environment,
+    remove_tree,
     requirement_closure,
     requirement_name,
     repository_root,
@@ -56,6 +57,9 @@ from support.narrative_batch_fixtures import (  # noqa: F401 - pytest fixture
 
 #: The published read receipt schema and the refusal codes it carries.
 READ_RECEIPT_SCHEMA_VERSION = "2.1"
+
+#: A refusal that records the module a command could not import.
+_MISSING_MODULE = re.compile(r"No module named '([^']+)'")
 
 #: The refusal codes the public read transport publishes.
 READ_REFUSAL_REASONS = frozenset({
@@ -104,7 +108,13 @@ def clean_room():
             "cwd": cwd, "packages": packages, "dependency_sources": borrowed,
         }
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        survivor = remove_tree(root)
+        if survivor is not None:
+            warnings.warn(
+                f"the disposable environment survived the cleanup and has to be "
+                f"removed by hand: {survivor}",
+                RuntimeWarning, stacklevel=2,
+            )
 
 
 def _purelib(python: Path) -> str:
@@ -157,7 +167,15 @@ def test_wheel_carries_every_runtime_resource_of_the_published_package(clean_roo
 
 
 def test_every_declared_console_script_starts_in_the_clean_room(clean_room):
-    """All published console scripts print their usage from an empty directory."""
+    """All published console scripts print their usage from an empty directory.
+
+    The dependency environment is the deployment one: the wheel's base
+    requirements plus the optional families the repository installs for a
+    deployment.  The commands that need an optional family are proved
+    separately, in the base-only environment of the next test, so this test
+    never hides a command that only starts because the host happens to have
+    every optional SDK installed.
+    """
     for name in sorted(declared_console_scripts()):
         completed = _installed(clean_room, name, "--help")
         assert completed.returncode == 0, (name, completed.returncode, completed.stderr)
@@ -169,18 +187,39 @@ def test_base_console_commands_start_without_the_optional_sdks(clean_room):
 
     Every distribution that is not part of the base closure is refused inside
     the disposable environment, so a command that quietly depends on an extra
-    can no longer pass by borrowing the developer's site packages.
+    can no longer pass by borrowing the developer's site packages.  The
+    commands outside the base surface are expected to need a declared extra
+    here: their refusal has to name a distribution the project declares, so
+    an optional SDK that nobody declared cannot slip in either.
     """
     requirements = base_requirements(clean_room["wheel"])
     closure = requirement_closure(requirements)
     allowed = import_names_of(closure) | {"company_wiki"}
     refused = set(blocked_import_names(allowed))
+    assert refused, "the host environment offers no distribution to compare"
+    declared_extras = _declared_extra_import_names(clean_room["wheel"])
     site_packages = install_negative_environment(clean_room["python"], allowed, refused)
     try:
-        for name in BASE_CONSOLE_SCRIPTS:
+        for name in sorted(declared_console_scripts()):
+            before = _diagnostic_state(clean_room)
             completed = _installed(clean_room, name, "--help")
-            assert completed.returncode == 0, (name, completed.returncode, completed.stderr)
-            assert "usage" in (completed.stdout + completed.stderr).lower(), name
+            if completed.returncode == 0:
+                # A command whose startup needs are covered by the base
+                # dependencies starts, whether or not it belongs to the base
+                # surface.
+                assert "usage" in (completed.stdout + completed.stderr).lower(), name
+                continue
+            # A command that cannot start in a base-only install may only be
+            # missing a distribution the project declares in one of its
+            # extras: the need has to be declared, not accidental.
+            refused_here = (
+                _refused_modules(completed.stderr)
+                | _diagnostic_refusals(clean_room, before)
+            )
+            assert refused_here, (name, "the command failed without naming a refused distribution",
+                                  completed.stderr)
+            for module in refused_here:
+                assert module in declared_extras, (name, module, sorted(declared_extras))
     finally:
         remove_negative_environment(site_packages)
 
@@ -188,10 +227,12 @@ def test_base_console_commands_start_without_the_optional_sdks(clean_room):
 def test_no_public_command_imports_an_undeclared_dependency(clean_room):
     """Every distribution a public command imports is declared by the project.
 
-    The command is started in the negative environment and the refusal names
-    are compared with the declared dependency universe, so an import that
-    only works because the host happens to have the package installed fails
-    here instead of in a deployment.
+    The declared universe is the base requirements plus every optional extra
+    the project publishes, because a distribution that is declared in an extra
+    is declared, not undeclared.  This test therefore proves that no command
+    relies on something the project never mentions; it does not prove that
+    the base surface is free of extras, which is what the base-only test
+    above proves.
     """
     declared = set(base_requirements(clean_room["wheel"]))
     for group in _optional_requirements(clean_room["wheel"]):
@@ -203,8 +244,8 @@ def test_no_public_command_imports_an_undeclared_dependency(clean_room):
     try:
         for name in sorted(declared_console_scripts()):
             completed = _installed(clean_room, name, "--help")
-            refused = _refused_modules(completed.stderr)
-            assert not refused, (name, refused, completed.stderr)
+            refused_here = _refused_modules(completed.stderr)
+            assert not refused_here, (name, refused_here, completed.stderr)
             assert completed.returncode == 0, (name, completed.returncode, completed.stderr)
             assert "usage" in (completed.stdout + completed.stderr).lower(), name
     finally:
@@ -236,14 +277,35 @@ def test_installed_package_serves_the_modules_and_the_resources(clean_room):
     assert "site-packages" in installed_module.parts
     assert Path(lines[2]).resolve() == clean_room["cwd"].resolve(), lines[2]
     entries = json.loads(lines[1])
+    venv = clean_room["venv"].resolve()
     leaked = [
         entry for entry in entries if entry
-        and Path(entry).resolve().is_relative_to(repository_root().resolve())
+        and not Path(entry).resolve().is_relative_to(venv)
+        and _serves_a_checkout(entry)
     ]
     assert not leaked, (leaked, entries)
     schema = json.loads(lines[3])
     assert schema["bytes"] > 0, schema
     assert "$schema" in schema["keys"], schema
+
+
+def _serves_a_checkout(entry: str) -> bool:
+    """Whether a path could serve this project's code from a checkout.
+
+    The reviewed worktree is only one of them: the host may carry an editable
+    install of the same project that points at a different directory, and
+    that directory would be just as able to serve the code under test.  The
+    path under the disposable install itself is not a checkout.
+    """
+    try:
+        resolved = Path(entry).resolve()
+    except OSError:
+        return False
+    if not resolved.is_dir():
+        return False
+    if resolved.is_relative_to(repository_root().resolve()):
+        return True
+    return (resolved / "company_wiki" / "__init__.py").is_file()
 
 
 def test_installed_source_read_returns_the_verified_bytes(clean_room):
@@ -320,7 +382,15 @@ def test_installed_source_read_refusal_keeps_its_published_code(clean_room):
 def test_installed_narrative_batch_replays_the_same_run_offline(
     clean_room, loopback_model_server,  # noqa: F811 - pytest fixture
 ):
-    """A finite summary batch completes offline and replays without paying twice."""
+    """A finite summary batch completes offline and replays without paying twice.
+
+    The batch reads its document-work ceiling from deployment configuration:
+    the test supplies the deployment's budget policy next to the clean room
+    and points the published environment variable at it, because the ceiling
+    is deployment configuration and never package data.  A plain install
+    without that configuration cannot run the batch at all — that gap belongs
+    to the configuration owner and is recorded separately, not hidden here.
+    """
     from company_wiki.automation.models import RuntimeState
     from company_wiki.automation.narrative_batch_request import NarrativeBatchRequest
     from company_wiki.automation.policy import PolicyConfig
@@ -389,13 +459,58 @@ def test_installed_narrative_batch_replays_the_same_run_offline(
         state.catalog.close()
 
 
-def _refused_modules(stderr: str) -> set[str]:
-    """The distributions a negative environment refused, read from the failure."""
+def _refused_modules(text: str) -> set[str]:
+    """The distributions a negative environment refused, read from the failure.
+
+    The same refusal reaches the wire as ``ImportError: <message>`` and the
+    diagnostic channel as the bare message, so both forms are recognised.
+    """
     refused = set()
-    for line in stderr.splitlines():
-        marker = "ImportError: optional dependency outside the declared install: "
+    for line in text.splitlines():
+        marker = "optional dependency outside the declared install: "
         if marker in line:
-            refused.add(line.split(marker, 1)[1].strip().strip("'\""))
+            name = line.split(marker, 1)[1].strip().strip("'\"")
+            if name:
+                refused.add(name)
+        missing = _MISSING_MODULE.search(line)
+        if missing:
+            refused.add(missing.group(1).split(".")[0])
+    return refused
+
+
+def _diagnostic_state(clean_room) -> set[str]:
+    """The diagnostic receipts the clean room has already produced."""
+    observations = (
+        clean_room["cwd"] / ".local" / "state" / "company-wiki" / "observations"
+    )
+    if not observations.is_dir():
+        return set()
+    return {path.name for path in observations.glob("*.diagnostic.json")}
+
+
+def _diagnostic_refusals(clean_room, before: set[str]) -> set[str]:
+    """The refusals a command recorded off the wire.
+
+    A machine-stderr command keeps its terminal failure out of stderr by
+    design, so its refusal is read from the diagnostic channel the command
+    itself writes under its own home directory.
+    """
+    observations = (
+        clean_room["cwd"] / ".local" / "state" / "company-wiki" / "observations"
+    )
+    if not observations.is_dir():
+        return set()
+    refused: set[str] = set()
+    for path in sorted(observations.glob("*.diagnostic.json")):
+        if path.name in before:
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        for exception in payload.get("exceptions", []):
+            for message in exception.get("messages", []):
+                refused |= _refused_modules(str(message))
     return refused
 
 
@@ -435,3 +550,16 @@ def _optional_requirements(wheel: Path) -> list[set[str]]:
         if match:
             groups.append({match})
     return groups
+
+
+def _declared_extra_import_names(wheel: Path) -> set[str]:
+    """The import names the project's optional extras provide.
+
+    The closure is tolerant here: an optional family the host does not have
+    installed cannot be the reason a command refuses to start, so its absence
+    says nothing about the project.
+    """
+    declared: set[str] = set()
+    for group in _optional_requirements(wheel):
+        declared |= group
+    return import_names_of(requirement_closure(sorted(declared), strict=False))

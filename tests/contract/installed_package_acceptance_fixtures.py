@@ -24,9 +24,12 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import tomllib
 import zipfile
 from pathlib import Path
+
+from packaging.requirements import InvalidRequirement, Requirement
 
 from contract.test_installed_public_entrypoints import BASE_CONSOLE
 
@@ -48,6 +51,17 @@ NON_RUNTIME_PACKAGE_FILES = (
 BASE_CONSOLE_SCRIPTS = tuple(sorted(BASE_CONSOLE))
 
 _REQUIREMENT_NAME = re.compile(r"^\s*([A-Za-z0-9._-]+)")
+_EXTRA_MARKER = re.compile(r"\bextra\b\s*==")
+
+
+class MissingHostDistribution(RuntimeError):
+    """A declared dependency is not installed in the host environment.
+
+    The dependency closure of the proof is read from the host's installed
+    metadata.  A declared distribution that the host does not have would make
+    the closure smaller than a real install, so the proof refuses to continue
+    instead of quietly reaching the wrong conclusion.
+    """
 
 
 def _normalized(name: str) -> str:
@@ -111,7 +125,8 @@ def clean_environment(cwd: Path, **extra: str) -> dict[str, str]:
         for key in ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATH", "TEMP", "TMP")
         if key in os.environ
     }
-    env.pop("PYTHONPATH", None)
+    for variable in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP"):
+        env.pop(variable, None)
     env.update(
         HOME=str(cwd), USERPROFILE=str(cwd), PYTHONUTF8="1",
         PYTHON_DOTENV_DISABLED="1", PIP_CONFIG_FILE=os.devnull,
@@ -137,24 +152,44 @@ def wheel_metadata(wheel: Path) -> email.message.Message:
 
 
 def base_requirements(wheel: Path) -> list[str]:
-    """The wheel's base requirements: everything without an extra marker."""
-    requirements = []
-    for value in wheel_metadata(wheel).get_all("Requires-Dist", []):
-        requirement = value.split(";", 1)[0].strip()
-        marker = value.split(";", 1)[1].strip() if ";" in value else ""
-        if "extra" in marker:
-            continue
-        match = _REQUIREMENT_NAME.match(requirement)
-        if match:
-            requirements.append(match.group(1))
-    return requirements
+    """The wheel's base requirements, as this environment would install them.
+
+    A requirement that is only declared for an optional extra, or whose
+    condition does not hold for this interpreter, is not part of the base
+    install.
+    """
+    return [
+        parsed.name
+        for value in wheel_metadata(wheel).get_all("Requires-Dist", [])
+        if (parsed := parse_requirement(value)) is not None and applies_here(parsed)
+    ]
 
 
-def requirement_closure(roots: list[str]) -> set[str]:
+def parse_requirement(requirement: str):
+    """One ``Requires-Dist`` value as a parsed requirement, or ``None``."""
+    try:
+        return Requirement(requirement)
+    except InvalidRequirement:
+        return None
+
+
+def applies_here(requirement) -> bool:
+    """Whether a parsed requirement's condition holds for this interpreter."""
+    return requirement.marker is None or requirement.marker.evaluate()
+
+
+def requirement_closure(roots: list[str], *, strict: bool = True) -> set[str]:
     """Every distribution reachable from ``roots`` through declared requirements.
 
-    A requirement that is only declared for an extra is not part of the base
-    install, so it never joins the closure.
+    The closure follows the same conditions a real install would: a
+    requirement that is only declared for an optional extra, or whose
+    condition does not hold here, does not join it.  With ``strict`` (the
+    default) a declared distribution that the host does not have is an error:
+    the closure would otherwise be smaller than a real install, and the names
+    of the missing distribution would end up in the refused set, so the proof
+    would fail for a reason that has nothing to do with the package.  A
+    tolerant closure is used where a missing distribution cannot affect the
+    conclusion.
     """
     closure: set[str] = set()
     pending = [_normalized(name) for name in roots]
@@ -162,21 +197,18 @@ def requirement_closure(roots: list[str]) -> set[str]:
         name = pending.pop()
         if name in closure:
             continue
-        closure.add(name)
         try:
             declared = importlib.metadata.requires(name) or []
-        except importlib.metadata.PackageNotFoundError:
+        except importlib.metadata.PackageNotFoundError as exc:
+            if strict:
+                raise MissingHostDistribution(name) from exc
             continue
-        for requirement in declared:
-            if ";" in requirement:
-                head, marker = requirement.split(";", 1)
-                if "extra" in marker:
-                    continue
-            else:
-                head = requirement
-            match = _REQUIREMENT_NAME.match(head)
-            if match:
-                pending.append(_normalized(match.group(1)))
+        closure.add(name)
+        for value in declared:
+            parsed = parse_requirement(value)
+            if parsed is None or not applies_here(parsed):
+                continue
+            pending.append(_normalized(parsed.name))
     return closure
 
 
@@ -280,3 +312,20 @@ def _site_packages(python: Path) -> Path:
 def make_clean_room(prefix: str = "cwp-install-acceptance-") -> Path:
     """A scratch root outside the checkout, removed by the caller."""
     return Path(tempfile.mkdtemp(prefix=prefix))
+
+
+def remove_tree(root: Path, *, attempts: int = 4) -> str | None:
+    """Remove a disposable tree and report whether it survived.
+
+    Windows refuses to remove a directory that a just-exited process still
+    holds, so the removal is retried.  The surviving path is returned instead
+    of being swallowed, so the caller can hand it to the reader.
+    """
+    for attempt in range(attempts):
+        if not root.exists():
+            return None
+        try:
+            shutil.rmtree(root)
+        except OSError:
+            time.sleep(0.5 * (attempt + 1))
+    return str(root) if root.exists() else None
