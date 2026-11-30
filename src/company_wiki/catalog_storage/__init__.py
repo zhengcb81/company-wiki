@@ -1,5 +1,6 @@
 """Public storage ports for the company-wiki source catalog."""
 
+from .catalog_database import CatalogDatabase, CatalogDatabaseSchema
 from .catalog_evidence import CatalogEvidenceSnapshot, read_section_artifact
 from .catalog_inventory import (
     ActiveContentLocations,
@@ -37,6 +38,8 @@ from .reader import ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decod
 __all__ = [
     "ActiveContentLocations",
     "CatalogCapacity",
+    "CatalogDatabase",
+    "CatalogDatabaseSchema",
     "CatalogEvidenceSnapshot",
     "CatalogHistoryMaintenance",
     "CatalogMigrationBatch",

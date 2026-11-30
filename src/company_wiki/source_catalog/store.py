@@ -4,17 +4,17 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from functools import lru_cache
 from pathlib import Path
 import sqlite3
 import time
-from typing import Any, Iterator, Sequence
+from typing import Any, Iterator
 import uuid
 
 from company_wiki.catalog_metadata import metadata_object as metadata_object, metadata_state as metadata_state
 from company_wiki.catalog_storage import (
     canonical_json as canonical_json,
-    configure_tolerant_sqlite_text_decoding,
+    CatalogDatabase,
+    CatalogDatabaseSchema,
 )
 
 from .admission import processing_priority_sql
@@ -520,105 +520,21 @@ def restore_document(
     }
 
 
-def _catalog_schema_version(connection: sqlite3.Connection) -> str | None:
-    tables = {row[0] for row in connection.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-    )}
-    if "catalog_meta" not in tables:
-        if tables:
-            raise ValueError("source catalog schema structure: missing catalog_meta")
-        return None
-    row = connection.execute(
-        "SELECT value FROM catalog_meta WHERE key='schema_version'"
-    ).fetchone()
-    recorded = row[0] if row else None
-    if recorded is not None and recorded not in _UPGRADEABLE_SCHEMA_VERSIONS | {CATALOG_SCHEMA_VERSION}:
-        raise ValueError(f"unsupported source catalog schema version: {recorded!r}")
-    return recorded
-
-
-def _execute_catalog_ddl(connection: sqlite3.Connection) -> None:
-    """Keep DDL, trigger creation, seed and version bump in the same transaction.
-
-    executescript commits an existing transaction. complete_statement also keeps
-    the multi-statement artifact trigger intact, unlike splitting on semicolons.
-    """
-    pending = ""
-    for line in _DDL.splitlines(keepends=True):
-        pending += line
-        if sqlite3.complete_statement(pending):
-            connection.execute(pending)
-            pending = ""
-    if pending.strip():
-        raise ValueError("incomplete source catalog schema statement")
-
-
-def _catalog_structure(connection: sqlite3.Connection) -> dict[str, dict]:
-    """Read only schema metadata, including keys and query indexes."""
-    result = {}
-    for row in connection.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-    ).fetchall():
-        table = str(row[0]).replace('"', '""')
-        columns = {col[1]: tuple(col)[1:] for col in connection.execute(f'PRAGMA table_info("{table}")')}
-        keys = {tuple(key)[1:] for key in connection.execute(f'PRAGMA foreign_key_list("{table}")')}
-        indexes = set()
-        for index in connection.execute(f'PRAGMA index_list("{table}")').fetchall():
-            name = str(index[1]).replace('"', '""')
-            fields = tuple(col[2] for col in connection.execute(f'PRAGMA index_info("{name}")'))
-            # Autoindex names can differ after a legitimate additive migration.
-            indexes.add((index[1] if index[3] == "c" else None, fields, index[2], index[4]))
-        result[row[0]] = {"columns": columns, "keys": keys, "indexes": indexes}
-    return result
-
-
-@lru_cache(maxsize=1)
-def _expected_catalog_structure() -> dict[str, dict]:
-    """Compile the schema definition, never cache a database health decision."""
-    connection = sqlite3.connect(":memory:")
-    connection.row_factory = sqlite3.Row
-    try:
-        _execute_catalog_ddl(connection)
-        CatalogStore._apply_additive_migrations(connection)
-        return _catalog_structure(connection)
-    finally:
-        connection.close()
-
-
-def _require_catalog_structure(connection: sqlite3.Connection) -> None:
-    actual = _catalog_structure(connection)
-    for table, expected in _expected_catalog_structure().items():
-        found = actual.get(table)
-        if found is None:
-            raise ValueError(f"source catalog schema structure drift in {table}")
-        bad_columns = any(
-            found["columns"].get(name) != definition
-            for name, definition in expected["columns"].items()
-        )
-        if (bad_columns or not expected["keys"].issubset(found["keys"])
-                or not expected["indexes"].issubset(found["indexes"])):
-            raise ValueError(f"source catalog schema structure drift in {table}")
-
-
-def _require_catalog_integrity(connection: sqlite3.Connection) -> None:
-    integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
-    if integrity != "ok":
-        raise ValueError(f"source catalog integrity_check failed: {integrity}")
-    violations = connection.execute("PRAGMA foreign_key_check").fetchall()
-    if violations:
-        raise ValueError(f"source catalog foreign_key_check violations: {[tuple(row) for row in violations]}")
-
-
-class CatalogStore:
+class CatalogStore(CatalogDatabase):
     def __init__(self, database_path: Path):
-        if not isinstance(database_path, Path):
-            raise TypeError("database_path must be pathlib.Path")
-        self.database_path = database_path
-        self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        self._coalesced_connection: sqlite3.Connection | None = None
-        self._coalesced_operations = 0
-        self._coalesced_max_operations = 0
-        self._initialize()
+        from .identity_candidates import ensure_identity_projection, refresh_identity_projection
+
+        super().__init__(
+            database_path,
+            schema=CatalogDatabaseSchema(
+                version=CATALOG_SCHEMA_VERSION,
+                upgradeable_versions=_UPGRADEABLE_SCHEMA_VERSIONS,
+                ddl=_DDL,
+                apply_additions=self._apply_additive_migrations,
+            ),
+            ensure_write_projection=ensure_identity_projection,
+            refresh_write_projection=refresh_identity_projection,
+        )
 
     @property
     def assertions(self) -> AssertionRecords:
@@ -660,136 +576,6 @@ class CatalogStore:
             ORDER BY l.relative_path,l.location_id""",
             (content_sha256, root_id),
         ))
-
-    def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.database_path, timeout=30.0)
-        configure_tolerant_sqlite_text_decoding(connection)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys=ON")
-        connection.execute("PRAGMA busy_timeout=30000")
-        connection.execute("PRAGMA synchronous=NORMAL")
-        return connection
-
-    @contextmanager
-    def transaction(self) -> Iterator[sqlite3.Connection]:
-        from .identity_candidates import ensure_identity_projection, refresh_identity_projection
-        if self._coalesced_connection is not None:
-            connection = self._coalesced_connection
-            ensure_identity_projection(connection)
-            try:
-                yield connection
-            except Exception:
-                connection.rollback()
-                connection.execute("BEGIN IMMEDIATE")
-                self._coalesced_operations = 0
-                raise
-            else:
-                self._coalesced_operations += 1
-                if self._coalesced_operations >= self._coalesced_max_operations:
-                    refresh_identity_projection(connection)
-                    connection.commit()
-                    connection.execute("BEGIN IMMEDIATE")
-                    self._coalesced_operations = 0
-            return
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            ensure_identity_projection(connection)
-            yield connection
-            refresh_identity_projection(connection)
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
-
-    @contextmanager
-    def coalesced_transactions(self, *, max_operations: int = 250) -> Iterator[None]:
-        """Reuse one connection and durably commit every bounded operation group."""
-        if max_operations <= 0:
-            raise ValueError("max_operations must be positive")
-        if self._coalesced_connection is not None:
-            raise RuntimeError("coalesced transaction scope is already active")
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            self._coalesced_connection = connection
-            self._coalesced_operations = 0
-            self._coalesced_max_operations = max_operations
-            from .identity_candidates import ensure_identity_projection, refresh_identity_projection
-            ensure_identity_projection(connection)
-            yield
-            refresh_identity_projection(connection)
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            self._coalesced_connection = None
-            self._coalesced_operations = 0
-            self._coalesced_max_operations = 0
-            connection.close()
-
-    def _initialize(self) -> None:
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN")
-            recorded = _catalog_schema_version(connection)
-            if recorded == CATALOG_SCHEMA_VERSION:
-                _require_catalog_structure(connection)
-                connection.rollback()
-                return
-            connection.rollback()
-            self._enable_wal_with_contention_retry(connection)
-            connection.execute("BEGIN IMMEDIATE")
-            # Another initializer may have finished while we waited for the lock.
-            if _catalog_schema_version(connection) == CATALOG_SCHEMA_VERSION:
-                _require_catalog_structure(connection)
-                connection.commit()
-                return
-            _execute_catalog_ddl(connection)
-            self._apply_additive_migrations(connection)
-            existing = connection.execute(
-                "SELECT value FROM catalog_meta WHERE key='schema_version'"
-            ).fetchone()
-            if existing is None:
-                connection.execute(
-                    "INSERT INTO catalog_meta(key,value) VALUES('schema_version',?)",
-                    (CATALOG_SCHEMA_VERSION,),
-                )
-            elif existing["value"] != CATALOG_SCHEMA_VERSION:
-                raise ValueError("unsupported source catalog schema version")
-            _require_catalog_structure(connection)
-            _require_catalog_integrity(connection)
-            connection.commit()
-        except BaseException:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
-
-    @staticmethod
-    def _enable_wal_with_contention_retry(
-        connection: sqlite3.Connection, *, attempts: int = 20, wait_seconds: float = 0.05
-    ) -> None:
-        """Set WAL mode, tolerating concurrent first-time initializers.
-
-        Switching journal_mode needs a brief exclusive window; a second
-        concurrent CatalogStore initializer gets SQLITE_BUSY without the busy
-        handler applying. Bounded retry with growing backoff keeps concurrent
-        double-initialization (W19) safe without weakening lock discipline.
-        """
-        for attempt in range(attempts):
-            try:
-                connection.execute("PRAGMA journal_mode=WAL")
-                return
-            except sqlite3.OperationalError as exc:
-                message = str(exc).lower()
-                if "locked" not in message and "busy" not in message:
-                    raise
-                time.sleep(wait_seconds * (attempt + 1))
-        connection.execute("PRAGMA journal_mode=WAL")
 
     @staticmethod
     def _apply_additive_migrations(connection: sqlite3.Connection) -> None:
@@ -975,26 +761,6 @@ class CatalogStore:
             (NORMALIZER_VERSION, now, now),
         )
 
-    def fetchone(self, sql: str, params: Sequence[Any] = ()) -> sqlite3.Row | None:
-        if self._coalesced_connection is not None:
-            return self._coalesced_connection.execute(sql, tuple(params)).fetchone()
-        connection = self._connect()
-        try:
-            return connection.execute(sql, tuple(params)).fetchone()
-        finally:
-            connection.close()
-
-    def fetchall(self, sql: str, params: Sequence[Any] = ()) -> list[sqlite3.Row]:
-        if self._coalesced_connection is not None:
-            return list(
-                self._coalesced_connection.execute(sql, tuple(params)).fetchall()
-            )
-        connection = self._connect()
-        try:
-            return list(connection.execute(sql, tuple(params)).fetchall())
-        finally:
-            connection.close()
-
     def existing_group_locations(
         self, root_id: str, relative_paths: set[str] | None,
     ) -> dict[str, sqlite3.Row]:
@@ -1016,47 +782,31 @@ class CatalogStore:
         return {row["relative_path"]: row for row in rows}
 
     def status(self) -> dict[str, int]:
-        connection = self._connect()
-        try:
-            counts = {
-                "sources": connection.execute(
-                    "SELECT COUNT(*) FROM sources"
-                ).fetchone()[0],
-                "documents": connection.execute(
-                    "SELECT COUNT(*) FROM documents"
-                ).fetchone()[0],
-                "active_locations": connection.execute(
-                    "SELECT COUNT(*) FROM locations WHERE location_status='active'"
-                ).fetchone()[0],
-                "missing_locations": connection.execute(
-                    "SELECT COUNT(*) FROM locations WHERE location_status='missing'"
-                ).fetchone()[0],
-                "normalized_artifacts": connection.execute(
-                    "SELECT COUNT(*) FROM artifacts WHERE artifact_role='normalized'"
-                ).fetchone()[0],
-                "summary_artifacts": connection.execute(
-                    "SELECT COUNT(*) FROM artifacts WHERE artifact_role='summary'"
-                ).fetchone()[0],
-                "llm_summary_artifacts": connection.execute(
-                    """SELECT COUNT(*) FROM artifacts WHERE artifact_role='summary'
-                    AND generator_name='source_catalog_llm_summary'"""
-                ).fetchone()[0],
-                "evidence_spans": connection.execute(
-                    "SELECT COUNT(*) FROM evidence_spans"
-                ).fetchone()[0],
+        counts = {
+            "sources": "SELECT COUNT(*) FROM sources",
+            "documents": "SELECT COUNT(*) FROM documents",
+            "active_locations": "SELECT COUNT(*) FROM locations WHERE location_status='active'",
+            "missing_locations": "SELECT COUNT(*) FROM locations WHERE location_status='missing'",
+            "normalized_artifacts": "SELECT COUNT(*) FROM artifacts WHERE artifact_role='normalized'",
+            "summary_artifacts": "SELECT COUNT(*) FROM artifacts WHERE artifact_role='summary'",
+            "llm_summary_artifacts": (
+                "SELECT COUNT(*) FROM artifacts WHERE artifact_role='summary' "
+                "AND generator_name='source_catalog_llm_summary'"
+            ),
+            "evidence_spans": "SELECT COUNT(*) FROM evidence_spans",
+        }
+        with self._read_session(snapshot=True) as reader:
+            return {
+                key: int(row[0]) if (row := reader.fetchone(sql)) is not None else 0
+                for key, sql in counts.items()
             }
-            return {key: int(value) for key, value in counts.items()}
-        finally:
-            connection.close()
 
     def scan_health(self) -> dict[str, Any]:
         """Return scan-run health diagnostics from the catalog."""
-        connection = self._connect()
-        connection.row_factory = sqlite3.Row
-        try:
-            runs = connection.execute(
+        with self._read_session(snapshot=True) as reader:
+            runs = reader.fetchall(
                 "SELECT * FROM scan_runs ORDER BY started_at DESC,rowid DESC LIMIT 20"
-            ).fetchall()
+            )
             latest_running = None
             latest_completed = None
             interrupted_count = 0
@@ -1094,26 +844,18 @@ class CatalogStore:
                 "recent_interrupted_count": interrupted_count,
                 "total_runs": len(runs),
             }
-        finally:
-            connection.close()
 
     def artifact_health(self) -> dict[str, Any]:
         """Return artifact health diagnostics."""
-        connection = self._connect()
-        try:
-            artifact_rows = connection.execute(
-                "SELECT COUNT(*) FROM artifacts"
-            ).fetchone()[0]
-            evidence_rows = connection.execute(
-                "SELECT COUNT(*) FROM evidence_spans"
-            ).fetchone()[0]
-            return {
-                "artifact_rows": int(artifact_rows),
-                "evidence_span_rows": int(evidence_rows),
-                "artifact_index_empty": artifact_rows == 0,
-            }
-        finally:
-            connection.close()
+        with self._read_session(snapshot=True) as reader:
+            artifacts = reader.fetchone("SELECT COUNT(*) FROM artifacts")
+            evidence = reader.fetchone("SELECT COUNT(*) FROM evidence_spans")
+        artifact_rows = int(artifacts[0]) if artifacts is not None else 0
+        return {
+            "artifact_rows": artifact_rows,
+            "evidence_span_rows": int(evidence[0]) if evidence is not None else 0,
+            "artifact_index_empty": artifact_rows == 0,
+        }
 
     # ------------------------------------------------------------------
     # Fingerprint persistent state (CW-2.28 §12.3)
