@@ -2,11 +2,11 @@
 
 本文件与 CURRENT_STATUS.json 记录现状，按 [task_plan.md](task_plan.md) 实施，复验见 [HANDOFF.md](HANDOFF.md)，长期循环见 [MAINLINE_LOOP_GOAL.md](MAINLINE_LOOP_GOAL.md)。
 
-## 2026-11-29　S6 Phase 3 总控已暂停，W12 暂停
+## 2026-11-30　S6 Phase 3 恢复验收，W12 暂停
 
-总控停在 CWP、IQS 和 StockWiki 的本轮主线回读，剩余五张保持开放。P3-02B、P3-03B 已由用户分发，继续各自施工。恢复入口见 [S6 最新进度](../ecosystem-quality-audit-2026-11-27/progress.md)。
+总控按暂停交接恢复。StockWiki 备份子卡已并线，CWP 洁净安装继续由原 harness 施工。
 
-S6 Phase 2 的 12 仓已并线并复查失败冷读。Phase 3 已验收七张整卡，Dashboard 已整卡并入远端 main c7a4faf。RF P3-04 已推远端 main，PWF 提交 f7bf8b62。ET、IR、MeetingConverter 已推各自远端主线，StockInfoDLSimple 已推实际发布线，Audit 已快进无远端的本地主线。CWP 防重复模型请求、RF 安装与作业、Dashboard 反馈账本、IQS 离线时间规则切片已按精确双平台通过的源码并线。StockWiki 的评估仓储、观察快照及故障冷读已独审并快进本地 master。最新公开评估只读提交为 5e56325，身份桥重叠的原稿与补丁均已可恢复，其他工作区状态保持。[身份历史交接](../ecosystem-quality-audit-2026-11-27/review/stockwiki-identity-history-handoff-20261129.md)。CWP 反馈账本和标准化回放的已验收合并版本为 d2cc61d4。剩余五张整卡按上述暂停点待续。FF 调度和电话会进程归属改造已通过同版七项 CI，远端 main 为 198dfa5。继续旧目录兼容入口和剩余打包分层。StockQA master 已推 881b466，旧账本读写按原付费回执在双平台和独立冷读中验真。研究与预算、原始账本独立复验 90 项通过。PR #13 修复移动 owner 后旧测试接线，精确候选 71706ed 定向 12 项过，正式双平台在跑。IQS 的原收据已在本仓公开端口做冷读复验。CWP 活目录读快照已过同版 27 项和跨仓组合，推送 master 5f6e88092。原库、原件和已提交 WAL 字节保持。迁移与批处理运行端口继续。StockWiki 的 C06、成员事务、发行人只读及身份收据已并线本地 master aa82b0f，生产零环，原有 9 处在途跟踪文件字节一致。IQS 查询、执行、实验已通过四组 Windows、整套 Ubuntu 和原覆盖聚合，推送 master 97b3e81。已解决 15 分钟超时以及测试过早释放原运行进程的问题，原测试范围保持。Phase 4、Phase 5 待办，W12 保持原作业。以[最新精确证据](../ecosystem-quality-audit-2026-11-27/progress.md#2026-11-29phase-3-逐仓收口)和[并行卡的接口与边界](../ecosystem-quality-audit-2026-11-27/task_plan.md#phase-3-可独立派发项)为执行入口。
+S6 Phase 2 的 12 仓已并线并完成失败冷读复查。Phase 3 整卡通过 7/12，五张继续按各自出口验收。StockQA `71706ed` 和 FF `74f3aae` 已通过同版双平台并推各自远端。StockWiki `83d373f` 已快进本地 master，P3-03B 备份子卡验收，另一个项目的 9 处跟踪文件及未跟踪路径保持。CWP P3-02B 洁净安装仍由原 harness 施工。CWP 迁移、批处理、IQS 组合和 StockQA 下一组的精确证据见 [S6 逐仓进度](../ecosystem-quality-audit-2026-11-27/progress.md)。Phase 4、Phase 5 待办，业务 W12 保留原作业。
 
 F4 两项 RF SYSTEM 原作业已在正式宿主入账，周跑的 FF T3 仍按原作业待证。[F4 回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md)。当前进入 [S6 实施计划](../ecosystem-quality-audit-2026-11-27/task_plan.md)。11 张止血卡的修复均进入各自发布线。T3 已通过 FF 和 CWP 的四案离线组合复验，正式绑定仍待核对。IR 私有精确候选双平台已过，独审通过并推 `main`。Dashboard 原生异常句柄已修复，同版 Windows、Ubuntu CI 和独审通过，已推远端 `main`，CWP wheel 公开联调通过。P1-00 已独审发布。ET、SID 发布版双平台实跑和独审通过。FF 已推主线，精确发布提交双平台通过。StockWiki 的 Windows 全量和 C06 通过独审，已快进本地主线。跨平台样本字节、真实 CWP 进程与浏览器已修复，Ubuntu 补验 2,385 项全过，Windows 两处真实子进程标准句柄问题已修复，最终原生全量 2,390 项和独审通过，快进本地 `ec6297b`。Phase 1 逐仓验收完成。Phase 2 的具体发布及回归见上方最新证据。RF 已独审并推远端主线，精确发布版双平台通过。Audit 同一版本在 Windows、Ubuntu 各 869 项独立实跑并通过独审，已快进本地。CWP 的父进程临时目录回收架构通过独审、精确双平台及公开组合，已推主线。IQS 精确双平台和覆盖聚合已过，C06 十二题和其他四个组合均有真实运行证据，已推远端 `master`。MC 独审和正式发布版双平台通过。StockQA 原作业恢复已同版双平台和独审通过并推远端 `master`。历史委托补充有原生实跑和独审，最终测试提交 `75da3590` 已过精确双平台并快进远端 `master`。SID 无用户配置启动修复已在实际分支发布并通过精确双平台。在 S6 组合验收后从 W12 原检查点接续，保留原 `/8` 未知费用与作业号。
 

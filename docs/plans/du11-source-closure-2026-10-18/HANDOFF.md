@@ -1,10 +1,10 @@
 # 当前交接
 
-**总控恢复入口。** 先核对下列已发布版本和 [S6 最新进度](../ecosystem-quality-audit-2026-11-27/progress.md)。两张已派发卡保留独立写入范围。先查 StockQA 71706ed 的双平台 CI，接续 CWP 迁移与运行端口的同版测试、IQS 下一组候选与 StockQA 公开收据的跨仓接线、FF 本地 74f3aae 的安装复验。
+**总控恢复入口。** 继续核对 CWP 迁移和运行端口的同版测试、IQS 组合与 StockQA 公共收据接线，以及 FF 传输边界。CWP 安装卡由原 harness 继续，StockWiki 备份已验收并线。
 
-S6 Phase 2 的 12 仓已并线并复查失败冷读。Phase 3 已验收七张整卡，Dashboard 已整卡并入远端 main c7a4faf。RF P3-04 已推远端 main，PWF 提交 f7bf8b62。ET、IR、MeetingConverter 已推各自远端主线，StockInfoDLSimple 已推实际发布线，Audit 已快进无远端的本地主线。CWP 防重复模型请求、RF 安装与作业、Dashboard 反馈账本、IQS 离线时间规则切片已按精确双平台通过的源码并线。StockWiki 的评估仓储、观察快照及故障冷读已独审并快进本地 master。最新公开评估只读提交为 5e56325，身份桥重叠的原稿与补丁均已可恢复，其他工作区状态保持。[身份历史交接](../ecosystem-quality-audit-2026-11-27/review/stockwiki-identity-history-handoff-20261129.md)。CWP 反馈账本和标准化回放的已验收合并版本为 d2cc61d4。剩余五张整卡按上述暂停点待续。FF 调度和电话会进程归属改造已通过同版七项 CI，远端 main 为 198dfa5。继续旧目录兼容入口和剩余打包分层。StockQA master 已推 881b466，旧账本读写按原付费回执在双平台和独立冷读中验真。研究与预算、原始账本独立复验 90 项通过。PR #13 修复移动 owner 后旧测试接线，精确候选 71706ed 定向 12 项过，正式双平台在跑。IQS 的原收据已在本仓公开端口做冷读复验。CWP 活目录读快照已过同版 27 项和跨仓组合，推送 master 5f6e88092。原库、原件和已提交 WAL 字节保持。迁移与批处理运行端口继续。StockWiki 的 C06、成员事务、发行人只读及身份收据已并线本地 master aa82b0f，生产零环，原有 9 处在途跟踪文件字节一致。IQS 查询、执行、实验已通过四组 Windows、整套 Ubuntu 和原覆盖聚合，推送 master 97b3e81。已解决 15 分钟超时以及测试过早释放原运行进程的问题，原测试范围保持。Phase 4、Phase 5 待办，W12 保持原作业。以[最新精确证据](../ecosystem-quality-audit-2026-11-27/progress.md#2026-11-29phase-3-逐仓收口)和[并行卡的接口与边界](../ecosystem-quality-audit-2026-11-27/task_plan.md#phase-3-可独立派发项)为执行入口。
+S6 Phase 2 的 12 仓已并线并完成失败冷读复查。Phase 3 整卡通过 7/12，五张继续按各自出口验收。StockQA `71706ed` 和 FF `74f3aae` 已通过同版双平台并推各自远端。StockWiki `83d373f` 已快进本地 master，P3-03B 备份子卡验收，另一个项目的 9 处跟踪文件及未跟踪路径保持。CWP P3-02B 洁净安装仍由原 harness 施工。CWP 迁移、批处理、IQS 组合和 StockQA 下一组的精确证据见 [S6 逐仓进度](../ecosystem-quality-audit-2026-11-27/progress.md)。Phase 4、Phase 5 待办，业务 W12 保留原作业。
 
-**F4 已验收，S6 Phase 3 总控停在本轮并线后，W12 停在原检查点。** StockWiki 的 Phase 2 失败回放曾发布为 `615dcc5110a14d1fe1699e35ef8fa6769ecec651`。其他 S6 阶段按总计划执行。原入口、双平台、独审和无窗隔离证据见 S6 台账。正式 T3 绑定另行验收。原 W12 `/8` 作业身份和未知费用依原回执保留。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [W12 检查点](review/w12-wuxi-resume-20261120/README.md#w04-正式请求与原作业查证)。
+**F4 已验收，S6 Phase 3 总控已恢复，W12 停在原检查点。** StockWiki 的 Phase 2 失败回放曾发布为 `615dcc5110a14d1fe1699e35ef8fa6769ecec651`。其他 S6 阶段按总计划执行。原入口、双平台、独审和无窗隔离证据见 S6 台账。正式 T3 绑定另行验收。原 W12 `/8` 作业身份和未知费用依原回执保留。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [W12 检查点](review/w12-wuxi-resume-20261120/README.md#w04-正式请求与原作业查证)。
 
 2026-11-26 历史部署检查点。先读 [当前状态](CURRENT_STATUS.md) 和 [F4 正式部署](../feedback-loop-2026-11-17/deployment-acceptance-20261126.md)。共享恢复及本轮 33 份分诊回执已从原任务验证。当时剩两个私有 CI 和 RF 两个 SYSTEM 任务的证据，后续回执见本页顶部及 F4 收尾。业务目标仍停在 W12。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md)
 

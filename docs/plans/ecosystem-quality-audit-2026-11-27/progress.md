@@ -1,10 +1,10 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
-**当前节点**　Phase 2 的 12 个基线及追加留痕修复已并线。Phase 3 已验收 7/12 张整卡，总控暂停在 CWP、IQS 和 StockWiki 的本轮发布后。Phase 4、Phase 5 和正式部署复验待办，W12 保持原作业。
+**当前节点**　Phase 3 总控恢复，已验收 7/12 张整卡。StockWiki 备份子卡、StockQA 和 filing-fetch 的本轮通过版本均已并入主线。
 
 ## 2026-11-29　Phase 3 逐仓收口
 
-**总控暂停点。** 已读回 CWP 5f6e88092、IQS 97b3e81 和 StockWiki 本地 aa82b0f。Phase 3 整卡 7/12，两个独立施工包已经发出。暂停总控实施、并线及新测试。恢复后先读本段、父状态与候选精确回执。
+**11 月 29 日历史暂停点。** 已读回 CWP 5f6e88092、IQS 97b3e81 和 StockWiki 当时的本地版本 aa82b0f。11 月 30 日起下表按恢复后的当前结果更新。
 
 总控以已发布的 `20a43ec25` 为 company-wiki 基线。首批 12 仓已发布的改造保留原状态。各仓继续按原卡的完整验收项实施，交付记录必须包含准确源码版本、真实入口测试及独立审查。
 
@@ -13,12 +13,12 @@
 
 | 卡 | 最近通过的工作 | 下一项验收 |
 | --- | --- | --- |
-| P3-01 StockQA | `881b466` 已推 master，同版 Windows/Linux 和历史付费 8 项过。 | 移动 owner 后旧测试修改的 12 项和原生 ACK 已过，PR #13 精确候选 `71706ed` 双平台中。后续原作业冷读 `a4c3d56`、真实 SQLite 写锁 `ba9158b` 已冻结，后者保原单号和原付款。发送准入候选 `1972ec7` 已冻结，74 项回归通过，继续独审和正式 CI。 [当前 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46314052890) |
-| P3-02 company-wiki | 活目录证据、段落和质量查询由统一存储快照负责。精确 27 项与跨仓通过，主线 `5f6e88092`。原件、原库和已有提交 WAL 字节保持。当前直接 SQLite 调用在存储 owner 外还有 14 处。 [正式 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46311516855) | 迁移和备份原候选 58 项已过，组合 `da4d704` 的本机无窗宿主超时，保留原收据及待验状态。原批处理实际重复构造读取器已通过真实原付款回放复现，分离准备和重放端口，暂停时继续点为 `C:/Temp/s6a/cw-al` 的独立回读与同版结证。洁净安装 B-03 已准备独立卡。 |
-| P3-03 StockWiki | `aa82b0f` 已并入本地 master。真实发行人只读、特殊路径和两路收据竞态修复，原生 157、独立 121 项过，保留另项目九处文件。 | 存储外直连 23→20、应用 SQL 181→153、私有连接22→15，生产零环。备份已准备独立卡；剩余 Dashboard 接入、路由、工作决策、评估和安装边界。本仓无远端。 |
+| P3-01 StockQA | `71706ed` 已推 master。Windows 与 Ubuntu 精确 CI 绿，历史已付作业恢复证据保持。 [CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46314052890) | 公共收据、原决策事务、发送准入组合到 `5f81a03`，原生单笔与问组 74 项过，继续分组复验和正式验收。IQS 采用公开端口须等 StockQA 版本发布。 |
+| P3-02 company-wiki | 现行发布 `5f6e88092` 的只读快照已过 27 项和跨仓。 | 迁移 PR #21 的 `da4d704` 独立 59 项过、1 项已有条件跳过，跨仓绿。正式运行发现退休报告把回收字节数字匹配到了 SHA，边界扫描还按旧单文件认存储 owner，已按数值/路径不变量和既有模块范围修正。定向 32 项通过，精确 932a9f9 已推回同一 PR。 [复验 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46493058067)。批处理 `db17255` 45 项过，原付款回放不新增调用。P3-02B 洁净安装由原 harness 继续。 |
+| P3-03 StockWiki | `83d373f` 已快进本地 master。P3-03B 供体独立 85 项，修正三个原生反例后集成 88 项均通过，另项目 9 处已跟踪文件与 32 条未跟踪路径不变。 | 同一扫描存储外 SQLite 20→16、应用 SQL 153→127，生产零环。下一组为 Dashboard 申请与原收据的存储边界，已在独立短工区复现四个问题。本仓没有远端。 |
 | P3-05 Dashboard | `4e7139d` 已推远端 main。Windows Job Object 原生错误按原请求冷读，35 项无窗与架构测试、4 项真实 CWP 流式合同、双平台 CI 通过。 [同版 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46288021006) | **整卡完成**。远端 main c7a4faf。源码 f253fc4 的[精确双平台 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46292129199)和空目录 wheel B-01/B-02/B-03 通过，81 模块生产导入图零循环。前端 372 项及实际构建通过，保留并行文档 15dbe44。 |
-| P3-06 IQS | 查询、执行、实验 `97b3e81` 已推 master，四组 Windows、完整 Ubuntu 与原覆盖汇总六项全过。真实测试子进程等待明确释放后才退出，恢复按钮继续拒绝并发启动。 [正式 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46313058969) | 后续 B15/B16 实测剩 4 处模块替换。B17 安装的公共命令补齐，45 项通过。继续工作台和接口验收，跨仓收据调用的并线先确认 StockQA 所属公开入口发布。B18 精确 `def2f3d` 在本机证明错位核查结果不能替原作业宣布成功，原记录保持，86 原生与 42 最终定向通过，尚待正式组合。 |
-| P3-07 filing-fetch | 电话会分层与调度诊断指纹 `198dfa5` 已推 main，同版七项、原生 136 项和独立 53 项通过。 [已发布 CI](https://github.com/zhengcb81/filing-fetch/actions/runs/46309883474) | 原 PR #13 的 `0cbf304` 暴露旧配置返回值及用户级安装回归。回收兼容改动范围到 FF 调用边界，保留 Path、历史平铺布局和已配置 Python 环境。修正后包含三表、旧配置和冷读的 70 项过，修正版已冻结为本地 `74f3aae`。更宽组合和洁净安装的无窗宿主超时，恢复后对该候选复验，再送独审和正式 CI。 [首次失败](https://github.com/zhengcb81/filing-fetch/actions/runs/46312389250) |
+| P3-06 IQS | `97b3e81` 已推 master，四组 Windows、完整 Ubuntu 与覆盖聚合均绿。 | B14–B18 组合 `1dcdadf` 保持已验收的分片配置，Windows 原生 19 项、独立 wheel 2 项通过。PR #12 在跑正式 CI，整合依赖 StockQA 公共回执入口。 [CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46492290604) |
+| P3-07 filing-fetch | `74f3aae` 已推 main。现有路径返回、旧平铺和用户安装保留。精确正式七项全绿，另有 70 项定向、7 项三市场与电话会端到端、7 个安装入口。 [CI](https://github.com/zhengcb81/filing-fetch/actions/runs/46489980322) | 进程响应 owner 切片用真实半发送例检验，成功响应须绑定完整原请求，已有可信拒绝和诊断继续回报。打包和整卡测试继续。 |
 
 整卡总数现为 7/12。Dashboard 已完成，剩余五个模块继续按明确出口验收。发布表记录的是已验收的具体源码。Dashboard 和 StockQA 主线快进未触发本机部署或定时任务，StockWiki 无远端。其余便于复验的作业沿各 owner 的独立工区继续。
 
