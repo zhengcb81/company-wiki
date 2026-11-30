@@ -303,3 +303,150 @@ def test_cli_rejects_an_unknown_request_schema(sr_cwp_readable_catalog):
     assert "cwp-incremental-error/1" in process.stderr
     assert process.stdout.strip() == ""
     assert acquisition.exists()
+
+def _recovery_request(request):
+    return {"schema_version": "cwp-incremental-read-resume-request/1", "request": request}
+
+
+def test_resume_existing_missing_run_leaves_no_receipt_or_automation(sr_cwp_readable_catalog):
+    state = sr_cwp_readable_catalog
+    request = {
+        "schema_version": "cwp-incremental-read-request/1",
+        "run_id": "unseen-summary",
+        "reading_level": "summary",
+        "sources": [state.refs["call-transcript.txt"].to_dict()],
+        "limits": None,
+    }
+    receipt_directory = state.catalog.config.catalog_dir / "reading-runs"
+    ledger = state.root / "unseen-automation.sqlite"
+    work = state.root / "unseen-work"
+    result = _invoke(
+        "read-incremental", state, _recovery_request(request),
+        extra_args=["--request-stdin", "--automation-db", str(ledger), "--work-dir", str(work)],
+    )
+    assert result.returncode == 0, result.stderr
+    response = json.loads(result.stdout)
+    assert response["schema_version"] == "cwp-incremental-read/1"
+    assert response["resume_status"] == "not_found"
+    assert response["run_id"] == request["run_id"]
+    assert response["items"] == []
+    assert response["usage"]["model_requests"] == 0
+    assert not receipt_directory.exists()
+    assert not ledger.exists()
+    assert not work.exists()
+
+    # An old hand-copied receipt with no native lock must not acquire a new lock.
+    import hashlib
+
+    receipt_directory.mkdir()
+    stem = hashlib.sha256(request["run_id"].encode("utf-8")).hexdigest()
+    receipt = receipt_directory / (stem + ".json")
+    receipt.write_text(json.dumps({"request": request}), encoding="utf-8")
+    before = receipt.read_bytes()
+    no_lock = _invoke(
+        "read-incremental", state, _recovery_request(request),
+        extra_args=["--request-stdin", "--automation-db", str(ledger)],
+    )
+    assert no_lock.returncode == 0, no_lock.stderr
+    assert json.loads(no_lock.stdout)["resume_status"] == "not_found"
+    assert list(receipt_directory.iterdir()) == [receipt]
+    assert receipt.read_bytes() == before
+    assert not ledger.exists()
+
+
+def test_resume_existing_keeps_original_paid_run_and_rejects_a_replaced_ledger(
+    sr_cwp_readable_catalog, loopback_model_server, monkeypatch,
+):
+    from shutil import copy2
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", KEY)
+    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+    state = sr_cwp_readable_catalog
+    ledger = state.root / "original-automation.sqlite"
+    work = state.root / "original-work"
+    config = state.root / "llm.yaml"
+    endpoint = loopback_model_server.endpoint.removesuffix("/chat/completions")
+    config.write_text(
+        "llm:\n  provider: deepseek\n  model: stub-model\n"
+        f"  base_url: {endpoint}\n  max_tokens: 8192\n  temperature: 0.7\n",
+        encoding="utf-8",
+    )
+    batch = state.root / "batch.json"
+    batch.write_text(json.dumps({
+        "profile": "P2", "max_seconds": 120, "max_tokens": 200000,
+        "max_cost_usd": "2",
+        "pricing": {"version": "fixture-price/1",
+                    "input_micro_usd_per_million_tokens": 1000000,
+                    "output_micro_usd_per_million_tokens": 2000000},
+    }), encoding="utf-8")
+    request = {
+        "schema_version": "cwp-incremental-read-request/1",
+        "run_id": "recover-original-after-lost-reply",
+        "reading_level": "summary",
+        "sources": [state.refs["call-transcript.txt"].to_dict()],
+        "limits": None,
+    }
+    configured = [
+        "--request-stdin", "--llm-config", str(config), "--allow-local-model-http",
+        "--summary-batch-config", str(batch),
+        "--automation-db", str(ledger), "--work-dir", str(work),
+    ]
+    first = _invoke("read-incremental", state, request, configured)
+    assert first.returncode == 0, first.stderr
+    paid = json.loads(first.stdout)
+    assert paid["items"][0]["state"] == "summarized"
+    assert paid["usage"]["model_requests"] == 1
+    assert len(loopback_model_server.requests) == 1
+
+    # Simulate losing the first reply. The caller has only the request that was persisted.
+    config.unlink()
+    batch.unlink()
+    arguments = ["--request-stdin", "--automation-db", str(ledger)]
+    response = _invoke("read-incremental", state, _recovery_request(request), arguments)
+    assert response.returncode == 0, response.stderr
+    recovered = json.loads(response.stdout)
+    assert recovered["resume_status"] == "resumed"
+    assert recovered["items"][0]["result_ref"] == paid["items"][0]["result_ref"]
+    assert recovered["usage"]["model_requests"] == 1
+    assert recovered["usage"]["tokens"] == paid["usage"]["tokens"]
+
+    receipt_directory = state.catalog.config.catalog_dir / "reading-runs"
+    original_receipt, = receipt_directory.glob("*.json")
+    receipt_bytes = original_receipt.read_bytes()
+    changed = {**request, "sources": [state.refs["annual-report.pdf"].to_dict()]}
+    mismatch = _invoke("read-incremental", state, _recovery_request(changed), arguments)
+    assert mismatch.returncode == 0, mismatch.stderr
+    assert json.loads(mismatch.stdout)["resume_status"] == "scope_mismatch"
+
+    relocated = _invoke(
+        "read-incremental", state, _recovery_request(request),
+        ["--request-stdin", "--automation-db", str(state.root / "wrong-automation.sqlite")],
+    )
+    assert relocated.returncode == 0, relocated.stderr
+    assert json.loads(relocated.stdout)["resume_status"] == "scope_mismatch"
+    assert not (state.root / "wrong-automation.sqlite").exists()
+
+    wrong_work_dir = state.root / "wrong-work-dir"
+    changed_execution = json.loads(receipt_bytes)
+    changed_execution["summary_execution"]["work_dir"] = str(wrong_work_dir)
+    original_receipt.write_text(json.dumps(changed_execution), encoding="utf-8")
+    tampered_bytes = original_receipt.read_bytes()
+    tampered = _invoke("read-incremental", state, _recovery_request(request), arguments)
+    assert tampered.returncode == 0, tampered.stderr
+    assert json.loads(tampered.stdout)["resume_status"] == "ledger_unavailable"
+    assert not wrong_work_dir.exists()
+    assert original_receipt.read_bytes() == tampered_bytes
+    original_receipt.write_bytes(receipt_bytes)
+
+    # A copy has exactly the same logical rows and run ID, but is not the
+    # ledger originally admitted at this path.
+    archived_ledger = ledger.with_suffix(".original")
+    ledger.rename(archived_ledger)
+    copy2(archived_ledger, ledger)
+    replacement_bytes = ledger.read_bytes()
+    replaced = _invoke("read-incremental", state, _recovery_request(request), arguments)
+    assert replaced.returncode == 0, replaced.stderr
+    assert json.loads(replaced.stdout)["resume_status"] == "ledger_unavailable"
+    assert ledger.read_bytes() == replacement_bytes
+    assert original_receipt.read_bytes() == receipt_bytes
+    assert len(loopback_model_server.requests) == 1

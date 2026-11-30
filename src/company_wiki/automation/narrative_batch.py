@@ -1026,11 +1026,13 @@ def _now() -> str:
 
 def run_batch(request: NarrativeBatchRequest, *, project_root: Path, catalog_config_path: Path,
               db_path: Path, work_dir: Path,
-              on_admitted: Callable[[], None] | None = None) -> dict[str, Any]:
+              on_admitted: Callable[[], None] | None = None,
+              require_existing_run: Callable[[], None] | None = None) -> dict[str, Any]:
     """Run or resume through the default local source owner."""
     return run_batch_with_ports(
         request, project_root=project_root, catalog_config_path=catalog_config_path,
         db_path=db_path, work_dir=work_dir, open_ports=open_local_batch_ports, on_admitted=on_admitted,
+        require_existing_run=require_existing_run,
     )
 
 
@@ -1043,15 +1045,23 @@ def run_batch_with_ports(
     work_dir: Path,
     open_ports: BatchPortsFactory,
     on_admitted: Callable[[], None] | None = None,
+    require_existing_run: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """Run or resume this exact finite request under its source owner's ports."""
     deadline = time.monotonic() + request.max_seconds
     project_root, catalog_config_path, db_path, work_dir = (
         path.resolve() for path in (project_root, catalog_config_path, db_path, work_dir))
     if not db_path.parent.is_dir():
+        if require_existing_run is not None:
+            raise FileNotFoundError(db_path.parent)
         raise ValueError("AUTOMATION_DATABASE_PARENT_MISSING")
     _check_preparation_deadline(deadline)
-    with os_file_mutex(db_path.with_name(db_path.name + ".batch-owner.lock"), timeout_seconds=0.2):
+    with os_file_mutex(
+        db_path.with_name(db_path.name + ".batch-owner.lock"), timeout_seconds=0.2,
+        create=require_existing_run is None,
+    ):
+        if require_existing_run is not None:
+            require_existing_run()
         _check_preparation_deadline(deadline)
         with open_ports(
             project_root=project_root, catalog_config_path=catalog_config_path, deadline=deadline,

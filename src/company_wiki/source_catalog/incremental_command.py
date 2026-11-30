@@ -47,6 +47,9 @@ from .incremental_run_receipt import IncrementalRunReceipts, ReadingSummaryPort
 from .service import SourceCatalog
 
 
+INCREMENTAL_READ_RESUME_REQUEST_SCHEMA = "cwp-incremental-read-resume-request/1"
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = runtime_feedback.ArgumentParser(
         prog="company-wiki-incremental",
@@ -177,14 +180,20 @@ def _run_read(args: argparse.Namespace, request: dict, summary_owner: ReadingSum
                                           automation_db=automation_db, summary_owner=summary_owner)
         if schema == "cwp-incremental-read-status-request/1":
             return receipts.status(request.get("run_id"))
-        if schema == INCREMENTAL_READ_REQUEST_SCHEMA:
-            parsed = IncrementalReadRequest.from_dict(request)
+        if schema in {INCREMENTAL_READ_REQUEST_SCHEMA, INCREMENTAL_READ_RESUME_REQUEST_SCHEMA}:
+            resume = schema == INCREMENTAL_READ_RESUME_REQUEST_SCHEMA
+            if resume and set(request) != {"schema_version", "request"}:
+                raise IncrementalReadError("invalid_reading_resume_request")
+            parsed = IncrementalReadRequest.from_dict(request["request"] if resume else request)
 
             def configured_summary(**kwargs):
                 return summary_owner.run(args, config_path, parsed.limits.max_seconds, automation_db, **kwargs)
 
+            summary_runner = configured_summary if parsed.reading_level == READING_LEVEL_SUMMARY else None
+            if resume:
+                return receipts.resume_existing(parsed, summary_runner=summary_runner)
             return receipts.read(
-                parsed, summary_runner=configured_summary if parsed.reading_level == READING_LEVEL_SUMMARY else None,
+                parsed, summary_runner=summary_runner,
                 new_summary_configured=args.summary_batch_config is not None,
             )
         backlog = ReadingBacklogRequest.from_dict(request)
@@ -204,20 +213,24 @@ def run_incremental(argv: Sequence[str] | None, *, summary_owner: ReadingSummary
     if unknown:
         parser.error("unrecognized arguments: " + " ".join(unknown))
     request: dict = {}
+    related_run = None
     try:
         runtime_feedback.checkpoint("load-request", input_path=args.config)
         request = _read_request()
         operation = request.get("schema_version", "")
+        original_request = request.get("request") if operation == INCREMENTAL_READ_RESUME_REQUEST_SCHEMA else request
+        related_run = original_request.get("run_id") if isinstance(original_request, dict) else None
         with operation_diagnostics():
             if operation == "cwp-incremental-discovery-request/1":
-                runtime_feedback.checkpoint("discover", related_run_id=request.get("run_id"))
+                runtime_feedback.checkpoint("discover", related_run_id=related_run)
                 response = _run_discovery(args, request)
             elif operation in {
-                INCREMENTAL_READ_REQUEST_SCHEMA, "cwp-reading-backlog-request/1",
+                INCREMENTAL_READ_REQUEST_SCHEMA, INCREMENTAL_READ_RESUME_REQUEST_SCHEMA,
+                "cwp-reading-backlog-request/1",
                 "cwp-incremental-backlog-request/1", "cwp-incremental-read-status-request/1",
                 "cwp-incremental-read-result-request/1",
             }:
-                runtime_feedback.checkpoint("read", related_run_id=request.get("run_id"))
+                runtime_feedback.checkpoint("read", related_run_id=related_run)
                 response = _run_read(args, request, summary_owner)
             else:
                 raise ValueError("request schema_version must be a cwp-incremental request")
@@ -226,7 +239,7 @@ def run_incremental(argv: Sequence[str] | None, *, summary_owner: ReadingSummary
         SourceReadError, sqlite3.Error,
     ) as exc:
         runtime_feedback.record("incremental", "failed", reason=type(exc).__name__, error=exc,
-                                run=request.get("run_id", "") if isinstance(request, dict) else "")
+                                run=related_run or "")
         print(json.dumps({
             "schema_version": "cwp-incremental-error/1",
             "error": str(exc), "error_type": type(exc).__name__,
@@ -237,8 +250,13 @@ def run_incremental(argv: Sequence[str] | None, *, summary_owner: ReadingSummary
                 code = "incremental_request_failed"
             print(json.dumps({"schema_version": "cwp-incremental-error/1", "error": {"code": code}}))
         return 2
-    if operation == INCREMENTAL_READ_REQUEST_SCHEMA:
+    if operation in {INCREMENTAL_READ_REQUEST_SCHEMA, INCREMENTAL_READ_RESUME_REQUEST_SCHEMA}:
         runtime_feedback.document_results("read-incremental", response)
+    if operation == INCREMENTAL_READ_RESUME_REQUEST_SCHEMA and response["resume_status"] != "resumed":
+        runtime_feedback.record(
+            "read-incremental-resume", "unavailable", run=related_run or "",
+            reason=response["resume_status"],
+        )
     print(json.dumps(response, ensure_ascii=False))
     return 0
 
