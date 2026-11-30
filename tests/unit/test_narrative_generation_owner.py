@@ -10,9 +10,8 @@ import pytest
 from company_wiki import runtime_feedback
 from company_wiki.automation.migrations import inspect_schema
 from company_wiki.automation.models import HandlerError, HandlerMetrics, HandlerOutcome, HandlerResult
-from company_wiki.automation.narrative_batch import (
-    BatchResumeError, _check_generation_owner, _generation_owner_finished,
-)
+from company_wiki.automation.narrative_batch_request import BatchResumeError
+from company_wiki.automation.narrative_batch_storage import check_generation_owner, generation_owner_finished
 from company_wiki.automation.narrative_paid_response import PaidResponsePin
 from company_wiki.automation.narrative_paid_reuse import legacy_generation_owners
 from support.narrative_batch_fixtures import freeze_historical_auto
@@ -118,8 +117,8 @@ def test_explicit_new_run_releases_settled_terminal_owner_without_refunding_unkn
     pointer.write_text(json.dumps({"schema_version": "narrative-generation-recovery/1",
                                   "automation_db": str(auto.db_path), "run_id": "run-one"}),
                        encoding="utf-8")
-    assert _generation_owner_finished(auto.db_path, "run-one")
-    _check_generation_owner(pointer, auto.db_path, "explicit-new-run", unconfirmed_item_key=None)
+    assert generation_owner_finished(auto.db_path, "run-one")
+    check_generation_owner(pointer, auto.db_path, "explicit-new-run", unconfirmed_item_key=None)
     assert not pointer.exists()
     assert tuple(asdict(row) for row in ledger.reservations_for_run("run-one")) == before
     assert ledger.budget_snapshot("run-one") == budget
@@ -130,8 +129,8 @@ def test_terminal_unknown_charge_retains_only_its_own_item_for_implicit_recovery
     reservation, = ledger.reservations_for_run("run-one")
     job = auto.get_job(reservation.job_id)
     assert job is not None
-    assert not _generation_owner_finished(auto.db_path, "run-one", job.subject_id)
-    assert _generation_owner_finished(auto.db_path, "run-one", "unrelated-item")
+    assert not generation_owner_finished(auto.db_path, "run-one", job.subject_id)
+    assert generation_owner_finished(auto.db_path, "run-one", "unrelated-item")
     assert ledger.reservations_for_run("run-one") == (reservation,)
 
 
@@ -143,7 +142,7 @@ def test_terminal_unknown_charge_retains_only_its_own_item_for_implicit_recovery
 def test_unfinished_execution_or_recoverable_paid_response_keeps_owner(tmp_path, options):
     auto, ledger = _finished_run(tmp_path, **options)
     before = tuple(asdict(row) for row in ledger.reservations_for_run("run-one"))
-    assert not _generation_owner_finished(auto.db_path, "run-one")
+    assert not generation_owner_finished(auto.db_path, "run-one")
     assert tuple(asdict(row) for row in ledger.reservations_for_run("run-one")) == before
 
 
@@ -160,7 +159,7 @@ def test_original_historical_execution_or_paid_pin_still_owns_purchase(tmp_path,
     pointer.write_text(locator, encoding="utf-8")
 
     with pytest.raises(BatchResumeError, match="BATCH_GENERATION_RECOVERY_REQUIRED"):
-        _check_generation_owner(pointer, tmp_path / "candidate.db", "new-run", unconfirmed_item_key=None)
+        check_generation_owner(pointer, tmp_path / "candidate.db", "new-run", unconfirmed_item_key=None)
     assert pointer.read_text(encoding="utf-8") == locator
     assert auto.db_path.read_bytes() == content
     assert inspect_schema(auto.db_path) == structure
@@ -169,7 +168,7 @@ def test_original_historical_execution_or_paid_pin_still_owns_purchase(tmp_path,
 
 def test_known_terminal_no_output_without_paid_response_remains_releasable(tmp_path):
     auto, _ = _finished_run(tmp_path, known=True)
-    assert _generation_owner_finished(auto.db_path, "run-one")
+    assert generation_owner_finished(auto.db_path, "run-one")
 
 
 @pytest.mark.parametrize("known", [False, True])
@@ -177,7 +176,7 @@ def test_native_finish_closes_failed_output_without_requiring_extra_manual_settl
     auto, ledger = _finished_run(tmp_path, known=known, output_settled=False)
     row, = ledger.reservations_for_run("run-one")
     assert row.output_bytes == 0 and row.output_settled_at is not None
-    assert _generation_owner_finished(auto.db_path, "run-one")
+    assert generation_owner_finished(auto.db_path, "run-one")
 
 
 @pytest.mark.parametrize("known", [False, True])
@@ -186,7 +185,7 @@ def test_diagnostic_final_text_hash_is_not_a_recoverable_complete_response(tmp_p
     row, = ledger.reservations_for_run("run-one")
     assert row.response_sha256 == RESPONSE and row.paid_response_json is None
     before = asdict(row)
-    assert _generation_owner_finished(auto.db_path, "run-one")
+    assert generation_owner_finished(auto.db_path, "run-one")
     assert asdict(ledger.reservations_for_run("run-one")[0]) == before
 
 
@@ -216,4 +215,4 @@ def test_reaped_attempt_without_native_completion_receipt_requires_origin_recove
     assert other.reap_expired_attempts(now=T3, allowed_job_ids=(job.job_id,))
     attempt = other.get_attempt(work.attempt.attempt_id)
     assert attempt.finished_at is not None and attempt.result_json is None
-    assert not _generation_owner_finished(other.db_path, "run-one")
+    assert not generation_owner_finished(other.db_path, "run-one")

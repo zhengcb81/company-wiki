@@ -215,7 +215,8 @@ def test_unrelated_control_locators_are_not_run_usage_and_legacy_baseline_is_pre
 ):
     from types import SimpleNamespace
 
-    module = _module()
+    from company_wiki.automation.narrative_batch_storage import build_batch_storage_budget
+
     catalog_dir = tmp_path / "catalog"
     work = tmp_path / "work"
     catalog_dir.mkdir()
@@ -227,7 +228,7 @@ def test_unrelated_control_locators_are_not_run_usage_and_legacy_baseline_is_pre
         legacy_narrative_generation_directory=lambda: control,
     )
     digest = "a" * 64
-    guard = module._storage_guard(
+    guard = build_batch_storage_budget(
         _request(), catalog, tmp_path / "auto.sqlite", work, digest
     )
     before = guard.snapshot().persistent_added_bytes
@@ -240,7 +241,7 @@ def test_unrelated_control_locators_are_not_run_usage_and_legacy_baseline_is_pre
         canonical_json({"input_hash": digest, "sizes": [0] * 8}), encoding="utf-8"
     )
     original = legacy.read_bytes()
-    old_guard = module._storage_guard(
+    old_guard = build_batch_storage_budget(
         _request(), catalog, tmp_path / "auto.sqlite", work, digest, read_only=True
     )
     assert len(old_guard.baseline) == 8 and legacy.read_bytes() == original
