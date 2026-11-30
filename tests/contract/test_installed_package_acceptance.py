@@ -15,6 +15,12 @@ the three gaps that a packaging consumer actually hits:
 
 Every run happens outside the checkout, with no inherited ``PYTHONPATH``, no
 production configuration and no production catalog.
+
+The checkout-leak check deliberately refuses any directory that could serve
+this project's code, including a non-editable copy of it in the borrowed
+site packages; a host that has ``company_wiki`` installed that way has to
+run this module with that install removed, which is a host requirement, not
+a product property.
 """
 
 from __future__ import annotations

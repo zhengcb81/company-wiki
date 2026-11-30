@@ -41,20 +41,20 @@
   ],
   "linux_run": {
     "host": "WSL2 Ubuntu, uv-managed CPython 3.12.13",
-    "environment": "the repository's CI recipe: pip install -r requirements.txt -r requirements-test.txt -e . (pip check and dependency parity exit 0)",
+    "environment": "the repository's CI recipe: pip install -r requirements.txt -r requirements-test.txt -e . (pip check and dependency parity exit 0). The editable install only equips the test runner; the acceptance module builds its own wheel from a publish-layout copy and installs it into its own disposable venv, so the proof stays clean-room",
     "commands": [
       {
         "command": "python -m pytest tests/contract/test_installed_package_acceptance.py tests/contract/test_packaging_contract.py -p no:cacheprovider --no-header -q",
         "exit_code": 0,
-        "result": "14 passed in 64.56s"
+        "result": "14 passed in 88.42s (final run with every review residual closed; the earlier recorded run was 64.56s)"
       },
       {
         "command": "python -m pytest tests/contract/test_installed_public_entrypoints.py tests/contract/test_module_owner_isolation.py -p no:cacheprovider --no-header -q",
         "exit_code": 0,
-        "result": "22 passed in 66.15s"
+        "result": "22 passed in 87.22s (final run; the earlier recorded run was 66.15s)"
       }
     ],
-    "host_notes": "Ubuntu strips ensurepip from python3.12, so the stdlib venv the tests use cannot bootstrap; a uv-managed CPython provides the full standard library. A linked Windows worktree's .git pointer is a Windows absolute path, so git status cannot resolve from inside WSL; the worktree state is recorded from the Windows side.",
+    "host_notes": "Ubuntu strips ensurepip from python3.12, so the stdlib venv the tests use cannot bootstrap; a uv-managed CPython provides the full standard library. A linked Windows worktree's .git pointer is a Windows absolute path, so git status cannot resolve from inside WSL; the worktree state is recorded from the Windows side. The earlier recorded run's worktree section printed a wrong 'git status exit: 0' for the failing invocation; the runner script was fixed and the committed log now records 'worktree state: not resolvable from WSL' instead.",
     "evidence": "acceptance/linux-acceptance-run.log"
   },
   "review": {

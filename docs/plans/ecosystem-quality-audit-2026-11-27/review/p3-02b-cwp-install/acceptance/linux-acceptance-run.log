@@ -1,5 +1,5 @@
 == P3-02B Linux run ==
-2026-11-30T20:48:23Z
+2026-11-30T21:18:37Z
 Linux DESKTOP-156V213 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
 Python 3.12.3
 == disposable environment ==
@@ -285,8 +285,8 @@ Using cached tzdata-2026.6-py2.py3-none-any.whl (348 kB)
 Building wheels for collected packages: company-wiki
   Building editable for company-wiki (pyproject.toml): started
   Building editable for company-wiki (pyproject.toml): finished with status 'done'
-  Created wheel for company-wiki: filename=company_wiki-0.1.0-0.editable-py3-none-any.whl size=2264 sha256=7e9750b2d7a4f3a6f85b02181c9b6c9b70cf0742e81d595a1cff84bfd20eddf0
-  Stored in directory: /tmp/pip-ephem-wheel-cache-27g7ki7v/wheels/41/7e/c3/ea55952e0fd0f7c11bcdf4726be21611ac867fc49d8c9804ce
+  Created wheel for company-wiki: filename=company_wiki-0.1.0-0.editable-py3-none-any.whl size=2264 sha256=2ca97cffe9b5a15bfe44f8ab9048b24c762a3dc89bea5e23a7d2066205d27b8b
+  Stored in directory: /tmp/pip-ephem-wheel-cache-esbkatsa/wheels/41/7e/c3/ea55952e0fd0f7c11bcdf4726be21611ac867fc49d8c9804ce
 Successfully built company-wiki
 Installing collected packages: opencc, jieba, XlsxWriter, xlrd, urllib3, tzdata, typing_extensions, truststore, tqdm, tabulate, soupsieve, sniffio, shellingham, setuptools, rpds-py, regex, pyyaml, python-dotenv, PyMuPDF, pygments, pycparser, pluggy, pillow, pathspec, packaging, numpy, mypy_extensions, mdurl, lxml, latex2mathml, jsonref, jiter, iniconfig, idna, h11, greenlet, execnet, et-xmlfile, defusedxml, coverage, cloudpickle, click, charset_normalizer, certifi, attrs, annotated-types, annotated-doc, wheel, typing-inspection, requests, referencing, python-pptx, python-docx, python-dateutil, pytest, pydantic-core, py3langid, playwright, openpyxl, markdown-it-py, librt, joblib, httpcore2, httpcore, cffi, beautifulsoup4, anyio, rich, pytest-xdist, pytest-timeout, pytest-mock, pytest-cov, pytest-asyncio, pydantic, pandas, nltk, mypy, markdownify, jsonschema-specifications, httpx2, httpx, cryptography, typer, pydantic-settings, openai, jsonschema, doclang, company-wiki, docling-core
 
@@ -308,7 +308,7 @@ collected 14 items
 tests/contract/test_installed_package_acceptance.py ........             [ 57%]
 tests/contract/test_packaging_contract.py ......                         [100%]
 
-======================== 14 passed in 64.56s (0:01:04) =========================
+======================== 14 passed in 88.42s (0:01:28) =========================
 acceptance exit: 0
 == repository installed contracts ==
 CW-BASETEMP-DECISION {"event": "decision", "requested_basetemp": "/tmp/pytest-of-zhengcb/pytest-999999999999", "requested_basetemp_len": 42, "cwd_len": 21, "threshold": 60, "win32_path_limit": 210, "generation_reserve": 150, "relocated": false, "reason": "default-basetemp-within-budget"}
@@ -322,9 +322,8 @@ collected 22 items
 tests/contract/test_installed_public_entrypoints.py ......               [ 27%]
 tests/contract/test_module_owner_isolation.py ................           [100%]
 
-======================== 22 passed in 66.15s (0:01:06) =========================
+======================== 22 passed in 87.22s (0:01:27) =========================
 contracts exit: 0
 == worktree state ==
-fatal: not a git repository: /mnt/c/Temp/s6a/cw-wl/C:/Users/郑曾波/Projects/company-wiki/.git/worktrees/cw-wl
-git status exit: 0
-2026-11-30T20:51:54Z
+worktree state: not resolvable from WSL (linked Windows worktree); see the Windows-side record
+2026-11-30T21:22:44Z

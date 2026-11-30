@@ -53,3 +53,29 @@ base-only 测试把"启动或拒绝指向已声明 extra"的规则错误地应�
 
 **两平台最终回归**：Windows 14+22 passed（334s 合并 36 passed）；Linux（WSL Ubuntu / CPython 3.12.13）
 14+22 passed。证据：[`acceptance/linux-acceptance-run.log`](acceptance/linux-acceptance-run.log)。
+
+## 独审三验（第三遍）与 P3 残留收口
+
+报告：[`independent-review-final.md`](independent-review-final.md)（针对 `f60633fd3`，结论 **Accept**）。
+三验实测确认：base 面断言恢复后，**用提交中的测试函数本体**对回退 wheel 执行，
+`test_base_console_commands_start_without_the_optional_sdks` 真实失败（`company-wiki-company-sources` rc 1）
+——打包修复重新由洁净室模块以可执行方式守护；三个残留全部闭合；Linux 记录与日志逐项一致，
+且日志中 `Ignoring tomli: markers … don't match your environment` 正是宽容宇宙闭包所针对的宿主缺口。
+
+三验遗留 4 条 P3，本轮全部收口：
+
+| # | 发现 | 处置 |
+|---|---|---|
+| 1 | extras 判定按 `\bextra\b` 文本搜索，marker **值**含 "extra"（如 `os_name == "extra"`）会误判 | 夹具新增 `marker_reads_extra()`：语义遍历已解析 marker 的变量节点，只有真正读取 `extra` 变量才算 extra 条件 |
+| 2 | Linux 日志对失败的 `git status` 记了 `exit: 0`（脚本缺陷，证据行错误） | 运行脚本已改为"无法从 WSL 解析"分支；提交的日志是既有运行的原始证据不回写，缺陷与本条说明记入 `handoff.json` → `linux_run.host_notes` |
+| 3 | Linux 交接未说明运行环境是 checkout 的 editable 安装 | `linux_run.environment` 补一句：editable 只装备测试运行器，验收模块自建 wheel/自建 venv，证明仍是洁净室 |
+| 4 | `_serves_a_checkout` 的宿主限制未写进模块文档 | 验收模块 docstring 增补宿主要求说明 |
+
+## 三验 P3 收口后的最终回归与提交
+
+实施者修复 #1 时首次把 `marker_reads_extra` 写成了旧版 packaging 的节点形状，导致 extras 集合为空、
+两条例子测试失败；已改为兼容两种 `_markers` 形状（新版变量对象 / 旧版 `('var', name)` 对），并用
+`os_name == "extra"`（值含 extra，应为 False）、条件 extra（True）、无条件（False）逐一验证。
+最终回归（全部 P3 修复后）：**Windows 14+6 passed（162.94s）；Linux（WSL Ubuntu / CPython 3.12.13）
+14+22 passed**，其中 Linux 日志的 worktree 段已按 #2 修复记录
+`worktree state: not resolvable from WSL`，不再出现错误的 exit 码。

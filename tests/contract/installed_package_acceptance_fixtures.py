@@ -51,8 +51,6 @@ NON_RUNTIME_PACKAGE_FILES = (
 BASE_CONSOLE_SCRIPTS = tuple(sorted(BASE_CONSOLE))
 
 _REQUIREMENT_NAME = re.compile(r"^\s*([A-Za-z0-9._-]+)")
-_EXTRA_MARKER = re.compile(r"\bextra\b\s*==")
-_EXTRA_VARIABLE = re.compile(r"\bextra\b")
 
 
 class MissingHostDistribution(RuntimeError):
@@ -183,18 +181,37 @@ def optional_requirements(wheel: Path) -> list[set[str]]:
     """The wheel's declared extras, one set per extra.
 
     The extras are read from the same parsed requirements the closure uses,
-    so a marker that mentions ``extra`` in another role cannot be mistaken
-    for an extra declaration.
+    and a requirement counts as extra-conditioned only when the marker
+    actually reads the ``extra`` variable — a value that happens to contain
+    the word (``os_name == "extra"``) is not one.
     """
     groups: list[set[str]] = []
     for value in wheel_metadata(wheel).get_all("Requires-Dist", []):
         parsed = parse_requirement(value)
         if parsed is None or parsed.marker is None:
             continue
-        if not _EXTRA_VARIABLE.search(str(parsed.marker)):
+        if not marker_reads_extra(parsed.marker):
             continue
         groups.append({parsed.name})
     return groups
+
+
+def marker_reads_extra(marker) -> bool:
+    """Whether a parsed marker actually reads the ``extra`` variable.
+
+    ``packaging`` changed the shape of ``Marker._markers`` between versions
+    (variable objects today, ``('var', name)`` pairs before), so both shapes
+    are recognised instead of reaching into one of them.
+    """
+    for node in getattr(marker, "_markers", []):
+        if not isinstance(node, tuple):
+            continue
+        for part in node:
+            if type(part).__name__ == "Variable" and str(part) == "extra":
+                return True
+        if len(node) == 2 and node[0] == "var" and str(node[1]) == "extra":
+            return True
+    return False
 
 
 def requirement_closure(roots: list[str], *, strict: bool = True) -> set[str]:
