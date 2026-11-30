@@ -28,6 +28,8 @@ import tomllib
 import zipfile
 from pathlib import Path
 
+from contract.test_installed_public_entrypoints import BASE_CONSOLE
+
 
 #: Files that make up the published layout of this repository.
 PUBLISH_FILES = ("pyproject.toml", "README.md", "LICENSE", "LICENSE.txt")
@@ -42,15 +44,8 @@ NON_RUNTIME_PACKAGE_FILES = (
 )
 
 #: The console scripts the repository publishes as its base command surface.
-BASE_CONSOLE_SCRIPTS = (
-    "company-wiki-source-export",
-    "company-wiki-collect-announcement",
-    "company-wiki-source-read",
-    "company-wiki-source-query",
-    "company-wiki-company-sources",
-    "company-wiki-source-export-v2",
-    "company-wiki-transcript-import",
-)
+#: The repository owns that list; this proof reads it instead of repeating it.
+BASE_CONSOLE_SCRIPTS = tuple(sorted(BASE_CONSOLE))
 
 _REQUIREMENT_NAME = re.compile(r"^\s*([A-Za-z0-9._-]+)")
 
