@@ -14,20 +14,18 @@ import json
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Sequence, Protocol
+from typing import Any, Sequence, Protocol
+
+from company_wiki.catalog_storage import (
+    FinancialStatementReads,
+    StatementReadError as StatementReadError,
+    query_financial_statements_readonly as query_financial_statements_readonly,
+)
 
 from ..store import CatalogStore
-from .contracts import STATEMENT_TYPES
 from .normalize import NormalizedReport
 from .contracts import SINA_PROVIDER_ID
 from .schema import FINANCIAL_STATEMENT_OBSERVATION_SOURCES_DDL
-
-_STATEMENT_TYPE_SET = frozenset(STATEMENT_TYPES)
-
-
-class StatementReadError(RuntimeError):
-    """Named storage read failure; callers need no SQLite dependency."""
-
 
 @dataclass(frozen=True)
 class StatementSecurity:
@@ -80,38 +78,22 @@ def canonical_json_bytes(value: Any) -> bytes:
     ).encode("utf-8")
 
 
-class StatementReader(Protocol):
-    def fetchone(self, sql: str, params: Sequence[Any] = ()) -> sqlite3.Row | None: ...
-    def fetchall(self, sql: str, params: Sequence[Any] = ()) -> list[sqlite3.Row]: ...
+class _StatementDatabase(Protocol):
+    @property
+    def database_path(self) -> Path: ...
 
 
-class FinancialStatementRepository:
-    """One publisher and one query owner over the two long tables."""
+class FinancialStatementRepository(FinancialStatementReads):
+    """Publish statement data and read it through the storage owner's snapshots."""
 
-    def __init__(self, store: StatementReader):
+    def __init__(self, store: _StatementDatabase):
+        super().__init__(store.database_path, timeout=30.0 if isinstance(store, CatalogStore) else 5.0)
         self.store = store
-
-    def _fetchone(self, sql: str, params: Sequence[Any] = ()) -> sqlite3.Row | None:
-        try:
-            return self.store.fetchone(sql, params)
-        except sqlite3.Error as exc:
-            raise StatementReadError("statements_read_unavailable") from exc
-
-    def _fetchall(self, sql: str, params: Sequence[Any] = ()) -> list[sqlite3.Row]:
-        try:
-            return self.store.fetchall(sql, params)
-        except sqlite3.Error as exc:
-            raise StatementReadError("statements_read_unavailable") from exc
 
     def _writable_store(self) -> CatalogStore:
         if not isinstance(self.store, CatalogStore):
             raise TypeError("statement reader cannot publish")
         return self.store
-
-    def source_document_id(self, source_id: str) -> str | None:
-        row = self._fetchone("SELECT document_id FROM documents WHERE primary_source_id=? "
-            "AND source_status='active' ORDER BY document_id LIMIT 1", (source_id,))
-        return str(row["document_id"]) if row is not None else None
 
     def reuse_known_reports(self, *, security_id: str, reports: Sequence[NormalizedReport],
                            retrieved_at: str, provider_observed: bool = True) -> PublishOutcome | None:
@@ -334,209 +316,6 @@ class FinancialStatementRepository:
         if source_row["content_sha256"] != source.content_sha256:
             raise ValueError("provider page source SHA does not match registration")
 
-    # -- query ------------------------------------------------------------
-
-    def _has_archived_sources(self) -> bool:
-        return self._fetchone("""
-            SELECT 1 FROM sqlite_master
-            WHERE type='table' AND name='financial_statement_observation_sources'
-        """) is not None
-
-    def query_statement_rows(
-        self,
-        *,
-        security_id: str,
-        statement_type: str,
-        period_end_from: str | None = None,
-        period_end_to: str | None = None,
-        fields: Iterable[str] | None = None,
-        max_rows: int | None = None,
-        continuation: str | None = None,
-        knowledge_mode: str | None = None,
-        as_of_date: str | None = None,
-        report_types: Sequence[str] | None = None,
-    ) -> dict[str, Any]:
-        if statement_type not in _STATEMENT_TYPE_SET:
-            raise ValueError(f"unknown statement_type: {statement_type!r}")
-        field_filter = tuple(fields) if fields is not None else None
-        if field_filter is not None and not field_filter:
-            raise ValueError("fields filter must not be empty")
-        resume_version: str | None = None
-        resume_ordinal: int | None = None
-        if continuation:
-            try:
-                resume_version, ordinal_text = continuation.split(":", 1)
-                resume_ordinal = int(ordinal_text)
-            except ValueError as exc:
-                raise ValueError("malformed continuation token") from exc
-        versions = self._fetchall(
-            """
-            SELECT * FROM financial_statement_versions
-            WHERE security_id=? AND statement_type=?
-              AND (? IS NULL OR period_end>=?)
-              AND (? IS NULL OR period_end<=?)
-            ORDER BY period_end DESC, consolidation, captured_at DESC, statement_version_id DESC
-            """,
-            (
-                security_id,
-                statement_type,
-                period_end_from,
-                period_end_from,
-                period_end_to,
-                period_end_to,
-            ),
-        )
-        if report_types is not None:
-            versions = [v for v in versions if v["period_kind"] in report_types]
-        uncertain_order: set[int] = set()
-        if knowledge_mode in {"current_snapshot", "point_in_time"}:
-            if self._has_archived_sources():
-                source_join = "LEFT JOIN financial_statement_observation_sources captured USING (observation_id)"
-                source_projection = """
-                    captured.source_id AS capture_source_id,
-                    captured.document_id AS capture_document_id,
-                    captured.provider_update_time AS capture_provider_update_time,
-                    captured.provider_rType AS capture_provider_rType
-                """
-            else:
-                source_join = ""
-                source_projection = "NULL AS capture_source_id"
-            observations = self._fetchall(f"""
-                SELECT o.*, v.provider, v.period_end, v.consolidation, {source_projection}
-                FROM financial_statement_observations o
-                JOIN financial_statement_versions v USING(statement_version_id)
-                {source_join}
-                WHERE v.security_id=? AND v.statement_type=?
-                  AND (? IS NULL OR substr(o.observed_at,1,10)<=?)
-                ORDER BY rtrim(o.observed_at, 'Z') DESC, o.observation_id DESC
-            """, (security_id, statement_type,
-                as_of_date if knowledge_mode == "point_in_time" else None, as_of_date))
-            if knowledge_mode == "point_in_time" and as_of_date is None:
-                observations = []
-            first_in_scope: dict[tuple[str, str, str], sqlite3.Row] = {}
-            chosen: dict[str, sqlite3.Row] = {}
-            for observation in observations:
-                key = (observation["provider"], observation["period_end"], observation["consolidation"])
-                first = first_in_scope.setdefault(key, observation)
-                if first is observation:
-                    chosen[observation["statement_version_id"]] = observation
-                elif (first["observed_at"] == observation["observed_at"]
-                      and first["statement_version_id"] != observation["statement_version_id"]
-                      and (first["capture_source_id"] is not None or observation["capture_source_id"] is not None)):
-                    # Recovery order cannot settle conflicting archive versions
-                    # with no capture time to distinguish them.
-                    uncertain_order.add(first["observation_id"])
-            versions = [v for v in versions if v["statement_version_id"] in chosen]
-        else:
-            chosen = {}
-        emitted: list[dict[str, Any]] = []
-        remaining_budget = max_rows
-        next_continuation: str | None = None
-        skipping = resume_version is not None
-        for version in versions:
-            if skipping and version["statement_version_id"] != resume_version:
-                continue
-            rows = self._fetchall(
-                """
-                SELECT * FROM financial_statement_values
-                WHERE statement_version_id=?
-                  AND (? IS NULL OR provider_field IN (SELECT value FROM json_each(?)))
-                ORDER BY row_ordinal
-                """,
-                (
-                    version["statement_version_id"],
-                    None if field_filter is None else 1,
-                    None if field_filter is None
-                    else canonical_json_bytes(list(field_filter)).decode("utf-8"),
-                ),
-            )
-            version_payload = _version_public(version, rows=[_row_public(r) for r in rows])
-            if version["statement_version_id"] in chosen:
-                observation = chosen[version["statement_version_id"]]
-                version_payload["observed_at"] = observation["observed_at"]
-                version_payload["observation_order_verified"] = bool(observation["order_verified"]) and (
-                    observation["observation_id"] not in uncertain_order
-                )
-                if observation["capture_source_id"] is not None:
-                    version_payload.update(
-                        source_id=observation["capture_source_id"],
-                        document_id=observation["capture_document_id"],
-                        captured_at=observation["observed_at"],
-                        provider_update_time=observation["capture_provider_update_time"],
-                        provider_rType=observation["capture_provider_rType"],
-                    )
-            if skipping:
-                # resume strictly after the saved position within this version
-                version_payload["rows"] = [
-                    row
-                    for row in version_payload["rows"]
-                    if row["row_ordinal"] > resume_ordinal
-                ]
-                skipping = False
-            if remaining_budget is None:
-                emitted.append(version_payload)
-                continue
-            kept = version_payload["rows"][: remaining_budget]
-            remaining_budget -= len(kept)
-            if kept or not version_payload["rows"]:
-                partial = dict(version_payload)
-                partial["rows"] = kept
-                partial["truncated"] = len(kept) < len(version_payload["rows"])
-                emitted.append(partial)
-            if remaining_budget == 0:
-                last_ordinal = kept[-1]["row_ordinal"] if kept else resume_ordinal
-                next_continuation = (
-                    f"{version['statement_version_id']}:{last_ordinal}"
-                )
-                break
-        return {
-            "security_id": security_id,
-            "statement_type": statement_type,
-            "versions": emitted,
-            "continuation": next_continuation,
-            "truncated": next_continuation is not None,
-        }
-
-    def local_coverage(self, *, security_id: str, statement_type: str,
-                       as_of_date: str | None = None) -> dict[str, Any]:
-        source_coverage = ""
-        scope: tuple[str | None, ...] = (security_id, statement_type, as_of_date, as_of_date)
-        if as_of_date is not None and self._has_archived_sources():
-            source_coverage = """
-                OR EXISTS (
-                    SELECT 1 FROM financial_statement_observations o
-                    JOIN financial_statement_observation_sources captured USING (observation_id)
-                    WHERE o.statement_version_id=v.statement_version_id AND substr(o.observed_at,1,10)<=?
-                )
-            """
-            scope += (as_of_date,)
-        rows = self._fetchall(
-            f"""
-            SELECT v.period_end, COUNT(*) AS version_count
-            FROM financial_statement_versions v
-            WHERE v.security_id=? AND v.statement_type=?
-              AND (? IS NULL OR substr(v.captured_at,1,10)<=? {source_coverage})
-            GROUP BY v.period_end ORDER BY v.period_end
-            """,
-            scope,
-        )
-        return {
-            "period_ends": [row["period_end"] for row in rows],
-            "periods": len(rows),
-        }
-
-    def coverage_observation(
-        self, *, security_id: str, provider: str, statement_type: str
-    ) -> dict[str, Any] | None:
-        row = self._fetchone(
-            """
-            SELECT * FROM financial_statement_coverage
-            WHERE security_id=? AND provider=? AND statement_type=?
-            """,
-            (security_id, provider, statement_type),
-        )
-        return dict(row) if row is not None else None
-
     def record_coverage_observation(
         self,
         *,
@@ -598,135 +377,6 @@ class FinancialStatementRepository:
                     observed_at,
                 ),
             )
-
-    def statement_type_of_version(self, statement_version_id: str) -> str | None:
-        row = self._fetchone(
-            "SELECT statement_type FROM financial_statement_versions "
-            "WHERE statement_version_id=?",
-            (statement_version_id,),
-        )
-        return row["statement_type"] if row is not None else None
-
-
-_VERSION_COLUMNS: dict[str, str] = {
-    key: key for key in (
-        "statement_version_id", "entity", "market", "security_id", "exchange",
-        "code", "provider", "statement_type", "period_end", "period_kind",
-        "period_start", "consolidation", "currency", "provider_rType",
-        "provider_publish_date", "provider_update_time", "provider_is_audit",
-        "provider_data_source", "provider_date_description",
-        "provider_report_date_type", "canonical_report_sha256",
-        "normalizer_version", "source_id", "document_id", "source_url",
-        "row_count", "captured_at", "first_seen_at", "last_checked_at",
-    )
-}
-
-
-def _version_public(version: sqlite3.Row, *, rows: list[dict[str, Any]]) -> dict[str, Any]:
-    payload = {key: version[key] for key in _VERSION_COLUMNS}
-    payload["report_hash"] = payload["canonical_report_sha256"]
-    try:
-        payload["quality_flags"] = json.loads(version["quality_flags_json"])
-    except (json.JSONDecodeError, TypeError):
-        payload["quality_flags"] = []
-    payload["rows"] = rows
-    return payload
-
-
-def _row_public(row: sqlite3.Row) -> dict[str, Any]:
-    payload = {
-        "row_ordinal": row["row_ordinal"],
-        "provider_field": row["provider_field"],
-        "label": row["label"],
-        "raw_value": row["raw_value"],
-        "value_decimal": row["value_decimal"],
-        "value_kind": row["value_kind"],
-        "unit": row["unit"],
-        "scale": row["scale"],
-        "provider_precision": row["provider_precision"],
-        "json_pointer": row["json_pointer"],
-        "item_group_no": row["item_group_no"],
-        "item_display_type": row["item_display_type"],
-    }
-    try:
-        payload["quality_flags"] = json.loads(row["quality_flags_json"])
-    except (json.JSONDecodeError, TypeError):
-        payload["quality_flags"] = []
-    return payload
-
-
-class _ConnectionReader:
-    def __init__(self, connection: sqlite3.Connection):
-        self.connection = connection
-    def fetchone(self, sql: str, params: Sequence[Any] = ()) -> sqlite3.Row | None:
-        return self.connection.execute(sql, params).fetchone()
-    def fetchall(self, sql: str, params: Sequence[Any] = ()) -> list[sqlite3.Row]:
-        return self.connection.execute(sql, params).fetchall()
-
-
-def query_financial_statements_readonly(
-    database_path: Path,
-    *,
-    security_id: str,
-    statement_type: str,
-    period_end_from: str | None = None,
-    period_end_to: str | None = None,
-    fields: Iterable[str] | None = None,
-    max_rows: int | None = None,
-    continuation: str | None = None,
-) -> dict[str, Any]:
-    """Read-only query: never creates, migrates or writes the catalog.
-
-    Returns a named gap when the database or the long tables are absent.
-    """
-    if not isinstance(database_path, Path):
-        raise TypeError("database_path must be pathlib.Path")
-    if not database_path.is_file():
-        return {
-            "available": False,
-            "reason": "catalog_database_missing",
-            "security_id": security_id,
-            "statement_type": statement_type,
-            "versions": [],
-        }
-    uri = database_path.resolve().as_uri() + "?mode=ro"
-    try:
-        connection = sqlite3.connect(uri, uri=True, timeout=30.0)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA query_only=ON")
-        try:
-            tables = {
-                row[0]
-                for row in connection.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table'"
-                )
-            }
-            if "financial_statement_versions" not in tables or (
-                "financial_statement_values" not in tables
-            ):
-                return {
-                    "available": False,
-                    "reason": "financial_statements_unavailable",
-                    "security_id": security_id,
-                    "statement_type": statement_type,
-                    "versions": [],
-                }
-            repository = FinancialStatementRepository(_ConnectionReader(connection))
-            return {"available": True, **repository.query_statement_rows(
-                security_id=security_id, statement_type=statement_type,
-                period_end_from=period_end_from, period_end_to=period_end_to,
-                fields=fields, max_rows=max_rows, continuation=continuation)}
-        finally:
-            connection.close()
-    except (OSError, sqlite3.Error, StatementReadError) as exc:
-        return {
-            "available": False,
-            "reason": f"catalog_read_failed:{type(exc).__name__}",
-            "security_id": security_id,
-            "statement_type": statement_type,
-            "versions": [],
-        }
-
 
 __all__ = [
     "FinancialStatementRepository",

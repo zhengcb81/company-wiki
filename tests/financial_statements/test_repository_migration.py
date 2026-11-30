@@ -269,6 +269,59 @@ class TestPublishAndQuery:
         )
         assert len(result["versions"]) == 2
 
+    @pytest.mark.parametrize("access", ["publisher", "read_only"])
+    def test_observation_and_versions_use_one_wal_snapshot(self, tmp_path, monkeypatch, access):
+        import dataclasses
+        from contextlib import ExitStack
+
+        from company_wiki.source_catalog.reader import ReadOnlyCatalogReader
+
+        store = _store(tmp_path)
+        security = self._security()
+        source = self._source()
+        self._seed_source(tmp_path, source)
+        publisher = FinancialStatementRepository(store)
+        normalized = self._reports(1)[0]
+        first = publisher.publish_reports(
+            security=security, source=source, reports=[normalized],
+            retrieved_at="2026-10-25T12:00:00Z",
+        )
+        shorter = dataclasses.replace(normalized, rows=normalized.rows[:10], report_hash="")
+        original_connect = sqlite3.connect
+        published_while_reading = []
+
+        class InterleavingConnection(sqlite3.Connection):
+            def execute(self, sql, parameters=(), /):
+                if sql.lstrip().startswith("SELECT o.*, v.provider") and not published_while_reading:
+                    published_while_reading.append(publisher.publish_reports(
+                        security=security, source=source, reports=[shorter],
+                        retrieved_at="2026-10-25T14:00:00Z",
+                    ))
+                return super().execute(sql, parameters)
+
+        def interleave(database, *args, **kwargs):
+            return original_connect(database, *args, factory=InterleavingConnection, **kwargs)
+
+        monkeypatch.setattr(sqlite3, "connect", interleave)
+        query = dict(
+            security_id=security.security_id, statement_type="income_statement",
+            knowledge_mode="current_snapshot",
+        )
+        with ExitStack() as stack:
+            reader = publisher if access == "publisher" else FinancialStatementRepository(
+                stack.enter_context(ReadOnlyCatalogReader(store.database_path))
+            )
+            before = reader.query_statement_rows(**query)["versions"]
+            assert len(published_while_reading) == 1
+            assert [v["statement_version_id"] for v in before] == list(first.new_version_ids)
+            assert len(before[0]["rows"]) == len(normalized.rows)
+            assert before[0]["source_id"] == source.source_id
+            after = reader.query_statement_rows(**query)["versions"]
+            assert [v["statement_version_id"] for v in after] == list(
+                published_while_reading[0].new_version_ids
+            )
+            assert len(after[0]["rows"]) == 10
+
     def test_publish_requires_registered_source(self, tmp_path):
         store = _store(tmp_path)
         repo = FinancialStatementRepository(store)
@@ -389,3 +442,27 @@ class TestReadOnlyQuery:
                 "SELECT value FROM catalog_meta WHERE key='schema_version'"
             ).fetchone()[0]
         assert version == "1.2.0"
+
+    def test_legacy_entry_uses_catalog_storage_to_open_readonly_file(self, tmp_path, monkeypatch):
+        import inspect
+
+        db = _db(tmp_path / "财报 # 100%")
+        CatalogStore(db)
+        connect = sqlite3.connect
+        readonly_openers = []
+
+        def track_connect(database, *args, **kwargs):
+            if kwargs.get("uri") and str(database).endswith("?mode=ro"):
+                readonly_openers.append(inspect.currentframe().f_back.f_globals["__name__"])
+            return connect(database, *args, **kwargs)
+
+        monkeypatch.setattr(sqlite3, "connect", track_connect)
+        initial = db.read_bytes()
+        result = query_financial_statements_readonly(
+            db, security_id="fixture", statement_type="income_statement"
+        )
+        assert result["available"] is True
+        assert result["versions"] == []
+        assert len(readonly_openers) == 1
+        assert readonly_openers[0].startswith("company_wiki.catalog_storage.")
+        assert db.read_bytes() == initial

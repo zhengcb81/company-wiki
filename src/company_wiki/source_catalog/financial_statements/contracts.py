@@ -14,13 +14,14 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from company_wiki.source_contract import STATEMENT_TYPES as STATEMENT_TYPES
+
 STATEMENTS_REQUEST_SCHEMA_VERSION = "financial-statements-request/1"
 STATEMENTS_RESPONSE_SCHEMA_VERSION = "financial-statements-response/1"
 
 SINA_PROVIDER_ID = "sina_finance"
 SINA_PUBLISHER = "新浪财经"
 
-STATEMENT_TYPES = ("income_statement", "balance_sheet", "cash_flow")
 REPORT_TYPES = ("annual", "semi_annual", "q1", "q3")
 INTENTS = ("reuse_only", "fetch_if_missing", "refresh")
 KNOWLEDGE_MODES = ("current_snapshot", "point_in_time")
