@@ -12,7 +12,9 @@ from typing import Any
 
 from company_wiki.file_mutex import FileMutexLockedError
 
+from .migrations import AutomationMigrationError
 from .models import canonical_json_hash
+from .narrative_run_store import NarrativeRunError, NarrativeRunStore
 
 
 __all__ = ["ConfiguredReadingSummaries"]
@@ -24,9 +26,6 @@ class _ResumeLedgerUnavailable(ValueError):
 
 def _native_run_identity(database: Path, run_id: str) -> dict | None:
     """Observe identity fields that neither a new run nor a copied file can inherit."""
-    from .migrations import AutomationMigrationError
-    from .narrative_run_store import NarrativeRunError, NarrativeRunStore
-
     try:
         before = database.stat()
         run = NarrativeRunStore.read_existing_run(database, run_id)
@@ -147,14 +146,9 @@ class ConfiguredReadingSummaries:
                 and identity == _native_run_identity(database, run_id))
 
     def exists(self, database: Path, run_id: str) -> bool:
-        from .narrative_run_store import NarrativeRunStore
-
         return database.exists() and NarrativeRunStore.read_existing_run(database, run_id) is not None
 
     def usage(self, automation_db: Path, run_id: str) -> dict | None:
-        from .migrations import AutomationMigrationError
-        from .narrative_run_store import NarrativeRunError, NarrativeRunStore
-
         if not automation_db.exists():
             return None
         try:
