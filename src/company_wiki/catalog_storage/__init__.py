@@ -37,6 +37,7 @@ from .financial_statement_reads import (
     query_financial_statements_readonly,
 )
 from .historical_maintenance import CatalogHistoryMaintenance, open_catalog_history_maintenance
+from .legacy_database import LegacySQLiteDatabase
 from .pipeline_inventory import PipelineInventory, PipelineInventoryUnavailable, read_pipeline_inventory
 from .reader import ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding
 
@@ -50,6 +51,7 @@ __all__ = [
     "CatalogMigrationBatch",
     "FinancialStatementReads",
     "JOURNAL_TABLE",
+    "LegacySQLiteDatabase",
     "PipelineInventory",
     "PipelineInventoryUnavailable",
     "ROLLBACK_JOURNAL_TABLE",

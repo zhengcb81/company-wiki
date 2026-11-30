@@ -10,6 +10,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+from company_wiki.catalog_storage import LegacySQLiteDatabase
+
 
 _SCHEMA_VERSION = 1
 
@@ -74,24 +76,13 @@ class RunStore:
     支持 delivery outbox 和预算账本。
     """
 
-    def __init__(self, db_path: Path):
-        self._db_path = db_path
-        self._conn = sqlite3.connect(str(db_path))
-        self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA journal_mode=WAL")
-        self._init_schema()
-
-    def _init_schema(self):
-        """初始化数据库 schema"""
-        current_version = self._conn.execute("PRAGMA user_version").fetchone()[0]
-        if current_version < _SCHEMA_VERSION:
-            self._conn.executescript(_SCHEMA_SQL)
-            self._conn.execute(f"PRAGMA user_version={_SCHEMA_VERSION}")
-            self._conn.commit()
+    def __init__(self, db_path: Path, *, read_only: bool = False):
+        self.__database = LegacySQLiteDatabase(db_path, read_only=read_only)
+        self.__database.initialize(_SCHEMA_SQL, version=_SCHEMA_VERSION, wal=True)
 
     def close(self):
         """关闭数据库连接"""
-        self._conn.close()
+        self.__database.close()
 
     # ── Run 管理 ──────────────────────────────
 
@@ -107,70 +98,70 @@ class RunStore:
         Returns:
             run_id
         """
-        if not run_id:
-            import hashlib
-            run_id = hashlib.sha256(
-                f"{source_id}:{pipeline_version}:{datetime.now().isoformat()}".encode()
-            ).hexdigest()[:16]
+        with self.__database.write() as connection:
+            if not run_id:
+                import hashlib
+                run_id = hashlib.sha256(
+                    f"{source_id}:{pipeline_version}:{datetime.now().isoformat()}".encode()
+                ).hexdigest()[:16]
 
-        now = datetime.now().isoformat()
-        self._conn.execute(
-            """INSERT OR IGNORE INTO runs
-               (run_id, source_id, pipeline_version, status, created_at, updated_at)
-               VALUES (?, ?, ?, 'pending', ?, ?)""",
-            (run_id, source_id, pipeline_version, now, now),
-        )
-        self._conn.commit()
-        return run_id
+            now = datetime.now().isoformat()
+            connection.execute(
+                """INSERT OR IGNORE INTO runs
+                   (run_id, source_id, pipeline_version, status, created_at, updated_at)
+                   VALUES (?, ?, ?, 'pending', ?, ?)""",
+                (run_id, source_id, pipeline_version, now, now),
+            )
+            return run_id
 
     def start_run(self, run_id: str):
         """标记运行开始"""
-        now = datetime.now().isoformat()
-        self._conn.execute(
-            "UPDATE runs SET status = 'running', updated_at = ? WHERE run_id = ?",
-            (now, run_id),
-        )
-        self._conn.commit()
+        with self.__database.write() as connection:
+            now = datetime.now().isoformat()
+            connection.execute(
+                "UPDATE runs SET status = 'running', updated_at = ? WHERE run_id = ?",
+                (now, run_id),
+            )
 
     def complete_run(self, run_id: str, output_hash: str = ""):
         """标记运行完成"""
-        now = datetime.now().isoformat()
-        self._conn.execute(
-            """UPDATE runs SET status = 'completed', output_hash = ?,
-               completed_at = ?, updated_at = ? WHERE run_id = ?""",
-            (output_hash, now, now, run_id),
-        )
-        self._conn.commit()
+        with self.__database.write() as connection:
+            now = datetime.now().isoformat()
+            connection.execute(
+                """UPDATE runs SET status = 'completed', output_hash = ?,
+                   completed_at = ?, updated_at = ? WHERE run_id = ?""",
+                (output_hash, now, now, run_id),
+            )
 
     def fail_run(self, run_id: str, error: str):
         """标记运行失败"""
-        now = datetime.now().isoformat()
-        self._conn.execute(
-            "UPDATE runs SET status = 'failed', error = ?, updated_at = ? WHERE run_id = ?",
-            (error, now, run_id),
-        )
-        self._conn.commit()
+        with self.__database.write() as connection:
+            now = datetime.now().isoformat()
+            connection.execute(
+                "UPDATE runs SET status = 'failed', error = ?, updated_at = ? WHERE run_id = ?",
+                (error, now, run_id),
+            )
 
     def get_run(self, run_id: str) -> Optional[dict]:
         """获取运行记录"""
-        row = self._conn.execute(
+        row = self.__database.fetchone(
             "SELECT * FROM runs WHERE run_id = ?", (run_id,)
-        ).fetchone()
+        )
         return dict(row) if row else None
 
     def get_pending_runs(self, limit: int = 10) -> list[dict]:
         """获取待处理的运行"""
-        rows = self._conn.execute(
+        rows = self.__database.fetchall(
             "SELECT * FROM runs WHERE status = 'pending' ORDER BY created_at LIMIT ?",
             (limit,),
-        ).fetchall()
+        )
         return [dict(r) for r in rows]
 
     def count_by_status(self) -> dict[str, int]:
         """统计各状态的运行数量"""
-        rows = self._conn.execute(
+        rows = self.__database.fetchall(
             "SELECT status, COUNT(*) as cnt FROM runs GROUP BY status"
-        ).fetchall()
+        )
         return {row["status"]: row["cnt"] for row in rows}
 
     # ── Delivery 管理 ──────────────────────────────
@@ -196,95 +187,95 @@ class RunStore:
         Returns:
             delivery_id
         """
-        import hashlib
-        delivery_id = hashlib.sha256(
-            f"{run_id}:{patch_id}:{target_entity}:{datetime.now().isoformat()}".encode()
-        ).hexdigest()[:16]
+        with self.__database.write() as connection:
+            import hashlib
+            delivery_id = hashlib.sha256(
+                f"{run_id}:{patch_id}:{target_entity}:{datetime.now().isoformat()}".encode()
+            ).hexdigest()[:16]
 
-        if not idempotency_key:
-            idempotency_key = f"{patch_id}:{target_entity}:{target_page}"
+            if not idempotency_key:
+                idempotency_key = f"{patch_id}:{target_entity}:{target_page}"
 
-        now = datetime.now().isoformat()
-        try:
-            self._conn.execute(
-                """INSERT INTO deliveries
-                   (delivery_id, run_id, patch_id, target_entity, target_page,
-                    idempotency_key, status, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, 'planned', ?, ?)""",
-                (delivery_id, run_id, patch_id, target_entity, target_page,
-                 idempotency_key, now, now),
-            )
-            self._conn.commit()
-        except sqlite3.IntegrityError:
-            # 已存在（幂等）
-            row = self._conn.execute(
-                "SELECT delivery_id FROM deliveries WHERE idempotency_key = ?",
-                (idempotency_key,),
-            ).fetchone()
-            if row:
-                delivery_id = row["delivery_id"]
+            now = datetime.now().isoformat()
+            try:
+                connection.execute(
+                    """INSERT INTO deliveries
+                       (delivery_id, run_id, patch_id, target_entity, target_page,
+                        idempotency_key, status, created_at, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, 'planned', ?, ?)""",
+                    (delivery_id, run_id, patch_id, target_entity, target_page,
+                     idempotency_key, now, now),
+                )
+            except sqlite3.IntegrityError:
+                # 已存在（幂等）
+                row = connection.execute(
+                    "SELECT delivery_id FROM deliveries WHERE idempotency_key = ?",
+                    (idempotency_key,),
+                ).fetchone()
+                if row:
+                    delivery_id = row["delivery_id"]
 
-        return delivery_id
+            return delivery_id
 
     def update_delivery_status(self, delivery_id: str, status: str, error: str = ""):
         """更新 delivery 状态"""
-        now = datetime.now().isoformat()
-        updates = {"status": status, "updated_at": now, "error": error}
-        if status == "committed":
-            updates["committed_at"] = now
-        elif status == "verified":
-            updates["verified_at"] = now
+        with self.__database.write() as connection:
+            now = datetime.now().isoformat()
+            updates = {"status": status, "updated_at": now, "error": error}
+            if status == "committed":
+                updates["committed_at"] = now
+            elif status == "verified":
+                updates["verified_at"] = now
 
-        set_clause = ", ".join(f"{k} = ?" for k in updates)
-        values = list(updates.values()) + [delivery_id]
-        self._conn.execute(
-            f"UPDATE deliveries SET {set_clause} WHERE delivery_id = ?", values
-        )
-        self._conn.commit()
+            set_clause = ", ".join(f"{k} = ?" for k in updates)
+            values = list(updates.values()) + [delivery_id]
+            connection.execute(
+                f"UPDATE deliveries SET {set_clause} WHERE delivery_id = ?", values
+            )
 
     def get_deliveries(self, run_id: str) -> list[dict]:
         """获取运行的所有 delivery"""
-        rows = self._conn.execute(
+        rows = self.__database.fetchall(
             "SELECT * FROM deliveries WHERE run_id = ? ORDER BY created_at",
             (run_id,),
-        ).fetchall()
+        )
         return [dict(r) for r in rows]
 
     def get_incomplete_deliveries(self, run_id: str) -> list[dict]:
         """获取未完成的 delivery"""
-        rows = self._conn.execute(
+        rows = self.__database.fetchall(
             """SELECT * FROM deliveries WHERE run_id = ?
                AND status NOT IN ('committed', 'verified', 'failed')
                ORDER BY created_at""",
             (run_id,),
-        ).fetchall()
+        )
         return [dict(r) for r in rows]
 
     # ── 预算 ──────────────────────────────
 
     def log_cost(self, run_id: str, amount: float, reason: str = ""):
         """记录成本"""
-        now = datetime.now().isoformat()
-        self._conn.execute(
-            "INSERT INTO budget_log (run_id, amount, reason, created_at) VALUES (?, ?, ?, ?)",
-            (run_id, amount, reason, now),
-        )
-        # 更新 run 的成本
-        self._conn.execute(
-            "UPDATE runs SET cost = cost + ?, updated_at = ? WHERE run_id = ?",
-            (amount, now, run_id),
-        )
-        self._conn.commit()
+        with self.__database.write() as connection:
+            now = datetime.now().isoformat()
+            connection.execute(
+                "INSERT INTO budget_log (run_id, amount, reason, created_at) VALUES (?, ?, ?, ?)",
+                (run_id, amount, reason, now),
+            )
+            # 更新 run 的成本
+            connection.execute(
+                "UPDATE runs SET cost = cost + ?, updated_at = ? WHERE run_id = ?",
+                (amount, now, run_id),
+            )
 
     def get_total_cost(self, run_id: str | None = None) -> float:
         """获取总成本"""
         if run_id:
-            row = self._conn.execute(
+            row = self.__database.fetchone(
                 "SELECT COALESCE(SUM(amount), 0) as total FROM budget_log WHERE run_id = ?",
                 (run_id,),
-            ).fetchone()
+            )
         else:
-            row = self._conn.execute(
+            row = self.__database.fetchone(
                 "SELECT COALESCE(SUM(amount), 0) as total FROM budget_log"
-            ).fetchone()
+            )
         return row["total"] if row else 0.0
