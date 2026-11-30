@@ -38,6 +38,9 @@ from .financial_statement_reads import (
 )
 from .historical_maintenance import CatalogHistoryMaintenance, open_catalog_history_maintenance
 from .legacy_database import LegacySQLiteDatabase
+from .legacy_question_registry import QuestionRegistry, load_questions_from_pilot
+from .legacy_run_store import RunStore
+from .legacy_source_registry import SourceRegistry
 from .narrative_local_reads import LocalNarrativeReadObservation, NarrativeReadResultVersion
 from .pipeline_inventory import PipelineInventory, PipelineInventoryUnavailable, read_pipeline_inventory
 from .reader import ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding
@@ -57,7 +60,10 @@ __all__ = [
     "NarrativeReadResultVersion",
     "PipelineInventory",
     "PipelineInventoryUnavailable",
+    "QuestionRegistry",
     "ROLLBACK_JOURNAL_TABLE",
+    "RunStore",
+    "SourceRegistry",
     "ReadOnlyCatalogSession",
     "StatementReadError",
     "automation_schema_reference",
@@ -68,6 +74,7 @@ __all__ = [
     "edit_catalog_migration",
     "has_active_content_in_roots",
     "has_narrative_artifacts",
+    "load_questions_from_pilot",
     "open_automation_readonly_connection",
     "open_automation_writable_connection",
     "open_catalog_history_maintenance",

@@ -24,7 +24,7 @@ from company_wiki.migration import (
     MigrationPlanner,
     verify_manifest_consistency,
 )
-from company_wiki.source_registry import SourceRegistry
+from company_wiki.catalog_storage import SourceRegistry
 
 
 def classify_file(path: Path) -> EntryClassification:

@@ -12,9 +12,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from company_wiki.catalog_storage import LegacySQLiteDatabase
+from .legacy_database import LegacySQLiteDatabase
 
-from .domain import SourceRecord, SourceKind
+from ..domain import SourceRecord, SourceKind
 
 
 # ── Schema ──────────────────────────────

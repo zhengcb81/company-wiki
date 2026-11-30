@@ -8,10 +8,8 @@ import pytest
 
 from company_wiki.deployment import create_deployment_manager
 from company_wiki.domain import AnswerState, Question, SourceKind
-from company_wiki.question_registry import QuestionRegistry
-from company_wiki.run_store import RunStore
+from company_wiki.catalog_storage import QuestionRegistry, RunStore, SourceRegistry
 from company_wiki.scheduler import Job, SchedulerDB, WriteMode
-from company_wiki.source_registry import SourceRegistry
 
 
 @pytest.mark.parametrize("store_type", [QuestionRegistry, RunStore, SourceRegistry, SchedulerDB])

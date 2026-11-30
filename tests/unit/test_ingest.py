@@ -10,8 +10,7 @@ from company_wiki.ingest import (
     OutputValidator,
 )
 from company_wiki.domain import SourceRecord, SourceKind
-from company_wiki.source_registry import SourceRegistry
-from company_wiki.run_store import RunStore
+from company_wiki.catalog_storage import RunStore, SourceRegistry
 
 
 # ── ContentNormalizer Tests ──────────────────────────────

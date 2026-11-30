@@ -11,9 +11,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from company_wiki.catalog_storage import LegacySQLiteDatabase
+from .legacy_database import LegacySQLiteDatabase
 
-from .domain import Question, AnswerState
+from ..domain import Question, AnswerState
 
 
 _SCHEMA_VERSION = 1

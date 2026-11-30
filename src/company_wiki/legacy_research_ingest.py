@@ -7,13 +7,22 @@ from datetime import datetime
 from pathlib import Path
 
 from company_wiki import runtime_feedback
-from typing import Optional
+from typing import Optional, Protocol
 
 from .domain import (
     SourceRecord, Claim, ClaimType, KnowledgePatch,
 )
-from .source_registry import SourceRegistry
-from .run_store import RunStore
+
+class _LegacyRunWriter(Protocol):
+    """Run operations consumed by the frozen compiler."""
+
+    def create_run(self, source_id: str, pipeline_version: str) -> str: ...
+
+    def start_run(self, run_id: str) -> None: ...
+
+    def complete_run(self, run_id: str, output_hash: str = "") -> None: ...
+
+    def fail_run(self, run_id: str, error: str) -> None: ...
 
 
 # ── 内容规范化 ──────────────────────────────
@@ -262,8 +271,8 @@ class LegacyResearchIngestService:
 
     def __init__(
         self,
-        source_registry: SourceRegistry,
-        run_store: RunStore,
+        source_registry: object,
+        run_store: _LegacyRunWriter,
         llm_client=None,
         graph_adapter=None,
         validator: OutputValidator | None = None,
