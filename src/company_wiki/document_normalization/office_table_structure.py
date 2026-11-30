@@ -47,7 +47,7 @@ import unicodedata
 import zipfile
 from typing import Any
 
-from lxml import etree  # type: ignore[import-untyped]
+from company_wiki.parser_adapters import read_native_office_xml
 
 from .docx_parser import _QA_MARKER
 from .text import normalize_text
@@ -243,16 +243,7 @@ class _Package:
             return stream.read(MAX_XML_PART_BYTES + 1)
 
     def xml(self, name: str) -> Any:
-        parser = etree.XMLParser(
-            resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False
-        )
-        try:
-            root = etree.fromstring(self.read(name), parser=parser)
-        except etree.XMLSyntaxError as exc:
-            raise ValueError("invalid office XML") from exc
-        if root.getroottree().docinfo.doctype:
-            raise ValueError("office XML doctype is unsupported")
-        return root
+        return read_native_office_xml(self.read(name))
 
     def close(self) -> None:
         self._archive.close()

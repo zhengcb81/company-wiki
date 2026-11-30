@@ -449,6 +449,65 @@ def test_installed_source_read_failure_survives_the_original_process(clean_room)
 
 
 
+def test_installed_base_narrative_read_replays_verified_txt_bytes(clean_room):
+    """Read the already published TXT artifact without loading optional parsers."""
+    from support.narrative_transport_fixture import published_fixture
+
+    requirements = base_requirements(clean_room["wheel"])
+    allowed = import_names_of(requirement_closure(requirements)) | {"company_wiki"}
+    refused = set(blocked_import_names(allowed))
+    assert "lxml" in refused, "the host must actually deny the optional XML backend"
+    site_packages = install_negative_environment(clean_room["python"], allowed, refused)
+    seed_root = clean_room["root"] / "base-narrative"
+    seed_root.mkdir()
+    profile = clean_room["root"] / "base-narrative-profile"
+    environment = clean_environment(profile)
+
+    try:
+        with published_fixture(seed_root, kind="txt") as fixture:
+            database = fixture.catalog.store.database_path
+            protected = {
+                path: path.read_bytes()
+                for path in (database, fixture.raw_path, *fixture.root.rglob("*-wal"))
+            }
+
+            def invoke(operation, payload):
+                return run_process(
+                    [str(console_script(clean_room["python"], "company-wiki-narrative-read")),
+                     "--config", str(fixture.config_path), "--operation", operation],
+                    cwd=clean_room["cwd"], env=environment, binary=True,
+                    input_data=json.dumps(payload).encode("utf-8"),
+                )
+
+            referenced = invoke("reference", {
+                "schema_version": "narrative-reference-request/1",
+                "source_ref": fixture.source_ref.to_dict(),
+            })
+            assert referenced.returncode == 0, (
+                referenced.stderr, _diagnostic_refusals({"cwd": profile}, set()),
+            )
+            reference = json.loads(referenced.stdout)
+            assert reference["source_ref"] == fixture.source_ref.to_dict()
+            assert json.loads(referenced.stderr)["status"] == "metadata_only"
+
+            result = invoke("read", {
+                "schema_version": "narrative-read-request/1",
+                "narrative_ref": reference, "as_of_date": "2026-09-01",
+                "expected_source": fixture.expected_source,
+            })
+            assert result.returncode == 0, result.stderr
+            assert result.stdout == fixture.payload
+            assert hashlib.sha256(result.stdout).hexdigest() == reference["artifact_sha256"]
+            receipt = json.loads(result.stderr)
+            assert receipt["schema_version"] == "narrative-read-receipt/1"
+            assert receipt["replay_status"] == "verified"
+            assert receipt["narrative_ref"] == reference
+            assert {path: path.read_bytes() for path in protected} == protected
+    finally:
+        remove_negative_environment(site_packages)
+
+
+
 def test_installed_narrative_batch_replays_the_same_run_offline(
     clean_room, loopback_model_server,  # noqa: F811 - pytest fixture
 ):

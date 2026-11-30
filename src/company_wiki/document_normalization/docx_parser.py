@@ -12,7 +12,7 @@ import posixpath
 import re
 import zipfile
 from typing import Any
-from lxml import etree
+from company_wiki.parser_adapters import NativeOfficeXmlError, read_native_office_xml
 from company_wiki.source_contract.evidence_span import EvidenceCoordinates
 from company_wiki.document_model.narrative import DocumentStructure
 from company_wiki.document_model.turns import AnonymousTurnObserver
@@ -111,30 +111,21 @@ def _xml(package, info, limits):
                         "max_xml_part_bytes", min(MAX_XML_PART_BYTES, info.file_size)
                     )
                 chunks.append(chunk)
-        root = etree.fromstring(
+        return read_native_office_xml(
             b"".join(chunks),
-            parser=etree.XMLParser(
-                resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False
-            ),
+            walk_limits=(MAX_XML_DEPTH, MAX_XML_ELEMENTS),
+            checkpoint=lambda: limits.check_deadline("docx:xml_walk"),
         )
-        if root.getroottree().docinfo.doctype:
-            raise UnsupportedFormatError("DOCX XML doctype is unsupported")
-        depth = 0
-        count = 0
-        for event, _node in etree.iterwalk(root, events=("start", "end")):
-            limits.check_deadline("docx:xml_walk")
-            if event == "start":
-                depth += 1
-                count += 1
-                if depth > MAX_XML_DEPTH:
-                    raise NormalizationLimitError("max_xml_depth", MAX_XML_DEPTH)
-                if count > MAX_XML_ELEMENTS:
-                    raise NormalizationLimitError("max_xml_elements", MAX_XML_ELEMENTS)
-            else:
-                depth -= 1
-        return root
-    except (zipfile.BadZipFile, RuntimeError, etree.XMLSyntaxError, OSError) as exc:
-        raise UnsupportedFormatError("invalid DOCX XML/archive") from exc
+    except NativeOfficeXmlError as error:
+        if error.reason == "doctype":
+            raise UnsupportedFormatError("DOCX XML doctype is unsupported") from error
+        if error.reason == "depth":
+            raise NormalizationLimitError("max_xml_depth", MAX_XML_DEPTH) from error
+        if error.reason == "elements":
+            raise NormalizationLimitError("max_xml_elements", MAX_XML_ELEMENTS) from error
+        raise UnsupportedFormatError("invalid DOCX XML/archive") from (error.__cause__ or error)
+    except (zipfile.BadZipFile, RuntimeError, OSError) as error:
+        raise UnsupportedFormatError("invalid DOCX XML/archive") from error
 
 
 def _visible_text(node, diagnostics):

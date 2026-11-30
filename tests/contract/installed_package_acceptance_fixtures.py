@@ -102,7 +102,7 @@ def copy_publish_layout(source: Path, destination: Path) -> Path:
 
 def run_process(
     argv: list[str], *, cwd: Path, env: dict[str, str], timeout: int = 300,
-    binary: bool = False,
+    binary: bool = False, input_data: str | bytes | None = None,
 ) -> subprocess.CompletedProcess:
     """Run one command with captured streams and no inherited console window.
 
@@ -110,7 +110,8 @@ def run_process(
     source bytes on stdout needs.
     """
     return subprocess.run(
-        argv, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
+        argv, cwd=cwd, stdin=subprocess.DEVNULL if input_data is None else None,
+        input=input_data, capture_output=True,
         encoding=None if binary else "utf-8", errors=None if binary else "replace",
         timeout=timeout, check=False, env=env,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),

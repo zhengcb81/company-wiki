@@ -1,5 +1,6 @@
 """Public parser adapters for native input and audited legacy output."""
 
+from .native_office_xml import NativeOfficeXmlError, read_native_office_xml
 from .native_pdf import NativePdfError, read_native_pdf_pages, read_native_pdf_prefix, validate_native_pdf
 from .pdf_extract_v3 import (
     PDF_EXTRACT_V3_PARSER_NAME,
@@ -14,6 +15,7 @@ from .pdf_page_aware import (
 )
 
 __all__ = [
+    "NativeOfficeXmlError",
     "NativePdfError",
     "PAGE_AWARE_PDF_PARSER_NAME",
     "PDF_EXTRACT_V3_PARSER_NAME",
@@ -22,6 +24,7 @@ __all__ = [
     "PDFExtractV3AdapterError",
     "adapt_pdf_pages",
     "adapt_pdf_extract_v3",
+    "read_native_office_xml",
     "read_native_pdf_pages",
     "read_native_pdf_prefix",
     "validate_native_pdf",

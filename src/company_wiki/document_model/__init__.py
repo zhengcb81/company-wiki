@@ -38,6 +38,7 @@ from .narrative_language import (
     detect_narrative_text_language,
     narrative_language_family,
 )
+from .parser_result import ParserResult
 from .processed_document import (
     ProcessedDocumentParserPort,
     ProcessedParseOutcome,
@@ -55,6 +56,7 @@ from .turns import (
 )
 
 __all__ = [
+    "ParserResult",
     "DocumentStructure",
     "END",
     "NATURAL_START",
