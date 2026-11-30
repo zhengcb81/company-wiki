@@ -1,6 +1,6 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
-**当前节点**　Phase 3 已整卡验收 7/12。FF、StockQA 和 IQS 的现有正式候选已并线，StockWiki SQLite 冷读与故障追溯已快进本地。CWP 安装组合 #25 在正式 CI，两张独立卡继续并行。
+**当前节点**　Phase 3 已验收 7/12 张整卡。FF 作业所有者和 StockQA 外部回执已推各自主线。StockWiki 的 Windows 已安装公开入口已快进本地主线。CWP 与 IQS 继续正式组合。两张外派卡均已派发。
 
 ## 2026-11-29　Phase 3 逐仓收口
 
@@ -13,12 +13,12 @@
 
 | 卡 | 最近通过的工作 | 下一项验收 |
 | --- | --- | --- |
-| P3-01 StockQA | 公开回执先发 `d16127af`，原作业绑定 `95b0a82`，进度只读 `5cef158` 双平台后推至 master，均已读回。 [最新 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46520733069) | 外部作业查询通过原 SQLite 快照，原库丢失时不再建空文件，237 项、10 子例通过，真实 IQS 另组验证。P3-01D 单公司编排已派发。 |
-| P3-02 company-wiki | 原目录和摘要恢复 #24 `3c171499b` 通过 27 项主 CI 和公开来源链，已并 master `5c32e6da2`。 [CI](https://github.com/zhengcb81/company-wiki/actions/runs/46516440655) | #25 `cd7ec0438` 合成 AUTO/历史 SQLite、文档投影、原 B03 安装和独立 F4 冷读。40 定向、3 原生洁净安装场景及 11 个 CLI 通过。新基础安装 TXT 解析隔离 `b013095f` 已有 192+12+2。本版正在正式 CI。 [正式 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46523880945) |
-| P3-03 StockWiki | `707548e` 已快进本地 master。原扫描 17 处越层 SQL 清零，两个原导入拒绝可在独立进程按原号还原 SQLite 异常，另一项目 9 处跟踪改动和 7,008 个未跟踪路径保持。 | 评估同一原账本快照 `543d516` 154+17+11 与两次独审，保存四个 V1/V2 公开输出字节相等。继续合成和 B03、登记与发布。 |
+| P3-01 StockQA | 外部回执和上下文引用已走原账本原生只读快照。`7773f77` 以 237 项定向、10 子测试、4 项真实 IQS 组合及独审通过，Windows、Ubuntu 同版 CI 均绿，已推 master 并读回。 [正式 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46526392597) | 单公司模型编排 P3-01D 已派发。总控继续逐项核对仍在大文件内的业务职责和原 C06 五方组合。 |
+| P3-02 company-wiki | 原目录和摘要恢复已并入 master `5c32e6da2`。P3-02B 已交付，11 个安装入口通过原作者验证，补齐独立原号冷读。 | PR #25 较早组合的两平台 CI 抓到三类历史 SQLite 仓储挂在通用层。已将物理仓储搬进存储所有者，按旧迁移入口复验。FF→CWP→ET 用真实公开命令复现的三种拒绝已绿。 [先前 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46523880945) |
+| P3-03 StockWiki | 17 处应用 SQL 清零。评估查询在一个原生只读快照内得到权威与发布记录。Windows 洁净 wheel 的 13 条入口、26 项实际行为、20 项核心安装和强停冷读通过，组合已快进本地 master `7046c5f`。当前仓无远端。 | 评估写登记已在 `e7d654d` 以原生 SQLite 复现并修复同交易重开冲突，组件已交付，待总控合成。Linux 洁净安装、写入跨库恢复和全域边界继续。 |
 | P3-05 Dashboard | `4e7139d` 已推远端 main。Windows Job Object 原生错误按原请求冷读，35 项无窗与架构测试、4 项真实 CWP 流式合同、双平台 CI 通过。 [同版 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46288021006) | **整卡完成**。远端 main c7a4faf。源码 f253fc4 的[精确双平台 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46292129199)和空目录 wheel B-01/B-02/B-03 通过，81 模块生产导入图零循环。前端 372 项及实际构建通过，保留并行文档 15dbe44。 |
-| P3-06 IQS | 三份历史归档 `e0792e9` 按 StockQA 发布后顺序完成。单批次冷读 `c829f1c` 131 项和六项同版 CI 绿，已推 master 并读回。 [最新 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46521642138) | 下一步验证旧工作台入口和 StockQA 原 C06 接口，继续拆工作台。底层合同由外派 P3-06D 实施。 |
-| P3-07 filing-fetch | #16 `3912c52` 真实 Windows 同期调度、原账本、ET、纯财报协议及旧入口归位均过 7 项正式 CI，已推 main。 [正式 CI](https://github.com/zhengcb81/filing-fetch/actions/runs/46521105416) | 持久作业适配组合 `e2c536c` 通过 75 项、8 子例，含三表源指纹新回归。语义目录候选 `fbf1938` 27 项，三市场实际 CWP 原源和旧 wire 保留。继续最终组合及原卡出口。 |
+| P3-06 IQS | `c829f1c` 已推 master。单批次回读 131 项和两平台正式六项 CI 通过。 [正式 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46521642138) | 最后一处旧替换入口已静态转发，真实 StockWiki 连接和旧 worker 10 项、本轮独审 4 项均通过。原 StockQA 五组件 C06 组合仍待通过。底层合同范围由外派 P3-06D 负责。 |
+| P3-07 filing-fetch | `4a11d15` 以 25 项原生、2 项安装和独审绿放行，Windows、Ubuntu 七项 CI 通过，已确认远端 main。持久作业、请求范围和命令签名归属独立。 [正式 CI](https://github.com/zhengcb81/filing-fetch/actions/runs/46528130720) | 原生联调证明晚期投影异常的长诊断会遮住同号用量。继续为正式 CWP 与 FF 提供绑定请求的机器回执，并保留已有坏包与未知费用恢复语义。 |
 
 整卡总数现为 7/12。Dashboard 已完成，剩余五个模块继续按明确出口验收。发布表记录的是已验收的具体源码。Dashboard 和 StockQA 主线快进未触发本机部署或定时任务，StockWiki 无远端。其余便于复验的作业沿各 owner 的独立工区继续。
 
