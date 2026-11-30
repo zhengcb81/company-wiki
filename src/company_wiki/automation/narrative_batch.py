@@ -9,27 +9,21 @@ from functools import cache
 import json
 from pathlib import Path
 import re
-import sqlite3
 import time
 from typing import Any
 
-from company_wiki import runtime_feedback
 from company_wiki.file_mutex import FileMutexLockedError, os_file_mutex
-from company_wiki.file_usage import database_file_sizes
 from company_wiki.resource_budget import document_work_budget_factory
 
-from company_wiki.source_catalog import SourceCatalog
-from company_wiki.source_catalog.config import load_catalog_config
 from company_wiki.source_catalog.narrative_artifact_store import (
     NarrativeArtifactNotVisibleError, NarrativeArtifactReader,
 )
 from company_wiki.source_catalog.narrative_normalization import NarrativeNormalization, PPTX_MIME
-from company_wiki.source_catalog.source_reader import SourceVersionReader
+from company_wiki.source_catalog.narrative_official_json import ProjectionLoader
 from company_wiki.source_catalog.source_read_policy import (
     EXACT_READ_POLICY_FINGERPRINT_SCHEMA_VERSION, READ_POLICY_FINGERPRINT_SCHEMA_VERSION,
 )
 
-from .migrations import AutomationMigrationError
 from .models import EffectStatus, Event, HandlerResult, Job, JobStatus, RuntimeGate, RuntimeState, canonical_json, canonical_json_hash
 from .narrative_batch_preparation import (
     BatchEvents,
@@ -39,7 +33,17 @@ from .narrative_batch_preparation import (
     events_from_prepared_sources as _events_from_sources,
     prepare_batch_sources as _current_sources,
 )
+from .narrative_batch_host import open_local_batch_ports
+from .narrative_batch_ports import BatchCatalogPorts, BatchPortsFactory
+from .narrative_batch_request import BatchResumeError as BatchResumeError
 from .narrative_batch_request import NarrativeBatchRequest
+from .narrative_batch_storage import (
+    build_batch_storage_budget,
+    check_generation_owner,
+    generation_owner_finished,
+    generation_pointer,
+    write_generation_owner,
+)
 from .narrative_contracts import SourceRevisionEventPayload
 from .narrative_model import FailedFinalDiagnostic, NARRATIVE_PROMPT_VERSION
 from .narrative_generation import generation_manifest, projection_generation_manifest, generation_sha256, find_reuse_pin, read_reuse_pin, READING_PROJECTION_UNSET, with_frozen_model_identity
@@ -49,10 +53,8 @@ from .narrative_generation_binding import (
     paid_reuse_scope_sha256,
     thaw_generation_manifests,
 )
-from company_wiki.source_catalog.narrative_official_json import ProjectionLoader, bind_projection_loader
 from .narrative_verify import BUNDLE_PRODUCER_VERSION
 from .narrative_paid_reuse import (
-    GenerationOwner,
     find_legacy_publication,
     find_local_auto_publication,
     find_paid_reading_reuse,
@@ -61,14 +63,13 @@ from .narrative_paid_reuse import (
     selected_metered_request_sha256,
 )
 from .narrative_projection import NarrativeEffectDispatcher
-from .narrative_run_reader import NarrativeRunReader
 from .narrative_summary_protocols import (
     EXTRACTIVE_MODEL_PROJECTION_VERSION, EXTRACTIVE_PROMPT_VERSION, scoped_protocol_for_projection,
 )
 from .narrative_run_store import (
-    NarrativeRunError, NarrativeRunStore, RunConflictError, StorageBudgetExceeded,
+    NarrativeRunStore, RunConflictError, StorageBudgetExceeded,
 )
-from .narrative_storage_budget import BatchStorageBudget, LegacyStorageFootprint, StorageSnapshot
+from .narrative_storage_budget import BatchStorageBudget, StorageSnapshot
 from .narrative_source_guard import (
     source_ref,
     validate_opened_source,
@@ -87,12 +88,6 @@ from .terminal_receipts import compact_terminal_narrative_jobs
 _NARRATIVE_JOB_TYPES = ("source.narrative_select", "source.narrative_summarize", "source.narrative_verify")
 _TERMINAL = {JobStatus.SUCCEEDED, JobStatus.DEAD_LETTER, JobStatus.BLOCKED_HUMAN, JobStatus.CANCELLED}
 _MODEL_OUTPUT_BUDGET_BASIS = "per-item-final-limit/1"
-class BatchResumeError(ValueError):
-    """A stable machine refusal; no provider body, physical path or secret detail."""
-
-    def __init__(self, code: str):
-        self.code = code
-        super().__init__(code)
 
 
 def _execution_versions(request):
@@ -1029,59 +1024,27 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _storage_guard(request, catalog, db_path, work_dir, input_hash, *, read_only=False):
-    def shared_database_sizes() -> tuple[int, ...]:
-        return database_file_sizes(db_path) + catalog.narrative_database_sizes()
-
-    baseline_path = work_dir / "storage-baseline.json"
-    baseline = None
-    owned_accounting = None
-    if read_only and not baseline_path.is_file():
-        raise BatchResumeError("BATCH_WORK_BASELINE_MISSING")
-    if baseline_path.exists():
-        saved = json.loads(baseline_path.read_text(encoding="utf-8"))
-        if saved.get("input_hash") != input_hash:
-            raise ValueError("BATCH_WORK_DIRECTORY_CONFLICT")
-        baseline = tuple(saved["sizes"])
-        if saved.get("schema_version") == "narrative-storage-baseline/2":
-            owned_accounting = (db_path, request.run_id)
-    elif not read_only:
-        owned_accounting = (db_path, request.run_id)
-    if owned_accounting is not None:
-        # Shared SQLite pages/WAL and the shared CAS tree have no meaningful
-        # per-run physical delta. CAS writes are attributed by their owner in
-        # the existing AUTO ledger; only this run's private work tree is sampled.
-        guard = BatchStorageBudget(files=(), persistent_dirs=(work_dir,), scratch_dirs=(),
-            max_persistent_bytes=request.max_persistent_bytes,
-            max_scratch_bytes=request.max_scratch_bytes, baseline=baseline,
-            owned_accounting=owned_accounting, database_sizes=shared_database_sizes)
-        if baseline is None:
-            baseline_bytes = canonical_json({
-                "schema_version": "narrative-storage-baseline/2", "input_hash": input_hash,
-                "sizes": list(guard.baseline),
-            }).encode("utf-8")
-            if len(baseline_bytes) > request.max_persistent_bytes:
-                raise StorageBudgetExceeded("PERSISTENT_BYTES_EXCEEDED")
-            baseline_path.write_bytes(baseline_bytes)
-        return guard
-    # Some pre-ledger baselines have a ninth slot for AUTO recovery locators.
-    control_dir = (catalog.legacy_narrative_generation_directory()
-                   if len(baseline or ()) == LegacyStorageFootprint.WORK_INDEX + 2 else None)
-    legacy_footprint = LegacyStorageFootprint(
-        shared_database_sizes, catalog.narrative_object_bytes, work_dir, control_dir,
-    )
-    guard = BatchStorageBudget(files=(), persistent_dirs=(work_dir,),
-        scratch_dirs=(), max_persistent_bytes=request.max_persistent_bytes,
-        max_scratch_bytes=request.max_scratch_bytes, baseline=baseline, legacy_footprint=legacy_footprint)
-    if db_path.is_file():
-        guard.adopt_owned_accounting(db_path, request.run_id, work_dir, create_floor=False)
-    return guard
-
-
 def run_batch(request: NarrativeBatchRequest, *, project_root: Path, catalog_config_path: Path,
               db_path: Path, work_dir: Path,
               on_admitted: Callable[[], None] | None = None) -> dict[str, Any]:
-    """Run or resume this exact finite request; paid uncertainty stays reserved."""
+    """Run or resume through the default local source owner."""
+    return run_batch_with_ports(
+        request, project_root=project_root, catalog_config_path=catalog_config_path,
+        db_path=db_path, work_dir=work_dir, open_ports=open_local_batch_ports, on_admitted=on_admitted,
+    )
+
+
+def run_batch_with_ports(
+    request: NarrativeBatchRequest,
+    *,
+    project_root: Path,
+    catalog_config_path: Path,
+    db_path: Path,
+    work_dir: Path,
+    open_ports: BatchPortsFactory,
+    on_admitted: Callable[[], None] | None = None,
+) -> dict[str, Any]:
+    """Run or resume this exact finite request under its source owner's ports."""
     deadline = time.monotonic() + request.max_seconds
     project_root, catalog_config_path, db_path, work_dir = (
         path.resolve() for path in (project_root, catalog_config_path, db_path, work_dir))
@@ -1090,25 +1053,25 @@ def run_batch(request: NarrativeBatchRequest, *, project_root: Path, catalog_con
     _check_preparation_deadline(deadline)
     with os_file_mutex(db_path.with_name(db_path.name + ".batch-owner.lock"), timeout_seconds=0.2):
         _check_preparation_deadline(deadline)
-        config = load_catalog_config(catalog_config_path, project_root=project_root)
-        _check_preparation_deadline(deadline)
-        catalog = SourceCatalog(config)
-        try:
-            return _run_owned(request, catalog, project_root, catalog_config_path, db_path, work_dir,
-                              deadline=deadline, on_admitted=on_admitted)
-        finally:
-            catalog.close()
+        with open_ports(
+            project_root=project_root, catalog_config_path=catalog_config_path, deadline=deadline,
+        ) as ports:
+            return _run_owned(
+                request, ports, project_root, catalog_config_path, db_path, work_dir,
+                deadline=deadline, on_admitted=on_admitted,
+            )
 
 
 def _run_owned(
-    request, catalog, project_root, config_path, db_path, work_dir, *, deadline, on_admitted=None,
+    request, ports: BatchCatalogPorts, project_root, config_path, db_path, work_dir, *, deadline, on_admitted=None,
 ):
     _check_preparation_deadline(deadline)
-    reader = SourceVersionReader(catalog)
-    projection_loader = bind_projection_loader(catalog)
+    reader = ports.reader
+    projection_loader = ports.projection_loader
+    storage = ports.storage
     # This directory is dedicated to batch records/logs. It must not contain or
     # be an ancestor of raw/config/catalog/database paths being measured.
-    if catalog.storage_is_within(work_dir) or any(
+    if storage.storage_is_within(work_dir) or any(
         path.is_relative_to(work_dir) for path in (project_root, db_path, config_path)
     ):
         raise ValueError("BATCH_WORK_DIRECTORY_OVERLAPS_STORAGE")
@@ -1180,7 +1143,7 @@ def _run_owned(
         )
         for payload in prepared_sources[0]
     }
-    lock_dir = catalog.legacy_narrative_generation_directory()
+    lock_dir = storage.legacy_narrative_generation_directory()
     lock_dir.mkdir(parents=True, exist_ok=True)
     with ExitStack() as locks:
         def acquire(path):
@@ -1201,13 +1164,13 @@ def _run_owned(
         legacy_owners = legacy_generation_owners(
             lock_dir, manifests, checkpoint=lambda: _check_preparation_deadline(deadline),
         ) if previous is None else {}
-        owner_paths = {_generation_pointer(catalog, manifest) for manifest in manifests.values()}
+        owner_paths = {generation_pointer(storage, manifest) for manifest in manifests.values()}
         owner_paths.update(pointer for paths in legacy_owners.values() for pointer in paths)
         for pointer in sorted(owner_paths):
             acquire(pointer.with_suffix(".lock"))
         return _run_prepared(
             request,
-            catalog,
+            ports,
             project_root,
             config_path,
             db_path,
@@ -1217,7 +1180,6 @@ def _run_owned(
             manifests=manifests,
             legacy_owners=legacy_owners,
             normalization=normalization,
-            projection_loader=projection_loader,
             work_budget_factory=work_budget_factory,
             effective_versions=effective_versions,
             on_admitted=on_admitted,
@@ -1267,7 +1229,7 @@ def _paid_summary_recovery_candidates(binding, run, jobs, runs):
 
 def _run_prepared(
     request,
-    catalog,
+    ports: BatchCatalogPorts,
     project_root,
     config_path,
     db_path,
@@ -1278,12 +1240,15 @@ def _run_prepared(
     manifests,
     legacy_owners,
     normalization,
-    projection_loader: ProjectionLoader,
     work_budget_factory,
     effective_versions,
     on_admitted=None,
 ):
-    reader = SourceVersionReader(catalog)
+    reader = ports.reader
+    replay_reader = ports.replay_reader
+    projection_loader = ports.projection_loader
+    storage = ports.storage
+    publication = ports.publication
     store = AutomationStore(db_path) if db_path.exists() else None
     runs = NarrativeRunStore(db_path) if store is not None else None
     previous = runs.get_run(request.run_id) if runs is not None else None
@@ -1297,16 +1262,16 @@ def _run_prepared(
             runs,
             previous,
             deadline=deadline,
-            open_artifacts=catalog.open_narrative_artifact_reader,
+            open_artifacts=publication.open_narrative_artifact_reader,
             prepared_sources=prepared_sources,
         )
-        guard = _storage_guard(
-            request, catalog, db_path, work_dir, binding.input_hash, read_only=True
+        guard = build_batch_storage_budget(
+            request, storage, db_path, work_dir, binding.input_hash, read_only=True
         )
     else:
         binding = _events_from_sources(request, *prepared_sources, now=_now())
         pins = {}
-        readonly_artifacts = catalog.open_narrative_artifact_reader()
+        readonly_artifacts = publication.open_narrative_artifact_reader()
         try:
             facts = {
                 item.get("item_key", item.get("document_id")): item
@@ -1337,7 +1302,7 @@ def _run_prepared(
                     candidate = (
                         _find_item_reuse_pin(
                             readonly_artifacts,
-                            reader,
+                            replay_reader,
                             payload,
                             manifests[document],
                             facts[document],
@@ -1362,12 +1327,12 @@ def _run_prepared(
                 if candidate is not None:
                     pins[document], manifests[document] = candidate
                 else:
-                    _check_generation_owner(
-                        _generation_pointer(catalog, manifest), db_path, request.run_id,
+                    check_generation_owner(
+                        generation_pointer(storage, manifest), db_path, request.run_id,
                         unconfirmed_item_key=None if request.refresh else document,
                     )
                     for match in legacy_matches():
-                        _check_generation_owner(
+                        check_generation_owner(
                             match.pointer, db_path, request.run_id,
                             unconfirmed_item_key=None if request.refresh else document,
                         )
@@ -1386,7 +1351,7 @@ def _run_prepared(
         _check_preparation_deadline(deadline)
         work_dir.mkdir(parents=True, exist_ok=True)
         # Save the baseline before new AUTO initialization/materialization grows files.
-        guard = _storage_guard(request, catalog, db_path, work_dir, binding.input_hash)
+        guard = build_batch_storage_budget(request, storage, db_path, work_dir, binding.input_hash)
         if store is None:
             _check_preparation_deadline(deadline)
             store = AutomationStore(db_path)
@@ -1402,7 +1367,7 @@ def _run_prepared(
     ):
         # Completed or blocked idle history is a read, not a new execution.
         # Blocked pending jobs and the original usage remain untouched.
-        readonly_artifacts = catalog.open_narrative_artifact_reader()
+        readonly_artifacts = publication.open_narrative_artifact_reader()
         try:
             documents = _final_documents(
                 request,
@@ -1412,7 +1377,7 @@ def _run_prepared(
                 readonly_artifacts,
                 read_only=True,
                 job_ids=previous.job_ids,
-                reader=reader,
+                reader=replay_reader,
                 normalization=normalization,
                 projection_loader=projection_loader,
             )
@@ -1448,7 +1413,7 @@ def _run_prepared(
             # A surviving enabled gate can only be recovered by the run
             # durably recorded as its owner. Bind and fence it before AUTO
             # events/jobs can be written.
-            with catalog.operation_lock(operation="narrative-batch-start"):
+            with publication.operation_lock(operation="narrative-batch-start"):
                 generation = runs.activate_run(
                     request.run_id,
                     expected_generation=gate.control_generation,
@@ -1507,7 +1472,7 @@ def _run_prepared(
         if on_admitted is not None:
             on_admitted()
         if not run.job_ids:
-            readonly_artifacts = catalog.open_narrative_artifact_reader()
+            readonly_artifacts = publication.open_narrative_artifact_reader()
             try:
                 documents = _final_documents(
                     request,
@@ -1517,7 +1482,7 @@ def _run_prepared(
                     readonly_artifacts,
                     read_only=True,
                     job_ids=(),
-                    reader=reader,
+                    reader=replay_reader,
                     normalization=normalization,
                     projection_loader=projection_loader,
                 )
@@ -1531,13 +1496,13 @@ def _run_prepared(
                 return _receipt(run.run_id, "completed", documents, runs, guard)
             finally:
                 readonly_artifacts.close()
-        artifacts = catalog.open_narrative_artifact_store(
+        artifacts = publication.open_narrative_artifact_store(
             write_policy=guard.object_write_policy(request.max_final_bytes),
         )
         for document, manifest in binding.generation_manifests.items():
             if document not in binding.reused_artifact_pins:
-                _write_generation_owner(
-                    _generation_pointer(catalog, manifest), db_path, run.run_id,
+                write_generation_owner(
+                    generation_pointer(storage, manifest), db_path, run.run_id,
                     storage_guard=guard,
                 )
         dispatcher = NarrativeEffectDispatcher(
@@ -1589,7 +1554,7 @@ def _run_prepared(
             )
         )
         if generation is None:
-            with catalog.operation_lock(operation="narrative-batch-start"):
+            with publication.operation_lock(operation="narrative-batch-start"):
                 current = store.read_runtime_gate()
                 generation = runs.activate_run(
                     request.run_id,
@@ -1661,7 +1626,7 @@ def _run_prepared(
         if supervisor is not None:
             supervisor.stop()
         if generation is not None:
-            with catalog.operation_lock(operation="narrative-batch-stop"):
+            with publication.operation_lock(operation="narrative-batch-stop"):
                 current = store.read_runtime_gate()
                 if current.control_generation == generation:
                     store.set_runtime_gate(
@@ -1676,7 +1641,7 @@ def _run_prepared(
         runs,
         artifacts,
         job_ids=run.job_ids,
-        reader=reader,
+        reader=replay_reader,
         normalization=normalization,
         projection_loader=projection_loader,
     )
@@ -1686,8 +1651,8 @@ def _run_prepared(
             continue
         manifest = binding.generation_manifests.get(item_key)
         if manifest is not None:
-            pointer = _generation_pointer(catalog, manifest)
-            if document["status"] == "completed" or _generation_owner_finished(
+            pointer = generation_pointer(storage, manifest)
+            if document["status"] == "completed" or generation_owner_finished(
                 db_path, run.run_id, item_key
             ):
                 pointer.unlink(missing_ok=True)
@@ -1714,68 +1679,6 @@ def _normalization_parsers(binding, versions):
         parsers[event.subject_id] = (manifest["parser_component"]["version"] if manifest else
             versions.get("document_normalization", "1.0.0"))
     return parsers
-
-
-def _generation_pointer(catalog, manifest):
-    return catalog.legacy_narrative_generation_directory() / (generation_sha256(manifest) + ".json")
-
-
-
-def _generation_owner_finished(db_path, run_id, unconfirmed_item_key=None):
-    if not db_path.is_file():
-        return False
-    with NarrativeRunReader.open(db_path) as reader:
-        return reader.generation_execution_finished(run_id, unconfirmed_item_key=unconfirmed_item_key)
-
-
-def _check_generation_owner(pointer, db_path, run_id, *, unconfirmed_item_key):
-    if not pointer.exists():
-        return
-    try:
-        owner = GenerationOwner.from_pointer(pointer)
-        if owner.database.resolve() == db_path.resolve() and owner.run_id == run_id:
-            return
-        if _generation_owner_finished(owner.database, owner.run_id, unconfirmed_item_key):
-            pointer.unlink()
-            return
-        runtime_feedback.checkpoint("original-generation-owner-required", related_run_id=owner.run_id)
-    except (OSError, sqlite3.Error, KeyError, TypeError, ValueError,
-            NarrativeRunError, AutomationMigrationError) as original_error:
-        raise BatchResumeError("BATCH_GENERATION_RECOVERY_REQUIRED") from original_error
-    raise BatchResumeError("BATCH_GENERATION_RECOVERY_REQUIRED")
-
-
-def _write_generation_owner(pointer, db_path, run_id, *, storage_guard=None):
-    import os
-    content = canonical_json({"schema_version": "narrative-generation-recovery/1",
-                              "automation_db": str(db_path), "run_id": run_id})
-    size = len(content.encode("utf-8"))
-    if storage_guard is not None and size > storage_guard.max_scratch_bytes:
-        raise StorageBudgetExceeded("SCRATCH_BYTES_EXCEEDED")
-    def write(admit):
-        created = not pointer.exists()
-        if created:
-            admit(pointer.name, size)
-        temporary = pointer.with_suffix(".partial")
-        try:
-            with temporary.open("w", encoding="utf-8") as stream:
-                stream.write(content)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, pointer)
-            return pointer.name, size if created else 0
-        finally:
-            temporary.unlink(missing_ok=True)
-    if storage_guard is not None and storage_guard.owned_accounting is not None:
-        accounting = storage_guard.accounting_store()
-        if accounting is None:
-            raise ValueError("BATCH_STORAGE_ACCOUNTING_UNAVAILABLE")
-        current = storage_guard.snapshot()
-        store_id = "control:" + str(pointer.parent.resolve())
-        accounting.account_storage_write(run_id=run_id, store_id=store_id,
-            max_bytes=max(0, storage_guard.max_persistent_bytes - current.run_file_bytes), write=write)
-    else:
-        write(lambda _key, _size: None)
 
 
 def _blocked_status(run) -> str:
@@ -2141,4 +2044,4 @@ def _final_documents(
     return documents
 
 
-__all__ = ["BatchEvents", "BatchStorageBudget", "StorageSnapshot", "build_batch_events", "run_batch"]
+__all__ = ["BatchEvents", "BatchStorageBudget", "StorageSnapshot", "build_batch_events", "run_batch", "run_batch_with_ports"]

@@ -34,7 +34,8 @@ from pathlib import Path
 import time
 from company_wiki.automation import narrative_batch as batch
 from company_wiki.automation.narrative_batch_cli import main
-original = batch.SourceVersionReader.open_version
+from company_wiki.source_catalog.source_reader import SourceVersionReader
+original = SourceVersionReader.open_version
 trace = Path(__file__).with_name("opened.txt")
 def open_then_expire(self, ref, **kwargs):
     with trace.open("a", encoding="utf-8") as out:
@@ -43,7 +44,7 @@ def open_then_expire(self, ref, **kwargs):
     past = time.monotonic() + 120
     batch.time.monotonic = lambda: past
     return result
-batch.SourceVersionReader.open_version = open_then_expire
+SourceVersionReader.open_version = open_then_expire
 if __name__ == "__main__":
     raise SystemExit(main())
 ''', encoding='utf-8')

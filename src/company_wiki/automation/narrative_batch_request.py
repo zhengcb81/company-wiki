@@ -25,6 +25,14 @@ from company_wiki.document_normalization import (
 )
 
 
+class BatchResumeError(ValueError):
+    """A stable machine refusal; no provider body, physical path or secret detail."""
+
+    def __init__(self, code: str):
+        self.code = code
+        super().__init__(code)
+
+
 BATCH_REQUEST_SCHEMA = "narrative-batch-request/1"
 PROJECTED_BATCH_REQUEST_SCHEMA = "narrative-batch-request/2"
 _MODEL_DEFAULTS = {

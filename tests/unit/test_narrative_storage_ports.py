@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from company_wiki.automation import models, narrative_batch as batch
+from company_wiki.automation.narrative_batch_storage import build_batch_storage_budget, generation_pointer
 from company_wiki.automation.store import AutomationStore
 from company_wiki.automation.unit_of_work import UnitOfWork
 from company_wiki.source_catalog.models import CatalogConfig, RootSpec
@@ -80,13 +81,13 @@ def test_legacy_budget_measures_through_owners_and_keeps_original_baseline(tmp_p
     frozen = json.dumps({"input_hash": "a" * 64, "sizes": sizes}).encode("utf-8")
     baseline = work / "storage-baseline.json"
     baseline.write_bytes(frozen)
-    guard = batch._storage_guard(request, catalog, tmp_path / "absent-auto.db", work,
+    guard = build_batch_storage_budget(request, catalog, tmp_path / "absent-auto.db", work,
                                  "a" * 64, read_only=True)
 
     assert guard.baseline == tuple(sizes)
     assert guard.snapshot().persistent_added_bytes == 12 + 6 + len(frozen) + (5 if tracks_control else 0)
     assert baseline.read_bytes() == frozen
-    pointer = batch._generation_pointer(catalog, {"generation": "frozen"})
+    pointer = generation_pointer(catalog, {"generation": "frozen"})
     assert pointer.parent == control and pointer.suffix == ".json"
     assert tuple(control.iterdir()) == (control / "pending.json",)
 
