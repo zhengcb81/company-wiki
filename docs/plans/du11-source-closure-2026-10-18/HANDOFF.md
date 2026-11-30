@@ -1,8 +1,8 @@
 # 当前交接
 
-**总控恢复入口。** 先完成 FF 剩余运行职责和整卡验收。StockQA 与 IQS 回执链已依序发布，分别继续各自的上下文和工作台边界。CWP 批处理已并线，来源存储工作区与原安装卡分离。StockWiki 继续路由、证据和工作决策。
+**总控恢复入口。** 先收口 FF 的原摘要状态优先与原账本恢复，跟进 CWP 自有恢复端及 FF 多根冷读；同时继续其他三仓逐个 owner 边界。CWP 三表、IQS 交付、StockQA 发送上下文按同版正式 CI 接收。StockWiki 从本地 `9fe253f` 接续。CWP 安装原工区独立。 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md#phase-3-最新证据)
 
-S6 Phase 2 的 12 仓已并线并完成失败冷读复查。Phase 3 已完成 7/12 张整卡，余下五张并行。CWP 批处理和历史维护、StockQA 公开回执、IQS 原冻结组合均通过同版正式 CI 并线。顺序为 StockQA 先发布，随后 IQS；两边实装组合已通过。FF 优先收口旧根包和运行职责，StockWiki 继续本地存储迁移，CWP P3-02B 由原 harness 继续。各仓剩余范围和精确证据见 [S6 逐仓进度](../ecosystem-quality-audit-2026-11-27/progress.md#phase-3-最新证据)。Phase 4、Phase 5 待办，业务 W12 保留原作业。
+S6 Phase 2 的 12 仓已验收。Phase 3 整卡 7/12，五张继续并行，优先 filing-fetch。FF 调度、StockWiki 证据和申请导入已并线。CWP 三表 SQLite 快照、IQS 交付、StockQA 原发送上下文已进正式验收。FF 摘要恢复候选仍要补齐原账本边界；CWP 安装卡由原 harness 继续。精确版本、复现和安全恢复见 [S6 逐仓进度](../ecosystem-quality-audit-2026-11-27/progress.md#phase-3-最新证据)。W12 仍停在原业务作业。
 
 **F4 已验收，S6 Phase 3 总控已恢复，W12 停在原检查点。** StockWiki 的 Phase 2 失败回放曾发布为 `615dcc5110a14d1fe1699e35ef8fa6769ecec651`。其他 S6 阶段按总计划执行。原入口、双平台、独审和无窗隔离证据见 S6 台账。正式 T3 绑定另行验收。原 W12 `/8` 作业身份和未知费用依原回执保留。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [W12 检查点](review/w12-wuxi-resume-20261120/README.md#w04-正式请求与原作业查证)。
 
