@@ -6,7 +6,7 @@
   "worktree": "C:/Temp/s6a/cw-wl",
   "branch": "codex/s6-p3-cwp-install-verification",
   "base_sha": "0616e39a55eb954aa9a0ff7533154170e9e41564",
-  "source_sha": "ae7b7ac8c",
+  "source_sha": "59b2d5511",
   "commits": [
     {
       "sha": "27abd5b5c",
@@ -37,6 +37,11 @@
       "sha": "ae7b7ac8c",
       "subject": "test(s6): restore the base-surface guard and take the proof to Linux",
       "content": "the base-only test again requires the seven base commands to start in a base-only install (the executable guard for the packaging fix), keeps the starts-or-declared-extra rule for commands outside the base surface, narrows the refusal detection in the declared-universe test to the proof's own message, parses the extras with packaging markers, and documents the tolerant universe closure (the wheel's test extra declares tomli only below Python 3.11, which is a host capability difference, not a product defect)"
+    },
+    {
+      "sha": "59b2d5511",
+      "subject": "test(s6): close the final review's residuals and record the third pass",
+      "content": "extras classified by walking the parsed marker for the extra variable (a marker whose value contains the word is not an extra), the checkout-leak host requirement documented in the module docstring, the Linux runner script records an unresolvable worktree state instead of a wrong exit code, and the final review report is committed with the handoff and disposition"
     }
   ],
   "linux_run": {
@@ -233,5 +238,14 @@
     "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/independent-review-followup.md",
     "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/review-disposition.md"
   ],
-  "notes": "The candidate install test verifies this card's own version only; the root controller reruns the same module on the real whole-card candidate."
+  "notes": "The candidate install test verifies this card's own version only; the root controller reruns the same module on the real whole-card candidate.",
+  "review_final": {
+    "verdict": "accept",
+    "reviewed_tree": "f60633fd3",
+    "report": "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/independent-review-final.md",
+    "required_command": "14 passed in 240.87s, exit 0",
+    "revert_experiment": "with the committed test functions executed against a reverted wheel, test_base_console_commands_start_without_the_optional_sdks fails on company-wiki-company-sources (rc 1), so the clean-room module guards the packaging fix again",
+    "residuals": 4,
+    "residuals_closed": "commit 59b2d5511"
+  }
 }
