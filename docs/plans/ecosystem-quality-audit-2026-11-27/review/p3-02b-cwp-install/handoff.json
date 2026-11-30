@@ -83,6 +83,18 @@
   "platform": "Windows 10.0.26300 x64 (win32), Git Bash, CPython 3.13.9 (C:/Miniconda/python.exe)",
   "status": "IMPLEMENTED_TESTED_COMMITTED_AWAIT_ROOT_RECEPTION",
   "summary": "Clean-room wheel acceptance passed. One real packaging defect was found and fixed in this card: beautifulsoup4 was declared only in the optional catalog extra although four of the seven base console commands import the exchange listing-evidence parser at import time, so a base-only install could not start them.",
+  "installed_cold_read_followup": {
+    "author_handoff_sha": "2c0d5ad12cba6ae7d108001a17fb056fb970937f",
+    "test": "test_installed_source_read_failure_survives_the_original_process",
+    "producer": "company-wiki-source-read with a missing synthetic catalog configuration",
+    "cold_reader": "installed python -I -m company_wiki.runtime_trace by original run and attempt",
+    "expected_exact_cause": "FileNotFoundError",
+    "wrong_attempt": "not_found",
+    "original_acceptance_snapshot": "acceptance/final-acceptance.json",
+    "final_cleanup_receipt": "acceptance/cleanup-receipt.json",
+    "supplemental_result_and_cleanup": "acceptance/installed-cold-read.json",
+    "cleanup_note": "F9 removed_after=false describes the earlier snapshot; the exact scratch root was subsequently absent."
+  },
   "changed_paths": [
     {
       "path": "pyproject.toml",

@@ -10,7 +10,8 @@ the three gaps that a packaging consumer actually hits:
 * the seven base console commands must start in an environment that provides
   only the wheel's own base requirements;
 * the installed commands must really work — read a local source version,
-  refuse an invalid request with the published structured error, and replay a
+  refuse an invalid request with the published structured error, cold-read
+  the original failure by run and attempt, and replay a
   finite summary batch offline without paying a provider twice.
 
 Every run happens outside the checkout, with no inherited ``PYTHONPATH``, no
@@ -392,6 +393,60 @@ def test_installed_source_read_refusal_keeps_its_published_code(clean_room):
         assert refusal["reason"] == "invalid_request", refusal
     finally:
         state.catalog.close()
+
+
+def test_installed_source_read_failure_survives_the_original_process(clean_room):
+    """The installed operator reads the original cause without rerunning the source read."""
+    root = clean_room["root"] / "cold-read"
+    run_id = "installed-source-read"
+    attempt_id = "missing-catalog-config"
+    environment = clean_environment(
+        clean_room["cwd"], LOCALAPPDATA=str(root), XDG_STATE_HOME=str(root),
+        RESEARCH_FEEDBACK_DIR=str(root / "observations"),
+    )
+    missing_config = root / "missing.json"
+    refused = _installed(
+        clean_room, "company-wiki-source-read",
+        "--config", str(missing_config), "--document-id", "fixture-document",
+        "--source-id", "fixture-source", "--content-sha256", "a" * 64,
+        env={**environment, "RESEARCH_FEEDBACK_RUN_ID": run_id,
+             "RESEARCH_FEEDBACK_ATTEMPT_ID": attempt_id},
+    )
+    assert (refused.returncode, refused.stdout) == (2, "")
+    receipt = json.loads(refused.stderr)
+    assert (receipt["reason"], receipt["schema_version"], receipt["status"]) == (
+        "reader_unavailable", READ_RECEIPT_SCHEMA_VERSION, "unavailable",
+    )
+
+    trace_command = [
+        str(clean_room["python"]), "-I", "-m", "company_wiki.runtime_trace",
+        "--run-id", run_id, "--attempt-id",
+    ]
+    cold = run_process([*trace_command, attempt_id], cwd=clean_room["cwd"], env=environment)
+    assert (cold.returncode, cold.stderr) == (0, ""), cold.stderr
+    trace = json.loads(cold.stdout)
+    assert (trace["status"], trace["run_id"], trace["attempt_id"]) == (
+        "available", run_id, attempt_id,
+    )
+    diagnostic, = trace["diagnostics"]
+    assert (diagnostic["owner"], diagnostic["step_id"], diagnostic["run_id"],
+            diagnostic["attempt_id"], diagnostic["reason"]) == (
+        "company-wiki", "source-read", run_id, attempt_id, receipt["reason"],
+    )
+    assert any(cause["type"] == "FileNotFoundError" for cause in diagnostic["exceptions"])
+    assert any(
+        event["step"] == "failure" and event["operation"] == "source-read" and event["attempt_id"] == attempt_id
+        for event in trace["events"]
+    )
+    other = run_process(
+        [*trace_command, "other-attempt"], cwd=clean_room["cwd"], env=environment,
+    )
+    assert (other.returncode, other.stderr) == (0, ""), other.stderr
+    unrelated = json.loads(other.stdout)
+    assert unrelated["status"] == "not_found"
+    assert unrelated["events"] == unrelated["diagnostics"] == []
+    assert not missing_config.exists()
+
 
 
 def test_installed_narrative_batch_replays_the_same_run_offline(

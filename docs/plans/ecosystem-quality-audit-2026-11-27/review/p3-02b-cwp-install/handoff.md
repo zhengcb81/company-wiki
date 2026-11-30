@@ -17,7 +17,7 @@
   （`beautifulsoup4` 只声明在 `catalog` extra 里，而身份/上市证据链在 import 期就要它）。
   以失败测试先行，把 `beautifulsoup4>=4.12.0` 补进 `[project].dependencies` 后修复；
 - 三个真实行为用例通过**实际安装后的 console script** 跑通：本地来源读取成功、
-  无效请求产生原公开结构化错误并可按原号冷读、摘要批处理离线可独立重放（不二次付费）；
+  无效请求产生原公开结构化错误，摘要批处理离线可独立重放且不二次付费。独立进程的 F4 冷读另见 §4.1；
 - 本卡**未**修但已实测定位的故障（安装后没有 `config/`、可选 SDK 在 import 期急切加载等）已按卡要求
   交回总控，见 [`open-items.md`](open-items.md)。
 
@@ -62,13 +62,19 @@
 | 用例 | 命令 | 退出码 | 结果 |
 |---|---|---|---|
 | 本地来源读取成功 | `company-wiki-source-read --config <root>/config/catalog.json --document-id <id> --source-id <id> --content-sha256 <sha>` | 0 | stdout 是原件字节（sha256 与原件一致），stderr 一条 `schema_version 2.1`、`status ok` 的读回执；原件字节未被改写 |
-| 无效请求 → 原公开结构化错误 | 同上，但 `--content-sha256 000…0` | 2 | `{"reason":"expected_version_mismatch","schema_version":"2.1","status":"unavailable"}`，stdout 0 字节；按原号冷读（JSON 可解析、码与仓库发布值一致） |
+| 无效请求 → 原公开结构化错误 | 同上，但 `--content-sha256 000…0` | 2 | `{"reason":"expected_version_mismatch","schema_version":"2.1","status":"unavailable"}`，stdout 0 字节；本次调用的结构化 stderr 与仓库发布码一致 |
 | 无效请求（语法） → 原公开结构化错误 | 同上，但 `--content-sha256 not-a-digest` | 2 | `{"reason":"invalid_request","schema_version":"2.1","status":"blocked"}` |
 | 摘要批处理离线可重放 | `company-wiki-narrative-batch --project-root <root> --catalog-config <root>/config/catalog.json --automation-db <root>/automation.db --work-dir <root>/run-work --request <root>/request.json` | 0 / 0 | 首次 `status completed`、`artifact_ref` 非空、`budget {tokens 92, estimated_micro_usd 111}`；**第二次执行返回完全相同的 documents 与 budget，回环模型只被调用 1 次**（重放不再付费）。模型端点是 `127.0.0.1` 回环替身，无外部模型、无外部网络 |
 
 原始记录：[`acceptance/final-acceptance.json`](acceptance/final-acceptance.json) 的 `F6`/`F7a`/`F7b`/`F8`
 （`F6`：stdout 95B，`stdout_sha256 == original_sha256 == c75f6fa7…8322f8`；
 `F8`：`budget {tokens 92, estimated_micro_usd 111}`，`documents_equal: true`、`budget_equal: true`、`provider_calls: 1`）。
+
+## 4.1 正式安装的失败冷读
+
+独立测试先通过空目录中的 `company-wiki-source-read` 打开不存在的合成配置。公开回执保留 `2.1`、`unavailable` 和 `reader_unavailable`，退出码为 2。随后另一个进程使用同一套已安装 wheel 执行 `python -I -m company_wiki.runtime_trace --run-id installed-source-read --attempt-id missing-catalog-config`。按原 run/attempt 恢复 `source-read` 和原生 `FileNotFoundError`，不同 attempt 返回 `not_found`。两个进程共用一次性诊断目录，冷读时不重跑来源操作。
+
+该回归由总控在作者的交接提交 `2c0d5ad12cba6ae7d108001a17fb056fb970937f` 上定点补入。原 [11 个入口与业务回执](acceptance/final-acceptance.json) 和 [清理结论](acceptance/cleanup-receipt.json) 各有记录。本次两条实装回归与清理记录见 [安装冷读收据](acceptance/installed-cold-read.json)。最终组合验收仍用实际发布候选的 wheel 复跑。
 
 ## 5. 依赖来源与「负环境」
 
@@ -96,7 +102,7 @@
 - 命令运行时会在 `HOME` 下写诊断通道状态（`.local/state/company-wiki/...`）。验收把 `HOME`/`USERPROFILE`
   指向一次性空目录，因此这些写入不落仓库，并随目录一起删除。
 - `git status --short` 在验收运行前后均为空（工作树只有本卡的改动，已提交为 `27abd5b5c`、`a7dacb3b2`、
-  `90b7d0a8f`、`ac08b0035`、`a1c9609f8`）。清理回执：[`acceptance/cleanup-receipt.json`](acceptance/cleanup-receipt.json)。
+  `90b7d0a8f`、`ac08b0035`、`a1c9609f8`）。早期执行快照 `F9_cleanup.removed_after` 为 `false`。结论以随后生成、并经接收方按原路径只读复核的清理回执为准。[`acceptance/cleanup-receipt.json`](acceptance/cleanup-receipt.json)。
 - 下载如实记录：独立证据运行中的两次 `pip install`（`acceptance.json` 的 `E3a`/`E4a`，158s/320s）
   从 PyPI 安装了 wheel **自己已声明**的依赖集合（base / base+catalog）——这是卡要求的"依赖安装问题"核查，
   与仓库 CI 用 `requirements.txt` 安装的是同一集合；无公司资料下载。
