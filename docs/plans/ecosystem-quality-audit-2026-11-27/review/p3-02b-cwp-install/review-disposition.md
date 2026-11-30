@@ -26,3 +26,30 @@
 
 **独审后的回归**（`a1c9609f8` 上）：
 `tests/contract/test_installed_package_acceptance.py` 8 项全绿（215s，exit 0）。
+
+## 独审复验（第二遍）与回归修复
+
+复验报告：[`independent-review-followup.md`](independent-review-followup.md)（针对 `a1c9609f8` + 工作区，实测 14 passed）。
+复验确认 5 条 P1/P2 已闭合（非空拒绝集、marker 语义与 strict/tolerant 摆位、清理重试上报、
+任意 checkout 泄漏检测、`PYTHONHOME` 清除、诊断通道确能读到 machine_stderr 命令的拒绝、
+合成预算策略与部署文件同值且不读生产文件）。
+
+复验同时抓到实施者上一轮修复引入的**回归**（P1）：
+base-only 测试把"启动或拒绝指向已声明 extra"的规则错误地应用到了**全部 11 个**命令，
+`BASE_CONSOLE_SCRIPTS` 变成无人引用的死常量——回退实验显示 4 个 base 命令以 `bs4` 拒绝失败而测试仍通过。
+处置（本轮提交）：
+
+1. **恢复 base 面断言**：`BASE_CONSOLE_SCRIPTS` 的 7 个命令在 base-only 环境必须 rc=0 并打印用法
+   （这正是守护打包修复的可执行断言）；"启动或拒绝指向已声明 extra"的规则只用于 base 面之外的命令。
+2. 复验残留 #3：宇宙测试的拒绝判定收窄为本证明自己的拒绝消息（`_blocker_refusals`），
+   命令自报的"已处理 import 错误"不再被当成拒绝；base-only 测试保留宽口径（未声明缺失正是它要抓的）。
+3. 复验残留 #4：extras 判定从子串 `"extra =="` 改为 `packaging` 解析后的 marker 变量检查
+   （夹具新增 `optional_requirements()`）。
+4. 复验残留 #5：`BASE_CONSOLE_SCRIPTS` 重新被测试引用，死常量消失。
+
+另据 Linux 复跑追因：宇宙测试在 Linux 上曾因 `tomli` 严格闭包报 `MissingHostDistribution`——
+根因是 wheel 的 `test` extra 声明了 `tomli>=2; python_version < "3.11"`（Linux 宿主未装），
+属宿主能力差异而非产品缺陷；宇宙闭包改为 tolerant 并在 docstring 说明其含义后，Linux 全绿。
+
+**两平台最终回归**：Windows 14+22 passed（334s 合并 36 passed）；Linux（WSL Ubuntu / CPython 3.12.13）
+14+22 passed。证据：[`acceptance/linux-acceptance-run.log`](acceptance/linux-acceptance-run.log)。

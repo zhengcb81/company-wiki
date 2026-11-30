@@ -32,8 +32,31 @@
       "sha": "a1c9609f8",
       "subject": "test(s6): close the independent review findings on the acceptance module",
       "content": "marker-parsed requirement closure with a loud missing-distribution failure, non-vacuous refusal set, declared-extra refusal for commands outside the base surface, any-checkout leak detection, diagnostic-channel refusal for machine-stderr commands, retrying cleanup with a reported survivor, PYTHONHOME/PYTHONSTARTUP cleared"
+    },
+    {
+      "sha": "PENDING",
+      "subject": "test(s6): restore the base-surface guard the follow-up review caught",
+      "content": "the base-only test again requires the seven base commands to start in a base-only install (the executable guard for the packaging fix), keeps the starts-or-declared-extra rule for commands outside the base surface, narrows the refusal detection in the declared-universe test to the proof's own message, parses the extras with packaging markers, and documents the tolerant universe closure (the wheel's test extra declares tomli only below Python 3.11, which is a host capability difference, not a product defect)"
     }
   ],
+  "linux_run": {
+    "host": "WSL2 Ubuntu, uv-managed CPython 3.12.13",
+    "environment": "the repository's CI recipe: pip install -r requirements.txt -r requirements-test.txt -e . (pip check and dependency parity exit 0)",
+    "commands": [
+      {
+        "command": "python -m pytest tests/contract/test_installed_package_acceptance.py tests/contract/test_packaging_contract.py -p no:cacheprovider --no-header -q",
+        "exit_code": 0,
+        "result": "14 passed in 64.56s"
+      },
+      {
+        "command": "python -m pytest tests/contract/test_installed_public_entrypoints.py tests/contract/test_module_owner_isolation.py -p no:cacheprovider --no-header -q",
+        "exit_code": 0,
+        "result": "22 passed in 66.15s"
+      }
+    ],
+    "host_notes": "Ubuntu strips ensurepip from python3.12, so the stdlib venv the tests use cannot bootstrap; a uv-managed CPython provides the full standard library. A linked Windows worktree's .git pointer is a Windows absolute path, so git status cannot resolve from inside WSL; the worktree state is recorded from the Windows side.",
+    "evidence": "acceptance/linux-acceptance-run.log"
+  },
   "review": {
     "verdict": "accept with open items",
     "reviewed_source_sha": "ac08b0035",
@@ -44,6 +67,12 @@
     "fixed_here": 7,
     "recorded": 4,
     "revert_experiment": "the reviewer rebuilt a wheel with beautifulsoup4 removed from the base dependencies and confirmed test_base_console_commands_start_without_the_optional_sdks fails (four base commands exit 1) while the static packaging contract fails as well"
+  },
+  "review_followup": {
+    "verdict": "five of seven findings verified closed; one regression caught in the implementer's own fix (the base-surface assertion had been dropped), now restored; two evidence files were uncommitted at the time of the follow-up and are committed in this card's closing commit",
+    "reviewed_tree": "849b28ddb plus the working tree",
+    "report": "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/independent-review-followup.md",
+    "required_command": "14 passed in 280.80s, exit 0"
   },
   "platform": "Windows 10.0.26300 x64 (win32), Git Bash, CPython 3.13.9 (C:/Miniconda/python.exe)",
   "status": "IMPLEMENTED_TESTED_COMMITTED_AWAIT_ROOT_RECEPTION",
@@ -145,7 +174,7 @@
     "home_isolation": "HOME and USERPROFILE point at the disposable root, so the runtime diagnostic channel writes no state into the repository",
     "pytest_basetemp": "the repository's own CW-BASETEMP-CLEANUP hook removed the basetemp after the run",
     "repository_state": "git status --short was empty before and after the acceptance runs; the only changes are the four paths of this card, committed as 27abd5b5c",
-    "no_side_effects": "no download, no fee, no production write; the model was a 127.0.0.1 loopback stub and the sources were synthetic fixtures"
+    "no_side_effects": "no fee and no production write; the model was a 127.0.0.1 loopback stub and the sources were synthetic fixtures. Downloads are recorded honestly: the two standalone evidence installs (acceptance.json E3a/E4a) fetched the wheel's own declared dependency set from PyPI (base, and base plus the catalog extra) to prove the dependency install, the same set repository CI installs from requirements.txt; the committed test itself is offline end to end (--no-index) with no company-material download"
   },
   "open_items": [
     {
@@ -199,6 +228,8 @@
     "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/acceptance/first-report-console-help-all-eleven.json",
     "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/acceptance/first-report-wheel-build.log",
     "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/acceptance/cleanup-receipt.json",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/acceptance/linux-acceptance-run.log",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/independent-review-followup.md",
     "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/review-disposition.md"
   ],
   "notes": "The candidate install test verifies this card's own version only; the root controller reruns the same module on the real whole-card candidate."

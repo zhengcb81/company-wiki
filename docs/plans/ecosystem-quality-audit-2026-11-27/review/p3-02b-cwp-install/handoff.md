@@ -97,15 +97,33 @@
   指向一次性空目录，因此这些写入不落仓库，并随目录一起删除。
 - `git status --short` 在验收运行前后均为空（工作树只有本卡的改动，已提交为 `27abd5b5c`、`a7dacb3b2`、
   `90b7d0a8f`、`ac08b0035`、`a1c9609f8`）。清理回执：[`acceptance/cleanup-receipt.json`](acceptance/cleanup-receipt.json)。
-- 未产生任何下载、费用或生产写入；采集与模型只用临时合成资料与 `127.0.0.1` 回环替身。
+- 下载如实记录：独立证据运行中的两次 `pip install`（`acceptance.json` 的 `E3a`/`E4a`，158s/320s）
+  从 PyPI 安装了 wheel **自己已声明**的依赖集合（base / base+catalog）——这是卡要求的"依赖安装问题"核查，
+  与仓库 CI 用 `requirements.txt` 安装的是同一集合；无公司资料下载。
+- **提交的测试全程离线**（`pip wheel --no-index`、`pip install --no-index --no-deps`，`acceptance_dependencies.pth` 只借用宿主已装好的发行版）；
+  无模型费用（`127.0.0.1` 回环替身）、无生产写入；采集只用临时合成资料。
 
 ## 7. 测试记录（真实命令与环境）
 
 | 命令 | 环境 | 退出码 |
 |---|---|---|
-| `python -m pytest tests/contract/test_installed_package_acceptance.py tests/contract/test_packaging_contract.py tests/contract/test_installed_public_entrypoints.py tests/contract/test_module_owner_isolation.py -p no:cacheprovider --no-header -q` | Windows / CPython 3.13.9 / 仓库自带 basetemp，最终提交 `a1c9609f8` | 0（**36 passed**，334s） |
+| `python -m pytest tests/contract/test_installed_package_acceptance.py tests/contract/test_packaging_contract.py tests/contract/test_installed_public_entrypoints.py tests/contract/test_module_owner_isolation.py -p no:cacheprovider --no-header -q` | Windows / CPython 3.13.9 / 仓库自带 basetemp | 0（**36 passed**，334s） |
 | `python -m ruff check <CI lint scope>` | 同上 | 0 |
 | `python tools/check_dependencies.py` | 同上 | 0（声明与 requirements.txt 一致） |
+
+**Linux 复跑（卡要求"Linux 如有可用主机也跑同一套"）**：WSL Ubuntu（WSL2）+ uv 管理的
+CPython 3.12.13，环境按仓库 CI 配方（`pip install -r requirements.txt -r requirements-test.txt -e .`，
+`pip check` 与依赖声明检查均通过），同一工区同一套测试：
+
+| 命令 | 退出码 |
+|---|---|
+| 验收模块 + 打包合同（14 项） | 0（**14 passed**，64.56s） |
+| 仓库既有 installed-entrypoints + owner-isolation（22 项） | 0（**22 passed**，66.15s） |
+
+原始记录：[`acceptance/linux-acceptance-run.log`](acceptance/linux-acceptance-run.log)。
+Linux 主机说明：Ubuntu 的 python3.12 被发行版裁掉了 `ensurepip`，stdlib `python -m venv` 无法自举
+（验收测试与仓库既有合同都用它建一次性 venv），故用 `uv python install 3.12` 提供完整 stdlib 的解释器；
+链接工区的 `.git` 指针是 Windows 绝对路径，WSL 内 `git status` 无法解析，工区状态以 Windows 侧记录为准。
 
 失败测试先行的顺序记录：先在未修的 `pyproject.toml` 上得到
 `test_base_console_commands_start_without_the_optional_sdks` 与

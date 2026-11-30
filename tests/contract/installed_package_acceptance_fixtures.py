@@ -52,6 +52,7 @@ BASE_CONSOLE_SCRIPTS = tuple(sorted(BASE_CONSOLE))
 
 _REQUIREMENT_NAME = re.compile(r"^\s*([A-Za-z0-9._-]+)")
 _EXTRA_MARKER = re.compile(r"\bextra\b\s*==")
+_EXTRA_VARIABLE = re.compile(r"\bextra\b")
 
 
 class MissingHostDistribution(RuntimeError):
@@ -176,6 +177,24 @@ def parse_requirement(requirement: str):
 def applies_here(requirement) -> bool:
     """Whether a parsed requirement's condition holds for this interpreter."""
     return requirement.marker is None or requirement.marker.evaluate()
+
+
+def optional_requirements(wheel: Path) -> list[set[str]]:
+    """The wheel's declared extras, one set per extra.
+
+    The extras are read from the same parsed requirements the closure uses,
+    so a marker that mentions ``extra`` in another role cannot be mistaken
+    for an extra declaration.
+    """
+    groups: list[set[str]] = []
+    for value in wheel_metadata(wheel).get_all("Requires-Dist", []):
+        parsed = parse_requirement(value)
+        if parsed is None or parsed.marker is None:
+            continue
+        if not _EXTRA_VARIABLE.search(str(parsed.marker)):
+            continue
+        groups.append({parsed.name})
+    return groups
 
 
 def requirement_closure(roots: list[str], *, strict: bool = True) -> set[str]:

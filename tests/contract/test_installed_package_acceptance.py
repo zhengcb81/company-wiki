@@ -31,6 +31,7 @@ import zipfile
 import pytest
 
 from contract.installed_package_acceptance_fixtures import (
+    BASE_CONSOLE_SCRIPTS,
     NON_RUNTIME_PACKAGE_FILES,
     base_requirements,
     blocked_import_names,
@@ -41,14 +42,13 @@ from contract.installed_package_acceptance_fixtures import (
     import_names_of,
     install_negative_environment,
     make_clean_room,
+    optional_requirements,
     remove_negative_environment,
     remove_tree,
     requirement_closure,
-    requirement_name,
     repository_root,
     run_process,
     venv_python,
-    wheel_metadata,
 )
 from support.narrative_batch_fixtures import (  # noqa: F401 - pytest fixture
     KEY_ENV, loopback_model_server, prepare_source_catalog,
@@ -186,11 +186,13 @@ def test_base_console_commands_start_without_the_optional_sdks(clean_room):
     """The base commands need nothing outside the wheel's base requirements.
 
     Every distribution that is not part of the base closure is refused inside
-    the disposable environment, so a command that quietly depends on an extra
-    can no longer pass by borrowing the developer's site packages.  The
-    commands outside the base surface are expected to need a declared extra
-    here: their refusal has to name a distribution the project declares, so
-    an optional SDK that nobody declared cannot slip in either.
+    the disposable environment.  The seven commands the repository publishes
+    as its base surface have to start there — that is the executable form of
+    "the base dependencies cover the base commands", and it is what fails if
+    a declared dependency is demoted to an extra again.  The commands outside
+    that surface may start or may miss a distribution, and a missed one has
+    to be declared in an extra: an optional SDK that nobody declared cannot
+    slip in either.
     """
     requirements = base_requirements(clean_room["wheel"])
     closure = requirement_closure(requirements)
@@ -203,15 +205,14 @@ def test_base_console_commands_start_without_the_optional_sdks(clean_room):
         for name in sorted(declared_console_scripts()):
             before = _diagnostic_state(clean_room)
             completed = _installed(clean_room, name, "--help")
-            if completed.returncode == 0:
-                # A command whose startup needs are covered by the base
-                # dependencies starts, whether or not it belongs to the base
-                # surface.
+            if name in BASE_CONSOLE_SCRIPTS:
+                assert completed.returncode == 0, (
+                    name, completed.returncode, completed.stderr)
                 assert "usage" in (completed.stdout + completed.stderr).lower(), name
                 continue
-            # A command that cannot start in a base-only install may only be
-            # missing a distribution the project declares in one of its
-            # extras: the need has to be declared, not accidental.
+            if completed.returncode == 0:
+                assert "usage" in (completed.stdout + completed.stderr).lower(), name
+                continue
             refused_here = (
                 _refused_modules(completed.stderr)
                 | _diagnostic_refusals(clean_room, before)
@@ -233,18 +234,26 @@ def test_no_public_command_imports_an_undeclared_dependency(clean_room):
     relies on something the project never mentions; it does not prove that
     the base surface is free of extras, which is what the base-only test
     above proves.
+
+    The closure is tolerant of an optional family the host does not have:
+    a family that is not installed cannot be what a command misses here, and
+    if a command did miss it the command's own stderr is part of the failure.
+    Only this proof's own refusal message counts, so a command that reports a
+    handled import error for an absent module is not mistaken for a refusal.
     """
     declared = set(base_requirements(clean_room["wheel"]))
     for group in _optional_requirements(clean_room["wheel"]):
         declared |= group
-    universe = import_names_of(requirement_closure(sorted(declared))) | {"company_wiki"}
+    universe = import_names_of(
+        requirement_closure(sorted(declared), strict=False)
+    ) | {"company_wiki"}
     refused = set(blocked_import_names(universe))
     assert refused, "the host environment offers no distribution to compare"
     site_packages = install_negative_environment(clean_room["python"], universe, refused)
     try:
         for name in sorted(declared_console_scripts()):
             completed = _installed(clean_room, name, "--help")
-            refused_here = _refused_modules(completed.stderr)
+            refused_here = _blocker_refusals(completed.stderr)
             assert not refused_here, (name, refused_here, completed.stderr)
             assert completed.returncode == 0, (name, completed.returncode, completed.stderr)
             assert "usage" in (completed.stdout + completed.stderr).lower(), name
@@ -385,7 +394,7 @@ def test_installed_narrative_batch_replays_the_same_run_offline(
     """A finite summary batch completes offline and replays without paying twice.
 
     The batch reads its document-work ceiling from deployment configuration:
-    the test supplies the deployment's budget policy next to the clean room
+    the test synthesizes the deployment's budget policy next to the clean room
     and points the published environment variable at it, because the ceiling
     is deployment configuration and never package data.  A plain install
     without that configuration cannot run the batch at all — that gap belongs
@@ -463,7 +472,10 @@ def _refused_modules(text: str) -> set[str]:
     """The distributions a negative environment refused, read from the failure.
 
     The same refusal reaches the wire as ``ImportError: <message>`` and the
-    diagnostic channel as the bare message, so both forms are recognised.
+    diagnostic channel as the bare message, so both forms are recognised.  A
+    plain absent-module message counts as well: in the base-only environment
+    that is exactly an undeclared dependency, which is the thing this proof
+    must catch.
     """
     refused = set()
     for line in text.splitlines():
@@ -475,6 +487,24 @@ def _refused_modules(text: str) -> set[str]:
         missing = _MISSING_MODULE.search(line)
         if missing:
             refused.add(missing.group(1).split(".")[0])
+    return refused
+
+
+def _blocker_refusals(text: str) -> set[str]:
+    """Only the negative environment's own refusals, nothing else.
+
+    Used where the environment is expected to provide everything a command
+    declares: a command that reports a handled import error for an absent
+    module is not a refusal of this proof, and counting it would turn the
+    proof against its own host instead of against the package.
+    """
+    refused = set()
+    for line in text.splitlines():
+        marker = "optional dependency outside the declared install: "
+        if marker in line:
+            name = line.split(marker, 1)[1].strip().strip("'\"")
+            if name:
+                refused.add(name)
     return refused
 
 
@@ -523,33 +553,22 @@ def _public_catalog_config(state) -> Path:
 
 
 def _budget_policy(clean_room) -> Path:
-    """Copy the deployment's budget policy next to the acceptance data.
+    """Synthesize the deployment's budget policy next to the acceptance data.
 
     The ceiling is deployment configuration and never package data, so an
     installed package is pointed at it through the published environment
-    variable instead of through a path inside the wheel.
+    variable instead of through a path inside the wheel.  The values mirror
+    the repository's own budget contract and are written by that contract's
+    fixture, so the proof neither reads nor depends on a production file.
     """
-    policy = clean_room["root"] / "data" / "resource_budget.yaml"
-    policy.parent.mkdir(parents=True, exist_ok=True)
-    policy.write_bytes(
-        (repository_root() / "config" / "resource_budget.yaml").read_bytes()
-    )
-    return policy
+    from unit.test_resource_budget_policy import write_policy
+
+    return write_policy(clean_room["root"] / "data", name="resource_budget.yaml")
 
 
 def _optional_requirements(wheel: Path) -> list[set[str]]:
-    """The wheel's declared extras, one set per extra."""
-    groups: list[set[str]] = []
-    for value in wheel_metadata(wheel).get_all("Requires-Dist", []):
-        if ";" not in value:
-            continue
-        requirement, marker = value.split(";", 1)
-        if "extra ==" not in marker:
-            continue
-        match = requirement_name(requirement)
-        if match:
-            groups.append({match})
-    return groups
+    """The wheel's declared extras, read with the same parsed requirements."""
+    return optional_requirements(wheel)
 
 
 def _declared_extra_import_names(wheel: Path) -> set[str]:
