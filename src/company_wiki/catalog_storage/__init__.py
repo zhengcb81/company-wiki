@@ -1,5 +1,10 @@
 """Public storage ports for the company-wiki source catalog."""
 
+from .automation_database import (
+    automation_schema_reference,
+    open_automation_readonly_connection,
+    open_automation_writable_connection,
+)
 from .catalog_database import CatalogDatabase, CatalogDatabaseSchema
 from .catalog_evidence import CatalogEvidenceSnapshot, read_section_artifact
 from .catalog_inventory import (
@@ -50,6 +55,7 @@ __all__ = [
     "ROLLBACK_JOURNAL_TABLE",
     "ReadOnlyCatalogSession",
     "StatementReadError",
+    "automation_schema_reference",
     "canonical_json",
     "configure_tolerant_sqlite_text_decoding",
     "copy_catalog_migration",
@@ -57,6 +63,8 @@ __all__ = [
     "edit_catalog_migration",
     "has_active_content_in_roots",
     "has_narrative_artifacts",
+    "open_automation_readonly_connection",
+    "open_automation_writable_connection",
     "open_catalog_history_maintenance",
     "quality_document_rows",
     "quality_evidence_rows",

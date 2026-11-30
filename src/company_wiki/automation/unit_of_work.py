@@ -7,7 +7,10 @@ from pathlib import Path
 import sqlite3
 from typing import TypeVar
 
-from .migrations import open_readonly_connection, open_writable_connection
+from company_wiki.catalog_storage import (
+    open_automation_readonly_connection,
+    open_automation_writable_connection,
+)
 from .store_errors import StoreBusyError
 
 
@@ -21,11 +24,13 @@ class UnitOfWork:
 
     def open_reader(self) -> sqlite3.Connection:
         if self._timeout_seconds is None:
-            return open_readonly_connection(self._db_path)
-        return open_readonly_connection(self._db_path, timeout_seconds=self._timeout_seconds)
+            return open_automation_readonly_connection(self._db_path)
+        return open_automation_readonly_connection(self._db_path, timeout_seconds=self._timeout_seconds)
 
     def open_writer(self) -> sqlite3.Connection:
-        return open_writable_connection(self._db_path, timeout_seconds=self._timeout_seconds)
+        return open_automation_writable_connection(
+            self._db_path, timeout_seconds=self._timeout_seconds, create=False,
+        )
 
     def read(self, operation: Callable[[sqlite3.Connection], T]) -> T:
         connection = self.open_reader()

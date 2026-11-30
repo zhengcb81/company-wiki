@@ -1,8 +1,8 @@
 """Versioned AutomationStore schema migration and read-only validation.
 
 This module owns the frozen DDL, the version migration algorithm and the
-read-only schema report.  It deliberately depends only on the Python standard
-library: it does not import the legacy scheduler, generate business IDs, perform
+read-only schema report. It depends only on the standard library and the native
+storage owner. It does not import the legacy scheduler, generate business IDs, perform
 CRUD, read configuration/environment variables, or open a default database path.
 
 Ordinary opens inspect version/structure. Data integrity and foreign keys are
@@ -26,11 +26,16 @@ import functools
 import hashlib
 import json
 import sqlite3
-import time
 from collections.abc import Callable
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+
+from company_wiki.catalog_storage import (
+    automation_schema_reference,
+    open_automation_readonly_connection as open_readonly_connection,
+    open_automation_writable_connection as open_writable_connection,
+)
 
 
 SCHEMA_VERSION = 8
@@ -56,7 +61,6 @@ EXPECTED_TABLES = EXPECTED_TABLES_V7 | {"narrative_storage_allocations"}
 BackupHook = Callable[[Path, int, int], Path]
 
 SQLITE_HEADER = b"SQLite format 3\x00"
-_CONNECT_TIMEOUT_S = 5.0
 
 
 # --------------------------------------------------------------------------- #
@@ -413,77 +417,6 @@ def _ensure_sqlite_file(db_path: Path) -> None:
 # --------------------------------------------------------------------------- #
 # Connection helpers.
 # --------------------------------------------------------------------------- #
-def _configure_connection(connection: sqlite3.Connection, *, read_only: bool,
-                          busy_timeout_ms: int = 5000) -> None:
-    connection.execute("PRAGMA foreign_keys = ON")
-    if busy_timeout_ms == 5000:
-        connection.execute("PRAGMA busy_timeout = 5000")
-    else:
-        connection.execute(f"PRAGMA busy_timeout = {busy_timeout_ms}")
-    if not read_only:
-        connection.execute("PRAGMA journal_mode = WAL")
-        connection.execute("PRAGMA synchronous = FULL")
-
-
-def open_writable_connection(db_path: Path, *, timeout_seconds: float | None = None) -> sqlite3.Connection:
-    """Connect to the AUTO writer schema with a bounded acquisition deadline."""
-    # ``PRAGMA journal_mode = WAL`` needs an exclusive lock that SQLite's busy
-    # timeout does NOT cover: concurrent init of the same fresh database can
-    # race the first WAL switch and raise ``database is locked``.  Because WAL
-    # mode is persisted in the database header, once a concurrent initializer
-    # completes the switch our retried ``PRAGMA journal_mode = WAL`` is a
-    # no-op. Yield bounded time so the peer can finish; three immediate retries
-    # raced the same lock. One total deadline also bounds SQLite's busy waits.
-    deadline = time.monotonic() + (_CONNECT_TIMEOUT_S if timeout_seconds is None else timeout_seconds)
-    while True:
-        remaining = max(0.001, deadline - time.monotonic())
-        connection = sqlite3.connect(
-            str(db_path), timeout=remaining, isolation_level=None
-        )
-        connection.row_factory = sqlite3.Row
-        try:
-            _configure_connection(connection, read_only=False,
-                                  busy_timeout_ms=max(1, int(remaining * 1000)))
-            return connection
-        except sqlite3.OperationalError as exc:
-            connection.close()
-            message = str(exc).lower()
-            error_code = getattr(exc, "sqlite_errorcode", None)
-            locked = (error_code is not None and (error_code & 255) in
-                      {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED})
-            if not locked and not any(term in message for term in (
-                "database is locked", "database table is locked", "database schema is locked",
-            )):
-                raise
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise
-            time.sleep(min(0.01, remaining))
-            if time.monotonic() >= deadline:
-                raise
-        except BaseException:
-            connection.close()
-            raise
-
-
-def open_readonly_connection(db_path: Path, *, timeout_seconds: float = _CONNECT_TIMEOUT_S) -> sqlite3.Connection:
-    """Open a read-only transaction on the existing database."""
-    uri = db_path.resolve().as_uri() + "?mode=ro"
-    connection = sqlite3.connect(
-        uri, uri=True, timeout=timeout_seconds, isolation_level=None
-    )
-    connection.row_factory = sqlite3.Row
-    try:
-        _configure_connection(connection, read_only=True, busy_timeout_ms=max(1, int(timeout_seconds * 1000)))
-        # Version, tables and validation must share a snapshot. In autocommit mode
-        # a concurrent migration can otherwise commit between those reads.
-        connection.execute("BEGIN")
-    except BaseException:
-        connection.close()
-        raise
-    return connection
-
-
 # An already running ledger may load this module after an in-place update.
 _open_readonly_connection = open_readonly_connection
 _open_connection = open_writable_connection
@@ -561,9 +494,7 @@ def _read_structure(
 
 @functools.lru_cache(maxsize=8)
 def _expected_structure(version: int) -> dict:
-    connection = sqlite3.connect(":memory:")
-    connection.row_factory = sqlite3.Row
-    try:
+    with automation_schema_reference() as connection:
         for statement in _DDL_V1_STATEMENTS:
             connection.execute(statement)
         if version in (2, 3, 4, 5, 6, 7, 8):
@@ -595,8 +526,6 @@ def _expected_structure(version: int) -> dict:
         else:
             raise ValueError(f"unsupported expected schema version: {version}")
         return _read_structure(connection, tables)
-    finally:
-        connection.close()
 
 
 def _require_expected_structure(
@@ -882,7 +811,7 @@ def migrate_database(
         backup_hook=backup_hook,
     )
 
-    connection = open_writable_connection(db_path)
+    connection = open_writable_connection(db_path, create=not pre_existing)
     try:
         connection.execute("BEGIN IMMEDIATE")
         try:

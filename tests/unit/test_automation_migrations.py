@@ -349,27 +349,21 @@ def test_m02_foreign_keys_target_frozen_tables(tmp_path):
 # M03: connection PRAGMAs (foreign_keys/journal_mode/busy_timeout/synchronous)
 # --------------------------------------------------------------------------- #
 def test_m03_journal_mode_persists_and_pragmas_are_issued(tmp_path):
-    """journal_mode is persisted in the DB header and survives close; the
-    per-connection PRAGMAs (foreign_keys/busy_timeout/synchronous) are not
-    persisted, so they are verified by proving the production source issues
-    them and by exercising FK enforcement through the store tests."""
+    """Check the real opener instead of tying the PRAGMA contract to one file."""
+    from contextlib import closing
+
     migrations = _migrations()
     db = tmp_path / "automation.db"
     migrations.migrate_database(db)
-    conn = _connect_readonly(db)
-    try:
-        # journal_mode is the one PRAGMA persisted in the database header.
-        assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
-    finally:
-        conn.close()
-    source = MIGRATIONS_PATH.read_text(encoding="utf-8")
-    for required in (
-        "PRAGMA foreign_keys = ON",
-        "PRAGMA busy_timeout = 5000",
-        "PRAGMA synchronous = FULL",
-        "PRAGMA journal_mode = WAL",
-    ):
-        assert required in source, f"production connection must issue: {required}"
+    with closing(migrations.open_writable_connection(db)) as writer:
+        assert writer.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        assert 1 <= writer.execute("PRAGMA busy_timeout").fetchone()[0] <= 5000
+        assert writer.execute("PRAGMA synchronous").fetchone()[0] == 2  # FULL
+        assert writer.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+    with closing(migrations.open_readonly_connection(db)) as reader:
+        assert reader.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        assert reader.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
+        assert reader.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
 
 
 # --------------------------------------------------------------------------- #
@@ -674,9 +668,10 @@ def test_m14_concurrent_init_produces_one_v5_schema(tmp_path):
 
 def test_wal_connection_retry_yields_until_concurrent_initializer_can_finish(tmp_path, monkeypatch):
     from threading import Event, Timer
+    from company_wiki.catalog_storage import automation_database
     migrations = _migrations()
     peer_finished = Event()
-    original = migrations._configure_connection
+    original = automation_database._configure_connection
     calls = []
     timer = Timer(0.03, peer_finished.set)
 
@@ -690,7 +685,7 @@ def test_wal_connection_retry_yields_until_concurrent_initializer_can_finish(tmp
             raise sqlite3.OperationalError("database is locked")
         original(connection, **kwargs)
 
-    monkeypatch.setattr(migrations, "_configure_connection", configure)
+    monkeypatch.setattr(automation_database, "_configure_connection", configure)
     try:
         connection = migrations._open_connection(tmp_path / "wal.db")
         connection.close()
@@ -706,22 +701,23 @@ def test_wal_connection_retry_yields_until_concurrent_initializer_can_finish(tmp
 
 def test_wal_connection_permanent_lock_stops_at_deadline_and_nonbusy_fails_immediately(tmp_path, monkeypatch):
     from types import SimpleNamespace
+    from company_wiki.catalog_storage import automation_database
     migrations = _migrations()
-    monkeypatch.setattr(migrations, "_CONNECT_TIMEOUT_S", 0.04)
+    monkeypatch.setattr(automation_database, "_CONNECT_TIMEOUT_S", 0.04)
     calls = []
     elapsed = [0.0]
 
     def advance(seconds):
         elapsed[0] += seconds
 
-    monkeypatch.setattr(migrations, "time", SimpleNamespace(
+    monkeypatch.setattr(automation_database, "time", SimpleNamespace(
         monotonic=lambda: elapsed[0], sleep=advance))
 
     def locked(connection, **_kwargs):
         calls.append(connection)
         raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr(migrations, "_configure_connection", locked)
+    monkeypatch.setattr(automation_database, "_configure_connection", locked)
     with pytest.raises(sqlite3.OperationalError, match="database is locked"):
         migrations._open_connection(tmp_path / "locked.db")
     assert elapsed[0] == pytest.approx(0.04)
@@ -734,7 +730,7 @@ def test_wal_connection_permanent_lock_stops_at_deadline_and_nonbusy_fails_immed
         calls.append(connection)
         raise sqlite3.OperationalError("disk I/O error")
 
-    monkeypatch.setattr(migrations, "_configure_connection", broken)
+    monkeypatch.setattr(automation_database, "_configure_connection", broken)
     with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
         migrations._open_connection(tmp_path / "broken.db")
     assert len(calls) == 1
@@ -843,3 +839,40 @@ def test_m17_validate_missing_path_does_not_create(tmp_path):
     # Neither the database nor the parent directory may be created.
     assert not missing.exists()
     assert not missing.parent.exists()
+
+def test_live_automation_writer_cannot_recreate_a_missing_ledger(tmp_path):
+    from company_wiki.automation.models import RuntimeState
+    from company_wiki.automation.store import AutomationStore
+
+    ledger = tmp_path / "账本 # 100%.db"
+    archived = tmp_path / "original.db"
+    store = AutomationStore(ledger)
+    gate = store.set_runtime_gate(RuntimeState.ENABLED, updated_at="2026-11-30T00:00:00Z")
+    original = ledger.read_bytes()
+    ledger.rename(archived)
+
+    with pytest.raises(sqlite3.OperationalError):
+        store.set_runtime_gate(RuntimeState.PAUSED, updated_at="2026-11-30T00:00:01Z")
+    assert not ledger.exists()
+    assert archived.read_bytes() == original
+    restored = AutomationStore(archived, migrate=False)
+    assert restored.read_runtime_gate() == gate
+
+
+def test_existing_auto_migration_cannot_reinitialize_a_vanished_backup_source(tmp_path):
+    migrations = _migrations()
+    ledger = tmp_path / "历史账本 # 100%.db"
+    archived = tmp_path / "original-v1.db"
+    _create_frozen_v1_database(migrations, ledger)
+    original = ledger.read_bytes()
+
+    def archive_original(path, from_version, to_version):
+        assert path == ledger and from_version == 1 and to_version == migrations.SCHEMA_VERSION
+        path.rename(archived)
+        return archived
+
+    with pytest.raises(sqlite3.OperationalError):
+        migrations.migrate_database(ledger, backup_hook=archive_original)
+    assert not ledger.exists()
+    assert archived.read_bytes() == original
+    assert migrations.inspect_schema(archived).user_version == 1
