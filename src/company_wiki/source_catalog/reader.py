@@ -34,7 +34,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Protocol, Sequence, runtime_checkable
 
-from company_wiki.catalog_storage import ReadOnlyCatalogSession
+from company_wiki.catalog_storage import LocalNarrativeReadObservation, ReadOnlyCatalogSession
 
 from .assertion_records import AssertionRecords
 from .error_taxonomy import CatalogReaderUnavailable as CatalogReaderUnavailable
@@ -221,6 +221,16 @@ class ReadOnlyCatalogReader:
 
     def fetchone(self, sql: str, params: Sequence[Any] = ()) -> sqlite3.Row | None:
         return self._session.fetchone(sql, params)
+
+    def observe_local_narrative_read(
+        self, *, artifact_version_id: str, document_id: str, source_id: str, source_sha256: str,
+    ) -> LocalNarrativeReadObservation | None:
+        """Read the native product/original pair without handing out a connection."""
+        return self._session.observe_local_narrative_read(
+            artifact_version_id=artifact_version_id, document_id=document_id,
+            source_id=source_id, source_sha256=source_sha256,
+        )
+
 
     def fetchall(self, sql: str, params: Sequence[Any] = ()) -> list[sqlite3.Row]:
         return self._session.fetchall(sql, params)

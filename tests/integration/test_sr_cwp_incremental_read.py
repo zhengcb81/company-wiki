@@ -83,6 +83,58 @@ def test_a4_local_read_returns_located_evidence_with_zero_model(sr_cwp_readable_
         assert span["source_id"] == state.refs["call-transcript.txt"].source_id
 
 
+def test_local_readback_rechecks_the_original_after_opening_the_artifact(
+    sr_cwp_readable_catalog, monkeypatch,
+):
+    from company_wiki.source_catalog.narrative_artifact_store import (
+        LocalNarrativeObjectStore,
+        NarrativeSourceNotCurrentError,
+    )
+
+    state = sr_cwp_readable_catalog
+    service = _service(state)
+    request = _request(state, "call-transcript.txt")
+    response = service.read(request)
+    item, = response.items
+    assert response.usage["model_requests"] == 0
+    assert item.result_ref is not None
+    assert service.read_result_payload(item.result_ref)["evidence_spans"]
+
+    source_id = item.result_ref.source_ref.source_id
+    document_id = item.result_ref.source_ref.document_id
+    raw_path = state.root / "companies/Acme/raw/call-transcript.txt"
+    original = raw_path.read_bytes()
+    opened = []
+    read = LocalNarrativeObjectStore.read
+
+    def retire_after_open(objects, key, **expected):
+        data = read(objects, key, **expected)
+        opened.append(key)
+        with state.catalog.store.transaction() as writer:
+            assert writer.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+            changed = writer.execute(
+                "UPDATE documents SET source_status='retired' WHERE document_id=? "
+                "AND primary_source_id=? AND source_status='active'",
+                (document_id, source_id),
+            )
+            assert changed.rowcount == 1
+        return data
+
+    monkeypatch.setattr(LocalNarrativeObjectStore, "read", retire_after_open)
+    with pytest.raises(NarrativeSourceNotCurrentError):
+        service.read_result_payload(item.result_ref)
+
+    assert len(opened) == 1
+    assert raw_path.read_bytes() == original
+    with state.catalog.store.transaction() as reader:
+        persisted = reader.execute(
+            "SELECT status, content_sha256 FROM narrative_read_results WHERE artifact_version_id=?",
+            (item.result_ref.artifact_version_id,),
+        ).fetchone()
+        assert tuple(persisted) == ("visible", item.result_ref.artifact_sha256)
+
+
+
 def test_a4_pdf_reads_through_the_filing_path(sr_cwp_readable_catalog):
     """A4: PDF bytes go through the PDF owner; TXT never takes that path."""
     state = sr_cwp_readable_catalog

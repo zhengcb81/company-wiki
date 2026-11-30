@@ -38,6 +38,7 @@ from .financial_statement_reads import (
 )
 from .historical_maintenance import CatalogHistoryMaintenance, open_catalog_history_maintenance
 from .legacy_database import LegacySQLiteDatabase
+from .narrative_local_reads import LocalNarrativeReadObservation, NarrativeReadResultVersion
 from .pipeline_inventory import PipelineInventory, PipelineInventoryUnavailable, read_pipeline_inventory
 from .reader import ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding
 
@@ -52,6 +53,8 @@ __all__ = [
     "FinancialStatementReads",
     "JOURNAL_TABLE",
     "LegacySQLiteDatabase",
+    "LocalNarrativeReadObservation",
+    "NarrativeReadResultVersion",
     "PipelineInventory",
     "PipelineInventoryUnavailable",
     "ROLLBACK_JOURNAL_TABLE",
