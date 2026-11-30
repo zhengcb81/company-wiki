@@ -204,6 +204,106 @@ def test_scheduler_reads_back_the_frozen_run_and_product(sr_cwp_readable_catalog
     assert _invoke("read-incremental", state, request).returncode != 0
 
 
+def _persisted_local_product(state):
+    request = {
+        "schema_version": "cwp-incremental-read-request/1",
+        "run_id": "readonly-product-source", "reading_level": "local",
+        "sources": [state.refs["call-transcript.txt"].to_dict()],
+        "limits": {"timeout_seconds": 45},
+    }
+    completed = _invoke("read-incremental", state, request, ["--request-stdin"])
+    assert completed.returncode == 0, completed.stderr
+    receipt = json.loads(completed.stdout)
+    item, = receipt["items"]
+    assert receipt["usage"]["model_requests"] == 0
+    return {"schema_version": "cwp-incremental-read-result-request/1", "result_ref": item["result_ref"]}
+
+
+def test_result_only_cli_does_not_initialize_the_missing_catalog(sr_cwp_readable_catalog):
+    from types import SimpleNamespace
+
+    state = sr_cwp_readable_catalog
+    request = _persisted_local_product(state)
+    missing_catalog = state.root / "absent-catalog"
+    different_config = state.config_path.with_name("missing-result-catalog.json")
+    payload = json.loads(state.config_path.read_text(encoding="utf-8"))
+    payload["catalog_dir"] = missing_catalog.name
+    different_config.write_text(json.dumps(payload), encoding="utf-8")
+    absent = SimpleNamespace(root=state.root, config_path=different_config)
+    assert not missing_catalog.exists()
+
+    result = _invoke("read-incremental-result", absent, request, ["--request-stdin"])
+
+    assert result.returncode == 2, (result.stdout, result.stderr)
+    assert json.loads(result.stderr)["error_type"] == "NarrativeArtifactNotVisibleError"
+    assert json.loads(result.stderr)["error"] == "the exact read result is not visible"
+    assert json.loads(result.stdout)["error"]["code"] == "incremental_request_failed"
+    assert not missing_catalog.exists()
+
+
+def test_result_only_cli_reads_the_existing_older_catalog_without_migrating_it(sr_cwp_readable_catalog):
+    from contextlib import closing
+    import sqlite3
+
+    state = sr_cwp_readable_catalog
+    request = _persisted_local_product(state)
+    ref = request["result_ref"]
+    database = state.catalog.config.database_path
+    with closing(sqlite3.connect(database)) as writer, writer:
+        writer.execute("UPDATE catalog_meta SET value='1.4.0' WHERE key='schema_version'")
+    original = state.root / "companies/Acme/raw/call-transcript.txt"
+    original_bytes = original.read_bytes()
+    database_bytes = database.read_bytes()
+    journal_bytes = {
+        path: path.read_bytes() for path in database.parent.glob(database.name + "-wal")
+    }
+
+    result = _invoke("read-incremental-result", state, request, ["--request-stdin"])
+
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    readback = json.loads(result.stdout)
+    assert readback["schema_version"] == "cwp-read-result/1"
+    assert readback["result_ref"] == ref
+    assert readback["model_requests"] == 0
+    assert readback["evidence_spans"]
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as reader:
+        assert reader.execute("SELECT value FROM catalog_meta WHERE key='schema_version'").fetchone()[0] == "1.4.0"
+    assert original.read_bytes() == original_bytes
+    assert database.read_bytes() == database_bytes
+    assert {path: path.read_bytes() for path in database.parent.glob(database.name + "-wal")} == journal_bytes
+
+
+
+def test_result_only_cli_keeps_the_unknown_catalog_version_refusal(sr_cwp_readable_catalog):
+    from contextlib import closing
+    import sqlite3
+
+    state = sr_cwp_readable_catalog
+    source = state.refs["call-transcript.txt"].to_dict()
+    request = {
+        "schema_version": "cwp-incremental-read-result-request/1",
+        "result_ref": {
+            "schema_version": "cwp-read-result-ref/1",
+            "artifact_version_id": "absent-version", "artifact_sha256": "a" * 64,
+            "byte_size": 1, "artifact_role": "narrative_read_result", "source_ref": source,
+        },
+    }
+    database = state.catalog.config.database_path
+    with closing(sqlite3.connect(database)) as writer, writer:
+        writer.execute("UPDATE catalog_meta SET value='9.0.0' WHERE key='schema_version'")
+    before = database.read_bytes()
+
+    result = _invoke("read-incremental-result", state, request, ["--request-stdin"])
+
+    assert result.returncode == 2, (result.stdout, result.stderr)
+    failure = json.loads(result.stderr)
+    assert failure["error_type"] == "ValueError"
+    assert failure["error"] == "unsupported source catalog schema version: '9.0.0'"
+    assert json.loads(result.stdout)["error"]["code"] == "incremental_request_failed"
+    assert database.read_bytes() == before
+
+
+
 def test_summary_level_generates_through_the_configured_batch_and_reuses(
     sr_cwp_readable_catalog, loopback_model_server, monkeypatch,
 ):

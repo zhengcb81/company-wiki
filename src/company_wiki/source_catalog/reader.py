@@ -222,6 +222,10 @@ class ReadOnlyCatalogReader:
     def fetchone(self, sql: str, params: Sequence[Any] = ()) -> sqlite3.Row | None:
         return self._session.fetchone(sql, params)
 
+    def catalog_schema_version(self, *, compatible_versions: frozenset[str]) -> str | None:
+        return self._session.catalog_schema_version(compatible_versions=compatible_versions)
+
+
     def observe_local_narrative_read(
         self, *, artifact_version_id: str, document_id: str, source_id: str, source_sha256: str,
     ) -> LocalNarrativeReadObservation | None:

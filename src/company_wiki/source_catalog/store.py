@@ -21,15 +21,11 @@ from .admission import processing_priority_sql
 from .assertion_records import AssertionRecords, FactWriteTransaction
 from .financial_statements.schema import FINANCIAL_STATEMENTS_DDL
 from .fingerprint_storage_port import FingerprintLocationReadError, FingerprintSourceLocation
-from .models import CATALOG_SCHEMA_VERSION, FingerprintStatus, NORMALIZER_VERSION
+from .models import (
+    CATALOG_SCHEMA_VERSION, CATALOG_UPGRADEABLE_SCHEMA_VERSIONS as _UPGRADEABLE_SCHEMA_VERSIONS,
+    FingerprintStatus, NORMALIZER_VERSION,
+)
 from .pipeline_status import read_pipeline_status as read_pipeline_status
-
-# Schema versions that may be upgraded in place to CATALOG_SCHEMA_VERSION.
-# Any other recorded value is rejected fail-closed (CW-2.28 §12.3 rule 12).
-# W19: 1.2.0 became upgradeable when the financial statement long tables
-# (schema 1.3.0) joined the single DDL chain above.
-_UPGRADEABLE_SCHEMA_VERSIONS = frozenset({"1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0"})
-
 
 def _utc_iso(epoch: float | None = None) -> str:
     """UTC timestamp as a second-precision ISO-8601 string (sortable as text)."""

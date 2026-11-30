@@ -11,7 +11,9 @@ import sqlite3
 import time
 from typing import Any
 
-from .reader import ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding
+from .reader import (
+    ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding, read_catalog_format_version,
+)
 
 __all__ = ["CatalogDatabase", "CatalogDatabaseSchema"]
 
@@ -26,25 +28,6 @@ class CatalogDatabaseSchema:
     upgradeable_versions: frozenset[str]
     ddl: str
     apply_additions: Callable[[sqlite3.Connection], None]
-
-
-def _catalog_schema_version(
-    connection: sqlite3.Connection, schema: CatalogDatabaseSchema,
-) -> str | None:
-    tables = {row[0] for row in connection.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-    )}
-    if "catalog_meta" not in tables:
-        if tables:
-            raise ValueError("source catalog schema structure: missing catalog_meta")
-        return None
-    row = connection.execute(
-        "SELECT value FROM catalog_meta WHERE key='schema_version'"
-    ).fetchone()
-    recorded = row[0] if row else None
-    if recorded is not None and recorded not in schema.upgradeable_versions | {schema.version}:
-        raise ValueError(f"unsupported source catalog schema version: {recorded!r}")
-    return recorded
 
 
 def _execute_catalog_ddl(connection: sqlite3.Connection, ddl: str) -> None:
@@ -225,7 +208,9 @@ class CatalogDatabase:
         connection = self._connect()
         try:
             connection.execute("BEGIN")
-            recorded = _catalog_schema_version(connection, self.__schema)
+            recorded = read_catalog_format_version(
+                connection, compatible_versions=self.__schema.upgradeable_versions | {self.__schema.version},
+            )
             if recorded == self.__schema.version:
                 _require_catalog_structure(connection, self.__schema)
                 connection.rollback()
@@ -234,7 +219,9 @@ class CatalogDatabase:
             self._enable_wal_with_contention_retry(connection)
             connection.execute("BEGIN IMMEDIATE")
             # Another initializer may have finished while we waited for the lock.
-            if _catalog_schema_version(connection, self.__schema) == self.__schema.version:
+            if read_catalog_format_version(
+                connection, compatible_versions=self.__schema.upgradeable_versions | {self.__schema.version},
+            ) == self.__schema.version:
                 _require_catalog_structure(connection, self.__schema)
                 connection.commit()
                 return

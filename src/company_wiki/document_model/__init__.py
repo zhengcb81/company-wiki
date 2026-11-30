@@ -38,6 +38,7 @@ from .narrative_language import (
     detect_narrative_text_language,
     narrative_language_family,
 )
+from .narrative_products import NARRATIVE_BUNDLE_ROLE, NARRATIVE_READ_RESULT_ROLE, READ_RESULT_PAYLOAD_SCHEMA
 from .parser_result import ParserResult
 from .processed_document import (
     ProcessedDocumentParserPort,
@@ -56,6 +57,9 @@ from .turns import (
 )
 
 __all__ = [
+    "NARRATIVE_BUNDLE_ROLE",
+    "NARRATIVE_READ_RESULT_ROLE",
+    "READ_RESULT_PAYLOAD_SCHEMA",
     "ParserResult",
     "DocumentStructure",
     "END",

@@ -19,10 +19,12 @@ import tempfile
 import uuid
 from typing import Any, Callable, Iterator
 
+from company_wiki.document_model import NARRATIVE_BUNDLE_ROLE, NARRATIVE_READ_RESULT_ROLE
 from company_wiki.id_scope import normalize_id_scope
 from company_wiki.narrative_subject import NarrativeSubject
 
 from .lock import CatalogOperationLock
+from .models import CATALOG_SCHEMA_VERSION, CATALOG_UPGRADEABLE_SCHEMA_VERSIONS
 from .store import CatalogStore
 from company_wiki.catalog_storage import NarrativeReadResultVersion, ReadOnlyCatalogSession, insert_local_read_result
 from .reader import ReadOnlyCatalogReader
@@ -33,8 +35,6 @@ _OBJECT_KEY = re.compile(r"objects/sha256/([0-9a-f]{2})/([0-9a-f]{64})\.json\Z")
 #: The bundle is the narrative product: a selection plus its summary.  A read
 #: result is the local reading tier: a selection without any model summary.
 #: They are different products in different tables and never shadow each other.
-NARRATIVE_BUNDLE_ROLE = "narrative_bundle"
-NARRATIVE_READ_RESULT_ROLE = "narrative_read_result"
 _ARTIFACT_ROLES = frozenset({NARRATIVE_BUNDLE_ROLE, NARRATIVE_READ_RESULT_ROLE})
 _SELECTION_STATUSES = frozenset(
     {"selected", "partial", "skipped_no_narrative", "needs_review", "blocked"}
@@ -928,6 +928,13 @@ class NarrativeArtifactReader:
     def close(self) -> None:
         if self._owns_session:
             self._reader.close()
+
+    def existing_catalog_schema(self) -> str | None:
+        """Check the catalog's existing layout using the same version facts as the writer."""
+        return self._reader.catalog_schema_version(
+            compatible_versions=CATALOG_UPGRADEABLE_SCHEMA_VERSIONS | {CATALOG_SCHEMA_VERSION},
+        )
+
 
     def _fetchone(self, sql: str, params: tuple[str, ...]) -> sqlite3.Row | None:
         return self._reader.fetchone(sql, params)
