@@ -16,16 +16,12 @@ from __future__ import annotations
 from company_wiki import runtime_feedback
 
 import json
-import sqlite3
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# B-VR05M2-03: module level on purpose - the shared tolerant TEXT factory and the shared
-# metadata reader, so neither the driver nor a malformed column can break this module's
-# fetch.  (Both are branches the FC-1204 ratchet refused inline: 26 > 25 frozen.)
-from .store import metadata_object
-from .sqlite_support import configure_tolerant_sqlite_text_decoding
+from company_wiki.catalog_metadata import metadata_object
+from company_wiki.catalog_storage import open_catalog_history_maintenance
 
 STRONG_FIELDS = (
     "provider_document_id",
@@ -91,14 +87,6 @@ class BackfillResult:
             "by_kind": self.reconciliation_by("document_kind"),
             "by_year": self.reconciliation_by("fiscal_year"),
         }
-
-
-def _connect(path: Path) -> sqlite3.Connection:
-    con = sqlite3.connect(path)
-    configure_tolerant_sqlite_text_decoding(con)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA foreign_keys = ON")
-    return con
 
 
 def _is_strong_security(security_id: str, company_name: str | None) -> bool:
@@ -197,130 +185,83 @@ def run_backfill(
     if mode not in {"dry-run", "apply"}:
         raise ValueError(f"unknown mode {mode!r}")
     result = BackfillResult()
-    con = _connect(catalog)
-    placeholders = ",".join("?" for _ in roots)
-    docs = con.execute(
-        f"""SELECT d.document_id, d.title, d.source_status, d.document_kind,
-                   d.metadata_json, d.primary_source_id,
-                   s.content_sha256,
-                   (SELECT GROUP_CONCAT(l.root_id) FROM locations l
-                     WHERE l.document_id = d.document_id) AS root_ids
-            FROM documents d
-            LEFT JOIN sources s ON s.source_id = d.primary_source_id
-            WHERE d.source_type = 'regulatory_filing'
-              AND (SELECT COUNT(*) FROM locations l
-                    WHERE l.document_id = d.document_id
-                      AND l.root_id IN ({placeholders})) > 0
-            ORDER BY d.document_id""",
-        roots,
-    ).fetchall()
-
-    for row in docs:
-        result.input += 1
-        metadata = metadata_object(row["metadata_json"])
-        acq = metadata.get("acquisition") or {}
-        binding = _classify(acq)
-        record = {
-            "document_id": row["document_id"],
-            "title": row["title"],
-            "root_id": row["root_ids"],
-            "source_status": row["source_status"],
-            "document_kind": row["document_kind"],
-            "fiscal_year": acq.get("fiscal_year"),
-            "content_sha256": row["content_sha256"] or acq.get("content_sha256"),
-            "bucket": "error",
-        }
-
-        if binding.missing_fields:
-            record["bucket"] = "indexed_only"
-            result.indexed_only += 1
-            result.remediation.append({
+    with open_catalog_history_maintenance(
+        catalog, dry_run=mode == "dry-run", strict_text=False, foreign_keys=True,
+    ) as store:
+        docs = store.regulatory_documents(roots)
+        for row in docs:
+            result.input += 1
+            metadata = metadata_object(row["metadata_json"])
+            acq = metadata.get("acquisition") or {}
+            binding = _classify(acq)
+            record = {
                 "document_id": row["document_id"],
                 "title": row["title"],
-                "missing_fields": sorted(set(binding.missing_fields)),
-                "reason": "missing " + ",".join(
-                    sorted(set(binding.missing_fields))
-                ),
-            })
-            result.rows.append(record)
-            continue
+                "root_id": row["root_ids"],
+                "source_status": row["source_status"],
+                "document_kind": row["document_kind"],
+                "fiscal_year": acq.get("fiscal_year"),
+                "content_sha256": row["content_sha256"] or acq.get("content_sha256"),
+                "bucket": "error",
+            }
 
-        # strong binding present — period must also be provable
-        period_end = acq.get("period_end")
-        if not period_end:
-            record["bucket"] = "indexed_only"
-            result.indexed_only += 1
-            result.remediation.append({
-                "document_id": row["document_id"],
-                "title": row["title"],
-                "missing_fields": ["period_end"],
-                "reason": "missing period_end (not provable from legacy "
-                          "metadata; never guessed from title/file name)",
-            })
-            result.rows.append(record)
-            continue
+            if binding.missing_fields:
+                record["bucket"] = "indexed_only"
+                result.indexed_only += 1
+                result.remediation.append({
+                    "document_id": row["document_id"],
+                    "title": row["title"],
+                    "missing_fields": sorted(set(binding.missing_fields)),
+                    "reason": "missing " + ",".join(
+                        sorted(set(binding.missing_fields))
+                    ),
+                })
+                result.rows.append(record)
+                continue
 
-        content_sha256 = row["content_sha256"] or acq.get("content_sha256")
-        source_id = str(row["primary_source_id"] or "")
-        # conflict: an existing verified assertion for the same source with
-        # a different content hash (history coexists; never overwritten)
-        existing = con.execute(
-            """SELECT content_sha256 FROM source_metadata_assertions
-               WHERE source_id=? AND decision='verified'
-               ORDER BY created_at DESC LIMIT 1""",
-            (source_id,),
-        ).fetchone()
-        if existing is not None and existing["content_sha256"] != content_sha256:
-            record["bucket"] = "conflict"
-            result.conflict += 1
-            result.rows.append(record)
-            continue
+            # strong binding present — period must also be provable
+            period_end = acq.get("period_end")
+            if not period_end:
+                record["bucket"] = "indexed_only"
+                result.indexed_only += 1
+                result.remediation.append({
+                    "document_id": row["document_id"],
+                    "title": row["title"],
+                    "missing_fields": ["period_end"],
+                    "reason": "missing period_end (not provable from legacy "
+                              "metadata; never guessed from title/file name)",
+                })
+                result.rows.append(record)
+                continue
 
-        # skip: identical verified assertion already exists
-        if existing is not None and existing["content_sha256"] == content_sha256:
-            record["bucket"] = "skipped"
-            result.skipped += 1
-            result.rows.append(record)
-            continue
+            content_sha256 = row["content_sha256"] or acq.get("content_sha256")
+            source_id = str(row["primary_source_id"] or "")
+            # conflict: an existing verified assertion for the same source with
+            # a different content hash (history coexists; never overwritten)
+            existing = store.latest_verified_assertion(source_id)
+            if existing is not None and existing["content_sha256"] != content_sha256:
+                record["bucket"] = "conflict"
+                result.conflict += 1
+                result.rows.append(record)
+                continue
 
-        record["bucket"] = "success"
-        result.success += 1
-        result.rows.append(record)
-        if mode == "apply":
-            assertion_id = f"sa-bf-{uuid.uuid4().hex}"
-            result.created.append(assertion_id)
-            con.execute(
-                """INSERT INTO source_metadata_assertions
-                (assertion_id, source_id, document_id, entity, market,
-                 security_id, document_kind, form_type, fiscal_year,
-                 fiscal_period, provider, provider_document_id, source_url,
-                 filing_date, content_sha256, evidence_basis, evidence_json,
-                 decision, created_at, created_by, schema_version,
-                 adapter_id, adapter_version, normalized_sha256,
-                 normalization_status, visibility_state)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (
-                    assertion_id, source_id, row["document_id"],
-                    acq.get("company_name"), acq.get("market"),
-                    acq.get("security_id"), acq.get("document_kind"),
-                    acq.get("form_type"), acq.get("fiscal_year"),
-                    acq.get("fiscal_period"), acq.get("provider"),
-                    acq.get("provider_document_id"), acq.get("source_url"),
-                    acq.get("filing_date"), content_sha256,
-                    "legacy-backfill-v1",
-                    json.dumps({"origin": "legacy-backfill-v1",
-                                "provider": acq.get("provider"),
-                                "provider_document_id":
-                                    acq.get("provider_document_id"),
-                                "source_url": acq.get("source_url")}),
-                    "verified", "2026-08-09", "wu-902", "2.0",
-                    "legacy_bridge_v1", "1.0.0",
-                    "", "capture_ready", "shadow",
-                ),
-            )
-    if mode == "apply":
-        con.commit()
-    con.close()
+            # skip: identical verified assertion already exists
+            if existing is not None and existing["content_sha256"] == content_sha256:
+                record["bucket"] = "skipped"
+                result.skipped += 1
+                result.rows.append(record)
+                continue
+
+            record["bucket"] = "success"
+            result.success += 1
+            result.rows.append(record)
+            if mode == "apply":
+                assertion_id = f"sa-bf-{uuid.uuid4().hex}"
+                result.created.append(assertion_id)
+                store.append_legacy_assertion(
+                    assertion_id=assertion_id, source_id=source_id, document_id=row["document_id"],
+                    content_sha256=content_sha256, acquisition=acq,
+                )
     result.buckets = {
         "success": result.success,
         "indexed_only": result.indexed_only,

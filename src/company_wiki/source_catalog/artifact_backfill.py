@@ -41,35 +41,18 @@ from company_wiki import runtime_feedback
 
 import hashlib
 import json
-import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
+from collections.abc import Mapping
 from typing import Any
 
 from .artifact_handle import ArtifactHandle, validate_artifact
-from .store import metadata_object
+from company_wiki.catalog_metadata import metadata_object
+from company_wiki.catalog_storage import open_catalog_history_maintenance
 
 ARTIFACT_BINDING_SCHEMA_VERSION = "1.0"
 ARTIFACT_BINDING_EVIDENCE_BASIS = "legacy-artifact-backfill"
 ARTIFACT_BINDING_CREATED_BY = "fc-901"
-
-_BINDINGS_DDL = """
-CREATE TABLE IF NOT EXISTS artifact_bindings (
-    binding_id TEXT PRIMARY KEY,
-    artifact_id TEXT NOT NULL UNIQUE,
-    source_id TEXT NOT NULL,
-    document_id TEXT NOT NULL,
-    content_sha256 TEXT NOT NULL,
-    generator_name TEXT NOT NULL,
-    generator_version TEXT NOT NULL,
-    bundle_hash TEXT NOT NULL,
-    evidence_basis TEXT NOT NULL,
-    visibility_state TEXT NOT NULL,
-    schema_version TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    created_by TEXT NOT NULL
-);
-"""
 
 # validate_artifact reason -> FC-901 bucket.  Every reusable artifact is
 # `bindable`; the rest map by the failing gate.  Anything not explicitly
@@ -135,12 +118,6 @@ class ArtifactBackfillResult:
         return hashlib.sha256(payload).hexdigest()
 
 
-def _connect(path: Path) -> sqlite3.Connection:
-    con = sqlite3.connect(path)
-    con.row_factory = sqlite3.Row
-    return con
-
-
 def _bundle_hash(artifact_id: str, source_id: str, content_sha256: str,
                  generator_name: str, generator_version: str) -> str:
     digest = hashlib.sha256()
@@ -153,7 +130,7 @@ def _bundle_hash(artifact_id: str, source_id: str, content_sha256: str,
     return digest.hexdigest()
 
 
-def _classify(row: sqlite3.Row, *, registry: dict[str, set[str]],
+def _classify(row: Mapping[str, Any], *, registry: dict[str, set[str]],
               allowed_roots: tuple[Path, ...], now: str) -> tuple[str, str]:
     """Return (bucket, reason) for one artifact row.
 
@@ -222,20 +199,8 @@ def run_artifact_backfill(
     if mode not in {"dry-run", "apply"}:
         raise ValueError(f"unknown mode {mode!r}")
     result = ArtifactBackfillResult()
-    con = _connect(catalog)
-    try:
-        rows = con.execute(
-            """SELECT a.artifact_id, a.document_id, a.source_id, a.artifact_role,
-                      a.path, a.content_sha256, a.byte_size, a.mime_type,
-                      a.generator_name, a.generator_version, a.status, a.error,
-                      a.metadata_json, a.created_at,
-                      d.primary_source_id,
-                      s.content_sha256 AS source_content_sha256
-               FROM artifacts a
-               LEFT JOIN documents d ON d.document_id = a.document_id
-               LEFT JOIN sources s ON s.source_id = d.primary_source_id
-               ORDER BY a.artifact_id""",
-        ).fetchall()
+    with open_catalog_history_maintenance(catalog, dry_run=mode == "dry-run") as store:
+        rows = store.artifact_candidates()
         for row in rows:
             result.input += 1
             bucket, reason = _classify(
@@ -272,34 +237,19 @@ def run_artifact_backfill(
         result.legacy_unbound = result._bucket_total(_LEGACY_UNBOUND)
 
         if mode == "apply" and result.proposals:
-            con.executescript(_BINDINGS_DDL)
+            store.ensure_artifact_bindings()
             for artifact_id, proposal in sorted(result.proposals.items()):
-                existing = con.execute(
-                    "SELECT 1 FROM artifact_bindings WHERE artifact_id=?",
-                    (artifact_id,),
-                ).fetchone()
-                if existing is not None:
-                    result.skipped_already_bound += 1
-                    continue
                 binding_id = f"abind-{artifact_id}"
-                con.execute(
-                    """INSERT OR IGNORE INTO artifact_bindings
-                    (binding_id, artifact_id, source_id, document_id,
-                     content_sha256, generator_name, generator_version,
-                     bundle_hash, evidence_basis, visibility_state,
-                     schema_version, created_at, created_by)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    (binding_id, artifact_id, proposal["source_id"],
-                     proposal["document_id"], proposal["content_sha256"],
-                     proposal["generator_name"], proposal["generator_version"],
-                     proposal["bundle_hash"], ARTIFACT_BINDING_EVIDENCE_BASIS,
-                     "shadow", ARTIFACT_BINDING_SCHEMA_VERSION, now,
-                     ARTIFACT_BINDING_CREATED_BY),
+                created = store.append_artifact_binding(
+                    artifact_id=artifact_id, binding_id=binding_id, proposal=proposal,
+                    evidence_basis=ARTIFACT_BINDING_EVIDENCE_BASIS,
+                    schema_version=ARTIFACT_BINDING_SCHEMA_VERSION, created_at=now,
+                    created_by=ARTIFACT_BINDING_CREATED_BY,
                 )
-                result.created.append(binding_id)
-            con.commit()
-    finally:
-        con.close()
+                if created:
+                    result.created.append(binding_id)
+                else:
+                    result.skipped_already_bound += 1
     return result
 
 
