@@ -25,6 +25,11 @@ from .catalog_quality_reads import (
     quality_location_counts,
 )
 from .encoding import canonical_json
+from .financial_statement_reads import (
+    FinancialStatementReads,
+    StatementReadError,
+    query_financial_statements_readonly,
+)
 from .historical_maintenance import CatalogHistoryMaintenance, open_catalog_history_maintenance
 from .pipeline_inventory import PipelineInventory, PipelineInventoryUnavailable, read_pipeline_inventory
 from .reader import ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding
@@ -35,11 +40,13 @@ __all__ = [
     "CatalogEvidenceSnapshot",
     "CatalogHistoryMaintenance",
     "CatalogMigrationBatch",
+    "FinancialStatementReads",
     "JOURNAL_TABLE",
     "PipelineInventory",
     "PipelineInventoryUnavailable",
     "ROLLBACK_JOURNAL_TABLE",
     "ReadOnlyCatalogSession",
+    "StatementReadError",
     "canonical_json",
     "configure_tolerant_sqlite_text_decoding",
     "copy_catalog_migration",
@@ -51,6 +58,7 @@ __all__ = [
     "quality_document_rows",
     "quality_evidence_rows",
     "quality_location_counts",
+    "query_financial_statements_readonly",
     "read_active_content_location_counts",
     "read_catalog_capacity",
     "read_catalog_migration",
