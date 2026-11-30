@@ -219,9 +219,11 @@ def test_installed_package_serves_the_modules_and_the_resources(clean_room):
         "print(company_wiki.__file__)\n"
         "print(json.dumps(sorted(sys.path)))\n"
         "print(os.getcwd())\n"
-        "print(importlib.resources.files("
+        "raw = importlib.resources.files("
         "'company_wiki.source_contract.schemas').joinpath("
-        "'evidence_span.v1.schema.json').read_text(encoding='utf-8')[:40])\n"
+        "'evidence_span.v1.schema.json').read_text(encoding='utf-8')\n"
+        "print(json.dumps({'bytes': len(raw.encode('utf-8')),"
+        " 'keys': sorted(json.loads(raw))}))\n"
     )
     completed = run_process(
         [str(clean_room["python"]), "-B", "-c", probe],
@@ -239,7 +241,9 @@ def test_installed_package_serves_the_modules_and_the_resources(clean_room):
         and Path(entry).resolve().is_relative_to(repository_root().resolve())
     ]
     assert not leaked, (leaked, entries)
-    assert lines[3].startswith("{"), lines[3]
+    schema = json.loads(lines[3])
+    assert schema["bytes"] > 0, schema
+    assert "$schema" in schema["keys"], schema
 
 
 def test_installed_source_read_returns_the_verified_bytes(clean_room):
