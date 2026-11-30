@@ -1,0 +1,28 @@
+{
+  "schema_version": "p3-02b-cleanup/1",
+  "card": "P3-02B",
+  "recorded_at": "2026-11-30",
+  "repository_worktree": "C:/Temp/s6a/cw-wl",
+  "after_acceptance_runs": {
+    "git_status_porcelain": "?? docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/",
+    "tracked_file_count": 15604,
+    "untracked_outside_review_dir": [],
+    "note": "the only untracked path is this card's own review directory; every other path in the worktree is tracked and unmodified"
+  },
+  "scratch_roots_outside_the_repository": {
+    "pattern": "%TEMP%/p302b-*",
+    "remaining": [],
+    "note": "the acceptance run's scratch roots (wheel, venv, publish-layout copy, synthetic catalog, batch work directory) were removed after the evidence was written; the pytest basetemp was removed by the repository's own CW-BASETEMP-CLEANUP hook"
+  },
+  "writes_inside_the_repository": [
+    "pyproject.toml (packaging metadata)",
+    "tests/contract/test_packaging_contract.py",
+    "tests/contract/installed_package_acceptance_fixtures.py",
+    "tests/contract/test_installed_package_acceptance.py",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/ (this card's review directory)"
+  ],
+  "runtime_state_writes": {
+    "diagnostic_channel": "the commands write their diagnostic state under HOME; the acceptance run pointed HOME and USERPROFILE at the disposable scratch root, so no state landed in the repository or in the user's profile"
+  },
+  "production_state_touched": "none: no production config, no production catalog, no download, no fee; the model was a 127.0.0.1 loopback stub over synthetic fixtures"
+}

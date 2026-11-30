@@ -1,0 +1,9 @@
+Processing .\publish
+  Preparing metadata (pyproject.toml): started
+  Preparing metadata (pyproject.toml): finished with status 'done'
+Building wheels for collected packages: company-wiki
+  Building wheel for company-wiki (pyproject.toml): started
+  Building wheel for company-wiki (pyproject.toml): finished with status 'done'
+  Created wheel for company-wiki: filename=company_wiki-0.1.0-py3-none-any.whl size=5551644 sha256=25f7dccbe5b42cf18d5ef7928cc0f27b9caa9a8c68fb86110e13edaa62d07dff
+  Stored in directory: C:\Users\郑曾波\AppData\Local\Temp\pip-ephem-wheel-cache-vicn6q3e\wheels\75\fa\3c\46089cb431e9d3e8830f52ecc54f79f9f6e6062eef639ab74b
+Successfully built company-wiki

@@ -1,0 +1,206 @@
+{
+  "F1_wheel": {
+    "sha256": "4fb60eeec4c4dbbecea8c25f9193f0a0f014440ba21091b3ebc06219430d361b",
+    "bytes": 5551648
+  },
+  "F2_declared_requirements": {
+    "requirements": [
+      "pyyaml>=6.0",
+      "requests>=2.28.0",
+      "httpx<1,>=0.27",
+      "openai>=1.0.0",
+      "python-dotenv<2,>=1.0",
+      "nltk==3.10.3",
+      "jieba==0.42.1",
+      "beautifulsoup4>=4.12.0",
+      "PyMuPDF<2.0,>=1.23.0; extra == \"pdf\"",
+      "docling==2.96.0; extra == \"pdf-layout\"",
+      "playwright>=1.40.0; extra == \"download\"",
+      "PyMuPDF<2.0,>=1.23.0; extra == \"catalog\"",
+      "cryptography>=41.0; extra == \"catalog\"",
+      "beautifulsoup4>=4.12.0; extra == \"catalog\"",
+      "docling-core>=2.0.0; extra == \"catalog\"",
+      "lxml>=4.9.0; extra == \"catalog\"",
+      "markdownify>=0.13.0; extra == \"catalog\"",
+      "opencc<2.0,>=1.4.1; extra == \"catalog\"",
+      "openpyxl>=3.1.0; extra == \"catalog\"",
+      "python-docx>=1.1.0; extra == \"catalog\"",
+      "python-pptx>=1.0.0; extra == \"catalog\"",
+      "xlrd>=2.0.0; extra == \"catalog\"",
+      "py3langid==0.4.0; extra == \"catalog\"",
+      "PyMuPDF<2.0,>=1.23.0; extra == \"all\"",
+      "cryptography>=41.0; extra == \"all\"",
+      "playwright>=1.40.0; extra == \"all\"",
+      "beautifulsoup4>=4.12.0; extra == \"all\"",
+      "docling-core>=2.0.0; extra == \"all\"",
+      "lxml>=4.9.0; extra == \"all\"",
+      "markdownify>=0.13.0; extra == \"all\"",
+      "opencc<2.0,>=1.4.1; extra == \"all\"",
+      "openpyxl>=3.1.0; extra == \"all\"",
+      "python-docx>=1.1.0; extra == \"all\"",
+      "python-pptx>=1.0.0; extra == \"all\"",
+      "xlrd>=2.0.0; extra == \"all\"",
+      "py3langid==0.4.0; extra == \"all\"",
+      "tomli>=2; python_version < \"3.11\" and extra == \"test\"",
+      "cryptography>=41.0; extra == \"test\"",
+      "pytest>=7.0.0; extra == \"test\"",
+      "pytest-cov>=4.0.0; extra == \"test\"",
+      "pytest-mock>=3.10.0; extra == \"test\"",
+      "pytest-asyncio>=0.21.0; extra == \"test\"",
+      "pytest-timeout>=2.1.0; extra == \"test\"",
+      "pytest-xdist>=3.3.0; extra == \"test\"",
+      "coverage>=7.0.0; extra == \"test\""
+    ]
+  },
+  "F3_environment": {
+    "interpreter": "C:\\Users\\郑曾波\\AppData\\Local\\Temp\\p302b-final-esc1ms7m\\venv\\Scripts\\python.exe",
+    "dependency_sources": [
+      "C:\\Miniconda\\Lib\\site-packages"
+    ],
+    "pythonpath_present": false,
+    "working_directory_entries": []
+  },
+  "F4_eleven_console_scripts": {
+    "results": {
+      "company-wiki-collect-announcement": {
+        "returncode": 0,
+        "stdout_bytes": 537,
+        "stderr_bytes": 0,
+        "usage": true,
+        "seconds": 0.43
+      },
+      "company-wiki-company-sources": {
+        "returncode": 0,
+        "stdout_bytes": 379,
+        "stderr_bytes": 0,
+        "usage": true,
+        "seconds": 1.47
+      },
+      "company-wiki-identify": {
+        "returncode": 0,
+        "stdout_bytes": 714,
+        "stderr_bytes": 0,
+        "usage": true,
+        "seconds": 1.23
+      },
+      "company-wiki-narrative-batch": {
+        "returncode": 0,
+        "stdout_bytes": 537,
+        "stderr_bytes": 0,
+        "usage": true,
+        "seconds": 3.26
+      },
+      "company-wiki-narrative-read": {
+        "returncode": 0,
+        "stdout_bytes": 938,
+        "stderr_bytes": 0,
+        "usage": true,
+        "seconds": 2.64
+      },
+      "company-wiki-source-catalog": {
+        "returncode": 0,
+        "stdout_bytes": 4018,
+        "stderr_bytes": 0,
+        "usage": true,
+        "seconds": 1.81
+      },
+      "company-wiki-source-export": {
+        "returncode": 0,
+        "stdout_bytes": 272,
+        "stderr_bytes": 0,
+        "usage": true,
+        "seconds": 0.36
+      },
+      "company-wiki-source-export-v2": {
+        "returncode": 0,
+        "stdout_bytes": 209,
+        "stderr_bytes": 0,
+        "usage": true,
+        "seconds": 1.16
+      },
+      "company-wiki-source-query": {
+        "returncode": 0,
+        "stdout_bytes": 208,
+        "stderr_bytes": 0,
+        "usage": true,
+        "seconds": 1.25
+      },
+      "company-wiki-source-read": {
+        "returncode": 0,
+        "stdout_bytes": 1659,
+        "stderr_bytes": 0,
+        "usage": true,
+        "seconds": 1.23
+      },
+      "company-wiki-transcript-import": {
+        "returncode": 0,
+        "stdout_bytes": 1377,
+        "stderr_bytes": 0,
+        "usage": true,
+        "seconds": 0.63
+      }
+    }
+  },
+  "F5_provenance": {
+    "returncode": 0,
+    "module": "C:\\Users\\郑曾波\\AppData\\Local\\Temp\\p302b-final-esc1ms7m\\venv\\Lib\\site-packages\\company_wiki\\__init__.py",
+    "cwd": "C:\\Users\\郑曾波\\AppData\\Local\\Temp\\p302b-final-esc1ms7m\\cwd",
+    "schema_head": "{",
+    "sys_path": [
+      "",
+      "C:\\Miniconda",
+      "C:\\Miniconda\\DLLs",
+      "C:\\Miniconda\\Lib",
+      "C:\\Miniconda\\Lib\\site-packages",
+      "C:\\Miniconda\\python313.zip",
+      "C:\\Users\\郑曾波\\AppData\\Local\\Temp\\p302b-final-esc1ms7m\\venv",
+      "C:\\Users\\郑曾波\\AppData\\Local\\Temp\\p302b-final-esc1ms7m\\venv\\Lib\\site-packages"
+    ]
+  },
+  "F6_source_read_success": {
+    "returncode": 0,
+    "stdout_bytes": 95,
+    "stdout_sha256": "c75f6fa7e4a7485d8396b2c944a7601793102be1a82f3da3d91217d338e322f8",
+    "original_sha256": "c75f6fa7e4a7485d8396b2c944a7601793102be1a82f3da3d91217d338e322f8",
+    "receipt_status": "ok",
+    "receipt_schema": "2.1",
+    "byte_size": 95
+  },
+  "F7a_source_read_unknown_digest": {
+    "returncode": 2,
+    "stdout_bytes": 0,
+    "receipt": {
+      "reason": "expected_version_mismatch",
+      "schema_version": "2.1",
+      "status": "unavailable"
+    }
+  },
+  "F7b_source_read_invalid_request": {
+    "returncode": 2,
+    "stdout_bytes": 0,
+    "receipt": {
+      "reason": "invalid_request",
+      "schema_version": "2.1",
+      "status": "blocked"
+    }
+  },
+  "F8_narrative_batch": {
+    "first_returncode": 0,
+    "replay_returncode": 0,
+    "status": "completed",
+    "budget": {
+      "estimated_micro_usd": 111,
+      "tokens": 92,
+      "unknown_reservations": 0,
+      "unsettled_reservations": 0
+    },
+    "budget_equal": true,
+    "documents_equal": true,
+    "provider_calls": 1,
+    "artifact_version": "narrative-5e5d36c215b04ec889f2c95de7349ff3"
+  },
+  "F9_cleanup": {
+    "scratch_root": "C:\\Users\\郑曾波\\AppData\\Local\\Temp\\p302b-final-esc1ms7m",
+    "removed_after": false
+  }
+}
