@@ -12,7 +12,6 @@ legacy producers (see ``test_p5_storage_retirement_common``).  These tests pin:
 from __future__ import annotations
 
 import hashlib
-import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -240,14 +239,16 @@ def test_retire_deried_is_idempotent(tmp_path: Path) -> None:
     first = run_retire_derived(config, manifest, now=_now())
     snapshot_after_first = _snapshot(config)
     second = run_retire_derived(config, manifest, now=_now())
+    released = sum(item["byte_size"] for item in first["deleted"])
+    assert released > 0
+    assert first["files_bytes_before"] - first["files_bytes_after"] == released
     assert second["deleted"] == []
-    assert {i["artifact_id"] for i in second["already_absent"]} >= set()
+    assert {item["path"] for item in second["already_absent"]} == {
+        item["path"] for item in first["deleted"]
+    }
+    assert second["files_bytes_before"] == first["files_bytes_after"]
     assert second["files_bytes_after"] == second["files_bytes_before"]
     assert _snapshot(config) == snapshot_after_first
-    # released amount is not inflated by the second run
-    first_released = sum(i["byte_size"] for i in first["deleted"])
-    second_report_json = json.dumps(second)
-    assert str(first_released) not in second_report_json
 
 
 def test_retire_skips_hash_mismatch_and_keeps_file(tmp_path: Path) -> None:

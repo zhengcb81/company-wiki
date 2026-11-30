@@ -9,7 +9,8 @@ from tools.anti_trick_gate_spec.static_scan import scan
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ("src/company_wiki",)
 STORAGE = (
-    "src/company_wiki/catalog_storage/reader.py",
+    # Catalog SQLite readers and transactions live in this storage layer.
+    "src/company_wiki/catalog_storage",
     "src/company_wiki/source_catalog/store.py",
     "src/company_wiki/automation/attempt_repo.py",
     "src/company_wiki/automation/effect_repo.py",

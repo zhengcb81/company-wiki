@@ -1,6 +1,7 @@
 """WU-901 RED/audit tests: migration tool (MIG-01..08)."""
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -46,6 +47,116 @@ def _catalog(tmp_path: Path, n_sources: int = 10) -> Path:
     con.commit()
     con.close()
     return path
+
+
+
+@pytest.mark.parametrize("mode", ["dry-run", "verify"])
+def test_preview_reads_existing_catalog_without_initializing_journals(tmp_path, mode):
+    catalog = _catalog(tmp_path)
+    with closing(sqlite3.connect(catalog)) as conn:
+        conn.execute("DROP TABLE migration_journal")
+        conn.commit()
+    original = catalog.read_bytes()
+
+    result = migration_start(
+        catalog, config=MigrationConfig("c1", "p1"), mode=mode, last_key="s0001",
+    )
+
+    assert result.processed == 8
+    assert result.resumed_from == "s0001"
+    assert result.created_assertions == 0
+    assert catalog.read_bytes() == original
+    with closing(sqlite3.connect(catalog)) as conn:
+        tables = conn.execute(
+            "SELECT name FROM sqlite_master WHERE name LIKE 'migration_%journal'"
+        ).fetchall()
+    assert tables == []
+
+
+@pytest.mark.parametrize("mode", ["dry-run", "verify", "apply"])
+def test_missing_catalog_is_never_created_by_migration(tmp_path, mode):
+    catalog = tmp_path / "not-present.sqlite3"
+
+    with pytest.raises(sqlite3.Error):
+        migration_start(catalog, config=MigrationConfig("c1", "p1"), mode=mode)
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_validation_clone_uses_committed_wal_and_leaves_owner_files_intact(tmp_path):
+    original = _catalog(tmp_path)
+    directory = tmp_path / "catalog # 50%"
+    directory.mkdir()
+    catalog = original.rename(directory / original.name)
+    wal = catalog.with_name(catalog.name + "-wal")
+    with closing(sqlite3.connect(catalog)) as writer:
+        assert writer.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute("INSERT INTO sources VALUES ('s0010', ?, 10)", ("a" * 64,))
+        writer.execute("INSERT INTO documents VALUES ('d0010', 's0010', 'new', 'file', 'active')")
+        writer.commit()
+        writer.execute("INSERT INTO sources VALUES ('s0011', ?, 10)", ("b" * 64,))
+        writer.execute("INSERT INTO documents VALUES ('d0011', 's0011', 'pending', 'file', 'active')")
+        main_bytes, wal_bytes = catalog.read_bytes(), wal.read_bytes()
+        assert wal_bytes
+
+        result = migration_start(
+            catalog, config=MigrationConfig("c1", "p1"),
+            mode="apply", validate_on_copy=True,
+        )
+
+        assert result.processed == 11
+        assert result.created_assertions == 11
+        assert result.journal[0]["last_key"] == "s0010"
+        assert writer.execute("SELECT COUNT(*) FROM source_metadata_assertions").fetchone() == (0,)
+        assert catalog.read_bytes() == main_bytes
+        assert wal.read_bytes() == wal_bytes
+        assert set(directory.iterdir()) == {catalog, wal, catalog.with_name(catalog.name + "-shm")}
+
+
+def test_validation_clone_cannot_overwrite_an_existing_copy_destination(tmp_path):
+    catalog = _catalog(tmp_path)
+    chosen_copy = tmp_path / "existing-original.sqlite3"
+    expected = b"existing independent bytes"
+    chosen_copy.write_bytes(expected)
+
+    with pytest.raises(FileExistsError):
+        migration_start(
+            catalog, config=MigrationConfig("c1", "p1"),
+            mode="apply", validate_on_copy=True, copy_path=chosen_copy,
+        )
+
+    assert chosen_copy.read_bytes() == expected
+
+
+
+def test_validation_clone_does_not_adopt_existing_rollback_journal(tmp_path):
+    catalog = _catalog(tmp_path)
+    chosen_copy = tmp_path / "fresh.sqlite3"
+    existing_journal = chosen_copy.with_name(chosen_copy.name + "-journal")
+    existing_journal.write_bytes(b"independent diagnostic bytes")
+
+    with pytest.raises(FileExistsError):
+        migration_start(
+            catalog, config=MigrationConfig("c1", "p1"),
+            mode="apply", validate_on_copy=True, copy_path=chosen_copy,
+        )
+
+    assert not chosen_copy.exists()
+    assert existing_journal.read_bytes() == b"independent diagnostic bytes"
+
+
+
+def test_migration_transaction_cannot_execute_caller_sql(tmp_path):
+    from company_wiki.catalog_storage import edit_catalog_migration
+
+    catalog = _catalog(tmp_path)
+    original = catalog.read_bytes()
+    with edit_catalog_migration(catalog) as transaction:
+        assert transaction.scan(last_key=None, limit=1).sources[0].source_id == "s0000"
+        with pytest.raises(AttributeError):
+            transaction._fetchone("PRAGMA user_version=99", ())
+    assert catalog.read_bytes() == original
 
 
 def test_mig01_dry_run_writes_nothing(tmp_path):
