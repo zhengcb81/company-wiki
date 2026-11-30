@@ -126,6 +126,9 @@ CWP 已完成父进程回收临时目录的同版全量和组合验收，已并�
 
 ### Phase 3 可独立派发项
 
+本轮可单独派发的两个入口见 [P3-01D StockQA 单公司模型编排](harness_lanes/p3-01d-stockqa-company-model-orchestration.md) 和 [P3-06D IQS 底层身份与分析主体合同](harness_lanes/p3-06d-iqs-contract-validation-owners.md)。总控仍负责现有 FF、CWP、StockWiki，以及 StockQA 与 IQS 已在验收的候选。两张卡尚未派发。
+
+
 以下四个工区已从发布基线建立并确认干净。工作目录在 `C:/Temp/s6a/` 下。施工者只拥有卡上写入范围，总控负责状态、与其它线的接口及整卡验收。适合先把独立部分交出去，同时避开在途业务。签收后逐一释放整卡剩余范围，不能把 A 切片记成所属 P3 卡完成。
 
 | 切片 | 仓库 | 工区 | 入口 |
