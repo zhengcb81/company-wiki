@@ -31,13 +31,14 @@ def win32_filesystem_path(path: Path) -> Path:
 
 
 @contextmanager
-def os_file_mutex(path: Path, *, timeout_seconds: float = 10.0) -> Iterator[None]:
+def os_file_mutex(path: Path, *, timeout_seconds: float = 10.0, create: bool = True) -> Iterator[None]:
     if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)) or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
         raise ValueError("mutex timeout must be finite and positive")
-    descriptor = os.open(win32_filesystem_path(path), os.O_CREAT | os.O_RDWR, 0o600)
+    flags = os.O_RDWR | (os.O_CREAT if create else 0)
+    descriptor = os.open(win32_filesystem_path(path), flags, 0o600)
     acquired = False
     try:
-        if os.fstat(descriptor).st_size < 1:
+        if create and os.fstat(descriptor).st_size < 1:
             os.write(descriptor, b"\0")
             os.fsync(descriptor)
         deadline = time.monotonic() + timeout_seconds

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -42,7 +43,7 @@ def _snapshot(db):
 
 
 def _catalog_document(db):
-    with sqlite3.connect(db) as connection:
+    with closing(sqlite3.connect(db)) as connection, connection:
         connection.execute(
             "INSERT INTO sources VALUES('src', ?, 12, 'text/plain', '2026-10-07')",
             ("a" * 64,),
@@ -274,3 +275,70 @@ def test_selected_corrupt_ledger_is_never_coerced_into_a_lower_charge(tmp_path, 
     budget = NarrativeRunStore(auto.db_path)
     with pytest.raises(NarrativeRunError, match="stored reservation"):
         budget.budget_snapshot("run-one")
+
+@pytest.mark.parametrize("method", ["fetchone", "fetchall", "status", "scan_health", "artifact_health"])
+def test_catalog_read_never_recreates_a_disappeared_database(tmp_path, method):
+    database = tmp_path / "财报 # 100%.sqlite"
+    archived = tmp_path / "untouched.sqlite"
+    store = CatalogStore(database)
+    _catalog_document(database)
+    original = database.read_bytes()
+    database.rename(archived)
+
+    with pytest.raises(sqlite3.OperationalError):
+        read = getattr(store, method)
+        if method in {"fetchone", "fetchall"}:
+            read("SELECT source_id FROM sources")
+        else:
+            read()
+    assert not database.exists()
+    assert archived.read_bytes() == original
+
+
+def test_catalog_read_never_runs_autocommit_ddl(tmp_path):
+    database = tmp_path / "catalog.sqlite"
+    store = CatalogStore(database)
+    before = database.read_bytes()
+
+    with pytest.raises(sqlite3.OperationalError, match="readonly|read-only"):
+        store.fetchall("CREATE TABLE unexpected_schema_change (key TEXT)")
+    assert database.read_bytes() == before
+    assert store.fetchone(
+        "SELECT name FROM sqlite_master WHERE name='unexpected_schema_change'"
+    ) is None
+
+
+def test_catalog_status_uses_one_committed_generation(tmp_path, monkeypatch):
+    database = tmp_path / "catalog.sqlite"
+    store = CatalogStore(database)
+    connect = sqlite3.connect
+    installed = []
+
+    class InterleavingConnection(sqlite3.Connection):
+        def execute(self, sql, parameters=(), /):
+            if sql.strip() == "SELECT COUNT(*) FROM documents" and not installed:
+                _catalog_document(database)
+                installed.append(True)
+            return super().execute(sql, parameters)
+
+    def traced(path, *args, **kwargs):
+        return connect(path, *args, factory=InterleavingConnection, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", traced)
+    before = store.status()
+    assert installed == [True]
+    assert (before["sources"], before["documents"]) == (0, 0)
+    after = store.status()
+    assert (after["sources"], after["documents"]) == (1, 1)
+
+
+def test_catalog_coalesced_query_observes_pending_writer_work(tmp_path):
+    database = tmp_path / "catalog.sqlite"
+    store = CatalogStore(database)
+    with store.coalesced_transactions():
+        with store.transaction() as writer:
+            writer.execute("INSERT INTO catalog_meta(key, value) VALUES ('pending-row', 'one')")
+        assert store.fetchone("SELECT value FROM catalog_meta WHERE key='pending-row'")[0] == "one"
+        assert store.fetchall("SELECT value FROM catalog_meta WHERE key='pending-row'")[0][0] == "one"
+        assert store.status()["sources"] == 0
+    assert store.fetchone("SELECT value FROM catalog_meta WHERE key='pending-row'")[0] == "one"

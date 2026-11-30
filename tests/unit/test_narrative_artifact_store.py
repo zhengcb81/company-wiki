@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from company_wiki.catalog_storage import CatalogDatabase
 from company_wiki.narrative_subject import NarrativeSubject
 from company_wiki.source_contract import source_id_for_sha256
 from company_wiki.source_catalog.narrative_artifact_store import (
@@ -547,8 +548,8 @@ def test_read_facade_uses_no_initializer_or_write_transaction(
     def forbid_writer(*args, **kwargs):
         raise AssertionError("read facade must not initialize or open writer transactions")
 
-    monkeypatch.setattr(CatalogStore, "_initialize", forbid_writer)
-    monkeypatch.setattr(CatalogStore, "transaction", forbid_writer)
+    monkeypatch.setattr(CatalogDatabase, "__init__", forbid_writer)
+    monkeypatch.setattr(CatalogDatabase, "transaction", forbid_writer)
     reader = NarrativeArtifactStore.for_reading(database, objects)
     try:
         assert reader.latest_visible_version(

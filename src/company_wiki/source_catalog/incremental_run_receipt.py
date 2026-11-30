@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from company_wiki.file_mutex import os_file_mutex
+from company_wiki.file_mutex import FileMutexLockedError, os_file_mutex
 from typing import Protocol
 
 from .incremental_read import (
@@ -55,8 +55,9 @@ class ReadingSummaryPort(Protocol):
 
     def exists(self, database: Path, run_id: str) -> bool: ...
     def usage(self, automation_db: Path, run_id: str) -> dict | None: ...
+    def matches_existing(self, database: Path, run_id: str, execution: object) -> bool: ...
     def run(self, args, config_path, max_seconds, automation_db, *, run_id, sources,
-            saved_execution, on_admitted): ...
+            saved_execution, on_admitted, resume_existing=False): ...
 
 
 def _native_usage(request: IncrementalReadRequest, automation_db: Path, *,
@@ -98,37 +99,96 @@ class IncrementalRunReceipts:
         path = self._path(request.run_id)
         path.parent.mkdir(parents=True, exist_ok=True)
         with os_file_mutex(path.with_suffix(".lock"), timeout_seconds=0.2):
-            scope = request.to_dict()
+            return self._read_locked(
+                request, path, summary_runner=summary_runner,
+                new_summary_configured=new_summary_configured,
+            )
+
+    def resume_existing(self, request: IncrementalReadRequest, *, summary_runner=None) -> dict:
+        path = self._path(request.run_id)
+        if not path.is_file():
+            return self._resume_refusal(request, "not_found")
+        try:
+            with os_file_mutex(path.with_suffix(".lock"), timeout_seconds=0.2, create=False):
+                return self._read_locked(
+                    request, path, summary_runner=summary_runner, resume_existing=True,
+                )
+        except FileNotFoundError:
+            return self._resume_refusal(request, "not_found")
+        except FileMutexLockedError:
+            return self._resume_refusal(request, "ledger_unavailable")
+
+    def _resume_refusal(self, request: IncrementalReadRequest, status: str) -> dict:
+        usage = _native_usage(
+            request, self._automation_db, owner=self._summary_owner, summary_started=False,
+        )
+        return {
+            "schema_version": INCREMENTAL_READ_SCHEMA,
+            "run_id": request.run_id,
+            "reading_level": request.reading_level,
+            "resume_status": status,
+            "items": [],
+            "usage": {"sources": 0, **usage},
+        }
+
+    def _read_locked(self, request, path, *, summary_runner=None, new_summary_configured=False,
+                     resume_existing=False) -> dict:
+        scope = request.to_dict()
+        try:
             record = _read_json(path)
-            database = str(self._automation_db) if request.reading_level == READING_LEVEL_SUMMARY else None
-            if record is None:
-                record = {"request": scope, "automation_db": database}
+        except (OSError, ValueError):
+            if resume_existing:
+                return self._resume_refusal(request, "ledger_unavailable")
+            raise
+        if resume_existing and record is not None and (
+            not isinstance(record, dict) or "request" not in record
+        ):
+            return self._resume_refusal(request, "ledger_unavailable")
+        summary = request.reading_level == READING_LEVEL_SUMMARY
+        database = str(self._automation_db) if summary else None
+        if record is None:
+            if resume_existing:
+                return self._resume_refusal(request, "not_found")
+            record = {"request": scope, "automation_db": database}
+            _publish_json(path, record)
+        elif record["request"] != scope or record.get("automation_db") != database:
+            if resume_existing:
+                return self._resume_refusal(request, "scope_mismatch")
+            raise IncrementalReadError("reading_run_scope_changed")
+        execution = record.get("summary_execution")
+        if resume_existing and summary and not self._summary_owner.matches_existing(
+            self._automation_db, request.run_id, execution,
+        ):
+            return self._resume_refusal(request, "ledger_unavailable")
+        prior_usage = (record.get("receipt") or {}).get("usage")
+
+        def admit(plan):
+            if "summary_execution" not in record:
+                record["summary_execution"] = plan
                 _publish_json(path, record)
-            elif record["request"] != scope or record.get("automation_db") != database:
-                raise IncrementalReadError("reading_run_scope_changed")
-            execution = record.get("summary_execution")
-            prior_usage = (record.get("receipt") or {}).get("usage")
 
-            def admit(plan):
-                if "summary_execution" not in record:
-                    record["summary_execution"] = plan
-                    _publish_json(path, record)
+        def generate(**kwargs):
+            if resume_existing:
+                return summary_runner(
+                    **kwargs, saved_execution=execution, on_admitted=admit, resume_existing=True,
+                )
+            if execution is not None and not self._summary_owner.exists(self._automation_db, request.run_id):
+                raise IncrementalReadError("reading_summary_ledger_unavailable")
+            return summary_runner(**kwargs, saved_execution=execution, on_admitted=admit)
 
-            def generate(**kwargs):
-                if execution is not None and not self._summary_owner.exists(self._automation_db, request.run_id):
-                    raise IncrementalReadError("reading_summary_ledger_unavailable")
-                return summary_runner(**kwargs, saved_execution=execution, on_admitted=admit)
-
-            receipt = self._service.read(
-                request, summary_generator=generate if summary_runner is not None
-                and (execution is not None or new_summary_configured) else None,
-            ).to_dict()
-            receipt["usage"].update(_native_usage(
-                request, self._automation_db, owner=self._summary_owner, summary_started="summary_execution" in record,
-                prior=prior_usage,
-            ))
-            _publish_json(path, {**record, "receipt": receipt})
-            return receipt
+        receipt = self._service.read(
+            request, summary_generator=generate if summary_runner is not None
+            and (execution is not None or new_summary_configured) else None,
+        ).to_dict()
+        summary_receipt = receipt["usage"].get("summary_batch") or {}
+        if resume_existing and summary_receipt.get("error") == "reading_summary_ledger_unavailable":
+            return self._resume_refusal(request, "ledger_unavailable")
+        receipt["usage"].update(_native_usage(
+            request, self._automation_db, owner=self._summary_owner, summary_started="summary_execution" in record,
+            prior=prior_usage,
+        ))
+        _publish_json(path, {**record, "receipt": receipt})
+        return {**receipt, "resume_status": "resumed"} if resume_existing else receipt
 
     def status(self, run_id: object) -> dict:
         record = _read_json(self._path(run_id))
