@@ -6,7 +6,7 @@
   "worktree": "C:/Temp/s6a/cw-wl",
   "branch": "codex/s6-p3-cwp-install-verification",
   "base_sha": "0616e39a55eb954aa9a0ff7533154170e9e41564",
-  "source_sha": "a1c9609f8",
+  "source_sha": "ae7b7ac8c",
   "commits": [
     {
       "sha": "27abd5b5c",
@@ -34,8 +34,8 @@
       "content": "marker-parsed requirement closure with a loud missing-distribution failure, non-vacuous refusal set, declared-extra refusal for commands outside the base surface, any-checkout leak detection, diagnostic-channel refusal for machine-stderr commands, retrying cleanup with a reported survivor, PYTHONHOME/PYTHONSTARTUP cleared"
     },
     {
-      "sha": "PENDING",
-      "subject": "test(s6): restore the base-surface guard the follow-up review caught",
+      "sha": "ae7b7ac8c",
+      "subject": "test(s6): restore the base-surface guard and take the proof to Linux",
       "content": "the base-only test again requires the seven base commands to start in a base-only install (the executable guard for the packaging fix), keeps the starts-or-declared-extra rule for commands outside the base surface, narrows the refusal detection in the declared-universe test to the proof's own message, parses the extras with packaging markers, and documents the tolerant universe closure (the wheel's test extra declares tomli only below Python 3.11, which is a host capability difference, not a product defect)"
     }
   ],
@@ -72,7 +72,8 @@
     "verdict": "five of seven findings verified closed; one regression caught in the implementer's own fix (the base-surface assertion had been dropped), now restored; two evidence files were uncommitted at the time of the follow-up and are committed in this card's closing commit",
     "reviewed_tree": "849b28ddb plus the working tree",
     "report": "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02b-cwp-install/independent-review-followup.md",
-    "required_command": "14 passed in 280.80s, exit 0"
+    "required_command": "14 passed in 280.80s, exit 0",
+    "regression_fix_commit": "ae7b7ac8c"
   },
   "platform": "Windows 10.0.26300 x64 (win32), Git Bash, CPython 3.13.9 (C:/Miniconda/python.exe)",
   "status": "IMPLEMENTED_TESTED_COMMITTED_AWAIT_ROOT_RECEPTION",
