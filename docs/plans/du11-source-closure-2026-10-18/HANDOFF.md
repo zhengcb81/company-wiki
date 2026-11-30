@@ -1,8 +1,8 @@
 # 当前交接
 
-**总控恢复入口。** 优先完成 FF 精确组合正式 CI 和发布。StockQA 原作业已双平台并线，IQS #14 按其发布之后验收。CWP #24 和后续 SQLite owner 分步验收，独立安装卡继续由原 harness。StockWiki 本地合入路由并继续剩余 SQL。 [S6 逐仓进度](../ecosystem-quality-audit-2026-11-27/progress.md#phase-3-最新证据)
+**总控恢复入口。** 优先推进 FF #16 正式并线、独审的持久作业和同一来源端口；CWP P3-02B 实装补丁合成后验收。StockWiki 保留并行工作区改动，验证本地存储和评估快照。StockQA #16 和 IQS #15 继续正式 CI；P3-01D、P3-06D 已派发，写入范围保持独立。 [S6 逐仓进度](../ecosystem-quality-audit-2026-11-27/progress.md#phase-3-最新证据)
 
-S6 Phase 2 的 12 仓已验收。Phase 3 仍为 7/12 张整卡。StockQA 已发布 `95b0a82` 并供 IQS 按顺序采用，CWP、StockWiki、IQS 与 FF 的最新具体候选见逐仓进度。Phase 4–5 沿原计划等待。
+S6 Phase 2 的 12 仓已验收。Phase 3 已验收 7/12 张整卡。CWP 主线已含原目录和摘要恢复，其安装卡已交付。StockQA 原回执、IQS 原历史归档按顺序发布。FF 优先验收。两张独立卡已派发。Phase 4–5 等待。
 
 **F4 已验收，S6 Phase 3 总控已恢复，W12 停在原检查点。** StockWiki 的 Phase 2 失败回放曾发布为 `615dcc5110a14d1fe1699e35ef8fa6769ecec651`。其他 S6 阶段按总计划执行。原入口、双平台、独审和无窗隔离证据见 S6 台账。正式 T3 绑定另行验收。原 W12 `/8` 作业身份和未知费用依原回执保留。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [W12 检查点](review/w12-wuxi-resume-20261120/README.md#w04-正式请求与原作业查证)。
 
