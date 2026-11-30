@@ -6,10 +6,10 @@ import sqlite3
 
 import pytest
 
-from company_wiki.deployment import create_deployment_manager
+from company_wiki.app.legacy_deployment import create_deployment_manager
 from company_wiki.domain import AnswerState, Question, SourceKind
 from company_wiki.catalog_storage import QuestionRegistry, RunStore, SourceRegistry
-from company_wiki.scheduler import Job, SchedulerDB, WriteMode
+from company_wiki.catalog_storage import Job, SchedulerDB, WriteMode
 
 
 @pytest.mark.parametrize("store_type", [QuestionRegistry, RunStore, SourceRegistry, SchedulerDB])

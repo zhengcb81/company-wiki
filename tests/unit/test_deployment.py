@@ -2,7 +2,7 @@
 tests/unit/test_deployment.py — 部署管理测试
 """
 
-from company_wiki.deployment import (
+from company_wiki.app.legacy_deployment import (
     DeploymentConfig,
     DeploymentManager,
     DeploymentMetrics,
@@ -10,7 +10,7 @@ from company_wiki.deployment import (
     FailureDrillType,
     create_deployment_manager,
 )
-from company_wiki.scheduler import SchedulerDB
+from company_wiki.catalog_storage import SchedulerDB
 
 
 # ── DeploymentMetrics 测试 ──────────────────────────────

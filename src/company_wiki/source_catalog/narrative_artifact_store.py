@@ -24,7 +24,7 @@ from company_wiki.narrative_subject import NarrativeSubject
 
 from .lock import CatalogOperationLock
 from .store import CatalogStore
-from company_wiki.catalog_storage import NarrativeReadResultVersion, ReadOnlyCatalogSession
+from company_wiki.catalog_storage import NarrativeReadResultVersion, ReadOnlyCatalogSession, insert_local_read_result
 from .reader import ReadOnlyCatalogReader
 
 
@@ -610,16 +610,7 @@ class NarrativeArtifactStore:
                 created_at=draft.created_at,
                 activated_at=None,
             )
-            connection.execute(
-                """INSERT INTO narrative_read_results (
-                    artifact_version_id, work_key, document_id, source_id,
-                    source_sha256, object_key, content_sha256, byte_size,
-                    producer_name, producer_version, policy_sha256,
-                    selection_status, quality_status, metadata_json, status,
-                    created_at, activated_at
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                tuple(getattr(version, field) for field in version.__dataclass_fields__),
-            )
+            insert_local_read_result(connection, version)
             return version
 
     def activate_read_result(

@@ -40,12 +40,21 @@ from .historical_maintenance import CatalogHistoryMaintenance, open_catalog_hist
 from .legacy_database import LegacySQLiteDatabase
 from .legacy_question_registry import QuestionRegistry, load_questions_from_pilot
 from .legacy_run_store import RunStore
+from .legacy_scheduler import Budget, Job, JobStatus, SchedulerDB, Step, StepStatus, WriteMode
 from .legacy_source_registry import SourceRegistry
-from .narrative_local_reads import LocalNarrativeReadObservation, NarrativeReadResultVersion
+from .narrative_local_reads import LocalNarrativeReadObservation, NarrativeReadResultVersion, insert_local_read_result
 from .pipeline_inventory import PipelineInventory, PipelineInventoryUnavailable, read_pipeline_inventory
 from .reader import ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding
 
 __all__ = [
+    "Budget",
+    "Job",
+    "JobStatus",
+    "SchedulerDB",
+    "Step",
+    "StepStatus",
+    "WriteMode",
+    "insert_local_read_result",
     "ActiveContentLocations",
     "CatalogCapacity",
     "CatalogDatabase",

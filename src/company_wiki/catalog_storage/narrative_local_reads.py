@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 import sqlite3
 
 
@@ -62,3 +62,18 @@ def exact_local_read_observation(
     if row is None:
         return None
     return LocalNarrativeReadObservation(NarrativeReadResultVersion.from_row(row), bool(row["parent_current"]))
+
+
+def insert_local_read_result(connection: sqlite3.Connection, version: NarrativeReadResultVersion) -> None:
+    """Write one prepared reading product in the existing catalog transaction."""
+
+    connection.execute(
+        """INSERT INTO narrative_read_results (
+            artifact_version_id, work_key, document_id, source_id,
+            source_sha256, object_key, content_sha256, byte_size,
+            producer_name, producer_version, policy_sha256,
+            selection_status, quality_status, metadata_json, status,
+            created_at, activated_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        astuple(version),
+    )
