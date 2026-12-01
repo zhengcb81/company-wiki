@@ -17,10 +17,20 @@ import re
 import sqlite3
 import tempfile
 import uuid
-from typing import Any, Callable, Iterator
+from typing import Callable, Iterator
 
 from company_wiki.document_model import NARRATIVE_BUNDLE_ROLE, NARRATIVE_READ_RESULT_ROLE
 from company_wiki.id_scope import normalize_id_scope
+from company_wiki.narrative_artifact_contract import (
+    NarrativeArtifactConflictError,
+    NarrativeArtifactDraft,
+    NarrativeArtifactError,
+    NarrativeArtifactNotVisibleError,
+    NarrativeObjectIntegrityError,
+    NarrativeSourceNotCurrentError,
+    artifact_metadata_binding,
+    require_generation_sha,
+)
 from company_wiki.narrative_subject import NarrativeSubject
 
 from .lock import CatalogOperationLock
@@ -30,24 +40,14 @@ from company_wiki.catalog_storage import (
     NarrativeArtifactVersion,
     NarrativeReadResultVersion,
     ReadOnlyCatalogSession,
-    insert_local_read_result,
     insert_prepared_bundle_version,
+    require_current_narrative_parents,
 )
 from .reader import ReadOnlyCatalogReader
 
 
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _OBJECT_KEY = re.compile(r"objects/sha256/([0-9a-f]{2})/([0-9a-f]{64})\.json\Z")
-#: The bundle is the narrative product: a selection plus its summary.  A read
-#: result is the local reading tier: a selection without any model summary.
-#: They are different products in different tables and never shadow each other.
-_ARTIFACT_ROLES = frozenset({NARRATIVE_BUNDLE_ROLE, NARRATIVE_READ_RESULT_ROLE})
-_SELECTION_STATUSES = frozenset(
-    {"selected", "partial", "skipped_no_narrative", "needs_review", "blocked"}
-)
-_QUALITY_STATUSES = frozenset(
-    {"verified", "needs_review", "skipped_no_narrative"}
-)
 _RAW_SUBJECT_SQL = "COALESCE(json_extract(metadata_json, '$.subject_binding.kind'), 'raw')='raw'"
 _LATEST_VISIBLE_SQL = f"""SELECT * FROM narrative_artifact_versions
     WHERE document_id=? AND source_id=? AND source_sha256=? AND status='visible'
@@ -57,9 +57,6 @@ _EXACT_VISIBLE_SQL = f"""SELECT * FROM narrative_artifact_versions
     WHERE artifact_version_id=? AND document_id=? AND source_id=?
       AND source_sha256=? AND status='visible' AND {_RAW_SUBJECT_SQL}"""
 _EFFECT_VISIBLE_SQL = "SELECT * FROM narrative_artifact_versions WHERE effect_id=? AND status='visible'"
-_CURRENT_SOURCE_SQL = """SELECT d.primary_source_id, d.source_status, s.content_sha256
-    FROM documents AS d LEFT JOIN sources AS s ON s.source_id=d.primary_source_id
-    WHERE d.document_id=?"""
 _CURRENT_ARTIFACT_SQL = """SELECT 1 FROM narrative_artifact_versions AS v
     JOIN documents AS d ON d.document_id=v.document_id
     JOIN sources AS s ON s.source_id=d.primary_source_id
@@ -68,72 +65,8 @@ _CURRENT_ARTIFACT_SQL = """SELECT 1 FROM narrative_artifact_versions AS v
       AND COALESCE(json_extract(v.metadata_json, '$.subject_binding.kind'), 'raw')='raw'"""
 
 
-class NarrativeArtifactError(ValueError):
-    """Base error for narrative artifact persistence."""
-
-
-class NarrativeArtifactConflictError(NarrativeArtifactError):
-    """A durable work/effect identity is already bound to different content."""
-
-
-class NarrativeObjectIntegrityError(NarrativeArtifactError):
-    """An object key or stored object does not match its content hash."""
-
-
 class _StoredObjectMismatch(NarrativeObjectIntegrityError):
     """Bytes were read, but do not match their content address."""
-
-
-class NarrativeSourceNotCurrentError(NarrativeArtifactError):
-    """The requested source is not the document's current active primary."""
-
-
-class NarrativeArtifactNotVisibleError(NarrativeArtifactError):
-    """No visible artifact version is available for the exact source identity."""
-
-
-@dataclass(frozen=True)
-class NarrativeArtifactDraft:
-    effect_id: str
-    work_key: str
-    document_id: str
-    source_id: str
-    source_sha256: str
-    producer_name: str
-    producer_version: str
-    policy_sha256: str
-    selection_status: str
-    quality_status: str
-    metadata_json: str
-    created_at: str
-    artifact_role: str = NARRATIVE_BUNDLE_ROLE
-
-    def __post_init__(self) -> None:
-        if self.artifact_role not in _ARTIFACT_ROLES:
-            raise ValueError("artifact_role must be a known narrative artifact role")
-        for name in (
-            "effect_id", "document_id", "source_id", "producer_name",
-            "producer_version", "created_at",
-        ):
-            value = getattr(self, name)
-            if not isinstance(value, str) or not value or value != value.strip():
-                raise ValueError(f"{name} must be non-empty trimmed text")
-        if not _SHA256.fullmatch(self.work_key):
-            raise ValueError("work_key must be lowercase SHA-256")
-        if not _SHA256.fullmatch(self.source_sha256):
-            raise ValueError("source_sha256 must be lowercase SHA-256")
-        if not _SHA256.fullmatch(self.policy_sha256):
-            raise ValueError("policy_sha256 must be lowercase SHA-256")
-        if self.selection_status not in _SELECTION_STATUSES:
-            raise ValueError("selection_status is invalid")
-        if self.quality_status not in _QUALITY_STATUSES:
-            raise ValueError("quality_status is invalid")
-        try:
-            metadata = json.loads(self.metadata_json)
-        except (TypeError, json.JSONDecodeError) as exc:
-            raise ValueError("metadata_json must be valid JSON") from exc
-        if not isinstance(metadata, dict):
-            raise ValueError("metadata_json must encode an object")
 
 
 @dataclass(frozen=True)
@@ -317,10 +250,10 @@ class NarrativeArtifactStore:
         if not isinstance(payload, bytes):
             raise TypeError("payload must be bytes")
 
-        subject, _ = _metadata_binding(draft.metadata_json)
+        subject, _ = artifact_metadata_binding(draft.metadata_json)
         content_sha256 = hashlib.sha256(payload).hexdigest()
         with self._catalog.transaction() as connection:
-            _require_bound_current(
+            require_current_narrative_parents(
                 document_id=draft.document_id, source_id=draft.source_id,
                 source_sha256=draft.source_sha256, subject=subject,
                 fetchone=lambda sql, params: connection.execute(sql, params).fetchone(),
@@ -334,7 +267,7 @@ class NarrativeArtifactStore:
         # object; no catalog lock is held while the filesystem is written.
         object_key = self._objects._put_bundle(payload)
         with self._catalog.transaction() as connection:
-            _require_bound_current(
+            require_current_narrative_parents(
                 document_id=draft.document_id, source_id=draft.source_id,
                 source_sha256=draft.source_sha256, subject=subject,
                 fetchone=lambda sql, params: connection.execute(sql, params).fetchone(),
@@ -504,81 +437,22 @@ class NarrativeArtifactStore:
         if not isinstance(payload, bytes):
             raise TypeError("payload must be bytes")
         content_sha256 = hashlib.sha256(payload).hexdigest()
-        with self._catalog.transaction() as connection:
-            _require_bound_current(
-                document_id=draft.document_id, source_id=draft.source_id,
-                source_sha256=draft.source_sha256, subject=None,
-                fetchone=lambda sql, params: connection.execute(sql, params).fetchone(),
+        existing = self._catalog.find_local_read_result(draft, content_sha256=content_sha256)
+        if existing is None:
+            # Publish immutable bytes before entering the catalog writer.
+            object_key = self._objects._put_bundle(payload)
+            version, inserted = self._catalog.register_local_read_result(
+                draft, object_key=object_key, content_sha256=content_sha256, byte_size=len(payload),
             )
-            existing = connection.execute(
-                "SELECT * FROM narrative_read_results WHERE work_key=?",
-                (draft.work_key,),
-            ).fetchone()
-            if existing is not None:
-                matches = (
-                    existing["document_id"] == draft.document_id
-                    and existing["source_id"] == draft.source_id
-                    and existing["source_sha256"] == draft.source_sha256
-                    and existing["content_sha256"] == content_sha256
-                    and existing["producer_name"] == draft.producer_name
-                    and existing["producer_version"] == draft.producer_version
-                    and existing["policy_sha256"] == draft.policy_sha256
-                    and existing["selection_status"] == draft.selection_status
-                    and existing["quality_status"] == draft.quality_status
-                    and existing["metadata_json"] == draft.metadata_json
-                )
-                if not matches or existing["status"] not in {"prepared", "visible"}:
-                    raise NarrativeArtifactConflictError(
-                        "read-result work key is already bound to different content"
-                    )
-                self._objects.read(
-                    existing["object_key"],
-                    expected_sha256=existing["content_sha256"],
-                    expected_size=existing["byte_size"],
-                )
-                return NarrativeReadResultVersion.from_row(existing)
+            if inserted:
+                return version
+            existing = version
 
-        # Bytes are durable before the short catalog transaction, mirroring
-        # the bundle prepare path.
-        object_key = self._objects._put_bundle(payload)
-        with self._catalog.transaction() as connection:
-            _require_bound_current(
-                document_id=draft.document_id, source_id=draft.source_id,
-                source_sha256=draft.source_sha256, subject=None,
-                fetchone=lambda sql, params: connection.execute(sql, params).fetchone(),
-            )
-            existing = connection.execute(
-                "SELECT * FROM narrative_read_results WHERE work_key=?",
-                (draft.work_key,),
-            ).fetchone()
-            if existing is not None:
-                self._objects.read(
-                    existing["object_key"],
-                    expected_sha256=existing["content_sha256"],
-                    expected_size=existing["byte_size"],
-                )
-                return NarrativeReadResultVersion.from_row(existing)
-            version = NarrativeReadResultVersion(
-                artifact_version_id=f"read-{uuid.uuid4().hex}",
-                work_key=draft.work_key,
-                document_id=draft.document_id,
-                source_id=draft.source_id,
-                source_sha256=draft.source_sha256,
-                object_key=object_key,
-                content_sha256=content_sha256,
-                byte_size=len(payload),
-                producer_name=draft.producer_name,
-                producer_version=draft.producer_version,
-                policy_sha256=draft.policy_sha256,
-                selection_status=draft.selection_status,
-                quality_status=draft.quality_status,
-                metadata_json=draft.metadata_json,
-                status="prepared",
-                created_at=draft.created_at,
-                activated_at=None,
-            )
-            insert_local_read_result(connection, version)
-            return version
+        self._objects.read(
+            existing.object_key, expected_sha256=existing.content_sha256,
+            expected_size=existing.byte_size,
+        )
+        return self._catalog.confirm_local_read_result(draft, verified=existing)
 
     def activate_read_result(
         self, work_key: str, *, verified_after_hash: str, activated_at: str,
@@ -590,39 +464,9 @@ class NarrativeArtifactStore:
             raise ValueError("verified_after_hash must be lowercase SHA-256")
         if not isinstance(activated_at, str) or not activated_at:
             raise ValueError("activated_at must be non-empty")
-        with self._catalog.transaction() as connection:
-            row = connection.execute(
-                "SELECT * FROM narrative_read_results WHERE work_key=?",
-                (work_key,),
-            ).fetchone()
-            if row is None:
-                raise NarrativeArtifactNotVisibleError("prepared read result not found")
-            if row["content_sha256"] != verified_after_hash:
-                raise NarrativeArtifactConflictError(
-                    "verified hash differs from the prepared read result"
-                )
-            self._require_current_source(connection, row)
-            if row["status"] == "visible":
-                return NarrativeReadResultVersion.from_row(row)
-            if row["status"] != "prepared":
-                raise NarrativeArtifactNotVisibleError(
-                    f"read result cannot activate from {row['status']!r}"
-                )
-            changed = connection.execute(
-                """UPDATE narrative_read_results
-                   SET status='visible', activated_at=?
-                   WHERE work_key=? AND status='prepared' AND content_sha256=?""",
-                (activated_at, work_key, verified_after_hash),
-            )
-            if changed.rowcount != 1:
-                raise NarrativeArtifactConflictError(
-                    "prepared read result changed during activation"
-                )
-            activated = connection.execute(
-                "SELECT * FROM narrative_read_results WHERE work_key=?",
-                (work_key,),
-            ).fetchone()
-            return NarrativeReadResultVersion.from_row(activated)
+        return self._catalog.activate_local_read_result(
+            work_key, verified_after_hash=verified_after_hash, activated_at=activated_at,
+        )
 
     @contextmanager
     def _committed_reader(self) -> Iterator[NarrativeArtifactReader]:
@@ -711,76 +555,15 @@ class NarrativeArtifactStore:
         connection: sqlite3.Connection, row: sqlite3.Row
     ) -> None:
         subject, _ = _row_binding(row)
-        _require_bound_current(
+        require_current_narrative_parents(
             document_id=row["document_id"], source_id=row["source_id"],
             source_sha256=row["source_sha256"], subject=subject,
             fetchone=lambda sql, params: connection.execute(sql, params).fetchone(),
         )
 
 
-def _require_current_identity(row: sqlite3.Row, source: sqlite3.Row | None) -> None:
-    if (
-        source is None
-        or source["primary_source_id"] != row["source_id"]
-        or source["content_sha256"] != row["source_sha256"]
-        or source["source_status"] != "active"
-    ):
-        raise NarrativeSourceNotCurrentError(
-            "artifact source is no longer the active primary"
-        )
-
-
-def _metadata_binding(metadata_json: str) -> tuple[NarrativeSubject | None, object]:
-    try:
-        metadata = json.loads(metadata_json)
-        if not isinstance(metadata, dict):
-            raise ValueError("artifact metadata is not an object")
-        binding = metadata.get("subject_binding")
-        subject = None if binding is None else NarrativeSubject.from_dict(binding)
-        generation = metadata.get("generation_sha256")
-        if subject is not None and subject.kind == "official_json":
-            _require_generation_sha(generation)
-    except (TypeError, ValueError, RecursionError) as exc:
-        raise NarrativeArtifactConflictError("artifact subject binding is inconsistent") from exc
-    return subject, generation
-
-
 def _row_binding(row: sqlite3.Row) -> tuple[NarrativeSubject | None, object]:
-    return _metadata_binding(row["metadata_json"])
-
-
-def _require_generation_sha(value: object) -> None:
-    if not isinstance(value, str) or _SHA256.fullmatch(value) is None:
-        raise ValueError("generation SHA must be lowercase SHA-256")
-
-
-def _require_bound_current(
-    *, document_id: str, source_id: str, source_sha256: str, subject: NarrativeSubject | None,
-    fetchone: Callable[[str, tuple[str, ...]], sqlite3.Row | None],
-) -> None:
-    """Validate all declared parent relations without opening or parsing raw files."""
-    refs: tuple[dict[str, Any], ...]
-    if subject is None:
-        refs = ({"document_id": document_id, "source_id": source_id,
-                 "content_sha256": source_sha256},)
-    else:
-        refs = subject.parent_source_refs
-        anchor = refs[0]
-        if (document_id, source_id, source_sha256) != (
-            anchor["document_id"], anchor["source_id"], anchor["content_sha256"],
-        ):
-            raise NarrativeArtifactConflictError("artifact anchor differs from its real first parent")
-    seen = set()
-    for ref in refs:
-        identity = (ref["document_id"], ref["source_id"], ref["content_sha256"])
-        if identity in seen:
-            continue
-        seen.add(identity)
-        current = fetchone(_CURRENT_SOURCE_SQL, (ref["document_id"],))
-        if (current is None or current["primary_source_id"] != ref["source_id"]
-                or current["content_sha256"] != ref["content_sha256"]
-                or current["source_status"] != "active"):
-            raise NarrativeSourceNotCurrentError("artifact parent is no longer the active primary")
+    return artifact_metadata_binding(row["metadata_json"])
 
 
 def _require_subject_match(
@@ -832,7 +615,7 @@ class NarrativeArtifactReader:
         return NarrativeArtifactVersion.from_row(row)
 
     def _require_row_current(self, row: sqlite3.Row, subject: NarrativeSubject | None) -> None:
-        _require_bound_current(
+        require_current_narrative_parents(
             document_id=row["document_id"], source_id=row["source_id"],
             source_sha256=row["source_sha256"], subject=subject,
             fetchone=self._fetchone,
@@ -856,7 +639,7 @@ class NarrativeArtifactReader:
         """Find exact subject generations; matching corruption is an error, not a miss."""
         if not isinstance(subject, NarrativeSubject):
             raise TypeError("subject must be NarrativeSubject")
-        _require_generation_sha(generation_sha256)
+        require_generation_sha(generation_sha256)
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("generation candidate limit must be 1 to 100")
         if subject.kind == "raw":
@@ -894,7 +677,7 @@ class NarrativeArtifactReader:
 
     def has_visible_paid_reuse_scope(self, *, subject: NarrativeSubject, scope_sha256: str) -> bool:
         """Check for a candidate before the caller reconstructs the metered request."""
-        _require_generation_sha(scope_sha256)
+        require_generation_sha(scope_sha256)
         where, parameters = self._visible_reading_filter(subject)
         return self._fetchone(
             "SELECT 1 FROM narrative_artifact_versions WHERE " + where
@@ -932,14 +715,14 @@ class NarrativeArtifactReader:
         self, subject: NarrativeSubject, field: str, digest: str, limit: int, *,
         request_sha256: str | None = None,
     ) -> tuple[NarrativeArtifactVersion, ...]:
-        _require_generation_sha(digest)
+        require_generation_sha(digest)
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("generation candidate limit must be 1 to 100")
         where, subject_parameters = self._visible_reading_filter(subject)
         where += " AND json_extract(metadata_json, ?)=?"
         parameters = subject_parameters + (field, digest)
         if request_sha256 is not None:
-            _require_generation_sha(request_sha256)
+            require_generation_sha(request_sha256)
             where += " AND json_extract(metadata_json, '$.paid_model_reuse.request_sha256')=?"
             parameters += (request_sha256,)
         rows = self._fetchall(
@@ -974,7 +757,7 @@ class NarrativeArtifactReader:
             raise TypeError("subject must be NarrativeSubject")
         if not isinstance(artifact_version_id, str) or not artifact_version_id.strip():
             raise ValueError("artifact_version_id must be non-empty text")
-        _require_generation_sha(generation_sha256)
+        require_generation_sha(generation_sha256)
         sql = "SELECT * FROM narrative_artifact_versions WHERE artifact_version_id=? AND status='visible'"
         row = self._fetchone(sql, (artifact_version_id,))
         if row is None:
@@ -1009,9 +792,11 @@ class NarrativeArtifactReader:
             ORDER BY activated_at DESC, created_at DESC, artifact_version_id DESC LIMIT ?"""
         params = (document_id, source_id, source_sha256, generation_sha256, limit)
         rows = self._fetchall(sql, params)
-        source = self._fetchone(_CURRENT_SOURCE_SQL, (document_id,))
-        for row in rows:
-            _require_current_identity(row, source)
+        if rows:
+            require_current_narrative_parents(
+                document_id=document_id, source_id=source_id, source_sha256=source_sha256,
+                subject=None, fetchone=self._fetchone,
+            )
         return tuple(NarrativeArtifactVersion.from_row(row) for row in rows)
 
     def latest_visible_read_result(

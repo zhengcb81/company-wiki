@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from dataclasses import replace
 import hashlib
 import json
 import os
 from pathlib import Path
 import sqlite3
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
@@ -18,6 +20,7 @@ from company_wiki.narrative_subject import NarrativeSubject
 from company_wiki.source_contract import source_id_for_sha256
 from company_wiki.source_catalog.narrative_artifact_store import (
     LocalNarrativeObjectStore,
+    NARRATIVE_READ_RESULT_ROLE,
     NarrativeArtifactConflictError,
     NarrativeArtifactDraft,
     NarrativeArtifactStore,
@@ -624,3 +627,119 @@ def test_narrative_metadata_reads_committed_wal_without_entering_the_writer(tmp_
     elif stage == "local":
         with pytest.raises(NarrativeSourceNotCurrentError):
             artifacts.latest_visible_read_result(**coordinates)
+
+
+@pytest.mark.parametrize(
+    ("competing_payload", "competing_title"),
+    [
+        (b'{"read":1}', "Original"),
+        (b'{"read":2}', "Original"),
+        (b'{"read":1}', "Another title"),
+    ],
+)
+def test_concurrent_local_result_binding_is_the_same_before_and_after_object_write(
+    tmp_path, competing_payload, competing_title,
+):
+    catalog = _catalog(tmp_path)
+    other_catalog = CatalogStore(catalog.database_path)
+    entered, release = Event(), Event()
+
+    def hold_object_write(_root, _size, write):
+        entered.set()
+        assert release.wait(12), "the competing owner did not commit in time"
+        return write(None).object_key
+
+    first = NarrativeArtifactStore(catalog, LocalNarrativeObjectStore(tmp_path, write_policy=hold_object_write))
+    second = NarrativeArtifactStore(other_catalog, LocalNarrativeObjectStore(tmp_path))
+    draft = replace(_draft(), artifact_role=NARRATIVE_READ_RESULT_ROLE, metadata_json='{"title":"Original"}')
+    competing_draft = replace(
+        draft, metadata_json=json.dumps({"title": competing_title}, separators=(",", ":")),
+    )
+    payload = b'{"read":1}'
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(first.prepare_read_result, draft, payload)
+        try:
+            assert entered.wait(12), "the first owner did not reach object publication"
+            winner = second.prepare_read_result(competing_draft, competing_payload)
+        finally:
+            release.set()
+        if (competing_payload, competing_title) == (payload, "Original"):
+            assert future.result(timeout=12) == winner
+        else:
+            with pytest.raises(NarrativeArtifactConflictError, match="work key"):
+                future.result(timeout=12)
+
+    with catalog.transaction() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM narrative_read_results").fetchone()[0] == 1
+    assert second.prepare_read_result(competing_draft, competing_payload) == winner
+
+
+def test_existing_local_result_reuse_does_not_hold_a_write_lock_during_cas_read(tmp_path, monkeypatch):
+    catalog = _catalog(tmp_path)
+    objects = LocalNarrativeObjectStore(tmp_path)
+    store = NarrativeArtifactStore(catalog, objects)
+    draft = replace(_draft(), artifact_role=NARRATIVE_READ_RESULT_ROLE)
+    payload = b'{"read":1}'
+    existing = store.prepare_read_result(draft, payload)
+    read = objects.read
+    writes = []
+
+    def check_writer_progress(*args, **kwargs):
+        with closing(sqlite3.connect(catalog.database_path, timeout=0.0)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            writer.execute("UPDATE documents SET title='Unrelated observation' WHERE document_id='document-1'")
+            writer.commit()
+            writes.append(True)
+        return read(*args, **kwargs)
+
+    monkeypatch.setattr(objects, "read", check_writer_progress)
+    assert store.prepare_read_result(draft, payload).artifact_version_id == existing.artifact_version_id
+    assert writes == [True]
+
+
+def test_reusing_local_result_rechecks_real_parent_after_read(tmp_path, monkeypatch):
+    catalog = _catalog(tmp_path)
+    objects = LocalNarrativeObjectStore(tmp_path)
+    store = NarrativeArtifactStore(catalog, objects)
+    draft = replace(_draft(), artifact_role=NARRATIVE_READ_RESULT_ROLE)
+    payload = b'{"read":1}'
+    store.prepare_read_result(draft, payload)
+    read = objects.read
+
+    def replace_source_after_read(*args, **kwargs):
+        body = read(*args, **kwargs)
+        with closing(sqlite3.connect(catalog.database_path, timeout=0.0)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            writer.execute("UPDATE documents SET primary_source_id='source-2' WHERE document_id='document-1'")
+            writer.commit()
+        return body
+
+    monkeypatch.setattr(objects, "read", replace_source_after_read)
+    with pytest.raises(NarrativeSourceNotCurrentError, match="parent is no longer"):
+        store.prepare_read_result(draft, payload)
+
+
+def test_reusing_local_result_observes_concurrent_activation(tmp_path, monkeypatch):
+    catalog = _catalog(tmp_path)
+    objects = LocalNarrativeObjectStore(tmp_path)
+    store = NarrativeArtifactStore(catalog, objects)
+    other_store = NarrativeArtifactStore(CatalogStore(catalog.database_path), LocalNarrativeObjectStore(tmp_path))
+    draft = replace(_draft(), artifact_role=NARRATIVE_READ_RESULT_ROLE)
+    payload = b'{"read":1}'
+    prepared = store.prepare_read_result(draft, payload)
+    read = objects.read
+    activated = []
+
+    def activate_after_read(*args, **kwargs):
+        body = read(*args, **kwargs)
+        activated.append(other_store.activate_read_result(
+            draft.work_key, verified_after_hash=prepared.content_sha256, activated_at=T0,
+        ))
+        return body
+
+    monkeypatch.setattr(objects, "read", activate_after_read)
+    current = store.prepare_read_result(draft, payload)
+    assert activated == [current]
+    assert current.artifact_version_id == prepared.artifact_version_id
+    assert current.status == "visible"
+    assert current.activated_at == T0
