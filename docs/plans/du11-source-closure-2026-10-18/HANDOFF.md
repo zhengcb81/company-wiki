@@ -1,6 +1,6 @@
 # 当前交接
 
-**总控恢复入口。** Phase 3 五张未完成整卡并行推进。CWP #26、StockQA #18 与 FF #19 已正式发布，StockWiki 第一个 C06 性能切片已进本地 master。StockWiki 和 IQS 的原 C06 测试断言已完整通过，宿主退出时限与 IQS 正式 CI 继续单独核对。CWP Office、StockQA 健康仓储、FF 原请求绑定均正式发布。按 [S6 逐仓状态](../ecosystem-quality-audit-2026-11-27/progress.md#phase-3-最新证据) 与 [在途施工卡](../ecosystem-quality-audit-2026-11-27/task_plan.md#phase-3-可独立派发项) 接收。
+**总控恢复入口。** Phase 3 五张未完成整卡并行推进。CWP #26/#27、StockQA #18/#19 与 FF #19/#20 已正式发布，StockWiki 第一个 C06 性能切片已进本地 master。StockWiki 和 IQS 的原 C06 测试断言已完整通过，宿主退出时限与 IQS 正式 CI 继续单独核对。CWP Office、StockQA 健康仓储、FF 原请求绑定均正式发布。按 [S6 逐仓状态](../ecosystem-quality-audit-2026-11-27/progress.md#phase-3-最新证据) 与 [在途施工卡](../ecosystem-quality-audit-2026-11-27/task_plan.md#phase-3-可独立派发项) 接收。
 
 S6 Phase 2 的 12 仓已验收。Phase 3 已验收 7/12 张整卡。CWP #26/#27、StockQA #18/#19、FF #19/#20 已通过双平台并推主线，StockWiki 原 ACK 本地并线且 Ubuntu 安装通过。总控于 12 月 1 日恢复，五张待完成卡及分工见 S6 逐仓台账。
 
