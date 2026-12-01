@@ -16,6 +16,7 @@ substitutes for a read result: they are separate roles in the artifact store.
 
 from __future__ import annotations
 
+from contextlib import closing
 from dataclasses import dataclass
 import datetime
 import hashlib
@@ -32,13 +33,15 @@ from .narrative_artifact_store import (
     NarrativeArtifactNotVisibleError,
     NarrativeArtifactReader,
     NarrativeArtifactStore,
-    NarrativeArtifactVersion,
     NarrativeReadResultVersion,
 )
 from .narrative_contracts import SourceMetadataValue, SourceRefValue
 from .narrative_formats import parser_component, source_class_for
 from .narrative_language import detect_narrative_language
-from company_wiki.document_model import NarrativeLanguageError, narrative_language_family
+from company_wiki.document_model import (
+    READ_RESULT_PAYLOAD_SCHEMA, NarrativeLanguageError, narrative_language_family,
+)
+from company_wiki.projection import read_persisted_narrative_result
 from company_wiki.source_contract.source_version import SourceReadError
 
 from .narrative_selection import (
@@ -55,7 +58,6 @@ INCREMENTAL_READ_REQUEST_SCHEMA = "cwp-incremental-read-request/1"
 INCREMENTAL_READ_SCHEMA = "cwp-incremental-read/1"
 READ_RESULT_REF_SCHEMA = "cwp-read-result-ref/1"
 BUNDLE_REF_SCHEMA = "cwp-bundle-ref/1"
-READ_RESULT_PAYLOAD_SCHEMA = "cwp-read-result/1"
 READING_BACKLOG_REQUEST_SCHEMA = "cwp-reading-backlog-request/1"
 READING_BACKLOG_SCHEMA = "cwp-reading-backlog/1"
 
@@ -838,52 +840,8 @@ class IncrementalReadService:
     # ------------------------------------------------------------------
     def read_result_payload(self, result_ref: ReadResultRef) -> dict[str, Any]:
         """Return the persisted product with its identity and evidence."""
-        ref = result_ref.source_ref
-        reader = self._result_reader()
-        bundle_version: NarrativeArtifactVersion | None = None
-        data = b""
-        try:
-            if result_ref.role == NARRATIVE_READ_RESULT_ROLE:
-                _read_version, data = reader.read_exact_read_result(
-                    artifact_version_id=result_ref.artifact_version_id,
-                    document_id=ref.document_id,
-                    source_id=ref.source_id,
-                    source_sha256=ref.content_sha256,
-                    expected_sha256=result_ref.artifact_sha256,
-                    expected_size=result_ref.byte_size,
-                )
-            else:
-                bundle_version, _data = reader.read_exact(
-                    artifact_version_id=result_ref.artifact_version_id,
-                    document_id=ref.document_id,
-                    source_id=ref.source_id,
-                    source_sha256=ref.content_sha256,
-                    expected_sha256=result_ref.artifact_sha256,
-                    expected_size=result_ref.byte_size,
-                )
-        finally:
-            reader.close()
-        if result_ref.role == NARRATIVE_BUNDLE_ROLE:
-            assert bundle_version is not None
-            return {
-                "schema_version": "cwp-bundle-reference/1",
-                "result_ref": result_ref.to_dict(),
-                "artifact_version_id": bundle_version.artifact_version_id,
-                "note": "bundle_read_via_narrative_transport",
-            }
-        payload = json.loads(data.decode("utf-8"))
-        return {
-            "schema_version": READ_RESULT_PAYLOAD_SCHEMA,
-            "result_ref": result_ref.to_dict(),
-            "artifact_version_id": result_ref.artifact_version_id,
-            "source_metadata": payload.get("source_metadata"),
-            "parser": payload.get("parser"),
-            "selector": payload.get("selector"),
-            "selection": payload.get("selection"),
-            "evidence_spans": payload.get("evidence_spans", []),
-            "reading_level": payload.get("reading_level"),
-            "model_requests": payload.get("model_requests", 0),
-        }
+        with closing(self._result_reader()) as reader:
+            return read_persisted_narrative_result(reader, result_ref)
 
     def _result_reader(self) -> NarrativeArtifactReader:
         return self._catalog.open_narrative_artifact_reader()

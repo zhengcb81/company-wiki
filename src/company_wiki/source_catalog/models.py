@@ -107,6 +107,14 @@ class SourceVersionIdentity:
 # 1.5.0 adds the additive narrative_read_results table (local reading tier);
 # see CatalogStore._apply_additive_migrations for the 1.4.0 upgrade path.
 CATALOG_SCHEMA_VERSION = "1.5.0"
+
+# Schema versions that may be upgraded in place to CATALOG_SCHEMA_VERSION.
+# Any other recorded value is rejected fail-closed (CW-2.28 §12.3 rule 12).
+# W19: 1.2.0 became upgradeable when the financial statement long tables
+# (schema 1.3.0) joined the single DDL chain above.
+CATALOG_UPGRADEABLE_SCHEMA_VERSIONS = frozenset({"1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0"})
+
+
 SCANNER_VERSION = "1.0.2"
 NORMALIZER_VERSION = "1.0.0"
 SUMMARIZER_VERSION = "1.0.0"

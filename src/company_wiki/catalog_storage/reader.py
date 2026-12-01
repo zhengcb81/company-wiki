@@ -8,7 +8,12 @@ import sqlite3
 from threading import RLock
 from typing import Any
 
-from .narrative_local_reads import LocalNarrativeReadObservation, exact_local_read_observation
+from .narrative_bundle_versions import NarrativeArtifactVersion, prepared_bundle_versions
+from .narrative_local_reads import (
+    LocalNarrativeReadObservation,
+    exact_local_read_observation,
+    latest_local_read_observation,
+)
 
 __all__ = ["ReadOnlyCatalogSession", "configure_tolerant_sqlite_text_decoding"]
 
@@ -16,6 +21,25 @@ __all__ = ["ReadOnlyCatalogSession", "configure_tolerant_sqlite_text_decoding"]
 def configure_tolerant_sqlite_text_decoding(connection: sqlite3.Connection) -> None:
     """Keep historical invalid UTF-8 visible as replacement characters."""
     connection.text_factory = lambda raw: raw.decode("utf-8", "replace")
+
+
+def read_catalog_format_version(
+    connection: sqlite3.Connection, *, compatible_versions: frozenset[str],
+) -> str | None:
+    tables = {row[0] for row in connection.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+    )}
+    if "catalog_meta" not in tables:
+        if tables:
+            raise ValueError("source catalog schema structure: missing catalog_meta")
+        return None
+    row = connection.execute(
+        "SELECT value FROM catalog_meta WHERE key='schema_version'"
+    ).fetchone()
+    recorded = row[0] if row else None
+    if recorded is not None and recorded not in compatible_versions:
+        raise ValueError(f"unsupported source catalog schema version: {recorded!r}")
+    return recorded
 
 
 class ReadOnlyCatalogSession:
@@ -42,6 +66,22 @@ class ReadOnlyCatalogSession:
         self.__connection = connection
         self.__access = RLock()
 
+    def prepared_narrative_bundles(
+        self, *, limit: int, allowed_effect_ids: tuple[str, ...] | None,
+    ) -> tuple[NarrativeArtifactVersion, ...]:
+        with self.__access:
+            return prepared_bundle_versions(
+                self.__connection, limit=limit, allowed_effect_ids=allowed_effect_ids,
+            )
+
+    def observe_latest_local_narrative_read(
+        self, *, document_id: str, source_id: str, source_sha256: str,
+    ) -> LocalNarrativeReadObservation | None:
+        with self.__access:
+            return latest_local_read_observation(
+                self.__connection, document_id=document_id, source_id=source_id, source_sha256=source_sha256,
+            )
+
     def observe_local_narrative_read(
         self, *, artifact_version_id: str, document_id: str, source_id: str, source_sha256: str,
     ) -> LocalNarrativeReadObservation | None:
@@ -51,6 +91,12 @@ class ReadOnlyCatalogSession:
                 self.__connection, artifact_version_id=artifact_version_id, document_id=document_id,
                 source_id=source_id, source_sha256=source_sha256,
             )
+
+
+    def catalog_schema_version(self, *, compatible_versions: frozenset[str]) -> str | None:
+        """Check the current schema without filling missing metadata or applying DDL."""
+        with self.__access:
+            return read_catalog_format_version(self.__connection, compatible_versions=compatible_versions)
 
 
     def fetchone(self, sql: str, params: Sequence[Any] = ()) -> sqlite3.Row | None:

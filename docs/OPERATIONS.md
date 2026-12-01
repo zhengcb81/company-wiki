@@ -25,6 +25,14 @@ python -m company_wiki.source_catalog.cli --config config/source_catalog.yaml en
 
 示例占位公司/日期须换成实际值；上限是示例，不会自动修改生产预算。未给 `--allow-download` 的 exact 查询只复用/返回缺口；latest_as_of 提供元数据缺口计划。开关选择操作模式，资源上限约束执行，不是第二次人工审批。来源有歧义返回候选，不能猜身份或公开日期。
 
+希望把业务失败发送给调用方记账时，可以在子命令前指定全局选项
+`--failure-result-v1`。仅 `ensure` 和 `close-gap` 配合 `--source-ref-v2` 且已绑定合法
+`SourceRequest` 时，原非零退出会同时在 stdout 输出一条
+`source-operation-failure/1` JSON。字段为 `schema_version`、`operation`、完整
+`request_id`、与 stderr 一致的 `error_type`、`acquisition_failure` 和
+`acquisition_observation`。用量来自原操作已验证的观测，缺失时为 `null`。
+原退出码、stderr 诊断及成功结果保持原有格式。
+
 CNINFO 使用 StockInfoDLSimple。电话会经 earnings-transcripts，原始 TXT/JSON 由 CWP 校验后统一入库，不翻译。无 provider 权益或硬预算能力时如实返回失败，不伪造 live 成功。
 
 ## 原文、导出与精选读取

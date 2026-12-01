@@ -44,24 +44,38 @@ class LocalNarrativeReadObservation:
     parent_current: bool
 
 
+_LOCAL_READ_SQL = """SELECT r.*,
+    CASE WHEN d.primary_source_id=r.source_id AND d.source_status='active'
+              AND s.content_sha256=r.source_sha256 THEN 1 ELSE 0 END AS parent_current
+    FROM narrative_read_results AS r
+    LEFT JOIN documents AS d ON d.document_id=r.document_id
+    LEFT JOIN sources AS s ON s.source_id=d.primary_source_id
+    WHERE r.document_id=? AND r.source_id=? AND r.source_sha256=? AND r.status='visible'"""
+
+
+def _local_observation(row: sqlite3.Row | None) -> LocalNarrativeReadObservation | None:
+    if row is None:
+        return None
+    return LocalNarrativeReadObservation(NarrativeReadResultVersion.from_row(row), bool(row["parent_current"]))
+
+
 def exact_local_read_observation(
     connection: sqlite3.Connection, *,
     artifact_version_id: str, document_id: str, source_id: str, source_sha256: str,
 ) -> LocalNarrativeReadObservation | None:
-    row = connection.execute(
-        """SELECT r.*,
-                  CASE WHEN d.primary_source_id=r.source_id AND d.source_status='active'
-                            AND s.content_sha256=r.source_sha256 THEN 1 ELSE 0 END AS parent_current
-           FROM narrative_read_results AS r
-           LEFT JOIN documents AS d ON d.document_id=r.document_id
-           LEFT JOIN sources AS s ON s.source_id=d.primary_source_id
-           WHERE r.artifact_version_id=? AND r.document_id=? AND r.source_id=?
-             AND r.source_sha256=? AND r.status='visible'""",
-        (artifact_version_id, document_id, source_id, source_sha256),
-    ).fetchone()
-    if row is None:
-        return None
-    return LocalNarrativeReadObservation(NarrativeReadResultVersion.from_row(row), bool(row["parent_current"]))
+    return _local_observation(connection.execute(
+        _LOCAL_READ_SQL + " AND r.artifact_version_id=?",
+        (document_id, source_id, source_sha256, artifact_version_id),
+    ).fetchone())
+
+
+def latest_local_read_observation(
+    connection: sqlite3.Connection, *, document_id: str, source_id: str, source_sha256: str,
+) -> LocalNarrativeReadObservation | None:
+    return _local_observation(connection.execute(
+        _LOCAL_READ_SQL + " ORDER BY r.activated_at DESC, r.created_at DESC, r.artifact_version_id DESC LIMIT 1",
+        (document_id, source_id, source_sha256),
+    ).fetchone())
 
 
 def insert_local_read_result(connection: sqlite3.Connection, version: NarrativeReadResultVersion) -> None:

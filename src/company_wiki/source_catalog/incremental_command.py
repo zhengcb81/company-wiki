@@ -15,6 +15,7 @@ from company_wiki import runtime_feedback
 from company_wiki.cli_streams import operation_diagnostics
 
 import argparse
+from contextlib import closing
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -22,6 +23,8 @@ import sqlite3
 import sys
 from typing import Sequence
 
+from company_wiki.document_model import NARRATIVE_READ_RESULT_ROLE
+from company_wiki.projection import read_persisted_narrative_result
 from company_wiki.source_contract.source_version import SourceReadError
 
 from .acquisition import AcquisitionCoordinator
@@ -44,6 +47,10 @@ from .incremental_read import (
     ReadResultRef,
 )
 from .incremental_run_receipt import IncrementalRunReceipts, ReadingSummaryPort
+from .narrative_artifact_store import (
+    LocalNarrativeObjectStore, NarrativeArtifactNotVisibleError, NarrativeArtifactReader,
+)
+from .reader import CatalogReaderUnavailable
 from .service import SourceCatalog
 
 
@@ -167,14 +174,28 @@ def _run_read(args: argparse.Namespace, request: dict, summary_owner: ReadingSum
     config_path = args.config.resolve(strict=True)
     project_root = _project_root(config_path)
     config = load_catalog_config(config_path, project_root=project_root)
+    schema = request.get("schema_version")
+    if schema == "cwp-incremental-read-result-request/1":
+        result_ref = ReadResultRef.from_dict(request.get("result_ref"))
+        missing = ("the exact read result is not visible"
+                   if result_ref.role == NARRATIVE_READ_RESULT_ROLE else "the narrative artifact is not visible")
+        try:
+            with closing(NarrativeArtifactReader(
+                config.database_path, LocalNarrativeObjectStore(config.catalog_dir),
+            )) as reader:
+                if reader.existing_catalog_schema() is None:
+                    raise NarrativeArtifactNotVisibleError(missing)
+                return read_persisted_narrative_result(reader, result_ref)
+        except CatalogReaderUnavailable as error:
+            if error.missing:
+                raise NarrativeArtifactNotVisibleError(missing) from error
+            raise
+
     catalog = SourceCatalog(config)
     try:
         service = IncrementalReadService(catalog=catalog)
-        schema = request.get("schema_version")
         if schema == "cwp-incremental-backlog-request/1":
             return _scheduled_backlog(catalog, service, request)
-        if schema == "cwp-incremental-read-result-request/1":
-            return service.read_result_payload(ReadResultRef.from_dict(request.get("result_ref")))
         automation_db = (args.automation_db or config.catalog_dir / "automation.sqlite3").resolve()
         receipts = IncrementalRunReceipts(service, directory=config.catalog_dir / "reading-runs",
                                           automation_db=automation_db, summary_owner=summary_owner)
@@ -236,7 +257,7 @@ def run_incremental(argv: Sequence[str] | None, *, summary_owner: ReadingSummary
                 raise ValueError("request schema_version must be a cwp-incremental request")
     except (
         IncrementalDiscoveryError, IncrementalReadError, ValueError, OSError, KeyError,
-        SourceReadError, sqlite3.Error,
+        SourceReadError, CatalogReaderUnavailable, sqlite3.Error,
     ) as exc:
         runtime_feedback.record("incremental", "failed", reason=type(exc).__name__, error=exc,
                                 run=related_run or "")

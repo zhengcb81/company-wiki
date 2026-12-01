@@ -569,3 +569,58 @@ def test_read_facade_uses_no_initializer_or_write_transaction(
             assert wal.read_bytes() == before_wal
     finally:
         reader.close()
+
+
+@pytest.mark.parametrize("stage", ["prepared", "published", "local"])
+def test_narrative_metadata_reads_committed_wal_without_entering_the_writer(tmp_path, monkeypatch, stage):
+    from contextlib import closing
+
+    from company_wiki.catalog_storage import catalog_database
+    from company_wiki.source_catalog.narrative_artifact_store import NARRATIVE_READ_RESULT_ROLE
+
+    catalog = _catalog(tmp_path)
+    artifacts = NarrativeArtifactStore(catalog, LocalNarrativeObjectStore(tmp_path))
+    role = NARRATIVE_READ_RESULT_ROLE if stage == "local" else "narrative_bundle"
+    draft = replace(_draft(), artifact_role=role)
+    body = b'{"summary":"original observed bytes"}'
+    if stage == "local":
+        prepared = artifacts.prepare_read_result(draft, body)
+        version = artifacts.activate_read_result(
+            draft.work_key, verified_after_hash=prepared.content_sha256, activated_at=T0,
+        )
+    else:
+        prepared = artifacts.prepare(draft, body)
+        version = prepared if stage == "prepared" else artifacts.activate(
+            draft.effect_id, verified_after_hash=prepared.content_sha256, activated_at=T0,
+        )
+    coordinates = dict(document_id=draft.document_id, source_id=draft.source_id, source_sha256=draft.source_sha256)
+
+    # Bound the counterexample without changing production retry/lock policy.
+    monkeypatch.setattr(catalog_database, "_SQLITE_TIMEOUT_SECONDS", 0.025)
+    with closing(sqlite3.connect(catalog.database_path)) as owner:
+        assert owner.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        owner.execute("BEGIN IMMEDIATE")
+        # This update is deliberately invisible to readers of committed state.
+        owner.execute("UPDATE documents SET source_status='retired' WHERE document_id=?", (draft.document_id,))
+        if stage == "prepared":
+            assert artifacts.prepared_effects(allowed_effect_ids=(draft.effect_id,)) == (version,)
+            assert artifacts.prepared_effects(allowed_effect_ids=("other-effect",)) == ()
+            with closing(NarrativeArtifactStore.for_reading(catalog.database_path, LocalNarrativeObjectStore(tmp_path))) as reader:
+                assert not hasattr(reader, "prepared_effects")
+        elif stage == "published":
+            assert artifacts.latest_visible_version(**coordinates) == version
+            assert artifacts.visible_version_for_effect(draft.effect_id) == version
+            assert artifacts.read_visible(**coordinates) == (version, body)
+            assert artifacts.read_exact(artifact_version_id=version.artifact_version_id,
+                                        **coordinates) == (version, body)
+        else:
+            assert artifacts.latest_visible_read_result(**coordinates) == version
+        assert owner.in_transaction
+        owner.commit()
+
+    if stage == "published":
+        with pytest.raises(NarrativeSourceNotCurrentError):
+            artifacts.read_visible(**coordinates)
+    elif stage == "local":
+        with pytest.raises(NarrativeSourceNotCurrentError):
+            artifacts.latest_visible_read_result(**coordinates)

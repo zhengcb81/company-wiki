@@ -103,3 +103,100 @@ def test_success_import_then_reuse_preserves_original_and_has_no_failure(tmp_pat
                  for p in (root/"companies").rglob("*") if p.is_file()}
         assert after == before
     assert not list(tmp_path.iterdir())
+
+
+
+@pytest.mark.parametrize("close_gap,opt_in", [(False, False), (False, True), (True, True)])
+def test_late_projection_failure_keeps_bound_usage_outside_optional_diagnostic(tmp_path, close_gap, opt_in):
+    from company_wiki.source_catalog.source_request import SourceRequest
+
+    with TemporaryDirectory(prefix="late-projection-", dir=tmp_path) as temporary:
+        root = Path(temporary)
+        args, env, log = cli(root, "ok", v2=True, close_gap=close_gap)
+        launcher = root / "late_projection.py"
+        launcher.write_text(
+            "from pathlib import Path\n"
+            "from company_wiki import runtime_feedback\n"
+            "from company_wiki.source_catalog import catalog_command\n"
+            "def fail_projection(*args, **kwargs):\n"
+            "    raise OSError('fixture late projection error: ' + 'x' * 72000)\n"
+            "catalog_command.project_operation_result = fail_projection\n"
+            "with runtime_feedback.isolated_state(Path(__file__).parent / 'runtime'):\n"
+            "    raise SystemExit(catalog_command.main())\n",
+            encoding="utf-8",
+        )
+        args[4:6] = [str(launcher)]
+        if opt_in:
+            args.insert(5, "--failure-result-v1")
+        result = subprocess.run(
+            args, capture_output=True, text=True, encoding="utf-8", env=env,
+            timeout=65, check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        assert result.returncode == 1, result.stderr[:300]
+        diagnostic = json.loads(result.stderr)
+        assert len(result.stderr.encode("utf-8")) > 65536
+        assert diagnostic["error_type"] == "fatal"
+        assert diagnostic["acquisition_failure"]["acquisition_usage"] == {
+            "schema_version": "1.0", "response_bytes": 17 + len(RAW_BODY), "cost_usd": "0.02",
+        }
+        assert log.read_text(encoding="utf-8").splitlines() == ["discover", "fetch"]
+        originals = list((root / "companies").rglob("*.txt"))
+        assert len(originals) == 1 and originals[0].read_bytes() == RAW_BODY
+        if opt_in:
+            request = SourceRequest(
+                entity="Fixture", market="US", security_id="FIXTURE", document_kind="annual_report",
+                fiscal_year=2025, as_of_date="2026-10-09",
+            )
+            assert len(result.stdout.splitlines()) == 1
+            machine = json.loads(result.stdout)
+            assert machine == {
+                "schema_version": "source-operation-failure/1",
+                "operation": "close-gap" if close_gap else "ensure",
+                "request_id": request.request_id,
+                "error_type": diagnostic["error_type"],
+                "acquisition_failure": diagnostic["acquisition_failure"],
+                "acquisition_observation": diagnostic["acquisition_observation"],
+            }
+            assert machine["acquisition_observation"]["entity_body_bytes"] == 17 + len(RAW_BODY)
+            assert "fixture late projection error" not in result.stdout
+        else:
+            assert result.stdout == ""
+    assert not list(tmp_path.iterdir())
+
+
+def test_failure_result_opt_in_without_bound_request_still_has_empty_stdout(tmp_path):
+    with TemporaryDirectory(prefix="unbound-", dir=tmp_path) as temporary:
+        args, env, log = cli(Path(temporary), "ok", v2=True)
+        args.insert(6, "--failure-result-v1")
+        args[args.index("--as-of-date") + 1] = "not-a-date"
+        result = subprocess.run(
+            args, capture_output=True, text=True, encoding="utf-8", env=env,
+            timeout=65, check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        assert result.returncode == 1, result.stderr
+        assert "as_of_date" in json.loads(result.stderr)["error"]
+        assert result.stdout == ""
+        assert not log.exists()
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("v2", [False, True])
+def test_bound_failure_without_usage_does_not_invent_a_charge(tmp_path, v2):
+    with TemporaryDirectory(prefix="no-usage-", dir=tmp_path) as temporary:
+        args, env, log = cli(Path(temporary), "ok", v2=v2)
+        args.insert(6, "--failure-result-v1")
+        args[args.index("--max-download-cost-usd") + 1] = "-1"
+        result = subprocess.run(
+            args, capture_output=True, text=True, encoding="utf-8", env=env,
+            timeout=65, check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        assert result.returncode == 1
+        assert "cost" in json.loads(result.stderr)["error"]
+        if v2:
+            machine = json.loads(result.stdout)
+            assert machine["acquisition_failure"] is None
+            assert machine["acquisition_observation"] is None
+        else:
+            assert result.stdout == ""
+        assert not log.exists()
+    assert not list(tmp_path.iterdir())
