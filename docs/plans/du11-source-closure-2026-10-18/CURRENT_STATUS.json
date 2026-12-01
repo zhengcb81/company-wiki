@@ -78,7 +78,7 @@
       },
       "failure_replay_progress": "../ecosystem-quality-audit-2026-11-27/progress.md#当前验收与发布",
       "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-06", "P3-07"],
-      "phase_3_coordinator_state": "PAUSED",
+      "phase_3_coordinator_state": "ACTIVE",
       "phase_3_parallel_lanes": {
         "P3-02B": {"module":"company-wiki","state":"IN_PROGRESS_EXTERNAL","worktree":"C:/Temp/s6a/cw-wl","candidate_branch":"codex/s6-p3-cwp-install-verification","base_sha":"0616e39a55eb954aa9a0ff7533154170e9e41564","plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-02b-cwp-install-verification.md"},
         "P3-03B": {"module":"StockWiki","state":"ACCEPTED_RELEASED_LOCAL","worktree":"C:/Temp/s6a/sw-bk","candidate_branch":"codex/s6-p3-stockwiki-backup-storage","base_sha":"c038bbfb2a7d6fa8fb4c2080d71b0b970896079e","plan":"../ecosystem-quality-audit-2026-11-27/harness_lanes/p3-03b-stockwiki-backup-storage.md","author_source_sha":"2dedc098c825c14f73424e2d1a0835d8558ce2c7","handoff_sha":"6f6db1bac23b8a3f31a6df8953435f2afdf93e34","local_master":"83d373fca562a9a313140686696a6fa546490374","independent_tests":85,"exact_combined_tests":88},
@@ -238,7 +238,7 @@
     "event_number_issuer": "each remains original separate binding owner; no promotion from scope alone",
     "consumer": "source cards uncertain/needs_review; RF rationale_support does not modify parameter values"
   },
-  "project_status": "M3_AND_F4_ACCEPTED; S6_PHASE_3_PAUSED_AFTER_ACCEPTANCE_CHECKPOINT; W12_PAUSED",
+  "project_status": "M3_AND_F4_ACCEPTED; S6_PHASE_3_ACCEPTANCE_IN_PROGRESS; W12_PAUSED",
   "as_of_date": "2026-11-28",
   "observed_at_utc": "2026-11-28T00:10:00Z",
   "cwp_saved_response_repair": {
@@ -321,7 +321,7 @@
     "ci_python_312_local": "unavailable; CI is the authoritative exact-environment check",
     "full_github_ci": "passed on exact follow-up SHA 1391ae81d8126b5026209e26ae56a7d9bb0a9f0c; run 43757282611 / #537 / job 132944030549, 7m52s"
   },
-  "next_action": "On request, resume the five remaining S6 Phase 3 owner cards from their exact accepted or frozen revisions. W12 retains its original checkpoint.",
+  "next_action": "Complete the five remaining S6 Phase 3 owner cards from their exact accepted or frozen revisions. W12 retains its original checkpoint.",
   "w12_attempt": {
     "status": "root_causes_recorded_owner_remediation_in_progress",
     "receipt": "review/w12-wuxi-resume-20261120/README.md",

@@ -1,6 +1,6 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
-**当前节点**　Phase 3 已验收 7/12 张整卡。总控完成当前节点后按用户要求暂停。CWP #25、FF #18 已正式发布，StockWiki 已本地合并原回执并补齐 Ubuntu 洁净安装。五张未关闭整卡与两张独立外派卡的交接如下。
+**当前节点**　Phase 3 已验收 7/12 张整卡。总控 12 月 1 日恢复，五张卡并行收口。CWP #25、FF #18 已正式发布，StockWiki 已本地合并原回执并补齐 Ubuntu 洁净安装。五张未关闭整卡继续按下表。新增 [P3-07C](harness_lanes/p3-07c-ff-feedback-publication-owner.md) 与 [P3-01E](harness_lanes/p3-01e-stockqa-wheel-owner-acceptance.md) 已准备，等待派发。
 
 ## 2026-11-29　Phase 3 逐仓收口
 

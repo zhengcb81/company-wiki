@@ -111,7 +111,7 @@ CWP 已完成父进程回收临时目录的同版全量和组合验收，已并�
 增量复验要校验可直接重现的原因。原调用方收到失败但原号查不到证据、或只有模糊的结束状态，都要从正常入口复现。进程来不及写日志时，验收恢复入口按原作业保留已观察的终止状态、最后实际阶段与不确定的副作用。可选日志损坏不能遮住另一份有效的原始证据。
 
 ### Phase 3 — 架构级真正解耦、封装收口与 PEP 621 标准化打包（清零 AP-01..AP-10）
-- **当前状态** Phase 3 已验收并线 7 张，剩余 5 张。ET P3-08、IR P3-11、MeetingConverter P3-12 已推各自远端主线，StockInfoDLSimple P3-09 已发布到 `v2-clean-rewrite`。Audit P3-10 已快进本地主线（本仓无远端）。RF P3-04 已推 main。六张都通过双平台、洁净安装和独立核查。Dashboard P3-05 已完成，远端 main c7a4faf。P3-01、P3-02、P3-03、P3-06、P3-07 继续。已按分片验收并线 StockQA 7773f77、CWP b5c5d84ac、StockWiki 本地 12d2a5b、IQS c829f1c、FF 36671df。五张按各自完整出口继续。总控 11 月 30 日收尾后暂停。P3-03B 已通过独审与组合验收并并入本地主线，P3-02B 已随 #25 正式并线。[逐仓进度与发布证据](progress.md#2026-11-29phase-3-逐仓收口)。
+- **当前状态** Phase 3 已验收并线 7 张，剩余 5 张。ET P3-08、IR P3-11、MeetingConverter P3-12 已推各自远端主线，StockInfoDLSimple P3-09 已发布到 `v2-clean-rewrite`。Audit P3-10 已快进本地主线（本仓无远端）。RF P3-04 已推 main。六张都通过双平台、洁净安装和独立核查。Dashboard P3-05 已完成，远端 main c7a4faf。P3-01、P3-02、P3-03、P3-06、P3-07 继续。已按分片验收并线 StockQA 7773f77、CWP b5c5d84ac、StockWiki 本地 12d2a5b、IQS c829f1c、FF 36671df。五张按各自完整出口继续。总控 12 月 1 日恢复并行验收。P3-03B 已通过独审与组合验收并并入本地主线，P3-02B 已随 #25 正式并线。[逐仓进度与发布证据](progress.md#2026-11-29phase-3-逐仓收口)。
 - **核心纪律**：以逐仓蓝图约束职责、公开协议和允许的依赖。涉及边界取舍时由相关 owner 在动工前评审接口；在模块交付时做独立审查，按实际变化选择阻断导入、纯端口替身或洁净安装测试。
 
 | 批次与卡号 | 目标模块 | 核心架构重构摘要（详图见 [module-blueprints.md](module-blueprints.md)） | 不可伪造的退出硬指标 |
@@ -125,6 +125,8 @@ CWP 已完成父进程回收临时目录的同版全量和组合验收，已并�
 | **Wave 3C (`P3-07` ~ `P3-12`)** | `FF` / `ET` / `SID` / `Audit` / `IR` / `MC` | 6 仓统一建立/修正 PEP 621 `pyproject.toml` (`setuptools.build_meta`, `src/`, `[project.scripts]`) 清零 `sys.path.insert` 与 `spec_from_file_location`；拆分各仓巨石（FF `fetch_filing.py` 2,095L、ET 3 巨石并清 `main()` 私有参数、SID `feedback_publish.py` 退 `orgid.py`/`StockDownloader`、Audit `audit_run`/`pool_progress` 破 6 文件环、IR `quick_scan_client.py` 2,240L 让离线命令脱 `--config`、MC `core/feedback.py` 1,487L 去全局 `_RECORDERS` 并合 3 份异常链提取器）。 | 6 仓均达成：SCC = `0`、私有导入/属性 = `0`、`sys.path.insert` = `0`、生产零测试导入、空目录 Wheel 安装（B-03）全绿。 |
 
 ### Phase 3 可独立派发项
+
+12 月 1 日新增 [P3-07C filing-fetch 回馈投递与原诊断](harness_lanes/p3-07c-ff-feedback-publication-owner.md)。工区 C:/Temp/s6a/ff-fb3，负责 FF 回馈投递步骤。待派发。[P3-01E StockQA 洁净安装验收](harness_lanes/p3-01e-stockqa-wheel-owner-acceptance.md) 在 C:/Temp/s6a/qa-b3，独立于终态、检查点和模型编排。两张原外派卡范围继续独立。
 
 本轮可单独派发的两个入口见 [P3-01D StockQA 单公司模型编排](harness_lanes/p3-01d-stockqa-company-model-orchestration.md) 和 [P3-06D IQS 底层身份与分析主体合同](harness_lanes/p3-06d-iqs-contract-validation-owners.md)。总控仍负责现有 FF、CWP、StockWiki，以及 StockQA 与 IQS 已在验收的候选。两张卡已由用户派发。
 
