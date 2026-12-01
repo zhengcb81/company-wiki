@@ -1,6 +1,6 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
-**当前节点**　Phase 3 已验收 7/12 张整卡。总控 12 月 1 日恢复，五张卡并行收口。CWP #26/#27、StockQA #18、FF #19 已正式发布，StockWiki 已本地合并原回执并补齐 Ubuntu 洁净安装。五张未关闭整卡继续按下表。新增 [P3-07C](harness_lanes/p3-07c-ff-feedback-publication-owner.md) 与 [P3-01E](harness_lanes/p3-01e-stockqa-wheel-owner-acceptance.md) 已准备，等待派发。
+**当前节点**　Phase 3 已验收 7/12 张整卡。总控 12 月 1 日恢复，五张卡并行收口。CWP #26/#27、StockQA #18/#19、FF #19/#20 已正式发布，StockWiki 已本地合并原回执并补齐 Ubuntu 洁净安装。五张未关闭整卡继续按下表。新增 [P3-07C](harness_lanes/p3-07c-ff-feedback-publication-owner.md) 与 [P3-01E](harness_lanes/p3-01e-stockqa-wheel-owner-acceptance.md) 已准备，等待派发。
 
 另有 [P3-03C StockWiki 安装版 Wiki 重生成](harness_lanes/p3-03c-stockwiki-wiki-regeneration.md) 可独立派发。短路径工区已从 StockWiki 12d2a5bd 建立并核验干净。C06 由总控和 StockWiki 子 agent 推进。
 
@@ -15,12 +15,12 @@
 
 | 卡 | 最近通过的工作 | 下一项验收 |
 | --- | --- | --- |
-| P3-01 StockQA | 终态读取和检查点写入已合入 master `fd49b2e1`。Windows 4,162、Ubuntu 4,158 项通过，两边各 34 个子用例。首轮远端两处故障注入迁至实际 SQLite 读边界，继续验证不会多发送。 [正式 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46735116431) | 健康账簿仓储 [#19](https://github.com/zhengcb81/StockQAbyLLM/pull/19) 已独审并通过旧库兼容，正式 CI 在跑。P3-01D 已有交接，独审正在核对最终修复 SHA。P3-01E 与其余 SQL、模型边界仍开放。 |
-| P3-02 company-wiki | #26 `f005fe61e` 已合入 `7f3d8480b`。同版 27 项双平台 CI 与公开来源链全绿，长诊断下 FF 仍能读回原始失败及用量、费用，未重发。 [正式 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46729748552) · [来源组合](https://github.com/zhengcb81/company-wiki/actions/runs/46729748241) | Office 解包、DOCX 和 PPTX 职责拆分 [#27](https://github.com/zhengcb81/company-wiki/pull/27) 已独审，72 项 Office 和 3 项 DOCX 正常入口通过，8 个冻结夹具输出一致，公开链通过。27 项正式 CI 全过，并入 master e73fb9fa。精确合并后本机组合触发宿主限时，未计为通过，服务端公开来源组合已通过。 |
-| P3-03 StockWiki | 去掉两次多余验证的切片已快进本地 master `7064efe9`，68 项通过。合并覆盖的 11 个文件与现有工作无交叉。8 个已修改文件核对原字节，第 9 个根 `findings.md` 不在本次变更中，独立记录未取得它合并前的原始字节。 | 第二切片 `ef2f79c` 已独审，95 项回归通过。真实预览去掉同一请求内三次路线验证中的两次，原结果及绑定原字节一致。完整 C06 在独立新环境复验。 |
+| P3-01 StockQA | 终态读取和检查点写入已合入 master `fd49b2e1`。Windows 4,162、Ubuntu 4,158 项通过，两边各 34 个子用例。首轮远端两处故障注入迁至实际 SQLite 读边界，继续验证不会多发送。 [正式 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46735116431) | 健康账簿仓储 [#19](https://github.com/zhengcb81/StockQAbyLLM/pull/19) 双平台通过并合入 master 48e39891。P3-01D 独立复验发现 1 个新增循环和 15 个延迟导入，已在独立工区改为入口传入原作业生命周期，121 项本地定向通过。P3-01E 和剩余边界仍开放。 |
+| P3-02 company-wiki | #26 `f005fe61e` 已合入 `7f3d8480b`。同版 27 项双平台 CI 与公开来源链全绿，长诊断下 FF 仍能读回原始失败及用量、费用，未重发。 [正式 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46729748552) · [来源组合](https://github.com/zhengcb81/company-wiki/actions/runs/46729748241) | Office 解包、DOCX 和 PPTX 职责拆分 [#27](https://github.com/zhengcb81/company-wiki/pull/27) 已独审，72 项 Office 和 3 项 DOCX 正常入口通过，8 个冻结夹具输出一致，公开链通过。27 项正式 CI 全过，并入 master e73fb9fa。精确合并后本机组合触发宿主限时，未计为通过，服务端公开来源组合已通过。隔离复现退休核对会误删 200 字节以下原件，已从层次上移除原件删除路径，改为只核对并写入所属目录元数据，候选待正式 CI。 |
+| P3-03 StockWiki | 去掉两次多余验证的切片已快进本地 master `7064efe9`，68 项通过。合并覆盖的 11 个文件与现有工作无交叉。8 个已修改文件核对原字节，第 9 个根 `findings.md` 不在本次变更中，独立记录未取得它合并前的原始字节。 | 第二切片已并入本地 master 3e0c0f3。最终并线核对了 9 个在途文件的原字节和索引，作者工作区内容未被覆盖。其源码 `ef2f79c` 已独审，95 项回归通过。真实预览去掉同一请求内三次路线验证中的两次，原结果及绑定原字节一致。精确三仓完整 C06 原断言 1/1 通过，包含原作业中断、冷恢复、热重跑与 ACK。外层在 pytest 完成后的进程退出阶段触及 850 秒原限时，宿主退出待优化。 |
 | P3-05 Dashboard | `4e7139d` 已推远端 main。Windows Job Object 原生错误按原请求冷读，35 项无窗与架构测试、4 项真实 CWP 流式合同、双平台 CI 通过。 [同版 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46288021006) | **整卡完成**。远端 main c7a4faf。源码 f253fc4 的[精确双平台 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46292129199)和空目录 wheel B-01/B-02/B-03 通过，81 模块生产导入图零循环。前端 372 项及实际构建通过，保留并行文档 15dbe44。 |
-| P3-06 IQS | master `c829f1c`。最后旧公开入口 #16 的六项 CI 通过。 [正式 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46530536280) | `d4eb405` 的原执行引用和 StockWiki 已独审的新路线读取能力一起复验完整 C06。P3-06D 正式交接源码 6fc1f65，独审后仅有测试清单和文档变化，生产 LF 字节与交接哈希一致，正在独立组合。 |
-| P3-07 filing-fetch | #19 已合入 main `31c17b4e`，双平台和覆盖聚合七项全绿。旧、新回执沿同一重试判断，保留源端具体拒绝原因。有原用量、收费或 HTTP 证据时不得盲目再发，确证未启动仍按原限额重试。 [正式 CI](https://github.com/zhengcb81/filing-fetch/actions/runs/46736682096) | 后续 [原请求绑定 #20](https://github.com/zhengcb81/filing-fetch/pull/20) `0eaa8648` 已通过 114 项和 11 个子用例，实际 CWP 获取成功和失败均能绑定，未追加下载。P3-07C 回馈、布局与全入口安装仍开放。 |
+| P3-06 IQS | master `c829f1c`。最后旧公开入口 #16 的六项 CI 通过。 [正式 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46530536280) | `d4eb405` 的原执行引用与 StockWiki 新路线读取、已发布 StockQA 实际组合，C06 原断言通过，[IQS #17](https://github.com/zhengcb81/invest-quick-scan/pull/17) 首轮暴露旧日志夹具绕过构造函数和新文件未登记，正在修测试接线。P3-06D 正式交接源码 6fc1f65，独审后仅有测试清单和文档变化，生产 LF 字节与交接哈希一致，组合源码已提交 ae0784b，7 项定向通过，等 #17 的修正版合入后接上正式 CI。 |
+| P3-07 filing-fetch | #19 已合入 main `31c17b4e`，双平台和覆盖聚合七项全绿。旧、新回执沿同一重试判断，保留源端具体拒绝原因。有原用量、收费或 HTTP 证据时不得盲目再发，确证未启动仍按原限额重试。 [正式 CI](https://github.com/zhengcb81/filing-fetch/actions/runs/46736682096) | [原请求绑定 #20](https://github.com/zhengcb81/filing-fetch/pull/20) 已并入 main cfcfbb9e，七项正式 CI 全绿。纠正了用旧 ID 外观猜协议的误拒，按明确协商启用新绑定。先前候选 `0eaa8648` 已通过 114 项和 11 个子用例，实际 CWP 获取成功和失败均能绑定，未追加下载。P3-07C 回馈、布局与全入口安装仍开放。 |
 
 整卡总数现为 7/12。Dashboard 已完成，剩余五个模块继续按明确出口验收。发布表记录的是已验收的具体源码。Dashboard 和 StockQA 主线快进未触发本机部署或定时任务，StockWiki 无远端。其余便于复验的作业沿各 owner 的独立工区继续。
 
