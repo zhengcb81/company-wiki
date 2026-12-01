@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from company_wiki import runtime_feedback
 from company_wiki.atomic_file import atomic_output
 from company_wiki.catalog_storage import RetirementHistory, read_catalog_retirement_history
 
@@ -60,13 +61,21 @@ class ReconcileRetireStateService:
             history = CatalogStore(self.config.database_path).reconcile_retirement_history(
                 reason=_RECONCILIATION_REASON, created_by=GOVERNANCE_ACTOR,
             )
-            receipt = self._write_receipt(history)
+        receipt_path = None
+        try:
+            receipt_path = str(self._write_receipt(history).resolve())
+        except OSError as error:
+            runtime_feedback.record(
+                "source-catalog", "unavailable", reason="reconcile_retire_receipt_write_failed",
+                item="reconcile-retire-receipt", error=error, include_error_messages=False,
+                explains_invocation=False, publish_issue=False,
+            )
         return RetireReconcileReport(
             dry_run=False,
             already_retired=history.already_retired,
             retire_candidates=len(history.pending),
             mismatch_remaining=history.unordered_history,
-            receipt_path=str(receipt.resolve()),
+            receipt_path=receipt_path,
         )
 
     def _write_receipt(self, history: RetirementHistory) -> Path:

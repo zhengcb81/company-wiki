@@ -162,3 +162,42 @@ def test_reconcile_uses_latest_audit_per_document_and_preserves_a_newer_restore(
     ]
     assert (tmp_path / "sources" / "a.txt").read_bytes() == b"short stub"
     assert (tmp_path / "sources" / "b.txt").read_text(encoding="utf-8") == ANNUAL
+
+
+def test_reconcile_receipt_io_failure_keeps_committed_result_and_originals(tmp_path, monkeypatch):
+    from company_wiki import runtime_feedback
+    from company_wiki.source_catalog import reconcile_retire_state
+
+    catalog = _catalog_with_audit(tmp_path)
+    diagnostic_root = tmp_path / "feedback"
+
+    def fail_output(*_args, **_kwargs):
+        raise PermissionError("receipt write denied, api_key=fixture-secret")
+
+    monkeypatch.setattr(reconcile_retire_state, "atomic_output", fail_output)
+    with runtime_feedback.isolated_state(diagnostic_root):
+        report = ReconcileRetireStateService(catalog.config).reconcile(apply=True)
+    assert report.dry_run is False
+    assert report.retire_candidates == 2
+    assert report.stub_physically_deleted == 0
+    assert report.mismatch_remaining == 0
+    assert report.receipt_path is None
+    audits = catalog.store.fetchall(
+        "SELECT document_id FROM document_retire_audit WHERE created_by=?",
+        (reconcile_retire_state.GOVERNANCE_ACTOR,),
+    )
+    assert len({row["document_id"] for row in audits}) == 2
+    assert all(row["source_status"] == "retired" for row in catalog.store.fetchall(
+        "SELECT source_status FROM documents"
+    ))
+    assert (tmp_path / "sources" / "a.txt").read_bytes() == b"short stub"
+    assert (tmp_path / "sources" / "b.txt").read_text(encoding="utf-8") == ANNUAL
+
+    records = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in diagnostic_root.rglob("*")
+        if path.suffix in {".json", ".jsonl", ".log"}
+    )
+    assert "reconcile_retire_receipt_write_failed" in records
+    assert "PermissionError" in records
+    assert "fixture-secret" not in records
