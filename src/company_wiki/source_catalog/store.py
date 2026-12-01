@@ -442,26 +442,10 @@ def retire_document(
         raise ValueError("created_by must be non-empty text")
     now = _utc_iso()
     audit_id = f"retire-{uuid.uuid4().hex}"
-    with store.transaction() as conn:
-        row = conn.execute(
-            "SELECT document_id FROM documents WHERE document_id=?", (document_id,)
-        ).fetchone()
-        if row is None:
-            raise KeyError(f"document not found: {document_id}")
-        conn.execute(
-            "UPDATE documents SET source_status='retired' WHERE document_id=?",
-            (document_id,),
-        )
-        conn.execute(
-            "UPDATE locations SET location_status='retired' WHERE document_id=?",
-            (document_id,),
-        )
-        conn.execute(
-            """INSERT INTO document_retire_audit
-            (audit_id, document_id, reason, created_by, created_at)
-            VALUES(?,?,?,?,?)""",
-            (audit_id, document_id, reason, created_by, now),
-        )
+    store.apply_retirement(
+        document_id=document_id, audit_id=audit_id, reason=reason,
+        created_by=created_by, created_at=now,
+    )
     return {
         "document_id": document_id,
         "source_status": "retired",

@@ -47,6 +47,8 @@ from .narrative_local_reads import LocalNarrativeReadObservation, NarrativeReadR
 from .pipeline_inventory import PipelineInventory, PipelineInventoryUnavailable, read_pipeline_inventory
 from .reader import ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding
 
+from .retirement_history import RetirementHistory, read_catalog_retirement_history
+
 __all__ = [
     "Budget",
     "Job",
@@ -77,6 +79,7 @@ __all__ = [
     "RunStore",
     "SourceRegistry",
     "ReadOnlyCatalogSession",
+    "RetirementHistory",
     "StatementReadError",
     "automation_schema_reference",
     "canonical_json",
@@ -96,6 +99,7 @@ __all__ = [
     "query_financial_statements_readonly",
     "read_active_content_location_counts",
     "read_catalog_capacity",
+    "read_catalog_retirement_history",
     "read_catalog_migration",
     "read_catalog_object_counts",
     "read_pipeline_inventory",

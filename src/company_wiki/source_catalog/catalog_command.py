@@ -1085,7 +1085,7 @@ def execute(argv: Sequence[str] | None = None) -> int:
                 limit=args.limit,
             )
         elif args.command == "reconcile-retire":
-            result = ReconcileRetireStateService(get_catalog().config).reconcile(
+            result = ReconcileRetireStateService(config).reconcile(
                 apply=args.apply
             )
         elif args.command == "size-report":
