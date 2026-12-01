@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import hashlib
 
 import pytest
@@ -11,6 +12,9 @@ from .ooxml_support import (
     docx,
     encrypt_member,
     paragraph,
+    pptx,
+    pptx_cell,
+    pptx_table,
     row,
     table,
 )
@@ -97,3 +101,31 @@ def test_limits_are_frozen_and_default_to_card_values():
     )
     with pytest.raises(Exception):
         limits.max_tables = 1  # type: ignore[misc]
+
+
+def test_docx_does_not_require_the_optional_pptx_parser(monkeypatch):
+    word = docx(table(row(cell(paragraph("Word")))))
+    slides = pptx(pptx_table([2880], [[pptx_cell("Slide")]]))
+    original_import = builtins.__import__
+    pptx_imports = []
+
+    def import_without_pptx(name, *args, **kwargs):
+        if name == "pptx":
+            pptx_imports.append(name)
+            raise ImportError("python-pptx dependency is absent")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_without_pptx)
+    assert parse_office_tables(word, source_sha256=_sha(word))["status"] == "ok"
+    assert pptx_imports == []
+
+    result = parse_office_tables(slides, source_sha256=_sha(slides))
+    assert pptx_imports == ["pptx"]
+    assert result["status"] == "unavailable"
+    assert result["diagnostics"] == [
+        {
+            "code": "dependency_unavailable",
+            "table_id": None,
+            "detail": "python-pptx is not installed",
+        }
+    ]
