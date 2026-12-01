@@ -1,8 +1,8 @@
 # 当前交接
 
-**总控恢复入口。** 当前已恢复，先核对 CWP `f005fe61e`、StockQA `a182c0e` 与 `eed604d`、StockWiki `bd70628` 以及 IQS `1cdae0e` 与 `d4eb405` 的原收据和分仓边界。优先走 FF 的 CWP 生产方组合、再跑原 C06 正式兼容。两张已外派卡从各自交接接收。 [S6 逐仓状态](../ecosystem-quality-audit-2026-11-27/progress.md#phase-3-最新证据)
+**总控恢复入口。** Phase 3 五张未完成整卡并行施工。CWP #26 已并线，StockQA #18 待同版 CI。StockWiki 和 IQS 验证原 C06，FF 回归原回执与重复派发。优先查看 [S6 逐仓状态](../ecosystem-quality-audit-2026-11-27/progress.md#phase-3-最新证据) 与 [在途施工卡](../ecosystem-quality-audit-2026-11-27/task_plan.md#phase-3-可独立派发项)。
 
-S6 Phase 2 的 12 仓已验收。Phase 3 已验收 7/12 张整卡。CWP #25 和 FF #18 已通过双平台并推主线，StockWiki 原 ACK 本地并线且 Ubuntu 安装通过。总控于 12 月 1 日恢复，五张待完成卡及分工见 S6 逐仓台账。
+S6 Phase 2 的 12 仓已验收。Phase 3 已验收 7/12 张整卡。CWP #26 和 FF #18 已通过双平台并推主线，StockWiki 原 ACK 本地并线且 Ubuntu 安装通过。总控于 12 月 1 日恢复，五张待完成卡及分工见 S6 逐仓台账。
 
 **F4 已验收，S6 Phase 3 总控已恢复，W12 停在原检查点。** StockWiki 的 Phase 2 失败回放曾发布为 `615dcc5110a14d1fe1699e35ef8fa6769ecec651`。其他 S6 阶段按总计划执行。原入口、双平台、独审和无窗隔离证据见 S6 台账。正式 T3 绑定另行验收。原 W12 `/8` 作业身份和未知费用依原回执保留。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [W12 检查点](review/w12-wuxi-resume-20261120/README.md#w04-正式请求与原作业查证)。
 
