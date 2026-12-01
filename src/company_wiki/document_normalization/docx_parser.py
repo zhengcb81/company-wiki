@@ -20,7 +20,7 @@ from ._source_input import _NormalizationSource
 from .document import NormalizedDocument
 from .errors import NormalizationLimitError, UnsupportedFormatError
 from .limits import MAX_ZIP_MEMBERS
-from .text import normalize_text
+from .text import iter_qa_markers, normalize_text
 from .units import (
     FORMAT_DOCX,
     DOCX_LOCATOR_SCHEMA,
@@ -50,10 +50,6 @@ _FINANCIAL = re.compile(
 )
 _QUESTION = re.compile(
     r"^(?:问|问题|Q|Question)\s*[：:]|^\d+[、.．]\s*(?:问|问题)\s*[：:]", re.I
-)
-_QA_MARKER = re.compile(
-    r"(?:^|[\s。！？!?；;])(?P<label>问|问题|答|答复|回答|Q|Question|A|Answer)\s*[:：]",
-    re.I,
 )
 _ANSWER = re.compile(r"^(?:答|答复|回答|A|Answer)\s*[：:]", re.I)
 
@@ -311,7 +307,7 @@ class _DocxBody:
                 )
             else:
                 self.native_turns.clear()
-        markers = list(_QA_MARKER.finditer(text))
+        markers = list(iter_qa_markers(text))
         starts = sorted({0, *(m.start("label") for m in markers)})
         for start, end in zip(starts, (*starts[1:], len(text)), strict=True):
             while start < end and text[start].isspace():
