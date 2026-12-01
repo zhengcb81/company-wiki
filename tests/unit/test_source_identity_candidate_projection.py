@@ -284,11 +284,73 @@ def test_external_entity_repair_marks_its_existing_references_dirty(tmp_path):
 
 @pytest.mark.parametrize("value", (123, ["Odd Name"], {"label": "Odd Name"}))
 def test_candidate_superset_preserves_existing_resolver_string_projection(value):
-    from company_wiki.source_catalog.identity_candidates import metadata_identity_tokens
-    from company_wiki.source_catalog.security_identity import _normalize_text
+    from company_wiki.catalog_storage.identity_projection import metadata_identity_tokens
+    from company_wiki.source_contract import normalize_identity_text
 
     # A candidate index is not the place to silently change how the resolver
     # treats malformed declaration shapes. Final qualification still owns it.
-    assert _normalize_text(str(value)) in metadata_identity_tokens(
+    assert normalize_identity_text(str(value)) in metadata_identity_tokens(
         {"acquisition": {"display_name": value}}
     )
+
+
+def test_filing_identity_reads_use_catalog_storage_without_generic_sql_port(tmp_path, monkeypatch):
+    from company_wiki.source_catalog.catalog_query_contract import CatalogDocumentCandidateQuery
+
+    catalog, _, _, ids = _fixture(tmp_path)
+    try:
+        def fail_sql(*_args, **_kwargs):
+            raise AssertionError("identity candidate lookup crossed the typed storage interface")
+
+        monkeypatch.setattr(catalog.reader, "fetchone", fail_sql)
+        monkeypatch.setattr(catalog.reader, "fetchall", fail_sql)
+
+        documents = catalog.document_candidates(
+            CatalogDocumentCandidateQuery(identity_tokens=("Acme",), limit=10)
+        )
+        assert [row.document_id for row in documents] == [ids["document_id"]]
+        filings = catalog.query_filing_candidates(
+            document_kind="annual_report", source_statuses=("active",),
+            identity_tokens=("ＡＣＭＥ",), limit=10,
+        )
+        assert [row["document_id"] for row in filings] == [ids["document_id"]]
+    finally:
+        catalog.close()
+
+
+def test_candidate_page_keeps_metadata_and_entities_in_one_wal_snapshot(tmp_path, monkeypatch):
+    from company_wiki.catalog_storage import ReadOnlyCatalogSession
+    from company_wiki.source_catalog.catalog_query_contract import CatalogDocumentCandidateQuery
+
+    catalog, _, _, ids = _fixture(tmp_path)
+    query = CatalogDocumentCandidateQuery(identity_tokens=("Acme",), limit=10)
+    try:
+        before, = catalog.document_candidates(query)
+        assert before.entities
+        fetchall = ReadOnlyCatalogSession.fetchall
+        changed = False
+
+        def update_after_document_read(session, sql, parameters=()):
+            nonlocal changed
+            rows = fetchall(session, sql, parameters)
+            if not changed and "d.primary_source_id AS document_source_id" in sql:
+                with sqlite3.connect(catalog.config.database_path) as writer:
+                    writer.execute(
+                        """UPDATE entities SET name='Renamed while reading'
+                           WHERE entity_id IN (
+                               SELECT entity_id FROM document_entities WHERE document_id=?
+                           )""",
+                        (ids["document_id"],),
+                    )
+                changed = True
+            return rows
+
+        monkeypatch.setattr(ReadOnlyCatalogSession, "fetchall", update_after_document_read)
+        first, = catalog.document_candidates(query)
+        assert changed
+        assert first.entities == before.entities
+        next_read, = catalog.document_candidates(query)
+        assert next_read.entities != first.entities
+        assert next_read.entities[0].name == "Renamed while reading"
+    finally:
+        catalog.close()

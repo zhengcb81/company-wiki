@@ -24,6 +24,7 @@ from company_wiki.source_contract.source_version import (
 from company_wiki.source_contract.source_manifest import SourceManifest
 
 from .assertion_records import get_verified_assertion
+from .document_kinds import requested_kind_candidates
 from .location_read_contract import FilingReuseObservation
 from .source_request import SourceRequest
 
@@ -329,50 +330,17 @@ class SourceCatalog:
         projection. Consumers receive detached pathless values and decide the
         domain-level identity match themselves.
         """
-        from .identity_candidates import identity_candidate_clause
-
-        conditions = ["d.source_status IN ('active', 'retired')"]
-        parameters: list[Any] = []
-        if query.as_of_date is not None:
-            conditions.append("(d.published_date IS NULL OR d.published_date <= ?)")
-            parameters.append(query.as_of_date)
-        if query.document_kinds:
-            marks = ",".join("?" for _ in query.document_kinds)
-            conditions.append(f"d.document_kind IN ({marks})")
-            parameters.extend(query.document_kinds)
-        if query.after_document_id is not None:
-            conditions.append("d.document_id > ?")
-            parameters.append(query.after_document_id)
-
-        order_by = (
-            "d.document_id ASC"
-            if query.order == "document_id"
-            else "COALESCE(d.published_date, '') DESC, d.document_id ASC"
-        )
         try:
-            identity_clause, identity_params = identity_candidate_clause(
-                self.reader, query.identity_tokens
+            page = self.reader.candidate_reads.documents(
+                identity_tokens=query.identity_tokens, as_of_date=query.as_of_date,
+                document_kinds=query.document_kinds, after_document_id=query.after_document_id,
+                order=query.order, limit=query.limit,
             )
-            rows = self.reader.fetchall(
-                f"""SELECT d.document_id, d.primary_source_id AS document_source_id,
-                           d.title, d.document_kind, d.published_date,
-                           d.source_status, d.metadata_json,
-                           s.content_sha256, s.byte_size, s.mime_type
-                    FROM documents d
-                    LEFT JOIN sources s ON s.source_id = d.primary_source_id
-                    WHERE {' AND '.join(conditions)}
-                      {identity_clause}
-                    ORDER BY {order_by}
-                    LIMIT ?""",
-                (*parameters, *identity_params, query.limit),
-            )
-            document_ids = [str(row["document_id"]) for row in rows]
-            entities_by_document = self._candidate_entities(document_ids)
         except (CatalogReaderUnavailable, sqlite3.Error) as exc:
             raise CatalogQueryUnavailable("catalog_unavailable") from exc
 
         candidates: list[CatalogDocumentCandidate] = []
-        for row in rows:
+        for row in page.documents:
             metadata, problem = metadata_state(row["metadata_json"])
             candidates.append(
                 CatalogDocumentCandidate(
@@ -401,34 +369,17 @@ class SourceCatalog:
                         str(row["mime_type"])
                         if row["mime_type"] is not None else None
                     ),
-                    entities=tuple(entities_by_document.get(str(row["document_id"]), ())),
+                    entities=tuple(
+                        CatalogEntityRecord(
+                            entity_id=str(entity["entity_id"]),
+                            name=str(entity["name"] or ""),
+                            entity_kind=str(entity["entity_kind"] or ""),
+                        )
+                        for entity in page.entities.get(str(row["document_id"]), ())
+                    ),
                 )
             )
         return tuple(candidates)
-
-    def _candidate_entities(
-        self, document_ids: Sequence[str],
-    ) -> dict[str, list[CatalogEntityRecord]]:
-        entities: dict[str, list[CatalogEntityRecord]] = {}
-        for start in range(0, len(document_ids), 500):
-            batch = document_ids[start:start + 500]
-            marks = ",".join("?" for _ in batch)
-            for row in self.reader.fetchall(
-                f"""SELECT de.document_id, e.entity_id, e.name, e.entity_kind
-                    FROM document_entities de
-                    JOIN entities e ON e.entity_id = de.entity_id
-                    WHERE de.document_id IN ({marks})
-                    ORDER BY de.document_id, e.entity_id""",
-                tuple(batch),
-            ):
-                entities.setdefault(str(row["document_id"]), []).append(
-                    CatalogEntityRecord(
-                        entity_id=str(row["entity_id"]),
-                        name=str(row["name"] or ""),
-                        entity_kind=str(row["entity_kind"] or ""),
-                    )
-                )
-        return entities
 
     def source_read_policy_digest(self) -> str:
         """Expose the configured read policy without exposing CatalogConfig."""
@@ -1082,134 +1033,17 @@ class SourceCatalog:
             raise ValueError("offset must be non-negative")
         if not document_kind or not source_statuses:
             raise ValueError("document_kind/source_statuses required")
-        from .document_kinds import requested_kind_candidates
-        kind_values=requested_kind_candidates(document_kind)
-        kind_clause=('d.document_kind = ?' if len(kind_values)==1 else
-                     'd.document_kind IN ('+', '.join('?' for _ in kind_values)+')')
-        placeholders = ", ".join("?" for _ in source_statuses)
-        root_clause = ""
-        root_params: tuple[str, ...] = ()
-        if root_ids:
-            root_placeholders = ", ".join("?" for _ in root_ids)
-            root_clause = (
-                "AND d.document_id IN ("
-                f"SELECT document_id FROM locations WHERE root_id IN ({root_placeholders}) "
-                "AND role = 'original_primary' AND location_status = 'active')"
-            )
-            root_params = root_ids
-        entity_clause = (
-            "AND d.document_id IN (SELECT document_id FROM document_entities de "
-            "JOIN entities e ON e.entity_id = de.entity_id WHERE e.name = ?)"
-            if entity
-            else ""
+        page = self.reader.candidate_reads.filings(
+            kind_values=requested_kind_candidates(document_kind), source_statuses=source_statuses,
+            entity=entity, root_ids=root_ids, fiscal_year=fiscal_year,
+            published_on_or_before=published_on_or_before, limit=limit, offset=offset,
+            identity_tokens=identity_tokens, after_document_id=after_document_id,
         )
-        entity_params = (entity,) if entity else ()
-        # fiscal_year lives inside metadata_json (no dedicated column); an
-        # advisory json_extract filter narrows the slice so a 100-cap cannot
-        # shadow an older-period request. The resolver's Python _fiscal_year
-        # gate remains authoritative.
-        #
-        # json_valid() guard (B-VR05M-01, P0): without it, json_extract on a malformed
-        # value raises `sqlite3.OperationalError: malformed JSON` IN SQL, before the
-        # Python guard below can turn it into a state - measured for `{not json` AND for
-        # the empty string.
-        #
-        # The row is EXCLUDED when filtered (B-VR05M2-05, correction): an earlier attempt
-        # kept unreadable rows visible via `NOT json_valid(...) OR ...`, and a verifier
-        # then measured that a corrupted row could occupy the `limit` and SHADOW a genuine
-        # period match - losing a valid answer is worse than not listing a row whose
-        # period cannot be established.  An unreadable row cannot be shown to match a
-        # period, so it is not a match; the UNFILTERED read still reports it as
-        # blocked/unreadable_metadata.
-        fiscal_clause = (
-            "AND (json_valid(d.metadata_json)"
-            " AND (json_extract(d.metadata_json, '$.acquisition.fiscal_year') = ?"
-            " OR json_extract(d.metadata_json, '$.dayu_meta.fiscal_year') = ?))"
-            if fiscal_year is not None
-            else ""
-        )
-        fiscal_params: tuple[int, ...] = (
-            (fiscal_year, fiscal_year) if fiscal_year is not None else ()
-        )
-        published_clause = (
-            "AND d.published_date <= ?" if published_on_or_before is not None else ""
-        )
-        published_params = (
-            (published_on_or_before,) if published_on_or_before is not None else ()
-        )
-        identity_clause, identity_params = "", ()
-        if identity_tokens is not None:
-            from .identity_candidates import identity_candidate_clause
-            identity_clause, identity_params = identity_candidate_clause(self.reader, identity_tokens)
-        cursor_clause = "AND d.document_id > ?" if after_document_id is not None else ""
-        cursor_params = (after_document_id,) if after_document_id is not None else ()
-        order = "d.document_id" if identity_tokens is not None else "d.published_date DESC, d.title, d.document_id"
-        entity_rows = self.reader.fetchall(
-            f"""SELECT d.document_id, d.primary_source_id, d.title, d.source_type,
-                       d.document_kind, d.published_date, d.source_status,
-                       d.metadata_json, d.first_seen_at, d.last_seen_at,
-                       s.content_sha256, s.byte_size
-                FROM documents d
-                LEFT JOIN sources s ON s.source_id = d.primary_source_id
-                WHERE {kind_clause}
-                  AND d.source_status IN ({placeholders})
-                  {entity_clause}
-                  {root_clause}
-                  {fiscal_clause}
-                  {published_clause}
-                  {identity_clause}
-                  {cursor_clause}
-                ORDER BY {order}
-                LIMIT ? OFFSET ?
-                """,
-            (
-                *kind_values,
-                *source_statuses,
-                *entity_params,
-                *root_params,
-                *fiscal_params,
-                *published_params,
-                *identity_params,
-                *cursor_params,
-                limit,
-                offset,
-            ),
-        )
-        if not entity_rows:
-            return []
-        ids = [row["document_id"] for row in entity_rows]
-        id_placeholders = ", ".join("?" for _ in ids)
-        # WU-3.2 reviewer: batch entities/locations in 2 queries instead of
-        # N+1 per-document lookups (100-doc cap previously meant 200 queries).
-        entities: dict[str, list[dict[str, Any]]] = {}
-        for row in self.reader.fetchall(
-            f"""SELECT de.document_id, e.entity_id, e.name, e.entity_kind,
-                       de.confidence, de.method
-                FROM document_entities de
-                JOIN entities e ON e.entity_id = de.entity_id
-                WHERE de.document_id IN ({id_placeholders})
-                ORDER BY de.document_id, e.entity_id""",
-            tuple(ids),
-        ):
-            entities.setdefault(row["document_id"], []).append(dict(row))
-        locations: dict[str, list[dict[str, Any]]] = {}
-        for row in self.reader.fetchall(
-            f"""SELECT l.location_id, l.document_id, l.root_id, l.relative_path,
-                       l.absolute_path, l.source_id, l.role, l.location_status,
-                       l.observed_size, l.observed_mtime_ns, l.error,
-                       l.manifest_json, l.metadata_json, r.priority AS root_priority
-                FROM locations l
-                JOIN roots r ON r.root_id = l.root_id
-                WHERE l.document_id IN ({id_placeholders})
-                ORDER BY l.document_id, r.priority, l.root_id, l.relative_path""",
-            tuple(ids),
-        ):
-            locations.setdefault(row["document_id"], []).append(dict(row))
         results: list[dict[str, Any]] = []
-        for row in entity_rows:
+        for row in page.documents:
             document_id = row["document_id"]
             doc_locations = self._annotate_location_rows(
-                document_id, locations.get(document_id, [])
+                document_id, page.locations.get(document_id, [])
             )
             # B05 read contract (work package b05-read-side-malformed-columns, from
             # B-VR06-02's second half): the shared column is written by several modules,
@@ -1269,7 +1103,7 @@ class SourceCatalog:
                     "conflicts": conflicted_fields,
                     "metadata_status": "blocked" if metadata_problem else "ok",
                     "metadata_problem": metadata_problem,
-                    "entities": entities.get(document_id, []),
+                    "entities": page.entities.get(document_id, []),
                     "locations": doc_locations,
                     **self._duplicate_summary(doc_locations),
                     "artifacts": [],

@@ -13,6 +13,7 @@ import time
 from typing import Any
 from uuid import uuid4
 
+from .identity_projection import ensure_identity_projection, refresh_identity_projection
 from .narrative_bundle_versions import NarrativeArtifactVersion
 from .reader import (
     ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding, read_catalog_format_version,
@@ -117,16 +118,12 @@ class CatalogDatabase:
         database_path: Path,
         *,
         schema: CatalogDatabaseSchema,
-        ensure_write_projection: Callable[[sqlite3.Connection], None],
-        refresh_write_projection: Callable[[sqlite3.Connection], None],
     ) -> None:
         if not isinstance(database_path, Path):
             raise TypeError("database_path must be pathlib.Path")
         self.database_path = database_path
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         self.__schema = schema
-        self.__ensure_projection = ensure_write_projection
-        self.__refresh_projection = refresh_write_projection
         self._coalesced_connection: sqlite3.Connection | None = None
         self._coalesced_operations = 0
         self._coalesced_max_operations = 0
@@ -185,7 +182,7 @@ class CatalogDatabase:
     def transaction(self) -> Iterator[sqlite3.Connection]:
         if self._coalesced_connection is not None:
             connection = self._coalesced_connection
-            self.__ensure_projection(connection)
+            ensure_identity_projection(connection)
             try:
                 yield connection
             except Exception:
@@ -196,7 +193,7 @@ class CatalogDatabase:
             else:
                 self._coalesced_operations += 1
                 if self._coalesced_operations >= self._coalesced_max_operations:
-                    self.__refresh_projection(connection)
+                    refresh_identity_projection(connection)
                     connection.commit()
                     connection.execute("BEGIN IMMEDIATE")
                     self._coalesced_operations = 0
@@ -204,9 +201,9 @@ class CatalogDatabase:
         connection = self._connect()
         try:
             connection.execute("BEGIN IMMEDIATE")
-            self.__ensure_projection(connection)
+            ensure_identity_projection(connection)
             yield connection
-            self.__refresh_projection(connection)
+            refresh_identity_projection(connection)
             connection.commit()
         except Exception:
             connection.rollback()
@@ -227,9 +224,9 @@ class CatalogDatabase:
             self._coalesced_connection = connection
             self._coalesced_operations = 0
             self._coalesced_max_operations = max_operations
-            self.__ensure_projection(connection)
+            ensure_identity_projection(connection)
             yield
-            self.__refresh_projection(connection)
+            refresh_identity_projection(connection)
             connection.commit()
         except Exception:
             connection.rollback()

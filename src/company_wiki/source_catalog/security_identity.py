@@ -21,6 +21,8 @@ from uuid import uuid4
 
 import requests
 
+from company_wiki.source_contract import normalize_identity_text as normalize_identity_text
+
 from .security_listing_evidence import (
     IssuerListingEvidence,
     ListingEvidenceError,
@@ -98,23 +100,6 @@ def _market(value: Any) -> str:
     return market
 
 
-def _normalize_text(value: str) -> str:
-    normalized = unicodedata.normalize("NFKC", value).casefold()
-    return "".join(character for character in normalized if character.isalnum())
-
-
-def normalize_identity_text(value: str) -> str:
-    """Return the canonical token used for source identity comparisons.
-
-    This public port keeps the NFKC/casefold/alphanumeric rule owned here while
-    allowing query and acquisition layers to compare identities without
-    importing this module's private implementation helper.
-    """
-    if not isinstance(value, str):
-        raise TypeError("identity text must be a string")
-    return _normalize_text(value)
-
-
 # Corporate-suffix spelling equivalence classes, applied only to exact
 # name/alias comparisons. These classes contain abbreviation/expansion pairs
 # for the same legal-form token (Ltd/Limited, Inc/Incorporated,
@@ -174,12 +159,12 @@ def _canonical_legal_form(form: str) -> str:
 
 def _trailing_legal_form(value: str) -> str | None:
     """Return a recognized trailing legal form without conflating its type."""
-    normalized = _normalize_text(value)
+    normalized = normalize_identity_text(value)
     for suffix in _CJK_LEGAL_FORM_SUFFIXES:
         if len(normalized) > len(suffix) and normalized.endswith(suffix):
             return f"cjk:{suffix}"
     words = value.strip().split()
-    word_key = _normalize_text(words[-1]) if words else ""
+    word_key = normalize_identity_text(words[-1]) if words else ""
     if word_key in _ASCII_LEGAL_FORMS and len(normalized) > len(word_key):
         return word_key
     return None
@@ -195,13 +180,13 @@ def _has_distinct_legal_form_suffixes(left: str, right: str) -> bool:
 
 def _suffix_equivalent_text(value: str) -> str:
     """Return the comparison token with a trailing corporate suffix canonicalized."""
-    normalized = _normalize_text(value)
+    normalized = normalize_identity_text(value)
     for suffix in _CJK_LEGAL_FORM_SUFFIXES:
         if len(normalized) > len(suffix) and normalized.endswith(suffix):
             cjk_canonical = _CJK_SUFFIX_TO_CANONICAL[suffix]
             return normalized[: -len(suffix)] + cjk_canonical
     last_word = value.strip().split()[-1] if value.strip() else ""
-    word_key = _normalize_text(last_word)
+    word_key = normalize_identity_text(last_word)
     ascii_canonical = _ASCII_SUFFIX_TO_CANONICAL.get(word_key)
     if ascii_canonical is not None and len(normalized) > len(word_key):
         return normalized[: -len(word_key)] + ascii_canonical
@@ -213,7 +198,7 @@ def _validated_lei(record: SecurityRecord) -> str | None:
     candidates = {
         str(value).strip().upper()
         for key, value in record.identifiers.items()
-        if _normalize_text(key) in {"lei", "issuerlei", "legalentityidentifier", "gleiflei"}
+        if normalize_identity_text(key) in {"lei", "issuerlei", "legalentityidentifier", "gleiflei"}
     }
     if len(candidates) != 1:
         return None
@@ -305,7 +290,7 @@ def _generated_aliases(name: str, market: str) -> tuple[str, ...]:
         sorted(
             value.strip()
             for value in values
-            if value.strip() and len(_normalize_text(value)) >= 2 and value.strip() != name
+            if value.strip() and len(normalize_identity_text(value)) >= 2 and value.strip() != name
         )
     )
 
@@ -346,9 +331,9 @@ class SecurityRecord:
                 {
                     _required_text(alias, "alias")
                     for alias in self.aliases
-                    if _normalize_text(str(alias))
+                    if normalize_identity_text(str(alias))
                 },
-                key=lambda value: (_normalize_text(value), value),
+                key=lambda value: (normalize_identity_text(value), value),
             )
         )
         object.__setattr__(self, "aliases", aliases)
@@ -554,14 +539,14 @@ def _issuer_aliases(
     for record in records:
         if not isinstance(record, dict):
             continue
-        issuer = _normalize_text(str(record.get("canonical_name") or ""))
+        issuer = normalize_identity_text(str(record.get("canonical_name") or ""))
         if not issuer:
             continue
         values = [record.get("ticker"), record.get("security_id")]
         aliases = record.get("aliases")
         if isinstance(aliases, list):
             values.extend(aliases)
-        tokens = {issuer, *(_normalize_text(str(value)) for value in values if value)} - {""}
+        tokens = {issuer, *(normalize_identity_text(str(value)) for value in values if value)} - {""}
         tokens_by_issuer.setdefault(issuer, set()).update(tokens)
         for token in tokens:
             issuers_by_token.setdefault(token, set()).add(issuer)
@@ -746,7 +731,7 @@ class SecurityMasterStore:
         A foreign-market ticker is projected only through source-backed exact
         listing evidence, and only when target rows resolve to one issuer link.
         """
-        wanted = _normalize_text(entity)
+        wanted = normalize_identity_text(entity)
         if not wanted:
             return ()
         if market is not None:
@@ -761,10 +746,10 @@ class SecurityMasterStore:
                     link_ids[(record.market, _ticker_key(record.security_id, record.market))]
                     for record in master.records
                     if wanted in {
-                        _normalize_text(record.canonical_name),
-                        _normalize_text(record.ticker),
-                        _normalize_text(record.security_id),
-                        *(_normalize_text(alias) for alias in record.aliases),
+                        normalize_identity_text(record.canonical_name),
+                        normalize_identity_text(record.ticker),
+                        normalize_identity_text(record.security_id),
+                        *(normalize_identity_text(alias) for alias in record.aliases),
                     }
                     and (record.market, _ticker_key(record.security_id, record.market)) in link_ids
                 }
@@ -783,12 +768,12 @@ class SecurityMasterStore:
                 if not linked:
                     return ()
                 return tuple(sorted({
-                    _normalize_text(value)
+                    normalize_identity_text(value)
                     for record in linked
                     for value in (
                         record.canonical_name, record.ticker, record.security_id, *record.aliases,
                     )
-                    if _normalize_text(value)
+                    if normalize_identity_text(value)
                 }))
             path = self.path_for(market)
             try:
@@ -830,10 +815,10 @@ class SecurityMasterStore:
                     for record in master.records
                     if record.market != target_market
                     and wanted in {
-                        _normalize_text(record.canonical_name),
-                        _normalize_text(record.ticker),
-                        _normalize_text(record.security_id),
-                        *(_normalize_text(alias) for alias in record.aliases),
+                        normalize_identity_text(record.canonical_name),
+                        normalize_identity_text(record.ticker),
+                        normalize_identity_text(record.security_id),
+                        *(normalize_identity_text(alias) for alias in record.aliases),
                     }
                     and (record.market, _ticker_key(record.security_id, record.market)) in link_ids
                 }
@@ -853,10 +838,10 @@ class SecurityMasterStore:
                     ]
                     if linked:
                         return tuple(sorted({
-                            _normalize_text(value)
+                            normalize_identity_text(value)
                             for record in linked
                             for value in (record.canonical_name, record.ticker, record.security_id, *record.aliases)
-                            if _normalize_text(value)
+                            if normalize_identity_text(value)
                         }))
             if not issuer:
                 # An ambiguous alias must not silently become a global text
@@ -1138,11 +1123,11 @@ class SecurityIdentityResolver:
         values = (record.canonical_name, *record.aliases)
         scored = [
             (
-                SequenceMatcher(None, normalized_query, _normalize_text(value)).ratio(),
+                SequenceMatcher(None, normalized_query, normalize_identity_text(value)).ratio(),
                 value,
             )
             for value in values
-            if _normalize_text(value)
+            if normalize_identity_text(value)
         ]
         score, value = max(scored, key=lambda item: (item[0], item[1]))
         return self._candidate(
@@ -1241,7 +1226,7 @@ class SecurityIdentityResolver:
         exchange: str | None = None,
     ) -> IdentityResult:
         query = _required_text(query, "query")
-        normalized_query = _normalize_text(query)
+        normalized_query = normalize_identity_text(query)
         if len(normalized_query) < 2:
             raise SecurityIdentityError("query is too short")
         market_hint = _market(market) if market else None
@@ -1461,7 +1446,7 @@ def _hk_equity_codes(workbook_payload: bytes) -> dict[str, str]:
     codes: dict[str, str] = {}
     for row in sheet.iter_rows(values_only=True):
         values = ["" if value is None else str(value).strip() for value in row]
-        normalized = [_normalize_text(value) for value in values]
+        normalized = [normalize_identity_text(value) for value in values]
         if headers is None:
             try:
                 headers = {
@@ -1503,7 +1488,7 @@ def _hk_standard_transfer_codes(workbook_payload: bytes) -> dict[str, str]:
     codes: dict[str, str] = {}
     for row_index in range(sheet.nrows):
         values = [sheet.cell_value(row_index, index) for index in range(sheet.ncols)]
-        normalized = [_normalize_text(str(value)) for value in values]
+        normalized = [normalize_identity_text(str(value)) for value in values]
         if headers is None:
             try:
                 headers = {

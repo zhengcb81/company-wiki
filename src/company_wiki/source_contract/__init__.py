@@ -44,6 +44,7 @@ from .evidence_span import (
     output_sha256_for,
 )
 from .financial_statement_types import STATEMENT_TYPES
+from .identity_tokens import normalize_identity_text
 from .schema import load_evidence_span_schema, load_source_manifest_schema
 from .source_export import (
     SOURCE_EXPORT_ID_PREFIX,
@@ -84,6 +85,7 @@ from .source_version import (
 )
 
 __all__ = [
+    "normalize_identity_text",
     "STATEMENT_TYPES",
     "ANNOUNCEMENT_COLLECTION_ID_PREFIX",
     "ANNOUNCEMENT_COLLECTION_SCHEMA_VERSION",

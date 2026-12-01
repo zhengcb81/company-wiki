@@ -50,6 +50,7 @@ from .narrative_selection import (
     verify_selected_material,
 )
 from .narrative_selector_binding import BoundNarrativeSelector, bind_narrative_selector
+from .resolver import SourceResolver
 from .service import SourceCatalog
 from .source_reader import SourceVersionReader
 
@@ -859,54 +860,17 @@ class IncrementalReadService:
         """
         if not isinstance(request, ReadingBacklogRequest):
             raise TypeError("request must be ReadingBacklogRequest")
-        reader = self._catalog.reader
-        parameters: list[object] = []
-        where = [
-            "d.source_status='active'", "d.primary_source_id IS NOT NULL",
-        ]
-        kind_placeholders = ",".join("?" for _ in request.document_kinds)
-        where.append(f"d.document_kind IN ({kind_placeholders})")
-        parameters.extend(request.document_kinds)
-        if request.entity is not None and request.source_market is None:
-            where.append(
-                "EXISTS (SELECT 1 FROM document_entities de JOIN entities e "
-                "ON e.entity_id=de.entity_id WHERE de.document_id=d.document_id "
-                "AND e.name=?)"
-            )
-            parameters.append(request.entity)
-        # For the scheduled local queue, a catalog observation is sufficient
-        # to find recently available undated originals. It never supplies a
-        # publication date for historical eligibility or forecast evidence.
-        dated_at = ("COALESCE(d.published_date, substr(d.first_seen_at, 1, 10))"
-                    if request.source_market is not None else "d.published_date")
-        if request.since_date is not None:
-            where.append(f"{dated_at} >= ?")
-            parameters.append(request.since_date)
-        if request.as_of_date is not None:
-            where.append(f"{dated_at} <= ?")
-            parameters.append(request.as_of_date)
-        if request.cursor is not None:
-            where.append("d.document_id > ?")
-            parameters.append(request.cursor)
-        identity_filter = ""
+        identity_tokens = None
         if request.entity is not None and request.source_market is not None:
-            from .identity_candidates import identity_candidate_clause
-            from .resolver import SourceResolver
-
-            tokens = SourceResolver(self._catalog).issuer_identity_tokens(
+            identity_tokens = SourceResolver(self._catalog).issuer_identity_tokens(
                 request.entity, market=request.source_market, security_id=request.security_id,
             )
-            identity_filter, identity_parameters = identity_candidate_clause(reader, tokens)
-            parameters.extend(identity_parameters)
-        sql = (
-            "SELECT d.document_id, d.primary_source_id, d.document_kind, "
-            "d.published_date, d.title, s.content_sha256, s.byte_size, s.mime_type "
-            "FROM documents d JOIN sources s ON s.source_id=d.primary_source_id "
-            "WHERE " + " AND ".join(where) + " " + identity_filter +
-            " ORDER BY d.document_id LIMIT ?"
+        rows = self._catalog.reader.candidate_reads.backlog(
+            document_kinds=request.document_kinds, entity=request.entity,
+            use_observed_date=request.source_market is not None, since_date=request.since_date,
+            as_of_date=request.as_of_date, cursor=request.cursor, identity_tokens=identity_tokens,
+            limit=request.limits.max_items + 1,
         )
-        parameters.append(request.limits.max_items + 1)
-        rows = reader.fetchall(sql, tuple(parameters))
         has_more = len(rows) > request.limits.max_items
         rows = rows[:request.limits.max_items]
         items: list[ReadingBacklogItem] = []
