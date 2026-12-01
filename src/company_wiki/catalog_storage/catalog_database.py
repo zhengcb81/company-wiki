@@ -5,16 +5,20 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 import sqlite3
 import time
 from typing import Any
+from uuid import uuid4
 
 from .narrative_bundle_versions import NarrativeArtifactVersion
 from .reader import (
     ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding, read_catalog_format_version,
 )
+
+from .retirement_history import RetirementHistory, observe_retirement_history, record_retirement
 
 __all__ = ["CatalogDatabase", "CatalogDatabaseSchema"]
 
@@ -141,6 +145,28 @@ class CatalogDatabase:
             return session.prepared_narrative_bundles(
                 limit=limit, allowed_effect_ids=allowed_effect_ids,
             )
+
+    def apply_retirement(
+        self, *, document_id: str, audit_id: str, reason: str, created_by: str,
+        created_at: str,
+    ) -> None:
+        with self.transaction() as connection:
+            record_retirement(
+                connection, document_id=document_id, audit_id=audit_id, reason=reason,
+                created_by=created_by, created_at=created_at,
+            )
+
+    def reconcile_retirement_history(self, *, reason: str, created_by: str) -> RetirementHistory:
+        """Select and repair pending retirement in one write transaction."""
+        with self.transaction() as connection:
+            history = observe_retirement_history(lambda sql: list(connection.execute(sql)))
+            created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            for item in history.pending:
+                record_retirement(
+                    connection, document_id=item.document_id, audit_id=f"retire-{uuid4().hex}",
+                    reason=reason, created_by=created_by, created_at=created_at,
+                )
+        return history
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.database_path, timeout=_SQLITE_TIMEOUT_SECONDS)
