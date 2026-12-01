@@ -1,8 +1,20 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
-**当前节点**　Phase 3 已验收 7/12 张整卡。总控 12 月 1 日恢复，五张卡并行收口。CWP #26/#27/#28、StockQA #18/#19/#20、IQS #17、FF #19/#20 已正式发布，StockWiki 已本地合并原回执并补齐 Ubuntu 洁净安装。五张未关闭整卡继续按下表。新增 [P3-07C](harness_lanes/p3-07c-ff-feedback-publication-owner.md) 与 [P3-01E](harness_lanes/p3-01e-stockqa-wheel-owner-acceptance.md) 已由用户派发。
+**当前节点**　Phase 3 已验收 7/12 张整卡。总控按要求在本轮检查点暂停。StockQA #21、IQS #18、filing-fetch #21 已过精确双平台 CI 并线。五张整卡仍开放，待验候选和恢复顺序见下表。三张用户已派发的施工卡由原工区继续。
 
 另有 [P3-03C StockWiki 安装版 Wiki 重生成](harness_lanes/p3-03c-stockwiki-wiki-regeneration.md) 已由用户独立派发。短路径工区已从 StockWiki 12d2a5bd 建立并核验干净。C06 由总控和 StockWiki 子 agent 推进。
+
+## 2026-12-01 总控暂停检查点
+
+| 整卡 | 本轮已验收 | 恢复后的第一个动作 |
+| --- | --- | --- |
+| P3-01 StockQA | 原预付额度配置失败可以留下替代现金预算。把预付资格和现金策略并入同一个原生事务，实际重开 SQLite 仍读出旧预算。103 项、独审、精确 Windows、Ubuntu 与文档 CI 通过，#21 合入 master fcd6cca4。 [正式 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46751778491) | #22 97adda57 原 MCP 三阶段统一落在所属仓储，已独审及 116 项。公开冷读含模拟既有费用的夹具不造空库，不触发新请求。等待其精确双平台 CI，随后接收已派的 P3-01E 安装卡，继续剩余外部作业、AT-06/07 和 B-01/02/03。30KB 来自本地 SQLite 约束并叠加不一致字节预检，已进入原仓根因清单。 [MCP 候选](https://github.com/zhengcb81/StockQAbyLLM/pull/22) |
+| P3-02 CWP | #28 已合入 02d00a573，移除退休核对误删短文件的路径。目录身份旧 SQL 来自通用门面，迁入真实存储快照后 47 本地全过，原生 WAL 预算可在读中提交，首次公开来源链通过。 | #29 的旧性能测试跟踪已迁走的读门面，远端实测收到 0 条。79f4b9d73 将断言接到实际原生存储，保留绑定查询和结果范围，10 项本地通过，等待精确重跑。已独审且本地 64 项全过的后续读结果账本 39a5d952a 保存在隔离工区 cw-lr，待 #29 并线再合成。当前 SCC=0，生产树仍有延迟依赖待清点。 [身份索引候选](https://github.com/zhengcb81/company-wiki/pull/29) |
+| P3-03 StockWiki | 本地 3e0c0f37 的 323 个模块原生扫描，SCC=0，AT-07 存储越层为 0。原 C06 断言全过，外层退出限时另见下方。StockWiki 无远端。 | 已派 P3-03C 单独负责重生成。总控下次先写原生 RED，证明 WorkDecision 继承的通用 save 能把错误协议写入合法 ID 后才拒绝，并阻塞原 ID 恢复。接着改成具体 owner 组合私有持久接口、发布前由本协议校验。待核其余私有导入、超大模块和 B-03 同版本地安装。 |
+| P3-06 IQS | #18 首次正式 Windows 的一条测试在网络等待超时。直接验证查询逻辑的服务入口，保留真实 HTTP 传输测试，44 本地检查通过。精确 c27da34 六项正式 CI 全绿，合入 master 7eed3fa2。 [正式 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/46752874946) | #19 65b2d472 的命令账本独审和 277 项合成全过，正式 CI 已起跑。核对原生锁外不能再用写入能力、错误坐标不损坏其他作业和同一作业无重发。在后续拆闭请求端口，按最终版本 B-03 安装。 [命令账本候选](https://github.com/zhengcb81/invest-quick-scan/pull/19) |
+| P3-07 filing-fetch | 短 CLI 单次请求准备。同一结果 owner 分类畸形来源响应并保留原归因，校正非整数下载事件；Windows 测试只还原所改的环境键。CWP 真实 UTF-8 进程和 7 条 wheel 命令均过。#21 通过 7 项正式 CI，合入 main 3fd1dbd1。 [正式 CI](https://github.com/zhengcb81/filing-fetch/actions/runs/46754920964) | [#22](https://github.com/zhengcb81/filing-fetch/pull/22) 96ba14da 修复已收到下载结果、公开投影失败后原作业一直显示 running 的缺口。原作业费用可冷读、未知费用可查原号且不重发，74 项和 13 个子用例通过并独审。正式 CI 起跑。P3-07C 外部回馈仍由独立工区施工，最后按最终组合执行 B-03 与边界扫描。 |
+
+恢复顺序是精确验收在途 PR，确认三张外派的正式交接，按各整卡原要求完成原生回归、跨 owner 合成、同版空目录安装和独立审查。W12 保持原检查点。总控本轮没有真实下载或付费。
 
 ## 2026-11-29　Phase 3 逐仓收口
 

@@ -1,10 +1,10 @@
 # 当前交接
 
-**总控恢复入口。** Phase 3 五张未完成整卡并行推进。CWP #26/#27、StockQA #18/#19 与 FF #19/#20 已正式发布，StockWiki 第一个 C06 性能切片已进本地 master。StockWiki 和 IQS 的原 C06 测试断言已完整通过，宿主退出时限与 IQS 正式 CI 继续单独核对。CWP Office、StockQA 健康仓储、FF 原请求绑定均正式发布。按 [S6 逐仓状态](../ecosystem-quality-audit-2026-11-27/progress.md#phase-3-最新证据) 与 [在途施工卡](../ecosystem-quality-audit-2026-11-27/task_plan.md#phase-3-可独立派发项) 接收。
+**总控恢复入口。** 先核对 [本轮冻结候选与正式回执](../ecosystem-quality-audit-2026-11-27/progress.md#2026-12-01-总控暂停检查点)，通过的按精确 HEAD 合成并线。接收三张已派施工卡后，继续逐仓整卡验收。
 
-S6 Phase 2 的 12 仓已验收。Phase 3 已验收 7/12 张整卡。CWP #26/#27、StockQA #18/#19、FF #19/#20 已通过双平台并推主线，StockWiki 原 ACK 本地并线且 Ubuntu 安装通过。总控于 12 月 1 日恢复，五张待完成卡及分工见 S6 逐仓台账。
+S6 的 Phase 2 已验收 12 仓。Phase 3 已验收 7/12 张整卡。StockQA #21、IQS #18、filing-fetch #21 已通过精确正式 CI 并线，CWP #29 修正候选待复验。StockWiki 无远端，最新本地主线 3e0c0f37。总控按要求暂停，W12 保持原检查点。五张整卡及恢复顺序见 [S6 逐仓台账](../ecosystem-quality-audit-2026-11-27/progress.md#2026-12-01-总控暂停检查点)。
 
-**F4 已验收，S6 Phase 3 总控已恢复，W12 停在原检查点。** StockWiki 的 Phase 2 失败回放曾发布为 `615dcc5110a14d1fe1699e35ef8fa6769ecec651`。其他 S6 阶段按总计划执行。原入口、双平台、独审和无窗隔离证据见 S6 台账。正式 T3 绑定另行验收。原 W12 `/8` 作业身份和未知费用依原回执保留。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [W12 检查点](review/w12-wuxi-resume-20261120/README.md#w04-正式请求与原作业查证)。
+**F4 已验收，S6 Phase 3 总控在本轮发布节点暂停，W12 停在原检查点。** StockWiki 的 Phase 2 失败回放曾发布为 `615dcc5110a14d1fe1699e35ef8fa6769ecec651`。其他 S6 阶段按总计划执行。原入口、双平台、独审和无窗隔离证据见 S6 台账。正式 T3 绑定另行验收。原 W12 `/8` 作业身份和未知费用依原回执保留。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [W12 检查点](review/w12-wuxi-resume-20261120/README.md#w04-正式请求与原作业查证)。
 
 2026-11-26 历史部署检查点。先读 [当前状态](CURRENT_STATUS.md) 和 [F4 正式部署](../feedback-loop-2026-11-17/deployment-acceptance-20261126.md)。共享恢复及本轮 33 份分诊回执已从原任务验证。当时剩两个私有 CI 和 RF 两个 SYSTEM 任务的证据，后续回执见本页顶部及 F4 收尾。业务目标仍停在 W12。 [F4 运行回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md)
 
