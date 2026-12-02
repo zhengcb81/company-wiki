@@ -86,9 +86,11 @@
         "independent_slices": ["SID-G07", "IR-G02", "MC-G01", "ET-G05"],
         "external_dispatch": "four_harnesses_dispatched_by_user_2026-12-02",
         "coordinator_owned": ["CWP-G13", "P3-00", "cross_owner_acceptance"],
-        "dispatch_wave_2": {"ready": ["RF-G04", "RFA-G05", "DASH-G04", "FF-G02", "SW-G12:quality_flags", "SQA-G13:locale"], "optional_existing_harness": ["IQS-G05:registered_lenses"]},
+        "dispatch_wave_2": {"optional_existing_harness": ["IQS-G05:registered_lenses"], "dispatched": ["RF-G04", "RFA-G05", "DASH-G04", "FF-G02", "SW-G12:quality_flags", "SQA-G13:locale"], "optional_status": "existing IQS harness queue; no separate start confirmation"},
         "original_releases_at_previous_checkpoint": 7,
         "verified_releases": {
+          "cwp_runtime_gate_G13": {"reviewed": "9c246c96f4b99d0fa9041cbae041e04c0714af22", "merged": "7eb09eb05851df8c9418fdd8e8d344b06eeeddd0", "pr": 31, "ci": 46974679104, "public_chain": 46974679091},
+          "reference_test_inventory": {"reviewed": "3eb0e04dbe7bfa97e0664e8355f34a55e8977856", "merged": "3d2428588c91489d9f4f9e4be95197d15bc020e1", "pr": 32, "ci": 46969120994},
           "stockqa_P3_01E": {"master": "36828c48141fd5cbdcad2577e04be3de6c882ed5", "candidate": "841a6c400bd0f6b8ce933190329b2407c6247689", "owner_pwf": "4b53ea2f257fe32aeb6d99aea643f4f3c7e7b4f3", "pr": 23, "run": 46967634770, "installed_run": 46967634970},
           "reference_gate_G8": {
             "reviewed": "429454fc1172ee8039fe9cf3e7695b54d16344ed",
@@ -109,6 +111,7 @@
             "owner_pwf": "2a536b13040622f25849148cdef84e042cb545b5"
           }
         },
+        "coordinator_checkpoint": {"state": "paused_at_released_milestone_by_user", "latest_releases": ["cwp_runtime_gate_G13", "reference_test_inventory"], "resume": ["accept independent handoffs as delivered", "CWP-G03 optional SEC cache rejection", "shared v2 and remaining original Phase 3 work in priority order"], "work_on_external_cards": "continues independently"},
         "new_exit": "all twelve modules require original acceptance and G1 through G8"
       },
       "phase_3_last_checkpoint": {

@@ -13,9 +13,9 @@
 ```mermaid
 flowchart TD
     A["已完成 · 十二仓业务门禁审计（187 条）"]
-    A --> B["? 现在 · 第一批业务门禁改造"]
-    B --> C["已分发四卡 · SID、IR、MC、ET<br/>第二批六卡可发，IQS 一卡可选"]
-    B --> D["总控 · CWP 采集参数误拒<br/>共用证据工具与旧卡接收"]
+    A --> B["? 现在 · 总控完成门禁第一节点，依用户要求暂停"]
+    B --> C["两批已分发 · 首批四卡，第二批六卡<br/>IQS 透镜由原 harness 排队"]
+    B --> D["总控已合入 · CWP 采集参数修复<br/>共用 G8 工具与旧三卡"]
     C --> E["逐仓接收，再覆盖其余 71 项删除、70 项放宽、46 项保留中的所属项"]
     D --> E
     E --> F["修 Phase 1/2 八类根因<br/>发布共用工具，十二仓复验"]
@@ -29,7 +29,8 @@ flowchart TD
 
 - 已交付工程包即时接收。owner 先核对是否已在主线，缺陷由接收方在独立工区修复。精确版本已绿、已独审的改动及时并线。按实际发布进度登记，单项提交不给整张整改卡计作完成。
 - 公共工具 P3-00 及跨仓切换由总控持有。资格链先由 StockQA、StockWiki 容纳既有调用，IQS 再停止生成委托，Dashboard 随后切换。采集链先由 ET 和 CWP 接受新旧调用，再由 FF 透传 provider 并移除重复处理，SID 只通过自身公开端口提供发现结果。每一次切换保留公开协议、已付作业、原文及必要预算。
-- **四个可独立实施的门禁切片**只消费已经冻结的业务输入输出示例，旧版 RED、改造、公开入口 GREEN 和独审可在本仓完成并交 ROOT。P3-00 v2 的冻结是各仓整卡采纳公共开发工具和最终 G1–G8 机检的前置。首批四个外派包已于 12 月 2 日由用户分发。第二批六张可立即发，一张可进 IQS 现有 harness 队尾。总控同时持有 CWP-G13 的采集请求兼容修复；这项改动只在 CWP 内实施，FF 的消费者切换仍按上行依赖顺序。在公共工具冻结后进行整卡工具迁移和统一验收。slice 的测试与交接在本卡内只做一次，整卡通过链接复用；总控或另一个 harness 不再在相同目录实施同一门禁。
+- **两批已分发的门禁切片**只消费已经冻结的业务输入输出示例，旧版 RED、改造、公开入口 GREEN 和独审可在本仓完成并交 ROOT。P3-00 v2 的冻结是各仓整卡采纳公共开发工具和最终 G1–G8 机检的前置。首批四个外派包已于 12 月 2 日由用户分发。用户已确认第二批分发。六张进入外部队列，IQS 透镜按原 harness 空档排队，尚无单独开工回告。总控已将 CWP-G13 的采集请求兼容修复合入 CWP，FF 的消费者切换仍按上行依赖顺序。在公共工具冻结后进行整卡工具迁移和统一验收。slice 的测试与交接在本卡内只做一次，整卡通过链接复用；总控或另一个 harness 不再在相同目录实施同一门禁。
+- CWP 的下一个总控用例是 G03。已登记且能正常打开的 SEC 原件，可被损坏的可选 meta.json 阻止准备。核对历史归档与现行登记后，从本仓公开入口修复和复验；坏原件和真实身份冲突仍需各自的反例。
 - 导致多仓连续误拒的预算预留、未知费用恢复、作业、身份及来源协议、脱敏轮转及 Windows 原生进程夹具，均留在 Codex 内。总控负责先后及独立审查，每仓只改本仓。
 
 ### 原 Phase 3 的五张未结整卡
@@ -42,7 +43,7 @@ flowchart TD
 | invest-quick-scan | 命令账本已合入 master | 收拢请求入口，验证事务结束后无法继续写入，安装后复验同一任务的恢复 |
 | filing-fetch | 已收结果的原作业恢复和外部回馈发布已合入 main | 对剩余入口和根包做边界扫描，从最终安装包复验发现、取得、入库及原作业恢复 |
 
-十二仓补验以公开版本和逐项证据计数。四张外包卡完成后先合入各自仓库，再看有哪些已有反例与本次基线可以复用。下一次估算以实际签收门禁数、完成整仓数和剩余跨仓依赖为依据。
+十二仓补验以公开版本和逐项证据计数。两批外包逐卡交付后先合入各自仓库，再看有哪些已有反例与本次基线可以复用。下一次估算以实际签收门禁数、完成整仓数和剩余跨仓依赖为依据。
 
 ### 已分发的施工卡（12 月 2 日）
 
@@ -55,18 +56,18 @@ flowchart TD
 
 上述四个短路径工作树已从各自实际发布引用创建。MeetingConverter 的发布线为 `master`，StockInfoDLSimple 为 `v2-clean-rewrite`。施工中不写同伴仓、总控文档或生产数据。合成人使用源 SHA 和发布 SHA 分别记账，必要时补测受合并影响的边界。
 
-### 第二批可分发的门禁卡
+### 第二批门禁卡的分发情况
 
-已核对各仓正式源码、当前误拒和这批计划写入的文件。每个工区只交给一个 harness。StockWiki、Audit 使用本地发布分支，其余使用各自真实远端分支。第二批的“可发”代表可开工，作者交付和发布状态分别登记。第一批仍由原四个 harness 持有。
+已核对各仓正式源码、当前误拒和这批计划写入的文件。每个工区只交给一个 harness。StockWiki、Audit 使用本地发布分支，其余使用各自真实远端分支。用户已确认第二批施工卡发出。以下六张按已分发登记，IQS 按原 harness 队列等待。正式交付、独审和发布分别记账。第一批仍由原四个 harness 持有。
 
 | 单项 | 卡片 | 独立工区 | 调度 |
 | --- | --- | --- | --- |
-| RF-G04 | [RF 计算溯源原文](harness_lanes/g8-rf-lineage-text.md) | `C:/Temp/s6a/rf-r04` | 可发 |
-| RFA-G05 | [Audit 长、深证据定位](harness_lanes/g8-audit-evidence-pointer.md) | `C:/Temp/s6a/rfa-r10` | 可发 |
-| DASH-G04 | [Dashboard 能力误报](harness_lanes/g8-dashboard-capabilities.md) | `C:/Temp/s6a/dash-r05` | 可发 |
-| FF-G02 | [FF 候选文档不再整批丢失](harness_lanes/g8-ff-candidate-diagnostics.md) | `C:/Temp/s6a/ff-r07` | 可发 |
-| SW-G12（品质标记子项） | [StockWiki 兼容新来源标记](harness_lanes/g8-stockwiki-quality-flags.md) | `C:/Temp/s6a/sw-r03` | 可发 |
-| SQA-G13（语言子项） | [StockQA 检索语言](harness_lanes/g8-stockqa-search-locale.md) | `C:/Temp/s6a/qa-r01` | 可发 |
+| RF-G04 | [RF 计算溯源原文](harness_lanes/g8-rf-lineage-text.md) | `C:/Temp/s6a/rf-r04` | 已分发 |
+| RFA-G05 | [Audit 长、深证据定位](harness_lanes/g8-audit-evidence-pointer.md) | `C:/Temp/s6a/rfa-r10` | 已分发 |
+| DASH-G04 | [Dashboard 能力误报](harness_lanes/g8-dashboard-capabilities.md) | `C:/Temp/s6a/dash-r05` | 已分发 |
+| FF-G02 | [FF 候选文档不再整批丢失](harness_lanes/g8-ff-candidate-diagnostics.md) | `C:/Temp/s6a/ff-r07` | 已分发 |
+| SW-G12（品质标记子项） | [StockWiki 兼容新来源标记](harness_lanes/g8-stockwiki-quality-flags.md) | `C:/Temp/s6a/sw-r03` | 已分发 |
+| SQA-G13（语言子项） | [StockQA 检索语言](harness_lanes/g8-stockqa-search-locale.md) | `C:/Temp/s6a/qa-r01` | 已分发 |
 | IQS-G05（已注册透镜子项） | [IQS 自定义题库透镜](harness_lanes/g8-iqs-lens-routing.md) | `C:/Temp/s6a/iq-r06` | 可选，原 IQS harness 有空时 |
 
-StockWiki 与 StockQA 的卡分别只覆盖新来源品质标记与检索语言。IQS 卡只覆盖已注册投资透镜的选择，默认 48 个模块没有此类透镜，优先留给原 IQS harness 的空档。FF 的候选诊断独立于 ET provider 迁移及 CWP 缺省预算；FF 稀疏预算透传要等 CWP 正式 release，电话会 provider 切换要等 ET 公共协议。
+StockWiki 与 StockQA 的卡分别只覆盖新来源品质标记与检索语言。IQS 卡只覆盖已注册投资透镜的选择，默认 48 个模块没有此类透镜，优先留给原 IQS harness 的空档。FF 的候选诊断独立于 ET provider 迁移及 CWP 缺省预算；CWP 已发布单项或省略限额的公开接口，FF 透传由 FF 整卡排入其本仓工作队列，电话会 provider 切换要等 ET 公共协议。

@@ -1,0 +1,65 @@
+{
+  "gate_id": "CWP-G13",
+  "scope": "single published gate in P3-R02",
+  "complete_module": false,
+  "decision": "RELAX",
+  "red_freeze": "red_freeze.json",
+  "candidate": "9c246c96f4b99d0fa9041cbae041e04c0714af22",
+  "original_product_change": "f71c60bd86dea467837cb185c7db3f81d0da151f",
+  "release": {
+    "reviewed": "9c246c96f4b99d0fa9041cbae041e04c0714af22",
+    "merged": "7eb09eb05851df8c9418fdd8e8d344b06eeeddd0",
+    "pr": 31,
+    "ci": 46974679104,
+    "public_chain": 46974679091
+  },
+  "windows_root_replay": {
+    "cases_passed": 11,
+    "exit_code": 0,
+    "seconds": 138.68,
+    "temporary_tree_removed": true,
+    "pinned_ff_public_entry": "scripts/fetch_filing.py",
+    "pinned_ff": "82c749464b494cf8dc9ec9e694c433adb02717e5",
+    "pytest_targets": [
+      "tests/integration/test_ff_bounded_acquisition_e2e.py",
+      "tests/integration/test_acquisition_failure_cli_e2e.py::test_default_zero_limit_preserves_an_overage_or_unknown_provider_fee",
+      "tests/integration/test_automation_multiprocess.py::test_rss_sampler_keeps_surviving_workers_and_earlier_peak",
+      "tests/integration/test_automation_multiprocess.py::test_rss_sampler_reports_unexpected_io_failures"
+    ]
+  },
+  "green_junit_sha256": "b2cd1065868e96fe1604a2ae9993b461348383f7a24e93ae06aca71fbf86aaec",
+  "green_matches_baseline_nodes": 7,
+  "public_result": {
+    "free_CN_HK_US": "captures and reuses the original at default USD 0",
+    "priced_provider_zero_budget": "no billed retrieval",
+    "priced_provider_explicit_budget": "one simulated USD 0.01 retrieval, repeated read leaves the fee record and original untouched",
+    "overage_or_missing_receipt": "remains visible in original usage",
+    "real_external_charges": 0
+  },
+  "official_source_offline_checks": {
+    "transport": "synthetic offline HTTP",
+    "CN": {
+      "suite_passed": 3
+    },
+    "HK_US": [
+      {
+        "market": "HK",
+        "http_records": 5,
+        "original_gets": 1,
+        "http_trace_sha256": "52E0BC1DCF2C084BABA42DC0D88B92290E27FDB8355BCCF241D1121D3551E126"
+      },
+      {
+        "market": "US",
+        "http_records": 3,
+        "original_gets": 1,
+        "http_trace_sha256": "2B348AF7337B9064AE16E663FBD28F12F9C933FC474F452C6F9DC3C189FD3A87"
+      }
+    ],
+    "US_fixture": "The original fixture omits official issuer snapshot/alias and DEI DocumentType. A separate isolated input supplies the known CIK alias and 10-K DEI. Historical bytes unchanged.",
+    "worker_integrity": {
+      "host_and_same_314_base": 8192,
+      "dayu_venv": 4096
+    }
+  },
+  "g8_module_gate_evidence": "P3-R02 owner aggregates this single-gate receipt with remaining rows after shared v2 freeze"
+}

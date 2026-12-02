@@ -1,7 +1,7 @@
 # S6 · 12 个模块的架构、日志和端到端测试整改
 
 > **主线位置：`S6`（已接入 PWF 主线，作为 `feedback-loop-2026-11-17` S5-10 / F4 收尾线的直接后续，排在 W12 业务摘要恢复之前）**
-> **当前状态**　S6 正在清理第一批业务门禁。原 Phase 1、2 的十二仓版本均已发布。12 月 2 日独审发现了原验收漏项，按八类根因补验。原 Phase 3 的 7/12 按原标准计数，余下五仓继续收口，新增标准下整仓另计。首批四卡已分发，第二批六卡可立即分发、一卡可选。发布凭据见 [进度台账](progress.md)，顺序和依赖见 [当前路线图](priority-and-dispatch-20261202.md)。
+> **当前状态**　总控已完成门禁清理的第一个发布节点，按用户要求暂停。外部各卡按原分工继续。原 Phase 1、2 的十二仓版本均已发布。12 月 2 日独审发现了原验收漏项，按八类根因补验。原 Phase 3 的 7/12 按原标准计数，余下五仓继续收口，新增标准下整仓另计。两批四张和六张均已分发，另有 IQS 原 harness 的可选排队项。发布凭据见 [进度台账](progress.md)，顺序和依赖见 [当前路线图](priority-and-dispatch-20261202.md)。
 > [前序 F4 正式回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [后续 W12 业务检查点](../du11-source-closure-2026-10-18/CURRENT_STATUS.md)
 > **配套核心文档**：
 > - **审查发现与逐仓 `file:line` 证据**：[findings.md](findings.md)
@@ -16,9 +16,9 @@
 
 ## Current Phase
 
-2026-12-02 执行顺序依用户裁定，见 [门禁优先与模块派工](priority-and-dispatch-20261202.md)。先清理业务误拒，再补 Phase 1/2，最后验收原 Phase 3。首批四个外部 harness 已分别开工，第二批六卡可发、一张可选。ROOT 同步处理 CWP-G13。整卡在公共工具冻结后统一验收。
+2026-12-02 执行顺序依用户裁定，见 [门禁优先与模块派工](priority-and-dispatch-20261202.md)。先清理业务误拒，再补 Phase 1/2，最后验收原 Phase 3。首批四个 harness 已开工，用户已确认第二批六张发出。IQS 透镜依原 harness 队列。ROOT 已合入 CWP-G13 并修复共享自测漏收，按用户要求暂停于本次发布。恢复后先接收交付并处理 CWP-G03，整套 v2 与十二仓复验仍待完成。整卡在公共工具冻结后统一验收。
 
-首批止血与参考工具均已发布。Phase 1 已按实际收集清单、执行回执及独审完成。Phase 2 先冻结作用域和失败证据，再按仓落实真实入口、诊断韧性与原作业冷读。只有实际依赖未发布 owner 资产的组合测试单列本机验收，公开套件与本机套件的合计覆盖仍需对齐。P0-12 按 owner 保留有在途工作或独有内容的工区。
+首批止血与参考工具均已发布。Phase 1 的原验收使用了实际收集清单、执行回执和独审。12 月 2 日复审核实清单仍有资产漏收，十二仓的新标准复验仍开放。Phase 2 先冻结作用域和失败证据，再按仓落实真实入口、诊断韧性与原作业冷读。只有实际依赖未发布 owner 资产的组合测试单列本机验收，公开套件与本机套件的合计覆盖仍需对齐。P0-12 按 owner 保留有在途工作或独有内容的工区。
 
 ---
 
@@ -56,7 +56,7 @@ flowchart TD
 
 ## Next Step
 
-从 [12 月 2 日总控工作表](priority-and-dispatch-20261202.md) 进入门禁优先线路。四张独立卡已分发，第二批六卡可发、一张可选。ROOT 正在处理 CWP 的采集请求限额误拒，协调跨仓调用和费用恢复。已交付三卡按 [进度台账](progress.md) 并线，既有 7/12 为 12 月 1 日原口径。
+从 [12 月 2 日总控工作表](priority-and-dispatch-20261202.md) 进入门禁优先线路。首批四张和第二批六张均已分发，IQS 另按原队列。CWP 采集限额误拒已修复，ROOT 暂停在两项正式发布之后。已交付三卡按 [进度台账](progress.md) 并线，既有 7/12 为 12 月 1 日原口径。
 
 ---
 
@@ -327,7 +327,7 @@ flowchart TD
      - 第二梯队（AP-10/漂移/基线松弛）：**[`P3-R05`](harness_lanes/p3-r05-dashboard-remediation.md)（Dashboard）**、**[`P3-R08`](harness_lanes/p3-r08-et-remediation.md)（ET）**、**[`P3-R11`](harness_lanes/p3-r11-ir-remediation.md)（IR）**、**[`P3-R09`](harness_lanes/p3-r09-sid-remediation.md)（SID）**。
 2. **Phase 3 退出补充硬门禁（12/12 仓全部机检通过后方可进入 Phase 4；详细机检算法与 `IR-01..IR-12` 红线见 [p3-remediation-spec.md](p3-remediation-spec.md) 与 [p3-runtime-gate-relaxation.md](p3-runtime-gate-relaxation.md)）**：
    - [ ] **门禁 G1（零漂移 + 零松弛）**：12/12 仓 `spec_manifest.json` SHA-256 与 `P3-00` 完全一致；`scan --strict --no-slack --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14` 通过且多文件包 `internal_edges > 0`；跨提交 `baseline-diff` 零回退。
-   - [ ] **门禁 G2（真验收回执）**：12/12 仓均存在绑定当前发布 `HEAD` SHA 的 `review_receipt.json`，且 `anti_trick_gate_spec review --revision <HEAD> --root .` 返回 0，12 条红线 `IR-01..IR-12` 零触发。
+   - [ ] **门禁 G2（真验收回执）**：12/12 仓均有 `review_receipt.json` 绑定发布内容所对应的冻结源码 SHA，另登记实际发布提交；在该源码上 `anti_trick_gate_spec review --revision <source_sha> --root . <receipt>` 返回 0，12 条红线 `IR-01..IR-12` 零触发。
    - [ ] **门禁 G3（真零泄露 + 轮转不丢事件）**：12/12 仓通过 `redaction_compliance_suite`（32 向量 **0 泄露** + 4 正例零误伤）与 `rollover_durability_suite`（R01–R05：Win 共享读锁下不丢当前事件、`os.fsync` 落盘、真双 OS 进程并发）。
    - [ ] **门禁 G4（全入口 + 全错误链）**：12/12 仓 `AT-13` 与 `AT-14` 全绿（100% `__main__`/`[project.scripts]` 绑定统一 bootstrap，0 处 `propagate=False` 黑洞，0 处丢弃 `subprocess.stderr`，0 处无 `cause=` 的 adapter `fail()`）。
    - [ ] **门禁 G5（真全量测试覆盖）**：12/12 仓 `AT-12 v2` 全绿（无未登记外迁测试目录，StockQA `tests/composition/`、IQS `owner_tests/`/`owner_assets`、StockWiki `interop/test_c06_*`、CWP 排除标记均已回归 CI 或纳入严格受控上限），双平台覆盖聚合 Job 全绿。

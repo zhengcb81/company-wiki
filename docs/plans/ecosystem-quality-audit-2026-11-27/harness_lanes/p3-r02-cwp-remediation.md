@@ -1,11 +1,11 @@
 # P3-R02 · company-wiki Phase 1/2 遗留治本收口（并入 `P3-02` 整卡出口）
 
-> **前置依赖**：必须先完成 [`P3-00`](p3-00-anti-trick-gate-v2.md) 并冻结 `anti_trick_gate_spec` v2.0.0。
+> 整卡最终复验使用 [P3-00](p3-00-anti-trick-gate-v2.md) 冻结的 v2。CWP-G13 已合入 master 7eb09eb05，整卡可直接引用[公开入口与独审收据](../review/p3-r02/cwp-g13/handoff.json)和[五个原版失败与两个有效对照](../review/p3-r02/cwp-g13/red_freeze.json)。总控已暂停，恢复后先处理可选 SEC 缓存导致的 G03 误拒。
 > **规范基准**：全部技术与审计硬指标遵从 [p3-remediation-spec.md](../p3-remediation-spec.md)。本卡合并进入 `P3-02` 整卡收口。
 
 ## 一、工区、基线与写入边界
 
-- **所属仓库**：`company-wiki`（主线源 `C:/Temp/s6a/cwp-s6-state`，`origin/master@e9c3cb84d` 之后含 `P3-00`）
+- **所属仓库**：`company-wiki`。ROOT 从实际发布的 master 为下一项核对隔离工区，已合入的测试收集修复见 [#32](https://github.com/zhengcb81/company-wiki/pull/32)
 - **已知 Phase 3 已修（避免重复返工）**：`src/company_wiki` 已达成 `runtime_import_cycles() == ()`。
 - **允许写入范围**：
   - `ratchet_baseline.json`、`test_policy.json`、`tests/contract/test_anti_trick_gates.py`、`tests/contract/test_redaction_compliance.py`、`tests/contract/test_rollover_durability.py`、B-04 真实子进程测试

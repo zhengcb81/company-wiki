@@ -1,0 +1,46 @@
+{
+  "gate_id": "CWP-G13",
+  "scope": "single published gate in P3-R02",
+  "base_sha": "8e089a81e3fe7a83aec2d505ddd944af7ea9cce1",
+  "frozen_test_revision": "f71c60bd86dea467837cb185c7db3f81d0da151f",
+  "frozen_test_git_blob": "1d372eea9850886e1fe8e9bc50e339613c685f79",
+  "baseline_cli_git_blob": "220df871fd9df8fe728269eed2b310578e2060a9",
+  "baseline_junit_sha256": "d7bb77e10f9493716fd352b1b7020c919f5eb669c073f431735bd772437df29e",
+  "tests": [
+    {
+      "node": "tests/contract/test_source_version_reader_cli.py::test_ensure_cli_read_only_binding_is_advisory_and_does_not_dispatch",
+      "baseline_result": "failed",
+      "baseline_reason": "acquisition_validation_failed; target scope requires an explicit download operation"
+    },
+    {
+      "node": "tests/contract/test_source_version_reader_cli.py::test_ensure_cli_latest_as_of_projects_gap_without_fetch_or_raw_change[explicit]",
+      "baseline_result": "passed",
+      "baseline_reason": null
+    },
+    {
+      "node": "tests/contract/test_source_version_reader_cli.py::test_ensure_cli_latest_as_of_projects_gap_without_fetch_or_raw_change[seconds-only]",
+      "baseline_result": "failed",
+      "baseline_reason": "the three --max-download-* limits must be supplied together"
+    },
+    {
+      "node": "tests/contract/test_source_version_reader_cli.py::test_ensure_cli_latest_as_of_projects_gap_without_fetch_or_raw_change[bytes-only]",
+      "baseline_result": "failed",
+      "baseline_reason": "the three --max-download-* limits must be supplied together"
+    },
+    {
+      "node": "tests/contract/test_source_version_reader_cli.py::test_ensure_cli_latest_as_of_projects_gap_without_fetch_or_raw_change[cost-only]",
+      "baseline_result": "failed",
+      "baseline_reason": "the three --max-download-* limits must be supplied together"
+    },
+    {
+      "node": "tests/contract/test_source_version_reader_cli.py::test_ensure_cli_latest_as_of_projects_gap_without_fetch_or_raw_change[config-only]",
+      "baseline_result": "failed",
+      "baseline_reason": "bounded provider access requires --max-download-bytes, --max-download-seconds, and --max-download-cost-usd"
+    },
+    {
+      "node": "tests/contract/test_source_version_reader_cli.py::test_ensure_cli_latest_as_of_preserves_provider_unavailable_gap",
+      "baseline_result": "passed",
+      "baseline_reason": null
+    }
+  ]
+}
