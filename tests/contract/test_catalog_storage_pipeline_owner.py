@@ -1,5 +1,4 @@
 """Contract for the pipeline status path owned by catalog storage."""
-import builtins
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -154,14 +153,16 @@ def test_pipeline_preserves_detached_artifact_diagnosis_without_writing(tmp_path
     assert (_snapshot(catalog), _snapshot(derived)) == before
 
 
-def test_reader_closes_sqlite_if_identity_support_cannot_load(tmp_path, monkeypatch):
+def test_reader_closes_sqlite_if_identity_function_registration_fails(tmp_path, monkeypatch):
     database = tmp_path / "catalog.sqlite3"
     CatalogStore(database)
     original_connect = sqlite3.connect
-    original_import = builtins.__import__
     closed = []
 
     class TrackedConnection(sqlite3.Connection):
+        def create_function(self, *_args, **_kwargs):
+            raise sqlite3.OperationalError("identity function registration failed")
+
         def close(self):
             closed.append(self)
             super().close()
@@ -169,14 +170,8 @@ def test_reader_closes_sqlite_if_identity_support_cannot_load(tmp_path, monkeypa
     def observed_connect(*args, **kwargs):
         return original_connect(*args, factory=TrackedConnection, **kwargs)
 
-    def missing_identity(name, globals=None, locals=None, fromlist=(), level=0):
-        if name == "identity_candidates" and level == 1:
-            raise ImportError("identity support missing during startup")
-        return original_import(name, globals, locals, fromlist, level)
-
     monkeypatch.setattr(sqlite3, "connect", observed_connect)
-    monkeypatch.setattr(builtins, "__import__", missing_identity)
-    with pytest.raises(ImportError, match="identity support missing during startup"):
+    with pytest.raises(sqlite3.OperationalError, match="identity function registration failed"):
         ReadOnlyCatalogReader(database)
     assert len(closed) == 1
     with pytest.raises(sqlite3.ProgrammingError, match="closed"):

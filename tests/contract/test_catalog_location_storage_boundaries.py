@@ -225,18 +225,16 @@ def test_catalog_candidate_port_returns_typed_results_without_sql_rows():
     ), "storage exceptions must be translated to the Catalog query contract"
 
 
-def test_catalog_candidate_port_translates_identity_index_read_failure(monkeypatch):
-    from company_wiki.source_catalog import identity_candidates
+def test_catalog_candidate_port_translates_identity_index_read_failure():
+    class BrokenCandidateReads:
+        def documents(self, **_query):
+            raise sqlite3.OperationalError("identity index unavailable")
+
+    class BrokenReader:
+        candidate_reads = BrokenCandidateReads()
 
     catalog = object.__new__(SourceCatalog)
-    catalog._reader = object()
-
-    def broken_identity_index(_reader, _tokens):
-        raise sqlite3.OperationalError("identity index unavailable")
-
-    monkeypatch.setattr(
-        identity_candidates, "identity_candidate_clause", broken_identity_index
-    )
+    catalog._reader = BrokenReader()
     query = CatalogDocumentCandidateQuery(identity_tokens=("entity:acme",), limit=1)
 
     with pytest.raises(CatalogQueryUnavailable, match="catalog_unavailable"):

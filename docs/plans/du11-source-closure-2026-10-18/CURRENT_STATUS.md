@@ -2,7 +2,11 @@
 
 本文件与 CURRENT_STATUS.json 记录现状，按 [task_plan.md](task_plan.md) 实施，复验见 [HANDOFF.md](HANDOFF.md)，长期循环见 [MAINLINE_LOOP_GOAL.md](MAINLINE_LOOP_GOAL.md)。
 
-## 2026-12-01　S6 Phase 3 并行收尾，W12 暂停
+## 2026-12-02　S6 门禁优先
+
+S6 按门禁清理、Phase 1/2 复审整改、原 Phase 3 收尾的顺序推进。四项独立业务切片及工区见 [调度工作表](../ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md)，三份交接及发布状态见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。W12 仍停在原作业。
+
+## 2026-12-01　历史暂停检查点
 
 本轮已合入通过验收的候选，后续候选按精确版本记录。三张已派施工卡继续各自工区。
 

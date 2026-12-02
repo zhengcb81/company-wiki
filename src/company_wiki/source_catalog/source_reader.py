@@ -33,6 +33,7 @@ from .metadata_observation import observe_metadata
 from company_wiki.source_catalog.read_budget import ReadBudget
 from .resolver import SourceRequest, SourceResolver
 from .catalog_read_port import CatalogReadAccess
+from .identity_candidates import iter_identity_filing_candidates
 from .location_read_contract import FilingReuseObservation as FilingReuseObservation
 from .store import metadata_state
 from .security_code import canonical_security_code
@@ -41,6 +42,7 @@ from .source_reported_period import reported_fiscal_year
 
 
 from company_wiki.source_contract import (
+    normalize_identity_text,
     SOURCE_REF_SCHEMA_VERSION, ReviewSnapshot, SourceChunkSink,
     SourceChunkSinkError, SourceExportPort, SourceProcessingDescriptor, SourceReadBudgetPort,
     SourceReadError, SourceRef, SourceVersionPort, VerifiedContent, VerifiedVersionReceipt,
@@ -189,9 +191,6 @@ class SourceVersionReader:
         self, request: SourceRequest, *, include_unknown_publication: bool = False,
         identity_tokens: tuple[str, ...] | None = None,
     ) -> Iterator[dict[str, Any]]:
-        from .identity_candidates import iter_identity_filing_candidates
-        from .security_identity import normalize_identity_text
-
         tokens = identity_tokens if identity_tokens is not None else (normalize_identity_text(request.entity),)
         candidates = iter_identity_filing_candidates(
             self.__catalog, document_kind=request.document_kind, identity_tokens=tokens,

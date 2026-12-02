@@ -1,6 +1,8 @@
 # 当前交接
 
-**总控恢复入口。** 先核对 [本轮冻结候选与正式回执](../ecosystem-quality-audit-2026-11-27/progress.md#2026-12-01-总控暂停检查点)，通过的按精确 HEAD 合成并线。接收三张已派施工卡后，继续逐仓整卡验收。
+S6 按门禁清理、Phase 1/2 复审整改、原 Phase 3 收尾的顺序推进。四项独立业务切片及工区见 [调度工作表](../ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md)，三份交接及发布状态见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。W12 仍停在原作业。
+
+以下为 12 月 1 日交接时的基线。
 
 S6 的 Phase 2 已验收 12 仓。Phase 3 已验收 7/12 张整卡。StockQA #21、IQS #18、filing-fetch #21 已通过精确正式 CI 并线，CWP #29 修正候选待复验。StockWiki 无远端，最新本地主线 3e0c0f37。总控按要求暂停，W12 保持原检查点。五张整卡及恢复顺序见 [S6 逐仓台账](../ecosystem-quality-audit-2026-11-27/progress.md#2026-12-01-总控暂停检查点)。
 

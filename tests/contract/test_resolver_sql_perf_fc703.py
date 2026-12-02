@@ -167,53 +167,43 @@ def _where_region(sql: str) -> str:
     return sql[where_idx:end]
 
 
-def test_fc703_query_uses_where_clauses(tmp_path):
-    """The DOCUMENTS query carries WHERE predicates for kind + status +
-    fiscal year — the pushdown is real (rows filtered in SQL), not a
-    Python post-filter.  Assertions target the WHERE region, not the
-    SELECT projection: dropping any predicate must fail this test."""
-    tree = _seed_company(tmp_path, "Acme", "doc", "annual_report", n=3)
-    catalog = _catalog(tmp_path, tree)
-    catalog.scan()
-    # ZR-203: the read path runs on the zero-write reader — capture its SQL.
-    reader = catalog.reader
-    captured = []
-    original = reader.fetchall
-
-    def spy(sql, *args, **kwargs):
-        captured.append(sql)
-        return original(sql, *args, **kwargs)
-
-    reader.fetchall = spy
-    try:
-        catalog.query_filing_candidates(
-            document_kind="annual_report",
-            source_statuses=("active",),
-            fiscal_year=2024,
-            limit=100,
-        )
-        # second call without fiscal_year — kind+status must still be SQL
-        catalog.query_filing_candidates(
-            document_kind="annual_report", source_statuses=("active",), limit=100
-        )
-    finally:
-        reader.fetchall = original
-    docs_sqls = [s for s in captured if "FROM documents" in s]
-    assert len(docs_sqls) >= 2, f"expected 2 documents queries, got {len(docs_sqls)}"
-    where = _where_region(docs_sqls[0])
+def test_fc703_query_uses_where_clauses(tmp_path, monkeypatch):
+    """Verify candidate predicates where the catalog storage executes SQL."""
     import re
 
-    assert re.search(r"document_kind\s*=\s*\?", where), (
-        f"kind predicate not in WHERE region: {where[:300]}"
+    from company_wiki.catalog_storage.reader import ReadOnlyCatalogSession
+
+    tree = _seed_company(tmp_path, "Acme", "doc", "annual_report", n=3)
+    _seed_company(tmp_path, "Acme", "next-period", "annual_report", fy=2025)
+    _seed_company(tmp_path, "Acme", "quarterly-noise", "quarterly_report", fy=2024)
+    catalog = _catalog(tmp_path, tree)
+    catalog.scan()
+    captured = []
+    fetchall = ReadOnlyCatalogSession.fetchall
+
+    def observe_query(session, sql, params=()):
+        rows = fetchall(session, sql, params)
+        if "FROM documents d" in sql:
+            captured.append((sql, params, len(rows)))
+        return rows
+
+    monkeypatch.setattr(ReadOnlyCatalogSession, "fetchall", observe_query)
+    requested = catalog.query_filing_candidates(
+        document_kind="annual_report", source_statuses=("active",), fiscal_year=2024, limit=100,
     )
-    assert re.search(r"source_status\s*IN\s*\(", where), (
-        f"status predicate not in WHERE region: {where[:300]}"
+    any_year = catalog.query_filing_candidates(
+        document_kind="annual_report", source_statuses=("active",), limit=100,
     )
-    assert "fiscal_year" in where, (
-        f"fiscal predicate not in WHERE region: {where[:300]}"
-    )
-    # without fiscal_year the kind+status predicates must still be pushed
-    # down (a Python post-filter would leave the WHERE region empty)
-    where2 = _where_region(docs_sqls[1])
-    assert re.search(r"document_kind\s*=\s*\?", where2)
-    assert re.search(r"source_status\s*IN\s*\(", where2)
+    assert len(captured) == 2, f"expected one native document query per request, got {len(captured)}"
+    (scoped_sql, scoped_bindings, scoped_rows), (any_sql, any_bindings, any_rows) = captured
+    assert len(requested) == scoped_rows == 3
+    assert len(any_year) == any_rows == 4
+    for sql, bindings in ((scoped_sql, scoped_bindings), (any_sql, any_bindings)):
+        where = _where_region(sql)
+        assert re.search(r"document_kind\s*=\s*\?", where), where
+        assert re.search(r"source_status\s*IN\s*\(", where), where
+        assert bindings[:2] == ("annual_report", "active")
+    assert "fiscal_year" in _where_region(scoped_sql)
+    assert 2024 in scoped_bindings
+    assert "fiscal_year" not in _where_region(any_sql)
+    assert 2024 not in any_bindings

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
 from threading import RLock
@@ -65,6 +66,19 @@ class ReadOnlyCatalogSession:
             raise
         self.__connection = connection
         self.__access = RLock()
+
+    @contextmanager
+    def snapshot(self) -> Iterator[None]:
+        """Hold one native read snapshot across a sequence of catalog queries."""
+        with self.__access:
+            owns_transaction = not self.__connection.in_transaction
+            if owns_transaction:
+                self.__connection.execute("BEGIN")
+            try:
+                yield
+            finally:
+                if owns_transaction:
+                    self.__connection.rollback()
 
     def prepared_narrative_bundles(
         self, *, limit: int, allowed_effect_ids: tuple[str, ...] | None,

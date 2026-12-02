@@ -42,8 +42,8 @@ def test_entity_gate_normalizes_trailing_period(tmp_path):
 def test_normalization_does_not_reintroduce_soft_match():
     """FC-702 stays intact: normalization strips punctuation, it does not
     match words to numbers."""
-    from company_wiki.source_catalog.security_identity import _normalize_text
+    from company_wiki.source_contract import normalize_identity_text
 
-    assert _normalize_text("Apple Inc.") == _normalize_text("Apple Inc")
-    assert _normalize_text("中国平安") != _normalize_text("601318")
-    assert _normalize_text("apple inc.") == "appleinc"
+    assert normalize_identity_text("Apple Inc.") == normalize_identity_text("Apple Inc")
+    assert normalize_identity_text("中国平安") != normalize_identity_text("601318")
+    assert normalize_identity_text("apple inc.") == "appleinc"

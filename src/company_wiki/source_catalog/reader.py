@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, Protocol, Sequence, runtime_checkable
 
 from company_wiki.catalog_storage import (
+    CatalogCandidateReads,
     LocalNarrativeReadObservation,
     ReadOnlyCatalogSession,
 )
@@ -69,6 +70,9 @@ class CatalogReader(Protocol):
 
     @property
     def assertions(self) -> AssertionRecords: ...
+
+    @property
+    def candidate_reads(self) -> CatalogCandidateReads: ...
 
     def fetchone(self, sql: str, params: Sequence[Any] = ()) -> sqlite3.Row | None:
         """Run a SELECT and return the first row (None when no rows)."""
@@ -207,9 +211,7 @@ class ReadOnlyCatalogReader:
                 f"cannot open catalog read-only: {database_path}: {exc}"
             ) from exc
         try:
-            from .identity_candidates import register_identity_read_functions
-
-            register_identity_read_functions(self._session)
+            self.__candidate_reads = CatalogCandidateReads(self._session)
         except BaseException:
             self._session.close()
             raise
@@ -221,6 +223,10 @@ class ReadOnlyCatalogReader:
     @property
     def assertions(self) -> AssertionRecords:
         return AssertionRecords(self)
+
+    @property
+    def candidate_reads(self) -> CatalogCandidateReads:
+        return self.__candidate_reads
 
     def fetchone(self, sql: str, params: Sequence[Any] = ()) -> sqlite3.Row | None:
         return self._session.fetchone(sql, params)
