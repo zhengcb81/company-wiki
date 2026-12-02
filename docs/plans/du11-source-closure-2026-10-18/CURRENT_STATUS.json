@@ -111,7 +111,7 @@
             "owner_pwf": "2a536b13040622f25849148cdef84e042cb545b5"
           }
         },
-        "coordinator_checkpoint": {"state": "paused_at_released_milestone_by_user", "latest_releases": ["cwp_runtime_gate_G13", "reference_test_inventory"], "resume": ["accept independent handoffs as delivered", "CWP-G03 optional SEC cache rejection", "shared v2 and remaining original Phase 3 work in priority order"], "work_on_external_cards": "continues independently"},
+        "coordinator_checkpoint": {"state": "active_runtime_gate_cleanup", "priority": "CWP-G03 and completed external cards", "uncovered_frozen_rows": 132, "next": "CWP-G01/G02 shared source-content admission after G03"},
         "new_exit": "all twelve modules require original acceptance and G1 through G8"
       },
       "phase_3_last_checkpoint": {

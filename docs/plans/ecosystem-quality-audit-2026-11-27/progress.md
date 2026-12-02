@@ -1,5 +1,20 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
+## 2026-12-02　CWP-G03 与外包签收
+
+| 项目 | 已验收的结果 |
+| --- | --- |
+| IR-G02 | 精确源码 `9fac3f25`，独立冷验证通过。实际 wheel 用 41 公司、18 指标和 9 来源读取完整报告，显式公司摘要仅限制公司，指标和来源完整。双平台 2/2，合入 main `4ef0a68b`。本仓 PWF `8d61ea38` 已推送并通过文档提交触发的 CI。[PR #6](https://github.com/zhengcb81/industry-research/pull/6) |
+| SID-G07 | 接收时先复现旧候选将公司名 Q3 当期次、Q10 当 Q1、混合年段错误取单年。词法规则和跨年判断统一后，精确源码 `46d088aa` 独立复验 88/88、双平台安装通过，并入 `v2-clean-rewrite` `d7fa4b13`，本仓 PWF `fb66bbe2` 已推送并验证。[PR #7](https://github.com/zhengcb81/StockInfoDownloader/pull/7) |
+| RFA-G05 | 精确源码 `8ea81f80` 独立复验 50/50，合入本地 main `f9b470c4`，该仓无远端。已去除指针解析器的长度和层数门；文件读取上的 128 层限制仍由另一层拦截合法指针，留作后续验收项。三个在途文档内容和索引一致。 |
+| MC-G01 | 真实已安装 wheel 的开放值透传与引擎失败日志均已独立复验。Ubuntu 单作业在依赖下载超时后复跑通过，双平台均绿，已并入 master `65937a38`，本仓 PWF `8696670` 已推送。[PR #7](https://github.com/zhengcb81/MeetingConverter/pull/7) |
+| DASH-G04 | 独立冷验 29/29，候选 `d6df68a9` 的正式双平台 CI 通过，合入 main `582a3b45`。[PR #10](https://github.com/zhengcb81/investment-dashboard/pull/10) |
+| RF-G04 | 已提交带独审的候选 `6fb5399f`，独立复验中。[PR #8](https://github.com/zhengcb81/revenue-forecast/pull/8) |
+| ET-G05 | 作者已推出 `96039d7`，源码 `7b68f0d`，独审发现空正文和导航能伪装成实录，接收方在 ET 自己工区修复。其余卡仍各由原 harness 继续，最终源码和交接齐备后进入接收。 |
+
+CWP-G03 的可选缓存降级已定向验收。独审额外复现真 SEC HTML 和 XBRL/XML 伴随文件被误判成多份原件，以及旧布局损坏字段被误判成已知未完备状态，已由发现与登记共同使用候选规则修正。冻结版 `09dd9f52d` 已推，定向 25 项及推送前 23 项通过，同一版本独立定向 34/34、真实公开 CLI 11/11，正式 CI 跟踪见 [CWP #33](https://github.com/zhengcb81/company-wiki/pull/33)。 [本地独审收据](review/p3-r02/cwp-g03/local_review.json)
+
+
 ## 2026-12-02　门禁优先，接收三张已交付卡
 
 总控已完成本轮节点并依用户要求暂停。用户确认两批施工卡已发出，首批四张、第二批六张。IQS 透镜按原 harness 队列，尚无单独开工回告。详见[逐卡工作目录、范围及状态](priority-and-dispatch-20261202.md#第二批门禁卡的分发情况)。CWP-G13 已发布，原 CLI 在零个和单个限额、只读绑定五个实测输入上误拒；两条对照返回预期结果。各仓负责人及门禁 ID 见 [调度工作表](priority-and-dispatch-20261202.md)。共用工具现可核对每项门禁所对应的旧版失败、新版结果和独审源码。全套 v2 仍待冻结，Phase 1/2 的其余工具及十二仓复验仍待完成。W12 维持原检查点。

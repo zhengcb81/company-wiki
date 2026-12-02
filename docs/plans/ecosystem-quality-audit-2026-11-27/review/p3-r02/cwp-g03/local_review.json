@@ -1,0 +1,50 @@
+{
+  "gate_id": "CWP-G03",
+  "decision": "REMOVE",
+  "base_sha": "9344dcc101bb55147b9d9c4469716231ae981959",
+  "source_sha": "09dd9f52d12f84fb58fca1b8f07defcc14cc53ca",
+  "pr": "https://github.com/zhengcb81/company-wiki/pull/33",
+  "baseline_public": {
+    "entry": "python -m company_wiki.source_catalog.local_prepare_cli",
+    "scenarios": 6,
+    "ready": 3,
+    "blocked": 3,
+    "originals_unchanged": true
+  },
+  "independent_baseline": [
+    "Dayu known raw with malformed cache rejected in latest",
+    "cold SEC HTML with XML/XSD incorrectly ambiguous on both legacy and configured routes",
+    "non-object field values appear as active-source metadata rejection"
+  ],
+  "review": {
+    "status": "ACCEPT",
+    "platform": "Windows Python 3.13.9",
+    "focused_tests": 34,
+    "seconds": 17.82,
+    "public_cli_passed": 11,
+    "target_files": [
+      "tests/integration/test_sec_optional_cache_dayu.py",
+      "tests/integration/test_legacy_local_reconcile.py"
+    ],
+    "controls": [
+      "wrong raw bytes or issuer",
+      "historical as-of without earlier proof",
+      "real byte budget exhausted",
+      "two candidate HTML originals without binding"
+    ],
+    "passed_local_recovery": [
+      "bad syntax",
+      "malformed optional fields",
+      "conflicting date and accession",
+      "XBRL companion",
+      "misleading stale primary hint"
+    ],
+    "external_downloads": 0,
+    "external_charges": 0,
+    "isolated_temp_root_removed": true
+  },
+  "pre_push": {
+    "fixed_smoke_passed": 23
+  },
+  "scope": "Single CWP gate; other G8 rows organized by shared mechanism"
+}
