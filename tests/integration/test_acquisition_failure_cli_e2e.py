@@ -84,10 +84,20 @@ def test_returned_failure_has_same_top_level_dto_and_legacy_status(tmp_path, lat
     assert not list(tmp_path.iterdir())
 
 
-def test_success_import_then_reuse_preserves_original_and_has_no_failure(tmp_path):
+@pytest.mark.parametrize("seconds_only", [False, True], ids=["all-limits", "seconds-only"])
+def test_success_import_then_reuse_preserves_original_and_has_no_failure(tmp_path, seconds_only):
     with TemporaryDirectory(prefix="success-", dir=tmp_path) as temporary:
         root = Path(temporary)
         args, env, log = cli(root, "ok", v2=True)
+        if seconds_only:
+            # This offline provider accounts for USD 0.01 per call.
+            path = Path(args[args.index("--acquisition-config") + 1])
+            settings = json.loads(path.read_text(encoding="utf-8"))
+            settings["request_limits"] = {"max_cost_usd": "0.02"}
+            path.write_text(json.dumps(settings), encoding="utf-8")
+            for name in ("--max-download-bytes", "--max-download-cost-usd"):
+                index = args.index(name)
+                del args[index:index + 2]
         first = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", env=env, timeout=25, check=False)
         assert first.returncode == 0, first.stderr
         before = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
