@@ -12,6 +12,7 @@ RAW_BODY = b"Fixture original annual report. The company provides devices and se
 
 PROVIDER = r'''
 import argparse, hashlib, json, sys, time
+from decimal import Decimal
 from pathlib import Path
 p=argparse.ArgumentParser()
 p.add_argument('mode');p.add_argument('log');p.add_argument('action');p.add_argument('--staging-dir')
@@ -19,9 +20,28 @@ a=p.parse_args()
 request=json.loads(sys.stdin.read())
 log=Path(a.log)
 entries=log.read_text().splitlines() if log.exists() else []
-with log.open('a',encoding='utf-8') as f:f.write(a.action+'\n')
 identity={'name':'proof-cli','version':'1.0.0'}
-def usage(n,c='0.01'):return {'schema_version':'1.0','response_bytes':n,'cost_usd':c}
+price = '0.01'
+def usage(n,c=None):
+    return {'schema_version':'1.0','response_bytes':n,'cost_usd':price if c is None else c}
+
+def append_receipt(name, value):
+    with log.with_name(name).open('a', encoding='utf-8') as stream:
+        stream.write(json.dumps(value) + '\n')
+
+if a.mode in {'free', 'priced-fetch'}:
+    price = '0.01' if a.mode == 'priced-fetch' and a.action == 'fetch' else '0'
+    available = request['acquisition_budget']['max_cost_usd']
+    append_receipt('quotes.jsonl', {'action':a.action, 'available':available, 'price':price})
+    if Decimal(price) > Decimal(available):
+        sys.stderr.write(json.dumps({'schema_version':'1.0', 'status':'failed', 'adapter':identity,
+            'acquisition_cost_observed':True, 'error':{'code':'cost_budget_exceeded', 'retryable':False,
+            'message':'fetch price exceeds remaining fee', 'acquisition_usage':usage(0,'0')}}) + '\n')
+        raise SystemExit(1)
+    if Decimal(price) > 0:
+        append_receipt('charges.jsonl', {'accession':request['provider_document_id'], 'cost_usd':price})
+
+with log.open('a',encoding='utf-8') as f:f.write(a.action+'\n')
 def fail(n,c='0.01'):
  sys.stderr.write(json.dumps({'schema_version':'1.0','status':'failed','adapter':identity,
   'error':{'code':'upstream_unavailable','retryable':True,'message':'never-copy-secret?api_key=bad','acquisition_usage':usage(n,c)}})+'\n')
@@ -53,6 +73,10 @@ else:
    'byte_size':len(body),'mime_type':'text/plain','retrieved_at':'2026-10-09T12:00:00Z','http_status':200,
    'adapter_name':identity['name'],'adapter_version':identity['version']}}
  if a.mode=='bad-receipt':result['receipt']['content_sha256']='0'*64
+if a.mode in {'free', 'priced-fetch'}:
+    result['acquisition_cost_observed'] = True
+if a.mode == 'missing-receipt':
+    del result['acquisition_usage']
 sys.stdout.write(json.dumps(result))
 '''
 

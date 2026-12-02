@@ -70,6 +70,7 @@ from company_wiki.source_catalog.transcript_text_extract import (
     extract_transcript_material,
 )
 from support.narrative_model_fixture import ReplayNarrativeModel
+from support.supervisor_memory import sample_supervisor_rss
 
 
 T0 = "2026-09-28T22:00:00Z"
@@ -1317,80 +1318,6 @@ def _wait_for_e6_verification_jobs(
     raise TimeoutError("E6 verify jobs did not reach the outbox boundary")
 
 
-def _e6_process_rss_bytes(pid: int) -> int:
-    if os.name == "nt":
-        import ctypes
-        from ctypes import wintypes
-
-        class ProcessMemoryCounters(ctypes.Structure):
-            _fields_ = [
-                ("cb", wintypes.DWORD),
-                ("PageFaultCount", wintypes.DWORD),
-                ("PeakWorkingSetSize", ctypes.c_size_t),
-                ("WorkingSetSize", ctypes.c_size_t),
-                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
-                ("QuotaPagedPoolUsage", ctypes.c_size_t),
-                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
-                ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
-                ("PagefileUsage", ctypes.c_size_t),
-                ("PeakPagefileUsage", ctypes.c_size_t),
-            ]
-
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        psapi = ctypes.WinDLL("psapi", use_last_error=True)
-        open_process = kernel.OpenProcess
-        open_process.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-        open_process.restype = ctypes.c_void_p
-        close_handle = kernel.CloseHandle
-        close_handle.argtypes = (ctypes.c_void_p,)
-        counters = ProcessMemoryCounters()
-        counters.cb = ctypes.sizeof(counters)
-        get_memory = psapi.GetProcessMemoryInfo
-        get_memory.argtypes = (
-            ctypes.c_void_p,
-            ctypes.POINTER(ProcessMemoryCounters),
-            wintypes.DWORD,
-        )
-        get_memory.restype = wintypes.BOOL
-        handle = open_process(0x0400 | 0x0010, False, pid)
-        if not handle:
-            return 0
-        try:
-            return (
-                int(counters.WorkingSetSize)
-                if get_memory(handle, ctypes.byref(counters), counters.cb)
-                else 0
-            )
-        finally:
-            close_handle(handle)
-
-    status = Path(os.sep) / "proc" / str(pid) / "status"
-    if not status.is_file():
-        return 0
-    for line in status.read_text(encoding="utf-8").splitlines():
-        if line.startswith("VmRSS:"):
-            return int(line.split()[1]) * 1024
-    return 0
-
-
-def _e6_sample_supervisor_rss(
-    supervisor: AutomationSupervisor,
-    stop: ThreadEvent,
-    peak_values: list[int],
-) -> None:
-    peak = 0
-    while not stop.is_set():
-        pids = {os.getpid()}
-        pids.update(
-            child.pid
-            for child in supervisor.children()
-            if child.alive and child.pid is not None
-        )
-        peak = max(peak, sum(_e6_process_rss_bytes(pid) for pid in pids))
-        stop.wait(0.05)
-    peak_values.append(peak)
-
-
 def _e6_percentile95(values: list[float]) -> float:
     ordered = sorted(values)
     return ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)]
@@ -1527,7 +1454,7 @@ def _e6_run_profile(
         stop_sampling = ThreadEvent()
         peak_rss_values: list[int] = []
         sampler = Thread(
-            target=_e6_sample_supervisor_rss,
+            target=sample_supervisor_rss,
             args=(supervisor, stop_sampling, peak_rss_values),
             daemon=True,
         )

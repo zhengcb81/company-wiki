@@ -39,9 +39,9 @@ def isolated_wiki_root(tmp_path):
 
 
 class FilingRoundTrip:
-    def __init__(self, root: Path, ff: Path, identity: SecurityRecord):
+    def __init__(self, root: Path, ff: Path, identity: SecurityRecord, provider_mode: str):
         self.root = root
-        self.catalog, acquisition, self.log = fixture_root(root, "ok")
+        self.catalog, acquisition, self.log = fixture_root(root, provider_mode)
         self.env = dict(
             os.environ,
             PYTHONPATH=str(Path(__file__).resolve().parents[2] / "src"),
@@ -100,6 +100,20 @@ class FilingRoundTrip:
         return self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
 
 
+def configured_filing(root, entrypoint, market, exchange, code, provider, domain, year, *, mode):
+    identity = SecurityRecord(
+        canonical_name=f"Fixture {market}", market=market, exchange=exchange,
+        ticker=code, security_id=code, aliases=(), active=True,
+        source_name=provider, source_url=f"https://{domain}/identity",
+        source_record_id=f"fixture-{market}", identifiers={},
+    )
+    request = {
+        "schema_version": "1.1", "company_query": code, "market": market,
+        "document_kind": "annual_report", "fiscal_year": year, "as_of_date": "2026-10-09",
+    }
+    return FilingRoundTrip(root, entrypoint, identity, mode), request
+
+
 @pytest.mark.parametrize("market,exchange,code,provider,domain,year", [
     ("CN", "SZSE", "300750", "cninfo", "www.cninfo.com.cn", 2024),
     ("HK", "HKEX", "00700", "hkexnews", "www.hkexnews.hk", 2025),
@@ -109,28 +123,22 @@ def test_bounded_import_reuse_and_verified_read(
     isolated_wiki_root, ff_entrypoint, market, exchange, code, provider, domain, year,
 ):
     root = isolated_wiki_root
-    endpoint = FilingRoundTrip(root, ff_entrypoint, SecurityRecord(
-        canonical_name=f"Fixture {market}", market=market, exchange=exchange,
-        ticker=code, security_id=code, aliases=(), active=True,
-        source_name=provider, source_url=f"https://{domain}/identity",
-        source_record_id=f"fixture-{market}", identifiers={},
-    ))
-    request = {
-        "schema_version": "1.1", "company_query": code, "market": market,
-        "document_kind": "annual_report", "fiscal_year": year, "as_of_date": "2026-10-09",
-    }
-    rc, no_budget = endpoint.fetch(request, download=True)
-    assert rc != 0 and no_budget["downloads"] == 0
-    assert no_budget["upstream_cause"]["operation"] == "ensure"
-    assert not endpoint.provider_calls()
+    endpoint, request = configured_filing(
+        root, ff_entrypoint, market, exchange, code, provider, domain, year, mode="free",
+    )
 
     bounded = dict(request, acquisition_limits={
         "max_bytes": 10_000, "timeout_seconds": 40, "max_cost_usd": "0.05",
     })
-    rc, payload = endpoint.fetch(bounded, download=True)
+    rc, payload = endpoint.fetch(request, download=True)
     assert rc == 0 and payload["status"] == "capture_ready", payload
     assert payload["downloads"] == 1
     assert endpoint.provider_calls() == ["discover", "fetch"]
+    assert not (root / "charges.jsonl").exists()
+    assert [json.loads(line) for line in (root / "quotes.jsonl").read_text().splitlines()] == [
+        {"action": "discover", "available": "0", "price": "0"},
+        {"action": "fetch", "available": "0", "price": "0"},
+    ]
     original = Path(payload["handle"]["canonical_path"]).resolve(strict=True)
     assert original.is_relative_to((root / "companies").resolve())
     before = (original.stat().st_mtime_ns, hashlib.sha256(original.read_bytes()).hexdigest())
@@ -165,3 +173,44 @@ def test_bounded_import_reuse_and_verified_read(
         assert endpoint.provider_calls() == ["discover", "fetch"]
     assert not (root / "catalog" / "operation.lock").exists()
     assert not any(path.is_file() for path in (root / "staging").rglob("*"))
+
+
+def test_priced_fetch_checks_remaining_fee_before_charging_and_reuses_original(
+    isolated_wiki_root, ff_entrypoint,
+):
+    root = isolated_wiki_root
+    endpoint, request = configured_filing(
+        root, ff_entrypoint, "US", "NASDAQ", "FIXTURE", "sec", "www.sec.gov", 2025,
+        mode="priced-fetch",
+    )
+    charges = root / "charges.jsonl"
+    rc, refused = endpoint.fetch(request, download=True)
+    assert rc != 0 and refused["downloads"] == 0, refused
+    assert refused["upstream_cause"]["operation"] == "ensure"
+    assert endpoint.provider_calls() == ["discover"]
+    decisions = [json.loads(line) for line in (root / "quotes.jsonl").read_text().splitlines()]
+    assert decisions == [
+        {"action": "discover", "available": "0", "price": "0"},
+        {"action": "fetch", "available": "0", "price": "0.01"},
+    ]
+    assert not charges.exists()
+    assert not list((root / "companies").rglob("*.txt"))
+
+    funded = dict(request, acquisition_limits={
+        "max_bytes": 10000, "timeout_seconds": 40, "max_cost_usd": "0.01",
+    })
+    rc, acquired = endpoint.fetch(funded, download=True)
+    assert rc == 0 and acquired["downloads"] == 1, acquired
+    original = Path(acquired["handle"]["canonical_path"])
+    assert original.read_bytes() == RAW_BODY
+    calls = ["discover", "discover", "fetch"]
+    assert endpoint.provider_calls() == calls
+    assert [json.loads(line) for line in charges.read_text().splitlines()] == [
+        {"accession": "accession-one", "cost_usd": "0.01"},
+    ]
+    before = (charges.read_bytes(), (root / "quotes.jsonl").read_bytes(), original.stat().st_mtime_ns)
+    rc, reused = endpoint.fetch(funded, download=True)
+    assert rc == 0 and reused["downloads"] == 0, reused
+    assert reused["handle"]["source_id"] == acquired["handle"]["source_id"]
+    assert (charges.read_bytes(), (root / "quotes.jsonl").read_bytes(), original.stat().st_mtime_ns) == before
+    assert endpoint.provider_calls() == calls

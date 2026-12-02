@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import math
@@ -20,6 +21,7 @@ import pytest
 from company_wiki.automation import models
 from company_wiki.automation.store import AutomationStore
 from company_wiki.automation.supervisor import AutomationSupervisor, SupervisorConfig
+from support import supervisor_memory
 
 
 FACTORY = "support.automation_worker_fixture:create_runtime"
@@ -401,78 +403,54 @@ def test_e7_r04_late_old_process_cannot_overwrite_retried_attempt(
     assert len(_markers(trace_dir, "attempt_finished", job_id)) == 1
 
 
-def _process_rss_bytes(pid: int) -> int:
-    if os.name == "nt":
-        import ctypes
-        from ctypes import wintypes
+@pytest.mark.parametrize("disappeared", [FileNotFoundError, ProcessLookupError])
+@pytest.mark.parametrize("last_worker_rss, expected_peak", [(250, 600), (1000, 1100)])
+def test_rss_sampler_keeps_surviving_workers_and_earlier_peak(
+    monkeypatch, disappeared, last_worker_rss, expected_peak,
+):
+    from types import SimpleNamespace
 
-        class ProcessMemoryCounters(ctypes.Structure):
-            _fields_ = [
-                ("cb", wintypes.DWORD),
-                ("PageFaultCount", wintypes.DWORD),
-                ("PeakWorkingSetSize", ctypes.c_size_t),
-                ("WorkingSetSize", ctypes.c_size_t),
-                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
-                ("QuotaPagedPoolUsage", ctypes.c_size_t),
-                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
-                ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
-                ("PagefileUsage", ctypes.c_size_t),
-                ("PeakPagefileUsage", ctypes.c_size_t),
-            ]
+    parent = os.getpid()
+    earlier, survivor = parent + 1, parent + 2
+    supervisor = SimpleNamespace(children=lambda: [
+        SimpleNamespace(pid=earlier, alive=True), SimpleNamespace(pid=survivor, alive=True),
+    ])
+    polls = []
+    stop = SimpleNamespace(is_set=lambda: len(polls) >= 3, wait=lambda _: polls.append(True))
 
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        psapi = ctypes.WinDLL("psapi", use_last_error=True)
-        open_process = kernel.OpenProcess
-        open_process.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-        open_process.restype = ctypes.c_void_p
-        close_handle = kernel.CloseHandle
-        close_handle.argtypes = (ctypes.c_void_p,)
-        counters = ProcessMemoryCounters()
-        counters.cb = ctypes.sizeof(counters)
-        get_memory = psapi.GetProcessMemoryInfo
-        get_memory.argtypes = (
-            ctypes.c_void_p,
-            ctypes.POINTER(ProcessMemoryCounters),
-            wintypes.DWORD,
+    def sample(pid):
+        if pid == parent:
+            return 100
+        if pid == earlier:
+            if polls:
+                raise disappeared(errno.ESRCH, "child exited after the supervisor listed it")
+            return 300
+        assert pid == survivor
+        return (200, 100, last_worker_rss)[len(polls)]
+
+    monkeypatch.setattr(supervisor_memory, "_process_rss_bytes", sample)
+    observed = []
+    supervisor_memory.sample_supervisor_rss(supervisor, stop, observed)
+    assert len(polls) == 3
+    assert observed == [expected_peak]
+
+
+def test_rss_sampler_reports_unexpected_io_failures(monkeypatch):
+    from types import SimpleNamespace
+
+    failure = PermissionError("unexpected failure reading a live process")
+
+    def refused(_pid):
+        raise failure
+
+    monkeypatch.setattr(supervisor_memory, "_process_rss_bytes", refused)
+    with pytest.raises(PermissionError) as error:
+        supervisor_memory.sample_supervisor_rss(
+            SimpleNamespace(children=lambda: []),
+            threading.Event(),
+            [],
         )
-        get_memory.restype = wintypes.BOOL
-        handle = open_process(0x0400 | 0x0010, False, pid)
-        if not handle:
-            return 0
-        try:
-            return (
-                int(counters.WorkingSetSize)
-                if get_memory(handle, ctypes.byref(counters), counters.cb)
-                else 0
-            )
-        finally:
-            close_handle(handle)
-
-    status = Path(os.sep) / "proc" / str(pid) / "status"
-    if not status.is_file():
-        return 0
-    for line in status.read_text(encoding="utf-8").splitlines():
-        if line.startswith("VmRSS:"):
-            return int(line.split()[1]) * 1024
-    return 0
-
-
-def _sample_supervisor_rss(
-    supervisor: AutomationSupervisor,
-    stop: threading.Event,
-    peak_values: list[int],
-) -> None:
-    peak = 0
-    while not stop.is_set():
-        pids = {os.getpid()}
-        pids.update(
-            child.pid
-            for child in supervisor.children()
-            if child.alive and child.pid is not None
-        )
-        peak = max(peak, sum(_process_rss_bytes(pid) for pid in pids))
-        stop.wait(0.05)
-    peak_values.append(peak)
+    assert error.value is failure
 
 
 def _percentile95(values: list[float]) -> float:
@@ -528,7 +506,7 @@ def _run_profile_trial(
     stop_sampling = threading.Event()
     peak_values: list[int] = []
     sampler = threading.Thread(
-        target=_sample_supervisor_rss,
+        target=supervisor_memory.sample_supervisor_rss,
         args=(supervisor, stop_sampling, peak_values),
         daemon=True,
     )
