@@ -7,6 +7,7 @@ from company_wiki.source_contract.source_version import SourceReadError, SourceR
 
 from .local_read_budget import LocalPrepareLimits as LocalPrepareLimits, LocalReadBudget as LocalReadBudget
 from .location_read_contract import RegisteredLocationBinding
+from .optional_sec_cache import read_optional_sec_cache
 from .resolver import SourceResolver
 from .source_location import resolve_source_location
 
@@ -185,6 +186,7 @@ def read_registered_sidecar(
     *,
     kind: str,
     budget: LocalReadBudget,
+    on_invalid_metadata=None,
 ) -> RegisteredSidecarObservation | None:
     """Read a known adjacent sidecar without exporting its filesystem path.
 
@@ -216,7 +218,13 @@ def read_registered_sidecar(
         if kind == "sec_provider_meta"
         else original_path.with_name(original_path.name + ".source.json")
     )
-    observation = budget.read_metadata_observation(sidecar_path, root=root.path)
+    def read_sidecar():
+        return budget.read_metadata_observation(sidecar_path, root=root.path)
+
+    if on_invalid_metadata is not None:
+        observation = read_optional_sec_cache(read_sidecar, on_invalid=on_invalid_metadata)
+    else:
+        observation = read_sidecar()
     after_read = resolver.describe_registered_location(
         ref, location, budget=budget
     )

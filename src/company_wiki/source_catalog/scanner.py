@@ -28,6 +28,9 @@ from .document_kinds import SIDECAR_KIND_MAP as _SIDECAR_KIND_MAP
 from .adapters.dayu import (
     construct_edgar_url as _construct_edgar_url,
     enrich_dayu_metadata as _enrich_dayu_portfolio_metadata,
+    is_dayu_document,
+    read_dayu_metadata,
+    sole_dayu_primary,
 )
 from .acquisition_sidecar import (
     ACQUISITION_SIDECAR_SUFFIX,
@@ -529,15 +532,8 @@ def _scan_root_v1(
             parts = Path(group_key).parts
             ticker = parts[0] if parts else None
             group_dir = root.path.joinpath(*parts) if len(paths) > 1 or Path(group_key).suffix == "" else paths[0].parent
-            meta_path = group_dir / "meta.json"
-            metadata = {}
-            if meta_path.is_file():
-                try:
-                    loaded = metadata_reader(meta_path) if metadata_reader else json.loads(meta_path.read_text(encoding="utf-8"))
-                    if isinstance(loaded, dict):
-                        metadata = loaded
-                except (OSError, UnicodeError, json.JSONDecodeError):
-                    metadata = {"meta_parse_error": True}
+            group_cache = read_dayu_metadata(group_dir / "meta.json", metadata_reader)
+            metadata = dict(group_cache)
             # Phase 15.4: propagate identity that exists upstream but is not
             # carried in the dayu meta.json (provider_company_id ↔ security
             # master org id), so ingested documents are not identity-less.
@@ -573,25 +569,23 @@ def _scan_root_v1(
                 metadata["security_id"] = str(metadata["ticker"])
             if not metadata.get("market") and ticker:
                 entity_meta_path = root.path / ticker / "meta.json"
-                if entity_meta_path.is_file():
-                    try:
-                        entity_payload = (metadata_reader(entity_meta_path) if metadata_reader else json.loads(
-                            entity_meta_path.read_text(encoding="utf-8")
-                        ))
-                    except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
-                        entity_payload = {}
-                    if isinstance(entity_payload, dict):
-                        market_value = str(entity_payload.get("market") or "").strip()
-                        if market_value:
-                            metadata["market"] = market_value
+                entity_payload = read_dayu_metadata(entity_meta_path, metadata_reader)
+                market_value = str(entity_payload.get("market") or "").strip()
+                if market_value:
+                    metadata["market"] = market_value
             names = {path.name: path for path in paths}
             selected = str(metadata.get("selected_primary_document") or "")
             primary = str(metadata.get("primary_document") or "")
             preferred: Path | None = None
             for name in (selected, primary):
-                if name and name in names and not name.endswith("_docling.json"):
+                if name in names and is_dayu_document(names[name]):
                     preferred = names[name]
                     break
+            directed = None
+            if relative_paths is not None:
+                candidate = sole_dayu_primary(paths)
+                if candidate is not None and relative_source_path(candidate, root.path) in relative_paths:
+                    directed = preferred = candidate
             if preferred is None:
                 preferred = next((path for path in paths if path.suffix.lower() == ".pdf"), None)
             if preferred is None:
@@ -604,9 +598,7 @@ def _scan_root_v1(
                     (
                         path
                         for path in paths
-                        if path.name != "meta.json"
-                        and not path.name.endswith("manifest.json")
-                        and not path.name.endswith("_docling.json")
+                        if is_dayu_document(path)
                     ),
                     None,
                 )
@@ -620,6 +612,9 @@ def _scan_root_v1(
                 continue
             rejected = ".rejections" in parts
             complete = metadata.get("ingest_complete") is True
+            if directed is not None and directed == preferred and type(group_cache.get("ingest_complete")) is not bool:
+                # Registration offers the selected raw file to the downstream proof.
+                complete = True
             if rejected:
                 source_status = "upstream_rejected"
             elif preferred is None:

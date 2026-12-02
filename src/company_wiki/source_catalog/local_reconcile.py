@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import os
 from typing import Any
+from urllib.parse import urlsplit
 
 from company_wiki.parser_adapters import NativePdfError, read_native_pdf_prefix
 
@@ -17,12 +18,15 @@ from .assertion_service import (
     restore_document_facts,
     source_issuer_identity,
     source_scope_qualification,
+    validate_source_facts,
     sec_original,
+    sec_archive_cik,
     SOURCE_SCOPE_METHOD as SEC_SCOPE_METHOD,
 )
 from .dayu_fiscal_metadata import extract_sec_scope, complete_sec_primary, FiscalMetadataError
 from .identity_candidates import iter_identity_filing_candidates
 from .policy import root_is_reusable_for_filing
+from .optional_sec_cache import read_optional_sec_cache
 from .reader import LocationRegistration
 from .local_inventory import (
     LocalPrepareLimits,
@@ -59,6 +63,16 @@ class _PreparationProgress:
         """Both intake paths retain the same pathless completed-owner facts."""
         self.operations.append({key: value for key, value in operation.items()
                                 if key not in {"source_ref", "verified_locations"}})
+
+    def record_invalid_sec_metadata(self, ref: SourceRef, reason: str, *, cache: bool) -> None:
+        diagnostic: dict[str, Any] = {
+            "reason": "optional_sec_cache_ignored" if cache else "sec_publication_sidecar_ignored",
+            "failure_reason": reason,
+        }
+        if _diagnostic_ref_valid(ref):
+            diagnostic["source_ref"] = asdict(ref)
+        if diagnostic not in self.diagnostics:
+            self.diagnostics.append(diagnostic)
 
     def record_unresolved(self, ref: SourceRef, reason: str) -> None:
         """Expose pathless logical identity only; this is not availability proof.
@@ -133,121 +147,157 @@ def _register_local_sources(catalog, *, root_id, relative_paths, budget) -> dict
     return locations
 
 
-def _sec_cache(catalog, original, primary, budget):
-    """Bind provider publication facts to primary file/hash/size, CIK and accession."""
-    observations = []
-    for location in original.locations:
-        cached = read_registered_sidecar(
-            catalog, original.ref, location, kind="sec_provider_meta", budget=budget
-        )
-        if cached is None:
-            continue
-        meta, sha = cached.metadata, cached.content_sha256
-        original_name = cached.original_name
-        accession = meta.get("accession_number") or meta.get("internal_document_id")
-        if (
-            meta.get("is_deleted") is not False
-            or meta.get("ingest_complete") is not True
-            or str(meta.get("company_id", "")).lstrip("0") != primary["cik"]
-            or meta.get("primary_document") != original_name
-            or meta.get("form_type") != primary["form_type"]
-            or meta.get("report_date") != primary["report_date"]
-            or not isinstance(accession, str)
-            or not re.fullmatch(r"\d{10}-\d{2}-\d{6}", accession)
-        ):
-            raise SourceReadError("blocked", "provider_cache_identity_conflict")
-        files = meta.get("files")
-        matching = (
-            [x for x in files if isinstance(x, dict) and x.get("name") == original_name]
-            if isinstance(files, list)
-            else []
-        )
-        if (
-            len(matching) != 1
-            or matching[0].get("sha256") != original.ref.content_sha256
-            or matching[0].get("size") != original.ref.byte_size
-        ):
-            raise SourceReadError("blocked", "provider_cache_byte_binding_conflict")
-        published = meta.get("filing_date")
-        if published is not None:
-            try:
-                if date.fromisoformat(published).isoformat() != published:
-                    raise ValueError()
-            except (ValueError, TypeError) as original_error:
-                raise SourceReadError("blocked", "publication_date_invalid") from original_error
-        expected = (
-            "https://www.sec.gov/Archives/edgar/data/"
-            + primary["cik"]
-            + "/"
-            + accession.replace("-", "")
-            + "/"
-            + original_name
-        )
-        url = matching[0].get("source_url")
-        # Only true cached URLs or SEC accession+primary construction, never a guessed hostname.
-        if url is not None and url != expected:
-            raise SourceReadError("blocked", "provider_cache_url_conflict")
-        observations.append(
-            {
-                "published_date": published,
-                "source_url": url,
-                "provider_document_id": accession,
-                "locator": "registered-provider-cache:/meta.json",
-                "metadata_sha256": sha,
-            }
-        )
-    if not observations:
-        return None
+def _sec_cache_observation(cached, ref, primary):
+    """Prove that provider metadata describes these exact original bytes."""
+    meta, sha = cached.metadata, cached.content_sha256
+    original_name = cached.original_name
+    accession = meta.get("accession_number") or meta.get("internal_document_id")
     if (
-        len(
-            {
-                (x["published_date"], x["source_url"], x["provider_document_id"])
-                for x in observations
-            }
-        )
-        != 1
+        meta.get("is_deleted") is not False
+        or meta.get("ingest_complete") is not True
+        or str(meta.get("company_id", "")).lstrip("0") != primary["cik"]
+        or meta.get("primary_document") != original_name
+        or meta.get("form_type") != primary["form_type"]
+        or meta.get("report_date") != primary["report_date"]
+        or not isinstance(accession, str)
+        or not re.fullmatch(r"\d{10}-\d{2}-\d{6}", accession)
     ):
-        raise SourceReadError("blocked", "provider_cache_publication_conflict")
-    return observations[0]
+        raise SourceReadError("blocked", "provider_cache_identity_conflict")
+    files = meta.get("files")
+    matching = (
+        [x for x in files if isinstance(x, dict) and x.get("name") == original_name]
+        if isinstance(files, list)
+        else []
+    )
+    if (
+        len(matching) != 1
+        or matching[0].get("sha256") != ref.content_sha256
+        or matching[0].get("size") != ref.byte_size
+    ):
+        raise SourceReadError("blocked", "provider_cache_byte_binding_conflict")
+    published = meta.get("filing_date")
+    if published is not None:
+        try:
+            if date.fromisoformat(published).isoformat() != published:
+                raise ValueError()
+        except (ValueError, TypeError) as original_error:
+            raise SourceReadError("blocked", "publication_date_invalid") from original_error
+    url = matching[0].get("source_url")
+    if url is not None and _sec_archive_publication(url) != (primary["cik"], _sec_accession(accession)):
+        raise SourceReadError("blocked", "provider_cache_url_conflict")
+    # An accession identifies a disclosure containing several files. An alias
+    # establishes its publication date but cannot supply an unverified raw URL.
+    bound_url = url if url is not None and urlsplit(url).path.rsplit("/", 1)[-1] == original_name else None
+    return {
+        "published_date": published,
+        "source_url": bound_url,
+        "provider": "sec",
+        "provider_document_id": accession,
+        "locator": cached.locator,
+        "metadata_sha256": sha,
+    }
 
 
+def _sec_archive_publication(url):
+    """Extract publication identity from an official archive URL, excluding the filename."""
+    try:
+        cik = sec_archive_cik(url)
+    except ValueError:
+        return None
+    if cik is None:
+        return None
+    entry = re.fullmatch(r"/Archives/edgar/data/[0-9]+/([0-9]{18})/[^/]+", urlsplit(url).path)
+    return (cik, entry[1]) if entry else None
 
 
-def _sec_sidecar(catalog, original, identity, budget):
-    """Observed publication declarations bound to the actual registered original.
+def _sec_accession(value):
+    if isinstance(value, str) and re.fullmatch(r"(?:[0-9]{18}|[0-9]{10}-[0-9]{2}-[0-9]{6})", value):
+        return value.replace("-", "")
+    return value
 
-    Body-derived issuer/scope is established separately. This is the existing
-    direct/raw storage metadata, never a filename/capture-time date fallback.
-    """
+
+def _sec_publication_field(key, value):
+    if key == "source_url":
+        return _sec_archive_publication(value) or value
+    if key == "provider_document_id":
+        return _sec_accession(value)
+    return value
+
+
+def _competes_with_verified_publication(observation, prior):
+    prior_archive = _sec_archive_publication(prior.get("source_url"))
+    identity = {
+        "published_date": prior.get("published_date") or prior.get("filing_date"),
+        "source_url": prior.get("source_url"),
+        "provider_document_id": prior.get("provider_document_id") or (prior_archive[1] if prior_archive else None),
+    }
+    # Provider identifies how bytes were captured, rather than the SEC disclosure itself.
+    return any(prior_value is not None and observation[key] is not None
+               and _sec_publication_field(key, prior_value) != _sec_publication_field(key, observation[key])
+               for key, prior_value in identity.items())
+
+
+def _sec_publication_metadata(catalog, original, budget, *, kind, observe, on_invalid, prior):
+    """Read and compare optional observations without borrowing fields across publications."""
     observations = []
     for location in original.locations:
         cached = read_registered_sidecar(
-            catalog, original.ref, location, kind="source_sidecar", budget=budget
+            catalog, original.ref, location, kind=kind, budget=budget,
+            on_invalid_metadata=on_invalid,
         )
         if cached is None:
             continue
-        meta, sha = cached.metadata, cached.content_sha256
-        if (meta.get("content_sha256") != original.ref.content_sha256
-                or (meta.get("market"), meta.get("security_id")) != (identity.market, identity.security_id)
-                or meta.get("entity") != identity.canonical_name):
-            raise SourceReadError("blocked", "provider_cache_identity_conflict")
-        published = meta.get("published_date") or meta.get("filing_date")
-        if published is not None:
-            try:
-                if date.fromisoformat(published).isoformat() != published:
-                    raise ValueError()
-            except (ValueError, TypeError) as original_error:
-                raise SourceReadError("blocked", "publication_date_invalid") from original_error
-        observations.append({"published_date": published, "source_url": meta.get("source_url"),
-                             "provider": meta.get("provider"),
-                             "provider_document_id": meta.get("provider_document_id"),
-                             "locator": cached.locator, "metadata_sha256": sha})
+        observation = read_optional_sec_cache(lambda: observe(cached), on_invalid=on_invalid)
+        if observation is None:
+            continue
+        if _competes_with_verified_publication(observation, prior):
+            on_invalid("provider_cache_publication_conflict")
+            continue
+        observations.append(observation)
     if not observations:
         return None
-    if len({(x["published_date"], x["source_url"], x["provider"], x["provider_document_id"])
-            for x in observations}) != 1:
-        raise SourceReadError("blocked", "provider_cache_publication_conflict")
-    return observations[0]
+    for key in ("published_date", "source_url", "provider_document_id"):
+        values = {_sec_publication_field(key, entry[key]) for entry in observations if entry[key] is not None}
+        if len(values) > 1:
+            on_invalid("provider_cache_publication_conflict")
+            return None
+    # Retain one coherent observation and its locator/hash, preferring proven dates.
+    return next((entry for entry in observations if entry["published_date"]), observations[0])
+
+
+def _sec_sidecar_observation(cached, ref, identity, primary):
+    """Validate a publication declaration independently of source eligibility."""
+    meta, sha = cached.metadata, cached.content_sha256
+    if (meta.get("content_sha256") != ref.content_sha256
+            or (meta.get("market"), meta.get("security_id")) != (identity.market, identity.security_id)
+            or meta.get("entity") != identity.canonical_name):
+        raise SourceReadError("blocked", "provider_cache_identity_conflict")
+    published = meta.get("published_date") or meta.get("filing_date")
+    if published is not None:
+        try:
+            if date.fromisoformat(published).isoformat() != published:
+                raise ValueError()
+        except (ValueError, TypeError) as original_error:
+            raise SourceReadError("blocked", "publication_date_invalid") from original_error
+    fields = {key: meta.get(key) for key in ("source_url", "provider", "provider_document_id")}
+    fields["published_date"] = published
+    try:
+        validate_source_facts(fields, {
+            key: {"value": value, "locator": cached.locator} for key, value in fields.items()
+        })
+    except ValueError as exc:
+        raise SourceReadError("blocked", "provider_cache_identity_conflict") from exc
+    try:
+        issuer = sec_archive_cik(fields["source_url"])
+    except ValueError as exc:
+        raise SourceReadError("blocked", "provider_cache_url_conflict") from exc
+    archive = _sec_archive_publication(fields["source_url"])
+    declared = fields["provider_document_id"]
+    if (issuer is not None and issuer != primary["cik"]
+            or archive and declared and re.fullmatch(r"[0-9]{18}", _sec_accession(declared))
+            and archive[1] != _sec_accession(declared)):
+        raise SourceReadError("blocked", "provider_cache_url_conflict")
+    return {**fields, "locator": cached.locator, "metadata_sha256": sha}
 
 
 def _prior_source_facts(catalog, ref):
@@ -427,7 +477,9 @@ def _cn_cover_scope(original, identity, budget, *, allow_other_kinds=False):
     raise SourceReadError("blocked", "local_metadata_incomplete")
 
 
-def _proven_facts(catalog, original, identity, request, budget, *, claimed_match=False, match_scope=True):
+def _proven_facts(
+    catalog, original, identity, request, budget, *, progress, claimed_match=False, match_scope=True,
+):
     ref = original.ref
     prior_patch, prior_proof = _prior_source_facts(catalog, ref)
     qualification = source_scope_qualification(catalog, ref,
@@ -447,14 +499,38 @@ def _proven_facts(catalog, original, identity, request, budget, *, claimed_match
         # Discovery records the source's actual observed scope, including a
         # different period, so bounded retries can move past it. Irrelevance
         # does not require publication/provider details from another period.
-        cache = _sec_cache(catalog, original, primary, budget) if matches else None
-        if matches and cache is None and prior_patch.get("published_date") is None:
-            cache = _sec_sidecar(catalog, original, identity, budget)
-        # A prior verified assertion is already hash-bound, but legacy row/filename/mtime is not proof.
-        published = (
-            cache["published_date"] if cache else prior_patch.get("published_date")
-        )
-        source_url = cache["source_url"] if cache else prior_patch.get("source_url")
+        cache = None
+        if matches:
+            def report_invalid(reason):
+                progress.record_invalid_sec_metadata(ref, reason, cache=True)
+
+            cache = _sec_publication_metadata(
+                catalog, original, budget, kind="sec_provider_meta", prior=prior_patch,
+                observe=lambda cached: _sec_cache_observation(cached, ref, primary),
+                on_invalid=report_invalid,
+            )
+            if cache is None and not prior_patch.get("published_date"):
+                cache = _sec_publication_metadata(
+                    catalog, original, budget, kind="source_sidecar", prior=prior_patch,
+                    observe=lambda cached: _sec_sidecar_observation(cached, ref, identity, primary),
+                    on_invalid=lambda reason: progress.record_invalid_sec_metadata(ref, reason, cache=False),
+                )
+        # Verified facts are already bound to this source's original hash.
+        publication = {}
+        publication_proof = {}
+        for key in ("published_date", "filing_date", "source_url", "provider", "provider_document_id"):
+            cache_key = "published_date" if key == "filing_date" else key
+            value = prior_patch.get(key)
+            proof = prior_proof.get(key)
+            if value is None and cache is not None and cache.get(cache_key) is not None:
+                value = cache[cache_key]
+                proof = {"locator": cache["locator"], "value": value,
+                         "metadata_sha256": cache["metadata_sha256"], "content_sha256": ref.content_sha256}
+            if value is not None or key in {"published_date", "filing_date", "source_url"}:
+                publication[key] = value
+                publication_proof[key] = proof or {
+                    "locator": "source-metadata:unknown", "value": value, "content_sha256": ref.content_sha256,
+                }
         from .document_kinds import sec_primary_document_kind
         facts = {
             "entity": identity.canonical_name,
@@ -466,14 +542,8 @@ def _proven_facts(catalog, original, identity, request, budget, *, claimed_match
             "period_end": primary.get("report_date"),
             "form_type": primary["form_type"],
             "title": primary.get("title"),
-            "published_date": published,
-            "filing_date": published,
-            "source_url": source_url,
+            **publication,
         }
-        if cache:
-            facts.update(
-                provider=cache.get("provider", "sec"), provider_document_id=cache["provider_document_id"]
-            )
         evidence = {
             key: {
                 "locator": "primary-dei:/"
@@ -495,24 +565,7 @@ def _proven_facts(catalog, original, identity, request, budget, *, claimed_match
         for key in {"entity", "market", "security_id"}:
             evidence[key]["primary_cik"] = primary["cik"]
         evidence["title"]["locator"] = "html:/html/head/title"
-        for key in {
-            "published_date",
-            "filing_date",
-            "source_url",
-            "provider",
-            "provider_document_id",
-        } & set(facts):
-            evidence[key] = (
-                {
-                    "locator": cache["locator"],
-                    "value": facts[key],
-                    "metadata_sha256": cache["metadata_sha256"],
-                    "content_sha256": ref.content_sha256,
-                }
-                if cache
-                else prior_proof.get(key, {"locator": "source-metadata:unknown", "value": facts[key],
-                                           "content_sha256": ref.content_sha256})
-            )
+        evidence.update(publication_proof)
         return facts, evidence
     # Other already-verified source fact declarations can be rechecked against their actual bytes.
     required = {"entity", "market", "security_id", "document_kind"}
@@ -600,11 +653,18 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
     for root in catalog.config.roots:
         if not root_is_reusable_for_filing(root, catalog.config):
             continue
+        def is_registered_primary(relative):
+            location = catalog.reader.location_registration(root.root_id, relative)
+            return (location is not None and location.role == "original_primary"
+                    and bool(location.source_id) and location.status in {"active", "retired"})
+
         selected = discover_issuer_paths(
             root, names=tuple(names), security_ids=security_ids,
             is_local=lambda path, *, directory: local_path(path, root, directory=directory),
             metadata_reader=budget.metadata_reader(root.path),
             observe_group=budget.observe_group, observe_entry=budget.observe_entry,
+            is_registered_primary=is_registered_primary,
+            record_unresolved_primary=lambda reason: unresolved.append(("blocked", reason)),
         )
         def priority(relative):
             # Hints order work only. Qualification below observes actual bytes.
@@ -662,7 +722,7 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
                     # Persist original scope so bounded retries can skip a
                     # proved old period without rereading the same original.
                     return _facts_with_availability(catalog, original, source_identity, request, budget,
-                                                    match_scope=False)
+                                                    progress=progress, match_scope=False)
 
                 operation = restore_document_facts(catalog, ref=ref, retirement_observation=observe_document(catalog, ref.document_id, budget=budget),
                                                    budget=budget, fact_replay=prove)
@@ -890,6 +950,7 @@ def _prepare_local_source(
             def qualify(checked):
                 facts, evidence = _facts_with_availability(
                     catalog, checked, identity, request, budget,
+                    progress=progress,
                     claimed_match=ref.document_id in claimed_matches,
                     match_scope=False,
                 )
