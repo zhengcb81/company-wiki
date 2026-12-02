@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import os
 from typing import Any
+from urllib.parse import urlsplit
 
 from company_wiki.parser_adapters import NativePdfError, read_native_pdf_prefix
 
@@ -19,6 +20,7 @@ from .assertion_service import (
     source_scope_qualification,
     validate_source_facts,
     sec_original,
+    sec_archive_cik,
     SOURCE_SCOPE_METHOD as SEC_SCOPE_METHOD,
 )
 from .dayu_fiscal_metadata import extract_sec_scope, complete_sec_primary, FiscalMetadataError
@@ -202,11 +204,35 @@ def _sec_cache_observation(cached, ref, primary):
     }
 
 
+def _sec_archive_publication(url):
+    """Extract publication identity from an official archive URL, excluding the filename."""
+    try:
+        cik = sec_archive_cik(url)
+    except ValueError:
+        return None
+    if cik is None:
+        return None
+    entry = re.fullmatch(r"/Archives/edgar/data/[0-9]+/([0-9]{18})/[^/]+", urlsplit(url).path)
+    return (cik, entry[1]) if entry else None
+
+
 def _competes_with_verified_publication(observation, prior):
-    known = {key: prior.get(key) for key in ("source_url", "provider", "provider_document_id")}
-    known["published_date"] = prior.get("published_date") or prior.get("filing_date")
-    return any(expected is not None and observation[key] not in (None, expected)
-               for key, expected in known.items())
+    known_date = prior.get("published_date") or prior.get("filing_date")
+    if known_date is not None and observation["published_date"] not in (None, known_date):
+        return True
+    # Provider identifies how bytes were captured; it does not identify the
+    # SEC disclosure itself. Preserve the prior label when filling missing facts.
+    prior_url, candidate_url = prior.get("source_url"), observation["source_url"]
+    prior_archive = _sec_archive_publication(prior_url)
+    if prior_url is not None and candidate_url not in (None, prior_url):
+        if prior_archive is None or _sec_archive_publication(candidate_url) != prior_archive:
+            return True
+    known_id = prior.get("provider_document_id") or (prior_archive[1] if prior_archive else None)
+    candidate_id = observation["provider_document_id"]
+    if known_id is None or candidate_id in (None, known_id):
+        return False
+    return (not re.fullmatch(r"(?:[0-9]{18}|[0-9]{10}-[0-9]{2}-[0-9]{6})", known_id)
+            or known_id.replace("-", "") != candidate_id.replace("-", ""))
 
 
 def _sec_cache(catalog, original, primary, budget, *, on_invalid, prior):

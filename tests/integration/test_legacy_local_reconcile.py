@@ -271,13 +271,14 @@ def test_optional_sec_cache_does_not_veto_proven_original(lake, historical, corr
     assert (path.read_bytes(), cache.read_bytes()) == before
 
 
-def test_cache_for_another_accession_cannot_change_original_provenance(lake):
+@pytest.mark.parametrize("has_url", [False, True], ids=["accession-only", "with-url"])
+def test_cache_for_another_accession_cannot_change_original_provenance(lake, has_url):
     ref, path, _ = imported(lake, wrong=False)
     cache = path.with_name("meta.json")
     contents = json.loads(cache.read_bytes())
     contents["accession_number"] = "0000012345-26-000009"
     contents["files"][0]["source_url"] = (
-        "https://www.sec.gov/Archives/edgar/data/12345/000001234526000009/" + path.name
+        "https://www.sec.gov/Archives/edgar/data/12345/000001234526000009/" + path.name if has_url else None
     )
     cache.write_text(json.dumps(contents), encoding="utf-8")
     reader = SourceVersionReader(lake)
