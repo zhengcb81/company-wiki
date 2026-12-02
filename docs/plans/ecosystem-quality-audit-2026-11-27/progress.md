@@ -1,8 +1,15 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
-**当前节点**　Phase 3 已验收 7/12 张整卡。总控按要求在本轮检查点暂停。StockQA #21、IQS #18、filing-fetch #21 已过精确双平台 CI 并线。五张整卡仍开放，待验候选和恢复顺序见下表。三张用户已派发的施工卡由原工区继续。
+## 2026-12-02　门禁优先，接收三张已交付卡
 
-另有 [P3-03C StockWiki 安装版 Wiki 重生成](harness_lanes/p3-03c-stockwiki-wiki-regeneration.md) 已由用户独立派发。短路径工区已从 StockWiki 12d2a5bd 建立并核验干净。C06 由总控和 StockWiki 子 agent 推进。
+四个公开入口门禁的独立工作树已从各仓真实发布分支建立，负责人及门禁 ID 见 [调度工作表](priority-and-dispatch-20261202.md)。公共证据检查由总控先用旧版 CLI 验证失败，Phase 1/2 的其余共用工具随后完成。W12 维持原检查点。
+
+| 本轮对象 | 实际结果 |
+| --- | --- |
+| CWP #29、IQS #19 | [CWP #29](https://github.com/zhengcb81/company-wiki/pull/29) 精确 27 个 CI 作业及公开资料链通过，master 为 ae9278411。[IQS #19](https://github.com/zhengcb81/invest-quick-scan/pull/19) 六项全过，master 为 d94ce2da。 |
+| StockWiki P3-03C | 本地 master d6596099，含交接 aae101a9。合成源码 0c1caebd，离线安装后从项目外执行实际 Wiki 重生成，43 项通过。并行的 9 个文件及索引逐一一致。该仓无远端。 |
+| StockQA P3-01E | 前置 [#22](https://github.com/zhengcb81/StockQAbyLLM/pull/22) 已合入 7e76170c。接收方复现 installed scanner 寻错目录、夹具未绑定冻结 SHA 和清理回执错误；[#23](https://github.com/zhengcb81/StockQAbyLLM/pull/23) 进入独立验收。 |
+| FF P3-07C | 前置 [#22](https://github.com/zhengcb81/filing-fetch/pull/22) 已合入 70fed2be。作者交接 2abee83d。合成补齐三个 wheel 模块，并在原生与备用落点同时失败时保留两个实际原因。独审按冻结源码复验。 |
 
 ## 2026-12-01 总控暂停检查点
 

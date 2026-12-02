@@ -78,7 +78,15 @@
       },
       "failure_replay_progress": "../ecosystem-quality-audit-2026-11-27/progress.md#当前验收与发布",
       "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-06", "P3-07"],
-      "phase_3_coordinator_state": "PAUSED_AT_CHECKPOINT",
+      "phase_3_coordinator_state": "ACTIVE_RUNTIME_GATES_FIRST",
+      "phase_3_priority_20261202": {
+        "order": ["runtime_gate_cleanup_G8", "phase_1_2_remediation_G1_G7", "original_phase_3_closure"],
+        "plan": "../ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md",
+        "latest_acceptance": "../ecosystem-quality-audit-2026-11-27/progress.md",
+        "independent_slices": ["SID-G07", "IR-G02", "MC-G01", "ET-G05"],
+        "original_releases_at_previous_checkpoint": 7,
+        "new_exit": "all twelve modules require original acceptance and G1 through G8"
+      },
       "phase_3_last_checkpoint": {
         "date": "2026-12-01",
         "whole_cards_complete": 7,
@@ -255,8 +263,8 @@
     "consumer": "source cards uncertain/needs_review; RF rationale_support does not modify parameter values"
   },
   "project_status": "M3_AND_F4_ACCEPTED; S6_PHASE_3_ACCEPTANCE_IN_PROGRESS; W12_PAUSED",
-  "as_of_date": "2026-12-01",
-  "observed_at_utc": "2026-12-01T22:11:12Z",
+  "as_of_date": "2026-12-02",
+  "observed_at_utc": "2026-12-02T20:24:23Z",
   "cwp_saved_response_repair": {
     "evidence": "../feedback-loop-2026-11-17/f3c-saved-response-acceptance.md",
     "assessor_version": "source-summary-assessment/1.4.0",
@@ -337,7 +345,7 @@
     "ci_python_312_local": "unavailable; CI is the authoritative exact-environment check",
     "full_github_ci": "passed on exact follow-up SHA 1391ae81d8126b5026209e26ae56a7d9bb0a9f0c; run 43757282611 / #537 / job 132944030549, 7m52s"
   },
-  "next_action": "Paused at the S6 Phase 3 publication checkpoint. On resume verify the exact candidate runs and the three external handoffs, then close the five owner cards. W12 retains its original checkpoint.",
+  "next_action": "Clear runtime gates, repair the audited Phase 1/2 defects, then close the original Phase 3 cards. Dispatch, owner releases and remaining work are in the S6 priority sheet and progress.md. W12 retains its original checkpoint.",
   "w12_attempt": {
     "status": "root_causes_recorded_owner_remediation_in_progress",
     "receipt": "review/w12-wuxi-resume-20261120/README.md",
