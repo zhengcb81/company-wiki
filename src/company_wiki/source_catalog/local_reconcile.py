@@ -265,7 +265,7 @@ def _sec_publication_metadata(catalog, original, budget, *, kind, observe, on_in
     return next((entry for entry in observations if entry["published_date"]), observations[0])
 
 
-def _sec_sidecar_observation(cached, ref, identity):
+def _sec_sidecar_observation(cached, ref, identity, primary):
     """Validate a publication declaration independently of source eligibility."""
     meta, sha = cached.metadata, cached.content_sha256
     if (meta.get("content_sha256") != ref.content_sha256
@@ -287,6 +287,16 @@ def _sec_sidecar_observation(cached, ref, identity):
         })
     except ValueError as exc:
         raise SourceReadError("blocked", "provider_cache_identity_conflict") from exc
+    try:
+        issuer = sec_archive_cik(fields["source_url"])
+    except ValueError as exc:
+        raise SourceReadError("blocked", "provider_cache_url_conflict") from exc
+    archive = _sec_archive_publication(fields["source_url"])
+    declared = fields["provider_document_id"]
+    if (issuer is not None and issuer != primary["cik"]
+            or archive and declared and re.fullmatch(r"[0-9]{18}", _sec_accession(declared))
+            and archive[1] != _sec_accession(declared)):
+        raise SourceReadError("blocked", "provider_cache_url_conflict")
     return {**fields, "locator": cached.locator, "metadata_sha256": sha}
 
 
@@ -502,7 +512,7 @@ def _proven_facts(
             if cache is None and not prior_patch.get("published_date"):
                 cache = _sec_publication_metadata(
                     catalog, original, budget, kind="source_sidecar", prior=prior_patch,
-                    observe=lambda cached: _sec_sidecar_observation(cached, ref, identity),
+                    observe=lambda cached: _sec_sidecar_observation(cached, ref, identity, primary),
                     on_invalid=lambda reason: progress.record_invalid_sec_metadata(ref, reason, cache=False),
                 )
         # Verified facts are already bound to this source's original hash.

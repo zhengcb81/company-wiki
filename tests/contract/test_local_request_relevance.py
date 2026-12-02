@@ -185,6 +185,44 @@ def test_unknown_title_is_description_not_eligibility(tmp_path):
         close(cat)
 
 
+@pytest.mark.parametrize("archive_cik,declared_accession", [
+    ("12345", "0000012345-26-000007"),
+    ("98765", "0000012345-26-000007"),
+    ("12345", "0000012345-26-000009"),
+], ids=["same-disclosure", "different-issuer", "different-accession"])
+def test_sec_sidecar_date_cannot_bind_a_different_archive(tmp_path, archive_cik, declared_accession):
+    import json
+
+    cat = lake(tmp_path)
+    try:
+        original = html()
+        ref, raw = imported(cat, original)
+        facts = {"source_url": None}
+        cat.record_source_facts(ref=ref, facts=facts, evidence=evidence(ref, facts))
+        url = f"https://www.sec.gov/Archives/edgar/data/{archive_cik}/000001234526000007/original.htm"
+        raw.with_suffix(raw.suffix + ".source.json").write_text(json.dumps({
+            "entity": "Acme", "market": "US", "security_id": "ACME",
+            "content_sha256": ref.content_sha256, "published_date": "2026-07-30",
+            "source_url": url, "provider": "sec", "provider_document_id": declared_accession,
+        }), encoding="utf-8")
+
+        result = prepare_local_source(cat, request())
+        manifest = SourceVersionReader(cat).describe_version(ref)
+
+        if archive_cik == "12345" and declared_accession.endswith("000007"):
+            assert result["status"] == "ready", result
+            assert manifest["source_url"] == url
+        else:
+            assert result["status"] != "ready", result
+            assert manifest["source_url"] is None
+            assert any(item["reason"] == "sec_publication_sidecar_ignored"
+                       and item["failure_reason"] == "provider_cache_url_conflict"
+                       for item in result["diagnostics"])
+        assert raw.read_bytes() == original and result["download_events"] == 0
+    finally:
+        close(cat)
+
+
 @pytest.mark.parametrize("actual", ["wrong_cik", "wrong_year"])
 def test_cached_request_hit_requires_actual_original_scope(tmp_path, actual):
     from helpers.source_fact_fixture import evidence
