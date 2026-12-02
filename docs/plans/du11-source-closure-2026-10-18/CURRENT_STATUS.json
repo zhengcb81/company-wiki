@@ -84,6 +84,8 @@
         "plan": "../ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md",
         "latest_acceptance": "../ecosystem-quality-audit-2026-11-27/progress.md",
         "independent_slices": ["SID-G07", "IR-G02", "MC-G01", "ET-G05"],
+        "external_dispatch": "four_harnesses_dispatched_by_user_2026-12-02",
+        "coordinator_owned": ["CWP-G13", "P3-00", "cross_owner_acceptance"],
         "original_releases_at_previous_checkpoint": 7,
         "new_exit": "all twelve modules require original acceptance and G1 through G8"
       },

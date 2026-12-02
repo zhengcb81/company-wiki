@@ -4,7 +4,7 @@
 
 ## 2026-12-02　S6 门禁优先
 
-S6 按门禁清理、Phase 1/2 复审整改、原 Phase 3 收尾的顺序推进。四项独立业务切片及工区见 [调度工作表](../ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md)，三份交接及发布状态见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。W12 仍停在原作业。
+S6 按门禁清理、Phase 1/2 复审整改、原 Phase 3 收尾的顺序推进。四张独立卡均已分发，ROOT 持有 CWP-G13 和公共工具。各工区见 [调度工作表](../ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md)，三份交接及发布状态见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。W12 仍停在原作业。
 
 ## 2026-12-01　历史暂停检查点
 
