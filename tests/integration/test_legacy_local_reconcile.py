@@ -8,7 +8,7 @@ from company_wiki.source_catalog.models import CatalogConfig, RootSpec
 from company_wiki.source_catalog.service import SourceCatalog
 from company_wiki.source_catalog.official_source_flow import import_official_source
 from company_wiki.source_catalog.resolver import SourceRequest
-from company_wiki.source_catalog.source_reader import SourceRef, SourceVersionReader
+from company_wiki.source_catalog.source_reader import SourceReadError, SourceRef, SourceVersionReader
 from company_wiki.source_catalog.store import retire_document
 from company_wiki.source_catalog.security_identity import (
     SecurityMasterStore,
@@ -237,6 +237,90 @@ def test_publication_gap_never_becomes_reusable_or_download(
         SourceVersionReader(lake).query_local(business(as_of_date=asof)).status
         != "found"
     )
+
+
+@pytest.mark.parametrize("historical", [False, True], ids=["active", "historical"])
+@pytest.mark.parametrize("corruption", ["invalid-json", "wrong-hash", "no-date", "conflicting-date"])
+def test_optional_sec_cache_does_not_veto_proven_original(lake, historical, corruption):
+    ref, path, _ = imported(lake, wrong=historical)
+    if historical:
+        retire(lake, ref)
+    cache = path.with_name("meta.json")
+    contents = json.loads(cache.read_bytes())
+    if corruption == "invalid-json":
+        cache.write_bytes(b"{")
+    else:
+        if corruption == "wrong-hash":
+            contents["files"][0]["sha256"] = "0" * 64
+        elif corruption == "no-date":
+            contents["filing_date"] = None
+        else:
+            contents["filing_date"] = "2026-11-01"
+        cache.write_text(json.dumps(contents), encoding="utf-8")
+    before = (path.read_bytes(), cache.read_bytes())
+
+    result = prepare(lake, as_of_date="2026-10-09")
+
+    assert result["status"] == "ready" and result["source_ref"] == asdict(ref), result
+    assert not result["blocks_download"] and result["download_events"] == 0
+    if corruption != "no-date":
+        assert any(item["reason"] == "optional_sec_cache_ignored" for item in result["diagnostics"])
+    reader = SourceVersionReader(lake)
+    assert reader.open_version(ref, purpose="source_export").data == DATA
+    assert reader.describe_version(ref)["published_date"] == "2026-01-28"
+    assert (path.read_bytes(), cache.read_bytes()) == before
+
+
+def test_cache_for_another_accession_cannot_change_original_provenance(lake):
+    ref, path, _ = imported(lake, wrong=False)
+    cache = path.with_name("meta.json")
+    contents = json.loads(cache.read_bytes())
+    contents["accession_number"] = "0000012345-26-000009"
+    contents["files"][0]["source_url"] = (
+        "https://www.sec.gov/Archives/edgar/data/12345/000001234526000009/" + path.name
+    )
+    cache.write_text(json.dumps(contents), encoding="utf-8")
+    reader = SourceVersionReader(lake)
+    original_url = reader.describe_version(ref)["source_url"]
+
+    result = prepare(lake)
+
+    assert result["status"] == "ready" and result["source_ref"] == asdict(ref), result
+    diagnostic = result["diagnostics"][0]
+    assert diagnostic["reason"] == "optional_sec_cache_ignored"
+    assert diagnostic["failure_reason"] == "provider_cache_publication_conflict"
+    assert "000001234526000009" not in json.dumps(result)
+    manifest = reader.describe_version(ref)
+    assert manifest["source_url"] == original_url
+    assert manifest.get("provider_document_id") != "0000012345-26-000009"
+
+
+def test_bad_sec_cache_does_not_invent_historical_publication(lake):
+    ref, path, _ = imported(lake, published=None, wrong=False)
+    retire(lake, ref)
+    path.with_name("meta.json").write_bytes(b"{")
+
+    result = prepare(lake, as_of_date="2025-01-01")
+
+    assert result["status"] != "ready" and result["blocks_download"], result
+    assert "publication_date_unknown" in json.dumps(result)
+    assert SourceVersionReader(lake).query_local(business(as_of_date="2025-01-01")).status == "not_found"
+    assert path.read_bytes() == DATA
+
+
+def test_damaged_original_does_not_become_reusable_with_bad_sec_cache(lake):
+    ref, path, _ = imported(lake, wrong=False)
+    path.with_name("meta.json").write_bytes(b"{")
+    damaged = DATA.replace(b"Acme actual original.", b"Acme changed original")
+    path.write_bytes(damaged)
+
+    result = prepare(lake)
+
+    assert result["status"] != "ready" and result["blocks_download"], result
+    assert result["source_ref"] is None and result["download_events"] == 0
+    assert path.read_bytes() == damaged
+    with pytest.raises(SourceReadError, match="content_sha256_mismatch"):
+        SourceVersionReader(lake).open_version(ref, purpose="source_export")
 
 
 def test_official_same_sha_dedup_corrects_facts_without_rewriting_raw(lake):

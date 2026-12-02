@@ -13,9 +13,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 
+from company_wiki.source_contract.source_version import SourceReadError
+
+from ..acquisition_sidecar import ACQUISITION_SIDECAR_SUFFIX
+from ..optional_sec_cache import read_optional_sec_cache
 from ..filesystem_discovery import walk_document_files
 from .interface import NormalizedCandidate
 from ..source_group_scope import SourceRegistrationScope, filing_group_key
@@ -23,15 +28,37 @@ from ..models import DOCUMENT_EXTENSIONS
 from ..source_location import relative_segments
 
 
+_logger = logging.getLogger(__name__)
+
+
+def read_dayu_metadata(path: Path, metadata_reader=None) -> dict:
+    """Read a derived group/entity hint without exposing its path or bytes."""
+    def observe():
+        value = metadata_reader(path) if metadata_reader else json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(value, dict):
+            raise SourceReadError("blocked", "local_metadata_unreadable")
+        return value
+
+    return read_optional_sec_cache(
+        observe, on_invalid=lambda reason: _logger.warning("Dayu optional metadata ignored: %s", reason),
+    ) or {}
+
+
+def is_dayu_document(path: Path) -> bool:
+    return (path.suffix.lower() in DOCUMENT_EXTENSIONS
+            and path.name != "meta.json"
+            and not path.name.endswith(("manifest.json", "_docling.json", ACQUISITION_SIDECAR_SUFFIX)))
+
+
 def enrich_dayu_metadata(path: Path, metadata: dict, *, metadata_reader=None) -> dict:
     """Merge the rich dayu filing ``meta.json`` (sibling of the primary
     document) into the document metadata (v1 ADR-008 Strategy B)."""
     meta_path = path.parent / "meta.json"
-    try:
-        payload = metadata_reader(meta_path) if metadata_reader else json.loads(meta_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
-        return metadata
-    if not isinstance(payload, dict):
+    return _merge_dayu_hints(path, metadata, read_dayu_metadata(meta_path, metadata_reader), metadata_reader)
+
+
+def _merge_dayu_hints(path, metadata, payload, metadata_reader):
+    if not payload:
         return metadata
     enriched: dict[str, object] = {}
     for key in (
@@ -59,10 +86,7 @@ def enrich_dayu_metadata(path: Path, metadata: dict, *, metadata_reader=None) ->
             enriched["security_id"] = filing_ticker
     if not enriched.get("market"):
         entity_meta_path = path.parents[2] / "meta.json"
-        try:
-            entity_meta = metadata_reader(entity_meta_path) if metadata_reader else json.loads(entity_meta_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
-            entity_meta = {}
+        entity_meta = read_dayu_metadata(entity_meta_path, metadata_reader)
         if isinstance(entity_meta, dict):
             market = str(entity_meta.get("market") or "").strip()
             if market:
@@ -108,9 +132,19 @@ class DayuAdapter:
     def discover_issuer_paths(
         self, root_path: Path, *, names: tuple[str, ...], security_ids: tuple[str, ...],
         is_local, metadata_reader, observe_group, observe_entry,
+        is_registered_primary=None, record_unresolved_primary=None, primary_filter=None,
     ) -> set[str]:
-        """Finite issuer filing groups; no database, download or provider writes."""
+        """Locate filing bytes; cache and catalog roles supply discovery hints."""
         selected = set()
+        unresolved = False
+
+        def local_original(path):
+            relative = path.relative_to(root_path).as_posix()
+            if (is_dayu_document(path) and (primary_filter is None or primary_filter(relative))
+                    and is_local(path, directory=False)):
+                return relative
+            return None
+
         for ticker in sorted(set(security_ids)):
             if relative_segments(ticker) != (ticker,):
                 continue
@@ -121,17 +155,44 @@ class DayuAdapter:
                 for entry in entries:
                     observe_entry()
                     group = Path(entry.path)
-                    if not is_local(group, directory=True):
+                    if group.name == ".rejections" or not is_local(group, directory=True):
                         continue
                     observe_group()
-                    cached = metadata_reader(group / "meta.json")
+                    cached = read_dayu_metadata(group / "meta.json", metadata_reader)
                     primary = cached.get("primary_document")
-                    if (not isinstance(primary, str) or relative_segments(primary) != (primary,)
-                            or Path(primary).suffix.lower() not in DOCUMENT_EXTENSIONS):
-                        continue
-                    path = group / primary
-                    if is_local(path, directory=False):
-                        selected.add(path.relative_to(root_path).as_posix())
+                    hint = None
+                    if isinstance(primary, str) and relative_segments(primary) == (primary,):
+                        hint = local_original(group / primary)
+                        if hint is not None and (is_registered_primary is None or is_registered_primary(hint)):
+                            selected.add(hint)
+                            continue
+                    # A previously registered primary outranks a cache hint.
+                    # All selections still pass the owner byte/scope verifier.
+                    with os.scandir(group) as possible:
+                        paths = []
+                        for file in possible:
+                            observe_entry()
+                            relative = local_original(Path(file.path))
+                            if relative is not None:
+                                paths.append(relative)
+                    if len(paths) > 1:
+                        registered = ([path for path in paths if is_registered_primary(path)]
+                                      if is_registered_primary is not None else [])
+                        if registered:
+                            if hint is not None and hint not in registered:
+                                _logger.warning("Dayu optional metadata ignored: provider_cache_primary_hint_conflict")
+                            paths = registered
+                        elif hint in paths:
+                            paths = [hint]
+                    if len(paths) == 1:
+                        selected.add(paths[0])
+                    elif paths:
+                        unresolved = True
+        if unresolved:
+            reason = "dayu_local_original_ambiguous"
+            if record_unresolved_primary is None:
+                raise SourceReadError("blocked", reason)
+            record_unresolved_primary(reason)
         return selected
 
     def enumerate(self, root_path: Path, *, limit: int | None = None,
@@ -151,22 +212,14 @@ class DayuAdapter:
                 if len(paths) > 1 or Path(group_key).suffix == ""
                 else paths[0].parent
             )
-            metadata: dict = {}
-            meta_path = group_dir / "meta.json"
-            if meta_path.is_file():
-                try:
-                    loaded = metadata_reader(meta_path) if metadata_reader else json.loads(meta_path.read_text(encoding="utf-8"))
-                    if isinstance(loaded, dict):
-                        metadata = loaded
-                except (OSError, UnicodeError, json.JSONDecodeError):
-                    metadata = {"meta_parse_error": True}
+            metadata = read_dayu_metadata(group_dir / "meta.json", metadata_reader)
             names = {path.name: path for path in paths}
             preferred: Path | None = None
             for name in (
                 str(metadata.get("selected_primary_document") or ""),
                 str(metadata.get("primary_document") or ""),
             ):
-                if name and name in names and not name.endswith("_docling.json"):
+                if name in names and is_dayu_document(names[name]):
                     preferred = names[name]
                     break
             if preferred is None:
@@ -183,10 +236,7 @@ class DayuAdapter:
                 )
             if preferred is None:
                 preferred = next(
-                    (path for path in paths
-                     if path.name != "meta.json"
-                     and not path.name.endswith("manifest.json")
-                     and not path.name.endswith("_docling.json")),
+                    (path for path in paths if is_dayu_document(path)),
                     None,
                 )
             if preferred is None:
@@ -195,7 +245,7 @@ class DayuAdapter:
                 continue
             if primary_filter is not None and not primary_filter(preferred.relative_to(root_path).as_posix()):
                 continue
-            metadata = enrich_dayu_metadata(preferred, metadata, metadata_reader=metadata_reader)
+            metadata = _merge_dayu_hints(preferred, metadata, metadata, metadata_reader)
             if not metadata.get("source_url") and not metadata.get("https_url"):
                 edgar_url = construct_edgar_url(metadata)
                 if edgar_url is not None:
@@ -207,17 +257,10 @@ class DayuAdapter:
             if not metadata.get("market") and parts:
                 ticker = parts[0]
                 entity_meta_path = root_path / ticker / "meta.json"
-                if entity_meta_path.is_file():
-                    try:
-                        entity_payload = (metadata_reader(entity_meta_path) if metadata_reader else json.loads(
-                            entity_meta_path.read_text(encoding="utf-8")
-                        ))
-                    except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
-                        entity_payload = {}
-                    if isinstance(entity_payload, dict):
-                        market_value = str(entity_payload.get("market") or "").strip()
-                        if market_value:
-                            metadata["market"] = market_value
+                entity_payload = read_dayu_metadata(entity_meta_path, metadata_reader)
+                market_value = str(entity_payload.get("market") or "").strip()
+                if market_value:
+                    metadata["market"] = market_value
             for path in sorted(paths):
                 if path.name == "meta.json" or path.name.endswith("manifest.json"):
                     role = "metadata"
@@ -249,4 +292,4 @@ def _sha256_file(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-__all__ = ["DayuAdapter", "construct_edgar_url", "enrich_dayu_metadata"]
+__all__ = ["DayuAdapter", "construct_edgar_url", "enrich_dayu_metadata", "is_dayu_document", "read_dayu_metadata"]

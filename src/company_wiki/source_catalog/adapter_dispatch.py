@@ -79,21 +79,32 @@ def _configured_adapter_roots(root: RootSpec) -> list[RootSpec]:
     return roots
 
 
-def discover_issuer_paths(root: RootSpec, **ports) -> set[str]:
+def discover_issuer_paths(
+    root: RootSpec, *, is_registered_primary=None, record_unresolved_primary=None, **ports,
+) -> set[str]:
     """Bounded discovery uses the same caller-owned ports across all adapters."""
+    def paths_for(adapter, primary_filter=None):
+        discover = getattr(adapter, "discover_issuer_paths", None)
+        if not callable(discover):
+            return set()
+        if isinstance(adapter, DayuAdapter):
+            return discover(
+                root.path, is_registered_primary=is_registered_primary,
+                record_unresolved_primary=record_unresolved_primary,
+                primary_filter=primary_filter, **ports,
+            )
+        return discover(root.path, **ports)
+
     configured = _configured_adapter_roots(root)
     if not configured:
         factory = _LEGACY_ISSUER_FACTORIES.get(root.kind)
-        if factory is None:
-            return set()
-        discover = getattr(factory(), "discover_issuer_paths", None)
-        return discover(root.path, **ports) if callable(discover) else set()
+        return paths_for(factory()) if factory is not None else set()
     selected: set[str] = set()
     for configured_root in configured:
-        discover = getattr(adapter_for(configured_root), "discover_issuer_paths", None)
-        if callable(discover):
-            selected.update(path for path in discover(root.path, **ports)
-                if root.effective_root_for_path(path).adapter_id == configured_root.adapter_id)
+        def owned(relative, adapter_id=configured_root.adapter_id):
+            return root.effective_root_for_path(relative).adapter_id == adapter_id
+
+        selected.update(path for path in paths_for(adapter_for(configured_root), owned) if owned(path))
     return selected
 
 
