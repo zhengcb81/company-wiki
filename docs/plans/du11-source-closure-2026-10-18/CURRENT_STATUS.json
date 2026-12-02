@@ -86,7 +86,29 @@
         "independent_slices": ["SID-G07", "IR-G02", "MC-G01", "ET-G05"],
         "external_dispatch": "four_harnesses_dispatched_by_user_2026-12-02",
         "coordinator_owned": ["CWP-G13", "P3-00", "cross_owner_acceptance"],
+        "dispatch_wave_2": {"ready": ["RF-G04", "RFA-G05", "DASH-G04", "FF-G02", "SW-G12:quality_flags", "SQA-G13:locale"], "optional_existing_harness": ["IQS-G05:registered_lenses"]},
         "original_releases_at_previous_checkpoint": 7,
+        "verified_releases": {
+          "stockqa_P3_01E": {"master": "36828c48141fd5cbdcad2577e04be3de6c882ed5", "candidate": "841a6c400bd0f6b8ce933190329b2407c6247689", "owner_pwf": "4b53ea2f257fe32aeb6d99aea643f4f3c7e7b4f3", "pr": 23, "run": 46967634770, "installed_run": 46967634970},
+          "reference_gate_G8": {
+            "reviewed": "429454fc1172ee8039fe9cf3e7695b54d16344ed",
+            "merged": "c8111f2da4d4a476637d4f68d002af1d28ad0c03",
+            "pr": 30,
+            "run": 46965186199,
+            "full_spec_v2_frozen": false
+          },
+          "stockwiki_P3_03C": {
+            "local_master": "d6596099567ddc228cfe5be961ef4da6651560ae",
+            "published_remote": false,
+            "cases": 43
+          },
+          "filing_fetch_P3_07C": {
+            "main": "f939ff55af6d288c8e1553bfc1656cf9d30ce59d",
+            "pr": 23,
+            "run": 46967058825,
+            "owner_pwf": "2a536b13040622f25849148cdef84e042cb545b5"
+          }
+        },
         "new_exit": "all twelve modules require original acceptance and G1 through G8"
       },
       "phase_3_last_checkpoint": {

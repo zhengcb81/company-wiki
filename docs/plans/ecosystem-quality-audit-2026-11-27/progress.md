@@ -2,14 +2,21 @@
 
 ## 2026-12-02　门禁优先，接收三张已交付卡
 
-四张外包卡已经由用户分发。总控并行处理 CWP-G13，原 CLI 在零个和单个限额、只读绑定五个实测输入上误拒；两条对照返回预期结果。各仓负责人及门禁 ID 见 [调度工作表](priority-and-dispatch-20261202.md)。公共证据检查由总控先用旧版 CLI 验证失败，Phase 1/2 的其余共用工具随后完成。W12 维持原检查点。
+首批四张外包卡已由用户分发。第二批六张可立即分发，IQS 已注册透镜一张可选，详见[逐卡工作目录、范围及状态](priority-and-dispatch-20261202.md#第二批可分发的门禁卡)。总控并行处理 CWP-G13，原 CLI 在零个和单个限额、只读绑定五个实测输入上误拒；两条对照返回预期结果。各仓负责人及门禁 ID 见 [调度工作表](priority-and-dispatch-20261202.md)。共用工具现可核对每项门禁所对应的旧版失败、新版结果和独审源码。全套 v2 仍待冻结，Phase 1/2 的其余工具及十二仓复验仍待完成。W12 维持原检查点。
 
 | 本轮对象 | 实际结果 |
 | --- | --- |
 | CWP #29、IQS #19 | [CWP #29](https://github.com/zhengcb81/company-wiki/pull/29) 精确 27 个 CI 作业及公开资料链通过，master 为 ae9278411。[IQS #19](https://github.com/zhengcb81/invest-quick-scan/pull/19) 六项全过，master 为 d94ce2da。 |
 | StockWiki P3-03C | 本地 master d6596099，含交接 aae101a9。合成源码 0c1caebd，离线安装后从项目外执行实际 Wiki 重生成，43 项通过。并行的 9 个文件及索引逐一一致。该仓无远端。 |
-| StockQA P3-01E | 前置 [#22](https://github.com/zhengcb81/StockQAbyLLM/pull/22) 已合入 7e76170c。接收方复现 installed scanner 寻错目录、夹具未绑定冻结 SHA 和清理回执错误；[#23](https://github.com/zhengcb81/StockQAbyLLM/pull/23) 进入独立验收。 |
-| FF P3-07C | 前置 [#22](https://github.com/zhengcb81/filing-fetch/pull/22) 已合入 70fed2be。作者交接 2abee83d。合成补齐三个 wheel 模块，并在原生与备用落点同时失败时保留两个实际原因。独审按冻结源码复验。 |
+| StockQA P3-01E | 前置 [#22](https://github.com/zhengcb81/StockQAbyLLM/pull/22) 已合入 7e76170c。接收方修复安装扫描位置、wheel 来源与 SHA、失败回执保留，以及 Python 继承运行环境的误判。最终源码 841a6c40 经 ROOT 独立复验，[#23](https://github.com/zhengcb81/StockQAbyLLM/pull/23) 合入 master 36828c48，PWF 4b53ea2f 已发布。双平台均从 wheel 实测 18 个公开命令、26 个业务用例，常规 Windows 4191 项、Ubuntu 4187 项，两边各另有 34 个子测试。[安装 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46967634970) · [常规 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46967634770) |
+| FF P3-07C | 前置 [#22](https://github.com/zhengcb81/filing-fetch/pull/22) 已合入 70fed2be。作者交接 2abee83d。合成补齐 wheel 的三个模块，原生与备用落盘同时失败时两条原因均可读回。两位独审又复现 PWF 验证器误签否定观察、串用阶段命令和日期，修后分别重放 6 和 7 组反例。最终 cf0724e 在 Windows、Ubuntu 六片及汇总 7/7 全绿，[#23](https://github.com/zhengcb81/filing-fetch/pull/23) 已合入 main f939ff55，本仓 PWF 已推 2a536b13。[正式 CI](https://github.com/zhengcb81/filing-fetch/actions/runs/46967058825) |
+
+### 总控的范围和下一次整卡计数
+
+- 业务误拒优先。外部四张卡均已发出。总控的 CWP-G13 基线有五项真实误拒，在独立适配器上验证单项限额、只读旧绑定、适配器不可用、配置上限和重复读取原件。首次 ROOT 普通 pytest 复验中，十项产品断言通过后，SQLite 的未关闭连接使临时目录清理失败。修复夹具的连接所有权后，ROOT 在 a0eb9036 用相同入口及新增排他接管反例获得 11/11、退出码 0，临时目录回到原样。产品源码为 f71c60bd，源预算与实际二次零派发均经独审。[CWP #31](https://github.com/zhengcb81/company-wiki/pull/31)
+- [共用 G8 工具 #30](https://github.com/zhengcb81/company-wiki/pull/30) 已合入 master c8111f2d。独审按 429454fc 检查了十二仓冻结台账，刻意删除或增加门禁共 24 次均能发现。确认的 187 项分为 71 删除、70 放宽、46 保留。该证据工具在开发和验收时执行。[正式 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46965186199)
+- CWP 的正式配置此前只收集 tests/，发布工具的自测位于 tools/anti_trick_gate_spec/tests/。默认 pytest 与双平台清单均可重现漏收。注册现有自测后，独审又复现宿主预先导入一种标准字符编码会使首次导入夹具报错。改为用例独有的临时模块，并保留已载入时拒绝的单测。最终组合 3eb0e04d 默认 Windows 35/35，全数通过且临时目录恢复。独立收集到 G8 的六个唯一用例，实际分片调度使用同一份清单。[双平台收集与修复 #32](https://github.com/zhengcb81/company-wiki/pull/32)
+- 原 Phase 3 仍有五仓整卡。十二仓新口径逐仓独立验收、公开接口跨仓组合、各自发布三个条件齐备后再报整卡。此前 7/12 只计原验收。W12 原作业和费用坐标均保留。
 
 ## 2026-12-01 总控暂停检查点
 

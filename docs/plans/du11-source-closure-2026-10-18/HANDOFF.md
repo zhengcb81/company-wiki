@@ -1,6 +1,6 @@
 # 当前交接
 
-S6 按门禁清理、Phase 1/2 复审整改、原 Phase 3 收尾的顺序推进。四张独立卡均已分发，ROOT 持有 CWP-G13 和公共工具。各工区见 [调度工作表](../ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md)，三份交接及发布状态见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。W12 仍停在原作业。
+S6 按门禁清理、Phase 1/2 复审整改、原 Phase 3 收尾的顺序推进。首批四卡已分发，第二批六张可发、一张可选。ROOT 持有 CWP-G13 和公共工具。各工区见 [调度工作表](../ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md)，三份交接及发布状态见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。W12 仍停在原作业。
 
 以下为 12 月 1 日交接时的基线。
 

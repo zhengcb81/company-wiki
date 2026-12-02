@@ -4,6 +4,8 @@
 > **前置依赖**：必须先完成 [`P3-00`](p3-00-anti-trick-gate-v2.md) 并冻结 `anti_trick_gate_spec` v2.0.0。
 > **规范基准**：遵从 [p3-remediation-spec.md](../p3-remediation-spec.md)。本仓无 Git 远端，以全等价本地质量门禁 + 原生复验 + 独审回执为准。
 
+> 12 月 2 日第二批的 [RFA-G05 · Audit 长、深证据定位](g8-audit-evidence-pointer.md) 单独占用 `C:/Temp/s6a/rfa-r10`。整卡继续引用该切片的红绿和最终源码，统一规范与其余事项仍由原 owner 负责。
+
 ## 一、工区、基线与写入边界
 
 - **所属仓库**：`revenue-forecast-audit`（`C:/Users/郑曾波/Projects/revenue-forecast-audit`，本地主线 `main@7c37e5f0f`）

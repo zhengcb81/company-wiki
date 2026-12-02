@@ -4,6 +4,8 @@
 > **前置依赖**：必须先完成 [`P3-00`](p3-00-anti-trick-gate-v2.md) 并冻结 `anti_trick_gate_spec` v2.0.0。
 > **规范基准**：遵从 [p3-remediation-spec.md](../p3-remediation-spec.md)。
 
+> 12 月 2 日第二批的 [DASH-G04 · Dashboard 能力误报](g8-dashboard-capabilities.md) 单独占用 `C:/Temp/s6a/dash-r05`。整卡继续引用该切片的红绿和最终源码，统一规范与其余事项仍由原 owner 负责。
+
 ## 一、工区、基线与写入边界
 
 - **所属仓库**：`investment-dashboard`（`C:/Users/郑曾波/Projects/investment-dashboard`，基线 `origin/main@c7a4fafe5`）

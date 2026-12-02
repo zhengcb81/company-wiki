@@ -3,6 +3,8 @@
 > **前置依赖**：必须先完成 [`P3-00`](p3-00-anti-trick-gate-v2.md) 并冻结 `anti_trick_gate_spec` v2.0.0。
 > **规范基准**：全部技术与审计硬指标遵从 [p3-remediation-spec.md](../p3-remediation-spec.md)。本卡合并进入 `P3-06` 整卡收口（重点根治全生态最严重的 **55+/77 入口漏日志** 与 **180 项测试脱离 CI**）。
 
+> 12 月 2 日第二批的 [IQS-G05（已注册透镜子项） · IQS 自定义题库透镜](g8-iqs-lens-routing.md) 单独占用 `C:/Temp/s6a/iq-r06`。整卡继续引用该切片的红绿和最终源码，统一规范与其余事项仍由原 owner 负责。
+
 ## 一、工区、基线与写入边界
 
 - **所属仓库**：`invest-quick-scan`（`C:/Users/郑曾波/Projects/invest-quick-scan`，基线 `origin/master@7b44c3fcf` / `iq-si@c27da34` 及总控合并 `P3-06D` 后的最新整卡基线）

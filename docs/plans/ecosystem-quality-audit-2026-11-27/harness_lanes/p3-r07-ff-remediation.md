@@ -4,6 +4,8 @@
 > **前置依赖**：必须先完成 [`P3-00`](p3-00-anti-trick-gate-v2.md) 并冻结 `anti_trick_gate_spec` v2.0.0。
 > **规范基准**：遵从 [p3-remediation-spec.md](../p3-remediation-spec.md)。本卡合并进入 `P3-07` 整卡收口。
 
+> 12 月 2 日第二批的 [FF-G02 · FF 候选文档不再整批丢失](g8-ff-candidate-diagnostics.md) 单独占用 `C:/Temp/s6a/ff-r07`。整卡继续引用该切片的红绿和最终源码，统一规范与其余事项仍由原 owner 负责。
+
 ## 一、工区、基线与写入边界
 
 - **所属仓库**：`filing-fetch`（`C:/Users/郑曾波/Projects/filing-fetch`，基线 `origin/main@3fd1dbd19` 及总控合并 `P3-07C` 后的最新主线）

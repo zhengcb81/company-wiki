@@ -4,6 +4,8 @@
 > **前置依赖**：必须先完成 [`P3-00`](p3-00-anti-trick-gate-v2.md)（`static_scan.py` v2 `package-dir` 解析与 `internal_edges > 0` 自检）。
 > **规范基准**：遵从 [p3-remediation-spec.md](../p3-remediation-spec.md)。
 
+> 12 月 2 日第二批的 [RF-G04 · RF 计算溯源原文](g8-rf-lineage-text.md) 单独占用 `C:/Temp/s6a/rf-r04`。整卡继续引用该切片的红绿和最终源码，统一规范与其余事项仍由原 owner 负责。
+
 ## 一、工区、基线与写入边界
 
 - **所属仓库**：`revenue-forecast`（`C:/Users/郑曾波/Projects/revenue-forecast`，基线 `origin/main@732e871d2` / `rf-p304-pkg@f7bf8b62` 最新主线）

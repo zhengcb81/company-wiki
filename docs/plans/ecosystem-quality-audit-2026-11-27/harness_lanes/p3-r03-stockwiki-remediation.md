@@ -3,6 +3,8 @@
 > **前置依赖**：必须先完成 [`P3-00`](p3-00-anti-trick-gate-v2.md) 并冻结 `anti_trick_gate_spec` v2.0.0。
 > **规范基准**：全部技术与审计硬指标遵从 [p3-remediation-spec.md](../p3-remediation-spec.md)。本卡合并进入 `P3-03` 整卡收口（**无远端仓**，以本地等价质量门禁 + 原生 Windows/Linux 复验 + 独审回执为准）。
 
+> 12 月 2 日第二批的 [SW-G12（品质标记子项） · StockWiki 兼容新来源标记](g8-stockwiki-quality-flags.md) 单独占用 `C:/Temp/s6a/sw-r03`。整卡继续引用该切片的红绿和最终源码，统一规范与其余事项仍由原 owner 负责。
+
 ## 一、工区、基线与写入边界
 
 - **所属仓库**：`StockWiki`（`C:/Users/郑曾波/Projects/StockWiki`，本地主线 `master@3e0c0f37f` 及总控合并 `P3-03B`/`P3-03C` 后的最新整卡基线）
