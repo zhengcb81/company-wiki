@@ -16,7 +16,7 @@ import stat
 from typing import Any
 from urllib.parse import urlsplit
 
-from company_wiki.source_contract import SourceRefError
+from company_wiki.source_contract import SourceRefError, normalize_identity_text
 from company_wiki.wire_json import canonical_json_hash
 from company_wiki.source_contract.source_version import (
     SOURCE_REF_SCHEMA_VERSION,
@@ -50,6 +50,7 @@ from .filing_scope_qualification import source_scope_qualification
 from .assertion_values import SOURCE_FACT_FIELDS
 from .runtime_policy import resolver_visibility_projection
 from .catalog_read_port import CatalogReadAccess
+from .identity_candidates import iter_identity_filing_candidates
 from .store import metadata_state
 from .security_code import security_codes_equivalent
 from .source_reported_period import reported_fiscal_year
@@ -1489,8 +1490,6 @@ class SourceResolver:
         }
         # The identity projection supplies a candidate superset. Current
         # metadata, period, publication and byte qualification remain here.
-        from .identity_candidates import iter_identity_filing_candidates
-
         identity_tokens = self.issuer_identity_tokens(
             request.entity,
             market=request.market,
@@ -1967,7 +1966,7 @@ class SourceResolver:
         issuer_link_id: str | None = None,
     ) -> tuple[str, ...]:
         """Observe aliases in the requested source market when it is explicit."""
-        from .security_identity import SecurityMasterStore, normalize_identity_text
+        from .security_identity import SecurityMasterStore
 
         catalog_dir = getattr(self.catalog.config, "catalog_dir", None)
         if catalog_dir is None:
@@ -1989,8 +1988,6 @@ class SourceResolver:
         # would drop every period-terminated US issuer under bridge-off.
         # This is normalization, not soft-matching (FC-702 semantics intact:
         # company-name-vs-ticker still conflicts).
-        from .security_identity import normalize_identity_text
-
         if metadata is None:
             metadata = _source_metadata(
                 document, store=self.catalog.reader, reader=self.reader,

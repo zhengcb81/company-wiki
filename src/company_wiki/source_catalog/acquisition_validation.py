@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable
 
-from .security_identity import normalize_identity_text
+from company_wiki.source_contract import normalize_identity_text
 
 if TYPE_CHECKING:
     from .acquisition_contracts import DownloadCandidate, DownloadReceipt

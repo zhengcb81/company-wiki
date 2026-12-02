@@ -502,8 +502,6 @@ def restore_document(
 
 class CatalogStore(CatalogDatabase):
     def __init__(self, database_path: Path):
-        from .identity_candidates import ensure_identity_projection, refresh_identity_projection
-
         super().__init__(
             database_path,
             schema=CatalogDatabaseSchema(
@@ -512,8 +510,6 @@ class CatalogStore(CatalogDatabase):
                 ddl=_DDL,
                 apply_additions=self._apply_additive_migrations,
             ),
-            ensure_write_projection=ensure_identity_projection,
-            refresh_write_projection=refresh_identity_projection,
         )
 
     @property

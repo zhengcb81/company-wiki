@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from .models import RegisteredIssuerFacts
 from .security_code import canonical_security_code
-from .security_identity import normalize_identity_text
+from company_wiki.source_contract import normalize_identity_text
 
 
 ISSUER_NAMESPACE_HK_LISTING = "hkex.listed-issuer"

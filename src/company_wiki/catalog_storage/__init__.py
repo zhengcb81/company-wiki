@@ -5,6 +5,7 @@ from .automation_database import (
     open_automation_readonly_connection,
     open_automation_writable_connection,
 )
+from .candidate_reads import CatalogCandidateReads
 from .catalog_database import CatalogDatabase, CatalogDatabaseSchema
 from .catalog_evidence import CatalogEvidenceSnapshot, read_section_artifact
 from .catalog_inventory import (
@@ -61,6 +62,7 @@ __all__ = [
     "insert_prepared_bundle_version",
     "ActiveContentLocations",
     "CatalogCapacity",
+    "CatalogCandidateReads",
     "CatalogDatabase",
     "CatalogDatabaseSchema",
     "CatalogEvidenceSnapshot",
