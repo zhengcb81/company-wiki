@@ -8,6 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .evidence import baseline, changed_inventory, compare, coverage, renamed_waivers, review_errors, test_records
+from .runtime_gate_evidence import gate_evidence_errors, gate_ledger_errors
 from .static_scan import scan
 
 
@@ -69,6 +70,14 @@ def _coverage(args):
 def _review(args):
     receipt = _read(args.document)
     problems = review_errors(receipt, args.revision, root=args.root)
+    if args.gate_evidence is not None:
+        evidence = _read(args.gate_evidence)
+        problems = (*problems, *gate_evidence_errors(evidence, receipt, args.revision))
+        if args.gate_ledger is not None:
+            ledger = args.gate_ledger.read_text(encoding="utf-8-sig")
+            problems = (*problems, *gate_ledger_errors(ledger, evidence))
+    elif args.gate_ledger is not None:
+        problems = (*problems, "whole-card comparison requires --gate-evidence")
     _emit({"valid": not problems, "errors": problems})
     return int(bool(problems))
 
@@ -94,6 +103,8 @@ def main() -> int:
     command = choices.add_parser("review")
     command.add_argument("--revision", required=True)
     command.add_argument("--root", type=Path)
+    command.add_argument("--gate-evidence", type=Path, help="Check runtime gate decisions against this review")
+    command.add_argument("--gate-ledger", type=Path, help="Reconcile all owner gate IDs with the frozen audit table")
     command.add_argument("document")
     args = parser.parse_args()
     handler = {"scan": _scan, "baseline": _scan, "coverage": _coverage, "review": _review}[args.command]

@@ -62,3 +62,9 @@ python -m tools.anti_trick_gate_spec review --revision FULL_SHA --root . review_
 ```
 
 The command checks the governance receipt shape and binds the stated version to the requested SHA. It verifies supplied file digests against an explicit checkout when requested. The reviewer still owns the adjudication and the real behavior evidence.
+
+For an S6 runtime-gate review, supply the evidence from the owner together with the independent review receipt. A whole-module review also supplies the frozen audit ledger. The comparison reads the module table in the separately maintained PWF, including grouped KEEP rows. It detects missing IDs even if the owner reduced its reported counts. Individual delivery slices can use the evidence option alone. Behavioral execution and independent adjudication remain the reviewer's responsibility.
+
+```text
+python -m tools.anti_trick_gate_spec review --revision FULL_SHA --root . --gate-evidence runtime_gate_evidence.json --gate-ledger docs/plans/ecosystem-quality-audit-2026-11-27/p3-runtime-gate-relaxation.md review_receipt.json
+```
