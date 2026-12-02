@@ -8,11 +8,15 @@
 | SID-G07 | 接收时先复现旧候选将公司名 Q3 当期次、Q10 当 Q1、混合年段错误取单年。词法规则和跨年判断统一后，精确源码 `46d088aa` 独立复验 88/88、双平台安装通过，并入 `v2-clean-rewrite` `d7fa4b13`，本仓 PWF `fb66bbe2` 已推送并验证。[PR #7](https://github.com/zhengcb81/StockInfoDownloader/pull/7) |
 | RFA-G05 | 精确源码 `8ea81f80` 独立复验 50/50，合入本地 main `f9b470c4`，该仓无远端。已去除指针解析器的长度和层数门；文件读取上的 128 层限制仍由另一层拦截合法指针，留作后续验收项。三个在途文档内容和索引一致。 |
 | MC-G01 | 真实已安装 wheel 的开放值透传与引擎失败日志均已独立复验。Ubuntu 单作业在依赖下载超时后复跑通过，双平台均绿，已并入 master `65937a38`，本仓 PWF `8696670` 已推送。[PR #7](https://github.com/zhengcb81/MeetingConverter/pull/7) |
-| DASH-G04 | 独立冷验 29/29，候选 `d6df68a9` 的正式双平台 CI 通过，合入 main `582a3b45`。[PR #10](https://github.com/zhengcb81/investment-dashboard/pull/10) |
-| RF-G04 | 已提交带独审的候选 `6fb5399f`，独立复验中。[PR #8](https://github.com/zhengcb81/revenue-forecast/pull/8) |
-| ET-G05 | 作者已推出 `96039d7`，源码 `7b68f0d`，独审发现空正文和导航能伪装成实录，接收方在 ET 自己工区修复。其余卡仍各由原 harness 继续，最终源码和交接齐备后进入接收。 |
+| DASH-G04 | 独立冷验 29/29，候选 `d6df68a9` 的正式双平台 CI 通过，合入 main `582a3b45`，本仓 PWF `a56ba284` 已推送。[PR #10](https://github.com/zhengcb81/investment-dashboard/pull/10) |
+| RF-G04 | 候选 `6fb5399f` 独立复验 10/10，公开 CLI 完整读回 20,000 字符摘录和 5,000 字符定位符。双平台通过，合入 main `4b9747b4`，本仓 PWF `d0a60a3e` 已推送。[PR #8](https://github.com/zhengcb81/revenue-forecast/pull/8) |
+| ET-G05 | 接收方在 ET 模块内修复空正文、导航、登录面板与内容标题的归属，按独审最终版 `e3fcb0b3` 并入 `fa245a0c`，本仓 PWF `c54d5d31` 已推送且 CI 绿色。独立复跑与正式 CI 见 [本仓 PR](https://github.com/zhengcb81/earnings-transcripts/pull/7)。 |
+| FF-G02 | 发布 `71562882`，正式 CI 7/7。真实公开入口保留所有合法候选；缺可选字段不会整项丢失，坏字段和私有值只在所属字段诊断。本仓 PWF `45567e63` 已推送。[PR #24](https://github.com/zhengcb81/filing-fetch/pull/24)。 |
+| StockQA-G13 语言子项 | 发布 `6c828076`。保留原始语言标签与原作业身份，由供应商适配器表达可用选项。定向 296 项、本方独审 41 项、安装包和双平台全量通过。本仓 PWF `3cd08f63` 已推送。[PR #24](https://github.com/zhengcb81/StockQAbyLLM/pull/24)。 |
 
-CWP-G03 的可选缓存降级已定向验收。独审额外复现真 SEC HTML 和 XBRL/XML 伴随文件被误判成多份原件，以及旧布局损坏字段被误判成已知未完备状态，已由发现与登记共同使用候选规则修正。冻结版 `09dd9f52d` 已推，定向 25 项及推送前 23 项通过，同一版本独立定向 34/34、真实公开 CLI 11/11，正式 CI 跟踪见 [CWP #33](https://github.com/zhengcb81/company-wiki/pull/33)。 [本地独审收据](review/p3-r02/cwp-g03/local_review.json)
+当前已正式交付的 9 张外包卡均已合入各自主线，CWP-G03 已并线。按用户要求暂停在此节点。StockWiki 来源品质标记和 IQS 可选透镜未见正式冻结交接。RFA 文件读取层的独立固定深度仍记为后续事项。
+
+CWP-G03 的可选缓存降级已定向验收。独审额外复现真 SEC HTML 和 XBRL/XML 伴随文件被误判成多份原件，以及旧布局损坏字段被误判成已知未完备状态，已由发现与登记共同使用候选规则修正。首版 `09dd9f52d` 独立定向 34/34、真实公开 CLI 11/11。随后双平台相同两例暴露同一公告的原始 URL 与本地存储别名被误判为竞争来源。最终 `c9f03701a` 把 CIK/accession 归属集中到一处，区分出处与文件名，并拒绝借用同公告的附件 URL 或另一发行人的 URL。本机相关套件 88/88、最终独审 9/9、27 个正式 CI 作业及公开资料链通过。已并入 master `96a188cb0`。[CWP #33](https://github.com/zhengcb81/company-wiki/pull/33) · [双平台 CI](https://github.com/zhengcb81/company-wiki/actions/runs/46992018213) · [来源组合](https://github.com/zhengcb81/company-wiki/actions/runs/46992018239)。 [本地独审收据](review/p3-r02/cwp-g03/local_review.json)
 
 
 ## 2026-12-02　门禁优先，接收三张已交付卡

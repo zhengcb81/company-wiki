@@ -89,6 +89,16 @@
         "dispatch_wave_2": {"optional_existing_harness": ["IQS-G05:registered_lenses"], "dispatched": ["RF-G04", "RFA-G05", "DASH-G04", "FF-G02", "SW-G12:quality_flags", "SQA-G13:locale"], "optional_status": "existing IQS harness queue; no separate start confirmation"},
         "original_releases_at_previous_checkpoint": 7,
         "verified_releases": {
+          "rf_G04": {"source": "5a2effadbdf1383303c2aa88d3c968b15dc4aa78", "merge": "4b9747b4419ccd825e861cbb59df11550da9c0d8", "owner_pwf": "d0a60a3e7468591fb656f3d2c1419b0f0506979b", "run": 46987809684},
+          "sid_G07": {"source": "46d088aa311b322f3571b78580be57737d909a54", "release": "d7fa4b13a1094bb11c7135b1faa77d8594d87226", "published_ref": "v2-clean-rewrite", "owner_pwf": "fb66bbe2cdbf1d01fcf3cf8ba7fd597599a38ed4", "run": 46984644621},
+          "ir_G02": {"source": "9fac3f252ffbf3e344ee795b488b773b2e368e31", "release": "4ef0a68bf95b4b0c0f9cb14b942b08105ef7990c", "owner_pwf": "8d61ea38d639cc8970e366aa3a8cbd4b368a62c1", "run": 46983070539},
+          "rfa_G05": {"source": "8ea81f802ffa2c878cf17c31464fa682a8a5364e", "local_main": "f9b470c410fd6f8bb0237a2b8e1512ec4b1b5079", "remote": false, "open": "file evidence depth holds a separate refusal"},
+          "dash_G04": {"source": "6d47860b2a98fbcfdc5996a2bd523497b37a0562", "release": "582a3b458c2a4cb7b5823681447f18cbf190fac1", "owner_pwf": "a56ba2847f8d2f20f2e14596565ad8691174b763", "run": 46986530242},
+          "mc_G01": {"source": "21ce3457e5a45218764a6b9a6efe3bba65cfee3e", "release": "65937a38092b3d8b5298cd76803b1a3947abcda4", "owner_pwf": "869667004e364759a21a8ea15c5acb83b36603e3", "owner_pwf_ci": 46987871363},
+          "cwp_G03": {"release": "96a188cb00252345d7b86e81a67190dfcd89a76d", "source": "c9f03701a0d736fa5c152511331295303f8bb4ae", "local_tests": 88, "independent_tests": 9, "ci_tasks": 27, "ci": 46992018213, "source_ci": 46992018239, "post_merge_ci": 46994990069, "post_merge_source": 46994989896},
+          "et_G05": {"source": "e3fcb0b3c984f84f8da064d335737ea1cabd4855", "release": "fa245a0cfdd72d044e3413f20f69d83e8682e418", "url": "https://github.com/zhengcb81/earnings-transcripts/pull/7", "ci": 46989898835, "owner_pwf": "c54d5d31c0640d07a18e56e60c538acb9bd1073c", "owner_ci": 46991066338},
+          "ff_G02": {"source": "551da5704654d3971a8094e0c96f5a00eb8c8e60", "candidate": "fc98275c6d877fece637df6ee3c0ec2d10d5ce7b", "release": "7156288246a97504963ffe3d250a04ada6250430", "url": "https://github.com/zhengcb81/filing-fetch/pull/24", "ci": 46996236981, "owner_pwf": "45567e638d30c1834134ac357e6e0dbe42e1ccea", "jobs": 7, "local_tests": 141},
+          "stockqa_G13_locale": {"release": "6c8280764921cd139aa90ddb380b15d84bf0425b", "url": "https://github.com/zhengcb81/StockQAbyLLM/pull/24", "source": "99595fd24626d8c35dc9ed9bef1784649099bd9a", "ci": 46994364679, "docs_ci": 46994364675, "owner_pwf": "3cd08f63fdd094f90b2f0454abe43923e2160d86"},
           "cwp_runtime_gate_G13": {"reviewed": "9c246c96f4b99d0fa9041cbae041e04c0714af22", "merged": "7eb09eb05851df8c9418fdd8e8d344b06eeeddd0", "pr": 31, "ci": 46974679104, "public_chain": 46974679091},
           "reference_test_inventory": {"reviewed": "3eb0e04dbe7bfa97e0664e8355f34a55e8977856", "merged": "3d2428588c91489d9f4f9e4be95197d15bc020e1", "pr": 32, "ci": 46969120994},
           "stockqa_P3_01E": {"master": "36828c48141fd5cbdcad2577e04be3de6c882ed5", "candidate": "841a6c400bd0f6b8ce933190329b2407c6247689", "owner_pwf": "4b53ea2f257fe32aeb6d99aea643f4f3c7e7b4f3", "pr": 23, "run": 46967634770, "installed_run": 46967634970},
@@ -111,7 +121,7 @@
             "owner_pwf": "2a536b13040622f25849148cdef84e042cb545b5"
           }
         },
-        "coordinator_checkpoint": {"state": "active_runtime_gate_cleanup", "priority": "CWP-G03 and completed external cards", "uncovered_frozen_rows": 132, "next": "CWP-G01/G02 shared source-content admission after G03"},
+        "coordinator_checkpoint": {"state": "paused_after_current_acceptance", "method": "batch_by_common_cause_and_owner", "uncovered_frozen_rows": 131, "next": "CWP-G01/G02 shared source-content admission, plus acceptance of independently delivered work"},
         "new_exit": "all twelve modules require original acceptance and G1 through G8"
       },
       "phase_3_last_checkpoint": {

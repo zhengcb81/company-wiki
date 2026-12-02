@@ -4,7 +4,7 @@
 
 ## 2026-12-02　S6 门禁优先
 
-S6 按门禁清理、Phase 1/2 复审整改、原 Phase 3 收尾的顺序推进。首批四卡和第二批六卡已分发，IQS 按原 harness 队列。总控恢复门禁整改，当前先收口 CWP-G03，正式交付逐卡验收。CWP-G13 和共享工具自测收集修复已经合入，完整 v2 及跨仓组合继续由 ROOT 负责。各工区见 [调度工作表](../ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md)，分仓签收和发布状态见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。W12 仍停在原作业。
+S6 按门禁清理、Phase 1/2 复审整改、原 Phase 3 收尾的顺序推进。首批四卡和第二批六卡已分发，IQS 按原 harness 队列。CWP-G03 和九张已交付外包卡均已验收并线。总控按用户要求暂停，复工时从共因批次接续。CWP-G13 和共享工具自测收集修复已经合入，完整 v2 及跨仓组合继续由 ROOT 负责。各工区见 [调度工作表](../ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md)，分仓签收和发布状态见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。W12 仍停在原作业。
 
 ## 2026-12-01　历史暂停检查点
 
