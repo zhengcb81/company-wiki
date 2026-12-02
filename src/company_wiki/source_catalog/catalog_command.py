@@ -71,7 +71,7 @@ from .assertion_service import preview_assertion, verify_assertion, reject_asser
 from .catalog_size_report import catalog_size_report
 from .close_gap import CloseGapBinding
 from .close_gap import CloseGapTransaction
-from .download_budget import AcquisitionBudget
+from .download_budget import AcquisitionBudget, AcquisitionLimits
 from .error_taxonomy import structured_error
 from . import official_source_command
 from .policy_2x import export_policy_2x
@@ -428,7 +428,7 @@ def _parser() -> argparse.ArgumentParser:
     ensure.add_argument("--max-download-seconds", type=float)
     ensure.add_argument("--max-download-cost-usd")
     ensure.add_argument("--binding-file", type=Path,
-                        help="optional legacy download target scope; hashes/expiry do not grant permission")
+                        help="optional download target scope; read-only ensure ignores it")
     ensure.add_argument(
         "--allow-acquisition-while-paused",
         action="store_true",
@@ -625,37 +625,20 @@ def _read_only_ensure_result(resolution: ResolutionResult) -> dict[str, Any]:
     ).to_dict()
 
 
-def _acquisition_budget_from_args(
-    args: argparse.Namespace,
-    *,
-    required: bool,
-) -> Any:
-
-    values = (
-        getattr(args, "max_download_bytes", None),
-        getattr(args, "max_download_seconds", None),
-        getattr(args, "max_download_cost_usd", None),
+def _acquisition_for_command(args, project_root: Path):
+    """Resolve request and operator limits once, before discovery or download."""
+    path = args.acquisition_config
+    if not path.is_absolute():
+        path = project_root / path
+    config = load_acquisition_config(path.resolve(strict=True), project_root=project_root)
+    requested = AcquisitionLimits(
+        max_response_bytes=args.max_download_bytes,
+        max_seconds=args.max_download_seconds,
+        max_cost_usd=args.max_download_cost_usd,
     )
-    supplied = tuple(value is not None for value in values)
-    if not any(supplied):
-        if required:
-            raise ValueError(
-                "bounded provider access requires --max-download-bytes, "
-                "--max-download-seconds, and --max-download-cost-usd"
-            )
-        return None
-    if not all(supplied):
-        raise ValueError(
-            "the three --max-download-* limits must be supplied together"
-        )
-    max_bytes, max_seconds, max_cost_usd = values
-    if max_bytes is None or max_seconds is None or max_cost_usd is None:
-        raise ValueError("the three --max-download-* limits must be supplied together")
-    return AcquisitionBudget.from_limits(
-        max_response_bytes=max_bytes,
-        max_seconds=max_seconds,
-        max_cost_usd=max_cost_usd,
-    )
+    budget = config.request_limits.start_budget(requested, default_seconds=config.timeout_seconds)
+    args._acquisition_budget = budget
+    return config, budget
 
 
 def _acquisition_binding_from_args(args, request, budget, project_root):
@@ -692,16 +675,8 @@ def _run_ensure_command(
 ) -> dict[str, Any]:
     """Execute the read-only or acquisition-capable ``ensure`` command."""
     request, identity = source_request(allow_download=args.allow_download)
-    budget = _acquisition_budget_from_args(
-        args,
-        required=args.allow_download or request.mode == "latest_as_of",
-    )
-    args._acquisition_budget = budget
-    if args.binding_file is not None and not args.allow_download:
-        raise ValueError("download target scope requires an explicit download operation")
-    binding = _acquisition_binding_from_args(args, request, budget, project_root)
-    candidate_scope = binding.restrict(budget) if binding is not None else None
     if not args.allow_download and request.mode != "latest_as_of":
+        args._acquisition_budget = None
         result = _read_only_ensure_result(SourceResolver(get_catalog()).resolve(request))
         return (
             {"identity": identity.to_dict(), "source_ensure": result}
@@ -709,15 +684,11 @@ def _run_ensure_command(
             else result
         )
 
-    # Download-capable and latest-as-of ensure remain write flows: the writer
-    # initializer may create the catalog before staging.
+    acquisition_config, budget = _acquisition_for_command(args, project_root)
+    binding = (_acquisition_binding_from_args(args, request, budget, project_root)
+               if args.allow_download else None)
+    candidate_scope = binding.restrict(budget) if binding is not None else None
     _ = get_catalog().store
-    acquisition_config_path = args.acquisition_config
-    if not acquisition_config_path.is_absolute():
-        acquisition_config_path = project_root / acquisition_config_path
-    acquisition_config = load_acquisition_config(
-        acquisition_config_path.resolve(strict=True), project_root=project_root
-    )
 
     ensured = _retry_on_catalog_lock(
         lambda: SourceAcquisitionService(
@@ -1147,18 +1118,9 @@ def execute(argv: Sequence[str] | None = None) -> int:
         elif args.command == "close-gap":
 
             request, identity = source_request()
-            budget = _acquisition_budget_from_args(args, required=True)
-            args._acquisition_budget = budget
+            acquisition_config, budget = _acquisition_for_command(args, project_root)
             binding = _acquisition_binding_from_args(args, request, budget, project_root)
-            # Only the actual acquisition writer initializes the catalog.
             _ = get_catalog().store
-            acquisition_config_path = args.acquisition_config
-            if not acquisition_config_path.is_absolute():
-                acquisition_config_path = project_root / acquisition_config_path
-            acquisition_config = load_acquisition_config(
-                acquisition_config_path.resolve(strict=True),
-                project_root=project_root,
-            )
             closed = _retry_on_catalog_lock(
                 lambda: CloseGapTransaction(
                     catalog=get_catalog(),
@@ -1349,6 +1311,9 @@ def execute(argv: Sequence[str] | None = None) -> int:
             elif hasattr(args, "_acquisition_budget"):
                 attach_acquisition_failure(exc, budget=args._acquisition_budget, code="acquisition_validation_failed")
             return report_error(exc)
+    if args.command == "ensure" and args.binding_file is not None and not args.allow_download:
+        print("--binding-file describes download targets and was ignored for this read-only ensure.",
+              file=sys.stderr)
     print(json.dumps(_plain(result), ensure_ascii=False, sort_keys=True))
     return 0
 

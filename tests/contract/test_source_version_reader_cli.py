@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -9,6 +10,8 @@ from pathlib import Path
 import subprocess
 import sys
 import tomllib
+
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,20 +67,22 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
         adapter_id="sidecar_filing_v1", read_only=True,
         reusable_for_filing=True,
     )
-    catalog = SourceCatalog(CatalogConfig(
+    config = CatalogConfig(
         project_root=tmp_path, catalog_dir=catalog_dir,
         roots=(root,), reusable_root_kinds=("directory",),
-    ))
-    catalog.scan()
-    row = catalog.reader.fetchone(
-        """SELECT d.document_id, d.primary_source_id AS source_id,
-                  s.content_sha256
-           FROM documents d JOIN sources s
-             ON s.source_id=d.primary_source_id
-           WHERE d.source_status='active' AND s.content_sha256=?""",
-        (SHA,),
     )
-    assert row is not None
+    with closing(SourceCatalog(config)) as catalog:
+        catalog.scan()
+        row = catalog.reader.fetchone(
+            """SELECT d.document_id, d.primary_source_id AS source_id,
+                      s.content_sha256
+               FROM documents d JOIN sources s
+                 ON s.source_id=d.primary_source_id
+               WHERE d.source_status='active' AND s.content_sha256=?""",
+            (SHA,),
+        )
+        assert row is not None
+        ids = dict(row)
     config_path = tmp_path / "source_catalog.yaml"
     config_path.write_text(json.dumps({
         "schema_version": "1.0",
@@ -90,7 +95,31 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
         }],
         "reusable_root_kinds": ["directory"],
     }), encoding="utf-8")
-    return config_path, raw_path, dict(row)
+    return config_path, raw_path, ids
+
+
+def test_seeded_catalog_releases_database_before_directory_cleanup(tmp_path, monkeypatch):
+    import sqlite3
+    from tempfile import TemporaryDirectory
+
+    # Keep the catalog object alive to distinguish explicit close from GC timing.
+    catalogs = []
+    owner_type = SourceCatalog
+
+    def keep_owner(config):
+        owner = owner_type(config)
+        catalogs.append(owner)
+        return owner
+
+    monkeypatch.setattr(sys.modules[__name__], "SourceCatalog", keep_owner)
+    for _ in range(2):
+        with TemporaryDirectory(dir=tmp_path) as scratch:
+            root = Path(scratch)
+            _fixture(root)
+            database = root / ".source_catalog" / "catalog.sqlite3"
+            with closing(sqlite3.connect(database, timeout=0)) as exclusive:
+                assert exclusive.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",)
+    assert list(tmp_path.iterdir()) == []
 
 
 def _snapshot(directory: Path) -> dict[str, tuple]:
@@ -237,6 +266,7 @@ def _run_ensure_cli(
     security_id: str = "ACME",
     acquisition_config: Path | None = None,
     worker_config: Path | None = None,
+    binding_file: Path | None = None,
     max_download_bytes: int | None = None,
     max_download_seconds: int | None = None,
     max_download_cost_usd: str | None = None,
@@ -256,6 +286,8 @@ def _run_ensure_cli(
         command.extend(("--acquisition-config", str(acquisition_config)))
     if worker_config is not None:
         command.extend(("--worker-config", str(worker_config)))
+    if binding_file is not None:
+        command.extend(("--binding-file", str(binding_file)))
     if max_download_bytes is not None:
         command.extend(("--max-download-bytes", str(max_download_bytes)))
     if max_download_seconds is not None:
@@ -316,13 +348,13 @@ from pathlib import Path
 import sys
 
 action = sys.argv[1]
+request = json.load(sys.stdin)
 with Path(__file__).with_name('adapter-actions.jsonl').open('a', encoding='utf-8') as log:
-    log.write(json.dumps({'action': action}) + '\\n')
+    log.write(json.dumps({'action': action, 'budget': request['acquisition_budget']}) + '\\n')
 if action == 'fetch':
     raise SystemExit('fetch must not run during latest_as_of discovery')
 if Path(__file__).with_name('provider-unavailable').exists():
     raise SystemExit('simulated provider outage')
-request = json.load(sys.stdin)
 response = {
     'schema_version': '1.0',
     'status': 'ok',
@@ -480,13 +512,52 @@ def test_ensure_cli_v2_is_pathless_and_legacy_output_stays_compatible(
     assert _snapshot(tmp_path / "lake") == before
 
 
+def test_ensure_cli_read_only_binding_is_advisory_and_does_not_dispatch(tmp_path: Path):
+    config_path, raw_path, _ = _fixture(tmp_path)
+    before = _snapshot(tmp_path / "lake")
+    binding = tmp_path / "unused-download-scope.json"
+    binding.write_text('{"provider":"other","allowed_accessions":[]}', encoding="utf-8")
+    result = _run_ensure_cli(
+        config_path, tmp_path, source_ref_v2=True, binding_file=binding,
+        acquisition_config=tmp_path / "such-config-is-unused-for-local-read.yaml",
+    )
+    assert result.returncode == 0, result.stderr
+    assert b"--binding-file" in result.stderr
+    output = json.loads(result.stdout)
+    assert output["status"] == "completed"
+    assert output["source_ref"]["content_sha256"] == SHA
+    assert output["download_events"] == 0
+    assert _snapshot(tmp_path / "lake") == before
+    assert hashlib.sha256(raw_path.read_bytes()).hexdigest() == SHA
+    assert not (tmp_path / "adapter-actions.jsonl").exists()
+
+
+@pytest.mark.parametrize(
+    ("limits", "ceilings", "expected_bytes", "expected_seconds", "expected_cost"),
+    [
+        ({"max_download_bytes": 5_000_000, "max_download_seconds": 90,
+          "max_download_cost_usd": "0"}, None, 5_000_000, 30, "0"),
+        ({"max_download_seconds": 17}, None, 16 * 1024 * 1024, 17, "0"),
+        ({"max_download_bytes": 50_000}, None, 50_000, 30, "0"),
+        ({"max_download_cost_usd": "0.01"}, None, 16 * 1024 * 1024, 30, "0.01"),
+        ({}, None, 16 * 1024 * 1024, 30, "0"),
+        ({"max_download_bytes": 10_000, "max_download_seconds": 30, "max_download_cost_usd": "1"},
+         {"max_response_bytes": 4096, "max_seconds": 15, "max_cost_usd": 0.02}, 4096, 15, "0.02"),
+    ],
+    ids=["explicit", "seconds-only", "bytes-only", "cost-only", "config-only", "owner-ceilings"],
+)
 def test_ensure_cli_latest_as_of_projects_gap_without_fetch_or_raw_change(
-    tmp_path: Path,
+    tmp_path: Path, limits: dict, ceilings: dict | None, expected_bytes: int, expected_seconds: int,
+    expected_cost: str,
 ):
     config_path, raw_path, _ = _fixture(tmp_path)
     cli_config, acquisition_config, worker_config = _fake_latest_as_of_configs(
         tmp_path, config_path
     )
+    if ceilings is not None:
+        settings = json.loads(acquisition_config.read_text(encoding="utf-8"))
+        settings["request_limits"] = ceilings
+        acquisition_config.write_text(json.dumps(settings), encoding="utf-8")
     raw_before = _snapshot(tmp_path / "lake")
     raw_sha_before = hashlib.sha256(raw_path.read_bytes()).hexdigest()
 
@@ -501,9 +572,7 @@ def test_ensure_cli_latest_as_of_projects_gap_without_fetch_or_raw_change(
         security_id="BETA",
         acquisition_config=acquisition_config,
         worker_config=worker_config,
-        max_download_bytes=5_000_000,
-        max_download_seconds=90,
-        max_download_cost_usd="0",
+        **limits,
     )
 
     assert projected.returncode == 0, projected.stderr
@@ -527,13 +596,17 @@ def test_ensure_cli_latest_as_of_projects_gap_without_fetch_or_raw_change(
     }]
     assert not _contains_physical_key(result)
     assert str(tmp_path) not in projected.stdout.decode("utf-8")
-    actions = [
-        json.loads(line)["action"]
+    calls = [
+        json.loads(line)
         for line in (tmp_path / "adapter-actions.jsonl").read_text(
             encoding="utf-8"
         ).splitlines()
     ]
-    assert actions == ["discover"]
+    assert [call["action"] for call in calls] == ["discover"]
+    wire_budget = calls[0]["budget"]
+    assert wire_budget["max_response_bytes"] == expected_bytes
+    assert 0 < wire_budget["timeout_seconds"] <= expected_seconds
+    assert wire_budget["max_cost_usd"] == expected_cost
     # The configured staging root also hosts bounded adapter scratch.
     # A discovery call must clean its contents and must never fetch an original.
     assert not list((tmp_path / "staging").iterdir())
@@ -562,10 +635,10 @@ def test_ensure_cli_latest_as_of_preserves_provider_unavailable_gap(
         security_id="BETA",
         acquisition_config=acquisition_config,
         worker_config=worker_config,
-        max_download_bytes=5_000_000,
-        max_download_seconds=90,
-        max_download_cost_usd="0",
+        max_download_seconds=30,
+        binding_file=tmp_path / "obsolete-download-target.json",
     )
+    assert b"--binding-file" in projected.stderr
 
     assert projected.returncode == 0, projected.stderr
     result = json.loads(projected.stdout)

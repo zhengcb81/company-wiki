@@ -24,6 +24,52 @@ def _decimal_amount(value: Decimal | str, name: str) -> Decimal:
     return amount
 
 
+# Shared default for a bounded provider response when the caller supplies no byte limit.
+DEFAULT_RESPONSE_BYTES = 16 * 1024 * 1024
+
+
+def _positive_seconds(value: float) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+        raise ValueError("max_seconds must be a finite positive number")
+
+
+def _positive_bytes(value: int) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError("max_response_bytes must be a positive integer")
+
+
+def _bounded(requested, configured, default):
+    limits = (value for value in (requested, configured) if value is not None)
+    return min(limits, default=default)
+
+
+@dataclass(frozen=True)
+class AcquisitionLimits:
+    """Independently optional request limits or operator ceilings, without a running clock."""
+
+    max_response_bytes: int | None = None
+    max_seconds: float | None = None
+    max_cost_usd: Decimal | str | None = None
+
+    def __post_init__(self) -> None:
+        if self.max_response_bytes is not None:
+            _positive_bytes(self.max_response_bytes)
+        if self.max_seconds is not None:
+            _positive_seconds(self.max_seconds)
+        if self.max_cost_usd is not None:
+            amount = _decimal_amount(self.max_cost_usd, "max_cost_usd")
+            object.__setattr__(self, "max_cost_usd", amount)
+
+    def start_budget(self, requested: AcquisitionLimits, *, default_seconds: float) -> AcquisitionBudget:
+        """Each configured ceiling bounds the caller; only a missing dimension uses a default."""
+        return AcquisitionBudget.from_limits(
+            max_response_bytes=_bounded(requested.max_response_bytes, self.max_response_bytes,
+                                        DEFAULT_RESPONSE_BYTES),
+            max_seconds=_bounded(requested.max_seconds, self.max_seconds, default_seconds),
+            max_cost_usd=_bounded(requested.max_cost_usd, self.max_cost_usd, Decimal("0")),
+        )
+
+
 @dataclass(slots=True)
 class AcquisitionBudget:
     """One shared byte, deadline, and cost ceiling for provider egress.
@@ -65,13 +111,7 @@ class AcquisitionBudget:
         max_seconds: float,
         max_cost_usd: Decimal | str,
     ) -> AcquisitionBudget:
-        if (
-            isinstance(max_seconds, bool)
-            or not isinstance(max_seconds, (int, float))
-            or not math.isfinite(max_seconds)
-            or max_seconds <= 0
-        ):
-            raise ValueError("max_seconds must be a finite positive number")
+        _positive_seconds(max_seconds)
         started_at = time.monotonic()
         duration = float(max_seconds)
         deadline = started_at + duration
@@ -86,12 +126,7 @@ class AcquisitionBudget:
         )
 
     def __post_init__(self) -> None:
-        if (
-            isinstance(self.max_response_bytes, bool)
-            or not isinstance(self.max_response_bytes, int)
-            or self.max_response_bytes <= 0
-        ):
-            raise ValueError("max_response_bytes must be a positive integer")
+        _positive_bytes(self.max_response_bytes)
         if (
             isinstance(self.deadline_monotonic, bool)
             or not isinstance(self.deadline_monotonic, (int, float))

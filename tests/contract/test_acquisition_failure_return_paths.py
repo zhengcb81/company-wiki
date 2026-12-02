@@ -104,6 +104,7 @@ def test_post_ensure_envelope_failure_retains_already_accounted_provider_usage(t
     config_path.write_text("fixture", encoding="utf-8")
     args.acquisition_config = config_path
     monkeypatch.setattr(cli, "load_acquisition_config", lambda *a, **k: SimpleNamespace(
+        request_limits=cli.AcquisitionLimits(), timeout_seconds=30,
         build_registry=lambda: txn.coordinator.adapters, staging_root=txn.coordinator.staging_root))
     original = OSError("after import")
 

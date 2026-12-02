@@ -70,6 +70,33 @@ def test_real_cli_failure_proofs_and_cleanup(tmp_path, mode, code, started, comp
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize("mode,expected_fee", [("ok", "0.01"), ("missing-receipt", None)])
+def test_default_zero_limit_preserves_an_overage_or_unknown_provider_fee(tmp_path, mode, expected_fee):
+    with TemporaryDirectory(prefix="fee-", dir=tmp_path) as temporary:
+        root = Path(temporary)
+        args, env, log = cli(root, mode)
+        for switch in ("--max-download-bytes", "--max-download-seconds", "--max-download-cost-usd"):
+            pos = args.index(switch)
+            del args[pos:pos + 2]
+        completed = subprocess.run(
+            args, capture_output=True, text=True, encoding="utf-8", env=env, timeout=25,
+            check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        assert completed.returncode == 1, (completed.stdout, completed.stderr)
+        diagnostic = json.loads(completed.stderr)
+        assert diagnostic["acquisition_observation"]["cost_usd"] == expected_fee
+        failure = diagnostic["acquisition_failure"]
+        assert failure["provider_started"] is True
+        if expected_fee is None:
+            assert failure["acquisition_usage"] is None
+            assert failure["usage_complete"] is not True
+        else:
+            assert failure["acquisition_usage"]["cost_usd"] == expected_fee
+        assert log.read_text().splitlines() == ["discover"]
+        assert not list((root / "companies").rglob("*.txt"))
+    assert not list(tmp_path.iterdir())
+
+
 @pytest.mark.parametrize("latest,v2,close_gap", [(True, False, False), (True, True, False), (False, False, True)])
 def test_returned_failure_has_same_top_level_dto_and_legacy_status(tmp_path, latest, v2, close_gap):
     with TemporaryDirectory(prefix="returned-", dir=tmp_path) as temporary:
@@ -84,10 +111,20 @@ def test_returned_failure_has_same_top_level_dto_and_legacy_status(tmp_path, lat
     assert not list(tmp_path.iterdir())
 
 
-def test_success_import_then_reuse_preserves_original_and_has_no_failure(tmp_path):
+@pytest.mark.parametrize("seconds_only", [False, True], ids=["all-limits", "seconds-only"])
+def test_success_import_then_reuse_preserves_original_and_has_no_failure(tmp_path, seconds_only):
     with TemporaryDirectory(prefix="success-", dir=tmp_path) as temporary:
         root = Path(temporary)
         args, env, log = cli(root, "ok", v2=True)
+        if seconds_only:
+            # This offline provider accounts for USD 0.01 per call.
+            path = Path(args[args.index("--acquisition-config") + 1])
+            settings = json.loads(path.read_text(encoding="utf-8"))
+            settings["request_limits"] = {"max_cost_usd": "0.02"}
+            path.write_text(json.dumps(settings), encoding="utf-8")
+            for name in ("--max-download-bytes", "--max-download-cost-usd"):
+                index = args.index(name)
+                del args[index:index + 2]
         first = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", env=env, timeout=25, check=False)
         assert first.returncode == 0, first.stderr
         before = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()

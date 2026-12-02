@@ -447,6 +447,7 @@ def test_close_gap_cli_uses_one_intent_and_optional_scope_file(
     acquisition_config.write_text("{}", encoding="utf-8")
     adapter = BoundedAdapter()
     monkeypatch.setattr(cli, "load_acquisition_config", lambda *a, **k: SimpleNamespace(
+        request_limits=cli.AcquisitionLimits(), timeout_seconds=30,
         staging_root=tmp_path / "staging",
         build_registry=lambda: AdapterRegistry(cn=adapter, hk=adapter, us=adapter)))
     argv = ["--config", str(config), operation, "--entity", "ACME", "--market", "US",

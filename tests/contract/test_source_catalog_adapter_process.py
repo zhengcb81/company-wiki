@@ -196,7 +196,7 @@ def test_json_command_adapter_uses_owner_scratch_parent_for_child_runtime(tmp_pa
     assert list(scratch_parent.iterdir()) == []
 
 
-def test_ensure_cli_requires_complete_budget_for_provider_access(monkeypatch):
+def test_explicit_acquisition_deadline_never_exceeds_the_requested_interval(monkeypatch):
     from types import SimpleNamespace
 
     from company_wiki.source_catalog import download_budget
@@ -204,64 +204,14 @@ def test_ensure_cli_requires_complete_budget_for_provider_access(monkeypatch):
     # Cross a binary exponent boundary so ordinary deadline addition rounds up.
     clock = SimpleNamespace(monotonic=lambda: 500.2)
     monkeypatch.setattr(download_budget, "time", clock)
-    from company_wiki.source_catalog.catalog_command import (
-        _acquisition_budget_from_args,
-        _parser,
-    )
-
-    args = _parser().parse_args(
-        [
-            "ensure",
-            "--entity",
-            "示例公司",
-            "--document-kind",
-            "annual_report",
-            "--as-of-date",
-            "2026-07-18",
-            "--allow-download",
-            "--max-download-bytes",
-            "1048576",
-            "--max-download-seconds",
-            "25",
-            "--max-download-cost-usd",
-            "0.00",
-        ]
-    )
-    budget = _acquisition_budget_from_args(args, required=True)
+    requested = download_budget.AcquisitionLimits(1_048_576, 25, "0.00")
+    budget = download_budget.AcquisitionLimits().start_budget(requested, default_seconds=60)
 
     assert budget.max_response_bytes == 1_048_576
     assert budget.max_cost_usd == 0
     assert 0 < budget.remaining_seconds <= 25
     clock.monotonic = lambda: 525.2
     assert budget.remaining_seconds == 0
-
-
-def test_ensure_cli_rejects_partial_or_missing_download_budgets():
-    import pytest
-
-    from company_wiki.source_catalog.catalog_command import (
-        _acquisition_budget_from_args,
-        _parser,
-    )
-
-    base = [
-        "ensure",
-        "--entity",
-        "示例公司",
-        "--document-kind",
-        "annual_report",
-        "--as-of-date",
-        "2026-07-18",
-    ]
-    partial = _parser().parse_args(
-        [*base, "--max-download-bytes", "1024"]
-    )
-    with pytest.raises(ValueError, match="supplied together"):
-        _acquisition_budget_from_args(partial, required=False)
-
-    missing = _parser().parse_args(base)
-    with pytest.raises(ValueError, match="requires --max-download-bytes"):
-        _acquisition_budget_from_args(missing, required=True)
 
 
 def test_close_gap_cli_accepts_download_budget_flags():

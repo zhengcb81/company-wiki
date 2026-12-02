@@ -27,7 +27,7 @@ from company_wiki.source_contract.source_version import SourceReadError
 from .acquisition import AcquisitionCoordinator, AcquisitionError, DiscoveryPage, DownloadCandidate
 from .adapter_process import AdapterProcessError
 from .document_kinds import PERIODIC_DOCUMENT_KINDS
-from .download_budget import AcquisitionBudget, AcquisitionBudgetExceeded
+from .download_budget import DEFAULT_RESPONSE_BYTES, AcquisitionBudget, AcquisitionBudgetExceeded
 from .resolver import SourceRequest, SourceResolver
 from .security_code import security_codes_equivalent
 from .service import SourceCatalog
@@ -220,7 +220,7 @@ class DiscoveryLimits:
     max_pages: int = 8
     max_requests: int = 8
     max_seconds: float = 120.0
-    max_bytes: int = 16 * 1024 * 1024
+    max_bytes: int = DEFAULT_RESPONSE_BYTES
     max_cost_usd: str = "0"
 
     @classmethod

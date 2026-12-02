@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import math
 import tempfile
 from typing import Any
 
@@ -13,6 +14,7 @@ from .acquisition import AdapterRegistry
 from .adapter_process import JsonCommandAdapter
 from .config_paths import ConfigPathTokenError, expand_tokens, project_path
 from .dayu_cli_adapter import DayuCliDownloadAdapter
+from .download_budget import AcquisitionLimits
 
 
 
@@ -40,6 +42,7 @@ class AcquisitionConfig:
     cn: AdapterCommandSpec
     hk: AdapterCommandSpec
     us: AdapterCommandSpec
+    request_limits: AcquisitionLimits = AcquisitionLimits()
 
     def build_registry(self) -> AdapterRegistry:
         def build_json(spec: AdapterCommandSpec) -> JsonCommandAdapter:
@@ -167,15 +170,24 @@ def load_acquisition_config(
     if not isinstance(path, Path) or not isinstance(project_root, Path):
         raise TypeError("path and project_root must be pathlib.Path")
     data = _mapping(yaml.safe_load(path.read_text(encoding="utf-8")), "config")
-    if set(data) != {"schema_version", "staging_root", "timeout_seconds", "adapters"}:
+    required = {"schema_version", "staging_root", "timeout_seconds", "adapters"}
+    if not required.issubset(data) or set(data) - required - {"request_limits"}:
         raise AcquisitionConfigError(
-            "config must contain exact schema_version/staging_root/timeout_seconds/adapters"
+            "config requires schema_version/staging_root/timeout_seconds/adapters; "
+            "request_limits is optional"
         )
     if str(data["schema_version"]) != "1.1":
         raise AcquisitionConfigError("schema_version must be 1.1")
     timeout = data["timeout_seconds"]
-    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+    if type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0:
         raise AcquisitionConfigError("timeout_seconds must be positive")
+    settings = dict(_mapping(data.get("request_limits", {}), "request_limits"))
+    if type(settings.get("max_cost_usd")) in (int, float):
+        settings["max_cost_usd"] = str(settings["max_cost_usd"])
+    try:
+        request_limits = AcquisitionLimits(**settings)
+    except (TypeError, ValueError) as exc:
+        raise AcquisitionConfigError(f"invalid request_limits: {exc}") from exc
     adapters = _mapping(data["adapters"], "adapters")
     if set(adapters) != {"cn", "hk", "us"}:
         raise AcquisitionConfigError("adapters must contain exact cn/hk/us fields")
@@ -184,6 +196,7 @@ def load_acquisition_config(
         schema_version="1.1",
         staging_root=_path(data["staging_root"], project_root=resolved_project),
         timeout_seconds=float(timeout),
+        request_limits=request_limits,
         cn=_adapter(adapters["cn"], project_root=resolved_project, name="adapters.cn"),
         hk=_adapter(adapters["hk"], project_root=resolved_project, name="adapters.hk"),
         us=_adapter(adapters["us"], project_root=resolved_project, name="adapters.us"),
