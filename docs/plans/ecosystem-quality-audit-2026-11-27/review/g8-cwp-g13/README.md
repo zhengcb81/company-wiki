@@ -29,4 +29,12 @@ Windows 离线组合 93/93 通过，后补的只读精确来源 SHA、完整与�
 | 七个测试文件 | `accept.xml` | `157ae9b4e5ee836221be126012e828a5d3e61986d2d5e42635225454ed3ab3e0` |
 | 最终补充复验 | `extra.xml` | `b3f1371e407b3b6f87eb514ec497f57c8c725019e081da7619232e6122e33245` |
 
+总控复验在提交 `f71c60bd86dea467837cb185c7db3f81d0da151f` 上发现 Windows 删除 `catalog.sqlite3` 时发生共享冲突。真实原因是种子夹具打开了 `SourceCatalog` 的缓存 reader，却让垃圾回收决定关闭时间。新增的独立负例保留对象引用，用 SQLite 排他切换日志模式并销毁两轮临时目录。旧代码同时出现 `database is locked` 和 `WinError 32`，固定后夹具在取出行数据时显式关闭所属连接。Windows 普通插件与默认临时目录 9/9 通过，退出日志确认自动删除成功。完整 reader CLI 20/20 通过。两次操作之间均可独占数据库，保留原先的数据和来源约束。
+
+| 夹具复验 | JUnit | SHA-256 |
+| --- | --- | --- |
+| 旧夹具重现文件占用 | `close-red.xml` | `ac78e7bd06d0ad2ceff85eca8c519eed8536b1d793344ba481c87dec2ee88a09` |
+| 普通运行和临时目录自动清理 | `close-green.xml` | `475e8291201027ca962f5bc373a0322c065d2353d5631caf02414fdd9f8762e1` |
+| 整个 reader CLI | `closed-module.xml` | `cdc01132c4e0dbd2ffba35916a3906416d3102d5bc6561f118fe0f9c72bd78b3` |
+
 独立审查和精确版本的远端 CI 由总控在候选发布后验收。

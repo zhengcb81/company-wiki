@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -66,20 +67,22 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
         adapter_id="sidecar_filing_v1", read_only=True,
         reusable_for_filing=True,
     )
-    catalog = SourceCatalog(CatalogConfig(
+    config = CatalogConfig(
         project_root=tmp_path, catalog_dir=catalog_dir,
         roots=(root,), reusable_root_kinds=("directory",),
-    ))
-    catalog.scan()
-    row = catalog.reader.fetchone(
-        """SELECT d.document_id, d.primary_source_id AS source_id,
-                  s.content_sha256
-           FROM documents d JOIN sources s
-             ON s.source_id=d.primary_source_id
-           WHERE d.source_status='active' AND s.content_sha256=?""",
-        (SHA,),
     )
-    assert row is not None
+    with closing(SourceCatalog(config)) as catalog:
+        catalog.scan()
+        row = catalog.reader.fetchone(
+            """SELECT d.document_id, d.primary_source_id AS source_id,
+                      s.content_sha256
+               FROM documents d JOIN sources s
+                 ON s.source_id=d.primary_source_id
+               WHERE d.source_status='active' AND s.content_sha256=?""",
+            (SHA,),
+        )
+        assert row is not None
+        ids = dict(row)
     config_path = tmp_path / "source_catalog.yaml"
     config_path.write_text(json.dumps({
         "schema_version": "1.0",
@@ -92,7 +95,31 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
         }],
         "reusable_root_kinds": ["directory"],
     }), encoding="utf-8")
-    return config_path, raw_path, dict(row)
+    return config_path, raw_path, ids
+
+
+def test_seeded_catalog_releases_database_before_directory_cleanup(tmp_path, monkeypatch):
+    import sqlite3
+    from tempfile import TemporaryDirectory
+
+    # Keep the catalog object alive to distinguish explicit close from GC timing.
+    catalogs = []
+    owner_type = SourceCatalog
+
+    def keep_owner(config):
+        owner = owner_type(config)
+        catalogs.append(owner)
+        return owner
+
+    monkeypatch.setattr(sys.modules[__name__], "SourceCatalog", keep_owner)
+    for _ in range(2):
+        with TemporaryDirectory(dir=tmp_path) as scratch:
+            root = Path(scratch)
+            _fixture(root)
+            database = root / ".source_catalog" / "catalog.sqlite3"
+            with closing(sqlite3.connect(database, timeout=0)) as exclusive:
+                assert exclusive.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",)
+    assert list(tmp_path.iterdir()) == []
 
 
 def _snapshot(directory: Path) -> dict[str, tuple]:
