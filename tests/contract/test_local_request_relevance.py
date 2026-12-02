@@ -1,7 +1,7 @@
 """Unrelated obsolete source gaps cannot veto a genuinely absent requested period."""
 
 import pytest
-from helpers.source_fact_fixture import lake, html, imported, close
+from helpers.source_fact_fixture import lake, html, imported, close, evidence
 from company_wiki.source_catalog.local_reconcile import prepare_local_source
 from company_wiki.source_catalog.resolver import SourceRequest
 from company_wiki.source_catalog.source_reader import SourceVersionReader
@@ -92,10 +92,19 @@ def test_genuine_target_gap_never_becomes_byte_absence(tmp_path, mutation):
         close(cat)
 
 
-def test_known_wrong_cache_year_is_not_an_exclusion_proof(tmp_path):
+@pytest.mark.parametrize("cache_name,has_verified_url", [
+    (None, True),
+    ("original.htm", True),
+    ("exhibit.htm", False),
+], ids=["stored-alias", "sec-original-name", "unbound-exhibit"])
+def test_known_wrong_cache_year_is_not_an_exclusion_proof(tmp_path, cache_name, has_verified_url):
     cat = lake(tmp_path)
     try:
         ref, path = imported(cat, html())
+        if not has_verified_url:
+            facts = {"source_url": None}
+            cat.record_source_facts(ref=ref, facts=facts, evidence=evidence(ref, facts))
+        prior_url = SourceVersionReader(cat).describe_version(ref)["source_url"]
         import json
 
         meta = {
@@ -114,7 +123,7 @@ def test_known_wrong_cache_year_is_not_an_exclusion_proof(tmp_path):
                     "sha256": ref.content_sha256,
                     "size": ref.byte_size,
                     "source_url": "https://www.sec.gov/Archives/edgar/data/12345/000001234526000007/"
-                    + path.name,
+                    + (cache_name or path.name),
                 }
             ],
         }
@@ -124,14 +133,14 @@ def test_known_wrong_cache_year_is_not_an_exclusion_proof(tmp_path):
             result["status"] == "ready"
             and result["source_ref"]["content_sha256"] == ref.content_sha256
         )
-        from company_wiki.source_catalog.source_reader import SourceVersionReader
-
         manifest = SourceVersionReader(cat).describe_version(ref)
         assert (manifest["fiscal_year"], manifest["form_type"], manifest["title"]) == (
             2026,
             "10-K",
             "10-K",
         )
+        assert manifest["source_url"] == prior_url
+        assert manifest["published_date"] == "2026-07-30"
         assert result["download_events"] == 0
     finally:
         close(cat)

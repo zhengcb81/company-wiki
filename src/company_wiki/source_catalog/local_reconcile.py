@@ -182,21 +182,15 @@ def _sec_cache_observation(cached, ref, primary):
                 raise ValueError()
         except (ValueError, TypeError) as original_error:
             raise SourceReadError("blocked", "publication_date_invalid") from original_error
-    expected = (
-        "https://www.sec.gov/Archives/edgar/data/"
-        + primary["cik"]
-        + "/"
-        + accession.replace("-", "")
-        + "/"
-        + original_name
-    )
     url = matching[0].get("source_url")
-    # Only true cached URLs or SEC accession+primary construction, never a guessed hostname.
-    if url is not None and url != expected:
+    if url is not None and _sec_archive_publication(url) != (primary["cik"], _sec_accession(accession)):
         raise SourceReadError("blocked", "provider_cache_url_conflict")
+    # An accession identifies a disclosure containing several files. An alias
+    # establishes its publication date but cannot supply an unverified raw URL.
+    bound_url = url if url is not None and urlsplit(url).path.rsplit("/", 1)[-1] == original_name else None
     return {
         "published_date": published,
-        "source_url": url,
+        "source_url": bound_url,
         "provider": "sec",
         "provider_document_id": accession,
         "locator": cached.locator,
@@ -216,39 +210,44 @@ def _sec_archive_publication(url):
     return (cik, entry[1]) if entry else None
 
 
+def _sec_accession(value):
+    if isinstance(value, str) and re.fullmatch(r"(?:[0-9]{18}|[0-9]{10}-[0-9]{2}-[0-9]{6})", value):
+        return value.replace("-", "")
+    return value
+
+
+def _sec_publication_field(key, value):
+    if key == "source_url":
+        return _sec_archive_publication(value) or value
+    if key == "provider_document_id":
+        return _sec_accession(value)
+    return value
+
+
 def _competes_with_verified_publication(observation, prior):
-    known_date = prior.get("published_date") or prior.get("filing_date")
-    if known_date is not None and observation["published_date"] not in (None, known_date):
-        return True
-    # Provider identifies how bytes were captured; it does not identify the
-    # SEC disclosure itself. Preserve the prior label when filling missing facts.
-    prior_url, candidate_url = prior.get("source_url"), observation["source_url"]
-    prior_archive = _sec_archive_publication(prior_url)
-    if prior_url is not None and candidate_url not in (None, prior_url):
-        if prior_archive is None or _sec_archive_publication(candidate_url) != prior_archive:
-            return True
-    known_id = prior.get("provider_document_id") or (prior_archive[1] if prior_archive else None)
-    candidate_id = observation["provider_document_id"]
-    if known_id is None or candidate_id in (None, known_id):
-        return False
-    return (not re.fullmatch(r"(?:[0-9]{18}|[0-9]{10}-[0-9]{2}-[0-9]{6})", known_id)
-            or known_id.replace("-", "") != candidate_id.replace("-", ""))
+    prior_archive = _sec_archive_publication(prior.get("source_url"))
+    identity = {
+        "published_date": prior.get("published_date") or prior.get("filing_date"),
+        "source_url": prior.get("source_url"),
+        "provider_document_id": prior.get("provider_document_id") or (prior_archive[1] if prior_archive else None),
+    }
+    # Provider identifies how bytes were captured, rather than the SEC disclosure itself.
+    return any(prior_value is not None and observation[key] is not None
+               and _sec_publication_field(key, prior_value) != _sec_publication_field(key, observation[key])
+               for key, prior_value in identity.items())
 
 
-def _sec_cache(catalog, original, primary, budget, *, on_invalid, prior):
-    """Discard a faulty optional copy without losing proof from other copies."""
+def _sec_publication_metadata(catalog, original, budget, *, kind, observe, on_invalid, prior):
+    """Read and compare optional observations without borrowing fields across publications."""
     observations = []
     for location in original.locations:
         cached = read_registered_sidecar(
-            catalog, original.ref, location, kind="sec_provider_meta", budget=budget,
+            catalog, original.ref, location, kind=kind, budget=budget,
             on_invalid_metadata=on_invalid,
         )
         if cached is None:
             continue
-        observation = read_optional_sec_cache(
-            lambda: _sec_cache_observation(cached, original.ref, primary),
-            on_invalid=on_invalid,
-        )
+        observation = read_optional_sec_cache(lambda: observe(cached), on_invalid=on_invalid)
         if observation is None:
             continue
         if _competes_with_verified_publication(observation, prior):
@@ -258,12 +257,11 @@ def _sec_cache(catalog, original, primary, budget, *, on_invalid, prior):
     if not observations:
         return None
     for key in ("published_date", "source_url", "provider_document_id"):
-        values = {entry[key] for entry in observations if entry[key] is not None}
+        values = {_sec_publication_field(key, entry[key]) for entry in observations if entry[key] is not None}
         if len(values) > 1:
             on_invalid("provider_cache_publication_conflict")
             return None
-    # Prefer an observation that supplies a date; its locator and metadata hash
-    # must stay bound to all the fields we consume from that observation.
+    # Retain one coherent observation and its locator/hash, preferring proven dates.
     return next((entry for entry in observations if entry["published_date"]), observations[0])
 
 
@@ -290,34 +288,6 @@ def _sec_sidecar_observation(cached, ref, identity):
     except ValueError as exc:
         raise SourceReadError("blocked", "provider_cache_identity_conflict") from exc
     return {**fields, "locator": cached.locator, "metadata_sha256": sha}
-
-
-def _sec_sidecar(catalog, original, identity, budget, *, on_invalid, prior):
-    """Read publication evidence from the owner sidecar without trusting legacy labels."""
-    observations = []
-    for location in original.locations:
-        cached = read_registered_sidecar(
-            catalog, original.ref, location, kind="source_sidecar", budget=budget,
-            on_invalid_metadata=on_invalid,
-        )
-        if cached is None:
-            continue
-        observation = read_optional_sec_cache(
-            lambda: _sec_sidecar_observation(cached, original.ref, identity), on_invalid=on_invalid,
-        )
-        if observation is None:
-            continue
-        if _competes_with_verified_publication(observation, prior):
-            on_invalid("provider_cache_publication_conflict")
-            continue
-        observations.append(observation)
-    if not observations:
-        return None
-    if len({(x["published_date"], x["source_url"], x["provider"], x["provider_document_id"])
-            for x in observations}) != 1:
-        on_invalid("provider_cache_publication_conflict")
-        return None
-    return observations[0]
 
 
 def _prior_source_facts(catalog, ref):
@@ -524,13 +494,15 @@ def _proven_facts(
             def report_invalid(reason):
                 progress.record_invalid_sec_metadata(ref, reason, cache=True)
 
-            cache = _sec_cache(
-                catalog, original, primary, budget, on_invalid=report_invalid,
-                prior=prior_patch,
+            cache = _sec_publication_metadata(
+                catalog, original, budget, kind="sec_provider_meta", prior=prior_patch,
+                observe=lambda cached: _sec_cache_observation(cached, ref, primary),
+                on_invalid=report_invalid,
             )
             if cache is None and not prior_patch.get("published_date"):
-                cache = _sec_sidecar(
-                    catalog, original, identity, budget, prior=prior_patch,
+                cache = _sec_publication_metadata(
+                    catalog, original, budget, kind="source_sidecar", prior=prior_patch,
+                    observe=lambda cached: _sec_sidecar_observation(cached, ref, identity),
                     on_invalid=lambda reason: progress.record_invalid_sec_metadata(ref, reason, cache=False),
                 )
         # Verified facts are already bound to this source's original hash.
