@@ -30,6 +30,7 @@ from .adapters.dayu import (
     enrich_dayu_metadata as _enrich_dayu_portfolio_metadata,
     is_dayu_document,
     read_dayu_metadata,
+    sole_dayu_primary,
 )
 from .acquisition_sidecar import (
     ACQUISITION_SIDECAR_SUFFIX,
@@ -580,6 +581,11 @@ def _scan_root_v1(
                 if name in names and is_dayu_document(names[name]):
                     preferred = names[name]
                     break
+            directed = None
+            if relative_paths is not None:
+                candidate = sole_dayu_primary(paths)
+                if candidate is not None and relative_source_path(candidate, root.path) in relative_paths:
+                    directed = preferred = candidate
             if preferred is None:
                 preferred = next((path for path in paths if path.suffix.lower() == ".pdf"), None)
             if preferred is None:
@@ -606,10 +612,9 @@ def _scan_root_v1(
                 continue
             rejected = ".rejections" in parts
             complete = metadata.get("ingest_complete") is True
-            if root.kind == "dayu_portfolio" and relative_paths is not None and not group_cache:
-                # A directed registration can offer its sole raw file for
-                # downstream byte, identity, scope and availability proof.
-                complete = sum(map(is_dayu_document, paths)) == 1
+            if directed is not None and directed == preferred and type(group_cache.get("ingest_complete")) is not bool:
+                # Registration offers the selected raw file to the downstream proof.
+                complete = True
             if rejected:
                 source_status = "upstream_rejected"
             elif preferred is None:

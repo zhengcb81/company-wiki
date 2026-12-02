@@ -72,11 +72,18 @@ def test_known_dayu_original_survives_broken_cache_during_latest_discovery(
 
 
 @pytest.mark.parametrize("explicit_adapter", [False, True], ids=["legacy", "configured"])
+@pytest.mark.parametrize("damaged_cache", [
+    b"{broken SEC cache",
+    b'{"primary_document":5,"ingest_complete":"maybe"}',
+    b'{"primary_document":"company-20251231.xsd","ingest_complete":true}',
+], ids=["invalid-json", "invalid-fields", "stale-companion"])
 def test_unique_cold_dayu_original_with_broken_cache_is_proved_from_bytes(
-    lake, explicit_adapter,
+    lake, explicit_adapter, damaged_cache,
 ):
     original, cache = _group(lake, explicit_adapter=explicit_adapter)
-    cache.write_bytes(b"{broken SEC cache")
+    original.with_name("company-20251231.xbrl.xml").write_bytes(b"<xbrl />")
+    original.with_name("company-20251231.xsd").write_bytes(b"<schema />")
+    cache.write_bytes(damaged_cache)
     today = datetime.now(UTC).date()
     past = (today - timedelta(days=1)).isoformat()
     first = prepare(lake, as_of_date=past)

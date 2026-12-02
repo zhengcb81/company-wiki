@@ -50,6 +50,17 @@ def is_dayu_document(path: Path) -> bool:
             and not path.name.endswith(("manifest.json", "_docling.json", ACQUISITION_SIDECAR_SUFFIX)))
 
 
+def sole_dayu_primary(paths) -> Path | None:
+    """Recognize one raw document, allowing SEC HTML and its XML/XSD companions."""
+    candidates = [path for path in paths if is_dayu_document(path)]
+    if len(candidates) == 1:
+        return candidates[0]
+    originals = [path for path in candidates if path.suffix.lower() not in {".xml", ".xsd"}]
+    if len(originals) == 1 and originals[0].suffix.lower() in {".htm", ".html"}:
+        return originals[0]
+    return None
+
+
 def enrich_dayu_metadata(path: Path, metadata: dict, *, metadata_reader=None) -> dict:
     """Merge the rich dayu filing ``meta.json`` (sibling of the primary
     document) into the document metadata (v1 ADR-008 Strategy B)."""
@@ -182,8 +193,12 @@ class DayuAdapter:
                             if hint is not None and hint not in registered:
                                 _logger.warning("Dayu optional metadata ignored: provider_cache_primary_hint_conflict")
                             paths = registered
-                        elif hint in paths:
-                            paths = [hint]
+                        else:
+                            sole = sole_dayu_primary(map(Path, paths))
+                            if sole is not None:
+                                paths = [sole.as_posix()]
+                            elif hint in paths:
+                                paths = [hint]
                     if len(paths) == 1:
                         selected.add(paths[0])
                     elif paths:
@@ -222,6 +237,10 @@ class DayuAdapter:
                 if name in names and is_dayu_document(names[name]):
                     preferred = names[name]
                     break
+            if relative_paths is not None:
+                directed = sole_dayu_primary(paths)
+                if directed is not None and directed.relative_to(root_path).as_posix() in relative_paths:
+                    preferred = directed
             if preferred is None:
                 preferred = next(
                     (path for path in paths if path.suffix.lower() == ".pdf"),
