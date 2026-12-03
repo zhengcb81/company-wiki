@@ -92,18 +92,19 @@
         "remaining_gate_ids_not_fully_covered": 106,
         "dispatch_wave_3": {"state":"dispatched_by_user_20261203","cards":["g8-et-intent.md","g8-rf-history.md","g8-sid-discovery.md","g8-ir-report-inputs.md","g8-dashboard-saved-views.md"],"owner_gate_ids":11},
         "in_exact_release_validation": {
-          "cwp_G12_http_charset": {"source":"cba1a9bcf4fe8b30d5f7c2b67ec55807c8e3a559","pr":47,"state":"merged_base_charset_all_readers_candidate_under_review"},
-          "iqs_G07_setup": {"source":"88df0de6b23d7a2237b9827ea6dd9171a38442f2","pr":32,"state":"full_reopen_atomic_empty_file_and_slow_upload_under_review"},
-          "ff_G03": {"pr":27,"state":"local_genuine_grants_and_provider_routing_verified_formal_validation_pending"},
-          "cwp_et_html_original": {"state":"producer_golden_public_import_rejects_different_text_scopes_owner_fix_in_progress"}
+          "cwp_G12_http_charset": {"source":"7e5e3f8e3535559be2c6d6e6d9d3556403212f3f","pr":47,"ci":47188831194,"source_ci":47188831247,"state":"charset_verified_native_empty_queue_write_contention_reproduced_owner_fix_in_test"},
+          "sqa_G11_budget": {"state":"owner_candidate_different_company_admission_and_same_task_or_mixed_writer_recovery_under_review"},
+          "ff_G03": {"pr":27,"state":"dual_output_cap_scope_and_success_receipt_cross_checked_mixed_top_level_status_in_repair"},
+          "cwp_et_html_original": {"pr":48,"source":"35762ac4c9d333416a5e9f6ecc9fc35001f6b119","ci":47190453312,"source_ci":47190453327,"state":"real_html_and_no_provider_reuse_under_exact_release_validation"}
         },
         "verified_releases": {
+          "iqs_G07_setup": {"source":"aa9f3d8e35c1bd2d02fbefa839d269bedf6337d4","release":"9aa3de054c3a030f1fdfd2755d06673d3f7cfc5a","owner_pwf":"832286bff6b34a51b4dae3782efcb63e14a46968","pr":32,"ci":47188508650,"ci_jobs_passed":6,"settings":2200,"bytes":2185812,"state":"setup_released_other_surfaces_open"},
           "mc_G02_G03_G04": {"source":"5a80fc1e22b311ddeced7a8a8804015a221dddd2","release":"05ab0d6aed9523b6a1033d94511597db4917ce1b","owner_pwf":"2aeaae6cbdf4d37ae3043bef9ad9e0b03cbe2102","pr":8,"ci":47184355030,"windows_passed":455,"linux_passed":451,"state":"closed"},
           "cwp_G14_scanner": {"source":"cfe8bfb7cbf47ccb63d6a647aaba2803ec9a7eef","release":"523d9d4eb64fd5764dde7150629d891f20c6b3b2","pr":45,"ci":47050200476,"source_ci":47050200542,"formal_jobs_passed":[27,1],"native_tests":115,"g11_combination_passed":14,"state":"atomic_attribution_and_scan_released_cross_process_lock_open"},
           "cwp_G11_sec": {"source":"40c5bb952843b14b7ad71ddea1599bcae226279a","release":"b2fa1b4ce2da23d64599f8561b6cc2b9da2333f2","pr":46,"ci":47049726562,"source_ci":47049726886,"ci_jobs_passed":27,"native_tests":103,"state":"primary_scope_released_older_captures_pending"},
           "rf_G08_draft": {"source":"a8193312d59a010c517b164668fdde5979ac0ae9","release":"1cafff4a354aa4c4a72c81a042b79fcfdc56bfb9","owner_pwf":"01a710d0","pr":10,"ci":47052283404,"first_red_ci":47050840285,"ci_jobs_passed":2,"native_tests":104,"independent_tests":36,"state":"closed"},
           "ff_G08_explicit_view": {"source":"e23dcc0266e3b8cadfc6cb6049e201c9c8c28cf0","release":"b3506dd08fe5cec329465da77b7f56b7336c7ec8","owner_pwf":"d9b4d68dfd80ed74d78043a108809831919c4f38","pr":26,"ci":47051479614,"ci_jobs_passed":7,"state":"explicit_view_released_cwp_cache_and_rf_pending"},
-          "iqs_G07_pool_page": {"source":"675d7753ff75631d3aff2b7cfe0cacad23f58060","release":"4163d24ea0d1c31baef14295546fec1c955cc278","owner_pwf":"436399b833117f608b6ba71b55c3a8680437cd87","pr":31,"ci":47051065884,"ci_jobs_passed":6,"rows":101,"references":18180,"state":"pool_pagination_released_setup_pending"},
+          "iqs_G07_pool_page": {"source":"675d7753ff75631d3aff2b7cfe0cacad23f58060","release":"4163d24ea0d1c31baef14295546fec1c955cc278","owner_pwf":"436399b833117f608b6ba71b55c3a8680437cd87","pr":31,"ci":47051065884,"ci_jobs_passed":6,"rows":101,"references":18180,"state":"pool_pagination_released"},
           "cwp_G10": {"source":"c025e1d7dfe42306b96c6088273ed8edd68fdb30","release":"3fb806908e03b9a52e852d26ce8f181f5189314c","pr":41,"ci":47035943442,"source_ci":47035943441,"ci_jobs_passed":27,"native_followup":147,"combined_no_provider_tests":2,"prior_deferred_import_ci":47033966761,"state":"closed"},
           "cwp_G08_explicit_view": {"source":"7bdf1782359255d51b5fbaeeb981e0045ecd2bac","release":"a904b3b7f04b3218badbbc9e29f11ef11ac4b2d2","pr":43,"ci":47035963060,"source_ci":47035963115,"ci_jobs_passed":27,"cross_native_tests":2,"cross_adversarial":10,"state":"cwp_owner_released_ff_narrative_rf_pending"},
           "iqs_G07_job_catalog": {"source":"75b46f630c24c44c6ae2255ed50d63dd9d3800fe","release":"232fdf6c76f0df0ecc65758e1c7b2036b04ae89a","owner_pwf":"4835cf086a4b60f2c678d6b007e9c060620577d2","pr":29,"ci":47037179555,"ci_jobs_passed":6,"independent_tests":12},

@@ -4,6 +4,10 @@
 
 ### 正式发布与在验收版本
 
+- IQS [#32](https://github.com/zhengcb81/invest-quick-scan/pull/32) 已并入 `9aa3de05`，本仓 PWF `832286bf`。冻结源码 `aa9f3d8e` 的 [六项 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/47188508650) 全绿。公开入口接收 2,185,812 字节、2,200 项设置，重启后完整读回；并发写得到 200/409。IQS-G07 尚有其他入口。另有 [#33](https://github.com/zhengcb81/invest-quick-scan/pull/33) 区分历史集成测试中的诊断写入和真实业务修改。
+- 总控独审用双进程复现 StockQA 单笔待结算会阻断另一家公司、旧客户端会把收紧的费用上限写回、同一未知付费作业换尝试号后可重复申请。已用真实 SQLite 和原版客户端复现，费用记录与原作业恢复分别补测，本仓候选待独审发布。
+- CWP [#47](https://github.com/zhengcb81/company-wiki/pull/47) 字符集来源组合已绿。Linux E7 在无到期工作时仍抢写锁，真实双进程已复现并在独立修复上转绿。CWP [#48](https://github.com/zhengcb81/company-wiki/pull/48) 分别保留 ET 正文与整页哈希，真实原件复用无新增下载。FF [#27](https://github.com/zhengcb81/filing-fetch/pull/27) 的旧正式 CI 已绿，追加独审仍抓到两种公开输出对同一限额和来源状态给出不同结果，待按最终候选验收。
+
 - MeetingConverter [#8](https://github.com/zhengcb81/MeetingConverter/pull/8) 已并入正式 master 05ab0d6a，本仓 PWF 2aeaae6c。源码 5a80fc1e 的[正式双平台 CI](https://github.com/zhengcb81/MeetingConverter/actions/runs/47184355030)通过，Windows 455 项、Linux 451 项，另各自 26 项工具自检。独审使用未知后缀的 307,451 字节双声道媒体，核对实际 MP3、PCM、按用户段长生成文本，以及原件 SHA、时间戳和零付费。旧 PyAV 17 与托管 PyAV 19 均已验证。按原台账结清 MC-G02、G03、G04，剩 106 项。
 
 - 12 月 3 日恢复实施。CWP [#45](https://github.com/zhengcb81/company-wiki/pull/45) 冻结源码 `cfe8bfb7` 已合并主线 `523d9d4e`。[主 CI 27/27](https://github.com/zhengcb81/company-wiki/actions/runs/47050200476)及[来源集成 1/1](https://github.com/zhengcb81/company-wiki/actions/runs/47050200542)全绿。把 G11 历史 SEC 与 G14 合并后，Windows 公开原件归属、错误主体、可恢复失败、并行扫描和历史发行人等 14 项通过，耗时 8.23 秒。正式合并与本地所测的源码、脚本、测试及 workflow 无差异。G14 剩余跨进程发布锁与强停接续继续开放。
