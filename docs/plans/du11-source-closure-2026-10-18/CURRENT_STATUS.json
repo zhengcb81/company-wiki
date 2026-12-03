@@ -90,13 +90,14 @@
         "dispatch_wave_2": {"optional_existing_harness": ["IQS-G05:registered_lenses"], "dispatched": ["RF-G04", "RFA-G05", "DASH-G04", "FF-G02", "SW-G12:quality_flags", "SQA-G13:locale"], "optional_status": "accepted_and_pushed"},
         "original_releases_at_previous_checkpoint": 7,
         "remaining_gate_ids_not_fully_covered": 105,
-        "active_business_milestone": {"cluster":"GR-01","research_stage":1,"checkpoint":"parallel_owner_red_green_and_public_composition","server_owners":["StockQAbyLLM","StockWiki"],"consumer_order":["invest-quick-scan","investment-dashboard"],"parallel_acquisition":"ET_CWP_service_first_then_FF","release_record":"../ecosystem-quality-audit-2026-11-27/progress.md"},
+        "active_business_milestone": {"cluster":"GR-01","research_stage":1,"checkpoint":"stockwiki_local_release_stockqa_advanced_entrypoints_and_composition_open","server_owners":["StockQAbyLLM","StockWiki"],"consumer_order":["invest-quick-scan","investment-dashboard"],"parallel_acquisition":"ET_CWP_service_first_then_FF","release_record":"../ecosystem-quality-audit-2026-11-27/progress.md"},
         "dispatch_wave_3": {"state":"dispatched_by_user_20261203","cards":["g8-et-intent.md","g8-rf-history.md","g8-sid-discovery.md","g8-ir-report-inputs.md","g8-dashboard-saved-views.md"],"owner_gate_ids":11},
         "in_exact_release_validation": {
           "sqa_G11_budget": {"tree":"0b38245686b4168dfbf086b7e26b236a8bc27e7b","state":"baseline_complete_external_and_mcp_unrelated_questions_reproduced_group_design_open","published":false},
           "ff_G03_ET": {"state":"dual_output_release_complete_remaining_ET_provider_compatibility_then_composition"}
         },
         "verified_releases": {
+          "stockwiki_gr01_service_compatibility": {"release":"17f7b6b745c02473910c5dda8b5706fd98930fac","tree":"269331aa7f4fd47f0d58424cb23427bd4fece0a6","remote":false,"independent_final_changed_surface_tests":4,"whole_cross_owner_stage_open":true},
           "cwp_G12": {"pr":47,"prior_pr":40,"source":"5ae8f7261036ca70b76992d9a78011d59273965e","release":"ba3f7091ae918a09b0bbe17c863b753d7c5590c6","ci":47194281632,"source_ci":47194281916,"ci_jobs_passed":[27,1],"state":"whole_gate_released"},
           "cwp_idle_queue": {"pr":49,"source":"3c269456fac76cdb212a8d9c4d3c192ee5c0edb0","release":"e403b878c5abfd0f27743aae66cf966945dbdcf7","ci":47193216161,"ci_jobs_passed":27,"gate_count_delta":0},
           "ff_G03_dual_output": {"pr":27,"source":"78216ff06d11cd923fd2b2b4122cda1b9fb7f663","release":"f271fb4363620d301bd3fb94b661ae2069fe291e","ci":47195823389,"ci_jobs_passed":7,"owner_pwf":"453ad940cd34ee7d13f5cb39157e60239a168c25","root_tests":28,"whole_gate_open":true},
