@@ -12,6 +12,7 @@ import re
 import time
 from typing import Any
 
+from company_wiki.document_normalization import html_content_type
 from company_wiki.file_mutex import FileMutexLockedError, os_file_mutex
 from company_wiki.resource_budget import document_work_budget_factory
 
@@ -215,7 +216,6 @@ def _validate_normalization_binding(manifests, snapshot):
     Completed reads prove the recorded generation against its publication and
     let the public reading owner verify current source bytes and locators.
     """
-    from company_wiki.document_normalization import html_content_type
     from company_wiki.source_catalog.narrative_formats import NORMALIZED_MIME_TYPES
 
     try:

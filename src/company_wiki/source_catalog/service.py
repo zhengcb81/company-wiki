@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Iterator, Sequence
 
 from company_wiki.atomic_file import atomic_output
+from company_wiki.document_normalization import html_transport_charset
 from company_wiki.file_usage import database_file_sizes, file_tree_bytes
 from company_wiki.source_contract.source_version import (
     SourceProcessingDescriptor,
@@ -472,8 +473,6 @@ class SourceCatalog:
     def _html_transport_charset(self, ref: SourceRef) -> str | None:
         if ref.mime_type not in {"text/html", "application/xhtml+xml"}:
             return None
-        from company_wiki.document_normalization import html_transport_charset
-
         row = self.reader.exact_source_version(ref.document_id)
         if row is None or row["source_id"] != ref.source_id:
             return None
