@@ -96,7 +96,9 @@ def test_failed_commit_keeps_exact_raw_receipt_and_recovery_avoids_network(tmp_p
             elif fault == "catalog":
                 patch.setattr(writer_module, "register_catalog_sources", fail)
             else:
-                patch.setattr(catalog, "record_source_facts", fail)
+                # The official writer now publishes source facts inside
+                # the same transaction as its exact version registration.
+                patch.setattr(writer_module, "write_source_fact_projection", fail)
             with pytest.raises(OSError, match="fixture-") as caught:
                 flow.import_official_source(catalog, original=BODY, request=req)
         items = retained(catalog)
@@ -112,8 +114,22 @@ def test_failed_commit_keeps_exact_raw_receipt_and_recovery_avoids_network(tmp_p
         attempts = AcquisitionJournal(catalog.config.catalog_dir).read_all()
         assert attempts[-1].outcome == "failed"
         assert attempts[-1].canonical_path == str(body.resolve())
-        out = flow.recover_official_source(catalog, capture_id=state["capture_id"])
+        if fault == "facts":
+            # A failed assertion write must roll the version registration back
+            # while the original capture and journal remain available.
+            from company_wiki.source_contract import source_id_for_sha256
+
+            source_id = source_id_for_sha256(req["content_sha256"])
+            document_id = source_id.replace("urn:company-wiki:source:", "urn:company-wiki:document:")
+            assert catalog.reader.exact_source_version(document_id) is None
+        catalog.close()
+        cold = SourceCatalog(catalog.config)
+        try:
+            out = flow.recover_official_source(cold, capture_id=state["capture_id"])
+        finally:
+            cold.close()
         assert out["source_ref"]["content_sha256"] == hashlib.sha256(BODY).hexdigest()
+        assert out["download_events"] == out["acquisition_usage"]["response_bytes"] == 0
         assert not body.exists() and not retained(catalog)
         assert sentinel.read_bytes() == b"pre-existing owner raw"
         assert str(root) not in json.dumps(out)

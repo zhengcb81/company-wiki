@@ -35,7 +35,6 @@ from .registration_scope import SourceRegistrationScope, register_catalog_source
 from .service import SourceCatalog
 from .store import CatalogStore, canonical_json
 from .source_location import SourceLocationError, resolve_source_location
-from .source_reader import SourceVersionReader
 
 
 CANONICAL_IMPORT_SCHEMA_VERSION = "1.0"
@@ -424,7 +423,7 @@ class CanonicalSourceWriter:
                     if isinstance(candidate, _OfficialOriginal):
                         ref = SourceRef(document_id, source_id, receipt.content_sha256,
                                         receipt.byte_size, receipt.mime_type)
-                        official_basis = SourceVersionReader(self.catalog).describe_version(ref)
+                        official_basis = self.catalog.describe_source_version(ref)
                         require_capture_entity(official_basis.get("display_name"), candidate.entity)
             existing = self._existing_original(receipt.content_sha256)
             if existing is not None:
