@@ -15,7 +15,7 @@ import uuid
 from urllib.parse import urlsplit
 from typing import Any
 
-from company_wiki.document_normalization.html_encoding import decode_html_bytes
+from company_wiki.document_normalization import decode_html_bytes
 from company_wiki.parser_adapters import NativePdfError, validate_native_pdf
 
 from .assertion_values import SOURCE_FACT_FIELDS, source_fact_identifier_matches
