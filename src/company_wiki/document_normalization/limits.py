@@ -28,6 +28,7 @@ _POSITIVE_INT_FIELDS = (
     "max_units",
     "max_pages",
     "max_media_bytes",
+    "max_xml_part_bytes",
 )
 
 
@@ -42,6 +43,7 @@ class NormalizationLimits:
     max_pages: int = 5_000
     max_media_bytes: int = 256 * 1024 * 1024
     deadline: float | None = None
+    max_xml_part_bytes: int = 64 * 1024 * 1024
 
     def __post_init__(self) -> None:
         for name in _POSITIVE_INT_FIELDS:

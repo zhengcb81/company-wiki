@@ -8,6 +8,7 @@ The stdin handle is a parent-liveness signal, never a payload transport.
 from __future__ import annotations
 
 from dataclasses import asdict, replace
+from io import BytesIO
 import importlib
 import errno
 import json
@@ -50,7 +51,6 @@ from .local_ocr import (
 _logger = logging.getLogger(__name__)
 
 DEFAULT_OCR_TIMEOUT_SECONDS = 90.0
-MAX_TRANSFER_BYTES = 32 * 1024 * 1024
 MAX_CONTROL_BYTES = 4096
 CLEANUP_GRACE_SECONDS = 2.5
 _POLL_SECONDS = 0.01
@@ -95,8 +95,19 @@ def _retry_owned_io(operation, *, deadline):
 
 def _read_bytes(path: Path, cap: int, *, deadline):
     def read():
-        with path.open("rb") as stream:
-            return stream.read(cap + 1)
+        # Probe one byte beyond an exact limit without letting a permissive
+        # caller's ceiling become the allocation size for a tiny file.
+        with path.open("rb") as stream, BytesIO() as data:
+            remaining = cap + 1
+            while remaining:
+                if time.monotonic() >= deadline:
+                    raise NormalizationLimitError("deadline", deadline, "isolated OCR file handoff")
+                chunk = stream.read(min(65536, remaining))
+                if not chunk:
+                    break
+                data.write(chunk)
+                remaining -= len(chunk)
+            return data.getvalue()
     return _retry_owned_io(read, deadline=deadline)
 
 
@@ -204,15 +215,15 @@ def _worker_main(directory_text: str, startup_deadline: float):
                 limits.check_deadline()
             elif command["op"] == "infer":
                 input_path = directory / f"image-{number}.bin"
-                data = _read_bytes(input_path, MAX_TRANSFER_BYTES, deadline=limits.deadline)
-                if len(data) > MAX_TRANSFER_BYTES:
+                data = _read_bytes(input_path, limits.max_transfer_bytes, deadline=limits.deadline)
+                if len(data) > limits.max_transfer_bytes:
                     raise LocalOCRError("OCR_INPUT_BYTES_EXCEEDED")
                 result = backend.transcribe(data, limits=limits)
                 limits.check_deadline()
                 _write_json(
                     directory / f"result-{number}.json",
                     _encode_result(result),
-                    MAX_TRANSFER_BYTES, deadline=limits.deadline,
+                    limits.max_transfer_bytes, deadline=limits.deadline,
                 )
             else:
                 raise LocalOCRError("OCR_RESULT_INVALID")
@@ -406,15 +417,16 @@ class IsolatedOCRAdapter:
     def _dispatch(self, operation, limits, data=None):
         try:
             limits.check_deadline()
+            if data is not None:
+                if not isinstance(data, bytes):
+                    raise LocalOCRError("OCR_IMAGE_INVALID")
+                if len(data) > limits.max_transfer_bytes:
+                    raise LocalOCRError("OCR_INPUT_BYTES_EXCEEDED")
             self._ensure_worker(limits.deadline)
             directory = self._directory
             assert directory is not None
             number = self._number
             if data is not None:
-                if not isinstance(data, bytes):
-                    raise LocalOCRError("OCR_IMAGE_INVALID")
-                if len(data) > MAX_TRANSFER_BYTES:
-                    raise LocalOCRError("OCR_INPUT_BYTES_EXCEEDED")
                 def write_image():
                     with (directory / f"image-{number}.bin").open("wb") as stream:
                         for offset in range(0, len(data), 65536):
@@ -444,7 +456,7 @@ class IsolatedOCRAdapter:
                 None
                 if operation == "validate"
                 else _decode_result(
-                    _read_json(directory / f"result-{number}.json", MAX_TRANSFER_BYTES, deadline=limits.deadline)
+                    _read_json(directory / f"result-{number}.json", limits.max_transfer_bytes, deadline=limits.deadline)
                 )
             )
             limits.check_deadline()

@@ -107,6 +107,8 @@ class NativeFake:
             raise LocalOCRError("OCR_INFERENCE_FAILED")
         if self.mode == "invalid":
             return {"not": "ImageOCRResult"}
+        if self.mode == "verify-transfer":
+            return ImageOCRResult(1, 1, (OCRLine(hashlib.sha256(data).hexdigest(), (0, 0, 1, 1), 0.99),))
         return ImageOCRResult(
             1, 1, (OCRLine(f"body {self.calls}", (0, 0, 1, 1), 0.99),)
         )
@@ -509,3 +511,27 @@ def test_owned_response_sharing_violation_recovers_within_same_deadline(tmp_path
         adapter.close()
     assert not pid_is_alive(pid)
     assert not list(tmp_path.glob("cwp-ocr-*"))
+
+
+def test_large_ocr_transfer_uses_caller_bytes_in_the_real_worker(tmp_path):
+    minimum = 33 * 1024 * 1024
+    data = tiny_png() + b"x" * minimum
+    config = cfg(tmp_path, "verify-transfer")
+    with IsolatedOCRAdapter(config, _backend_factory=NativeFake, scratch_dir=tmp_path) as adapter:
+        extracted = adapter.transcribe(data, limits=OCRLimits())
+        assert extracted.lines[0].text == hashlib.sha256(data).hexdigest()
+        with pytest.raises(LocalOCRError, match="OCR_INPUT_BYTES_EXCEEDED"):
+            adapter.transcribe(data, limits=OCRLimits(max_transfer_bytes=minimum))
+
+    with IsolatedOCRAdapter(config, _backend_factory=NativeFake, scratch_dir=tmp_path) as adapter:
+        with pytest.raises(LocalOCRError, match="OCR_RESULT_BYTES_EXCEEDED"):
+            adapter.transcribe(tiny_png(), limits=OCRLimits(max_transfer_bytes=96))
+
+
+def test_large_caller_limit_does_not_control_ipc_read_allocation(tmp_path):
+    data = tiny_png()
+    with IsolatedOCRAdapter(cfg(tmp_path, "verify-transfer"), _backend_factory=NativeFake, scratch_dir=tmp_path) as adapter:
+        # A large finite byte ceiling must never be passed as the allocation
+        # length of a tiny local file; both parent and child stream actual bytes.
+        extracted = adapter.transcribe(data, limits=OCRLimits(max_transfer_bytes=2**80))
+        assert extracted.lines[0].text == hashlib.sha256(data).hexdigest()

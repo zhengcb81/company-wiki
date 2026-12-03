@@ -35,9 +35,10 @@ class OCRLimits:
     max_total_pixels: int = 96_000_000
     max_images: int = 100
     deadline: float | None = None
+    max_transfer_bytes: int = 128 * 1024 * 1024
 
     def __post_init__(self):
-        for name in ("max_image_pixels", "max_total_pixels", "max_images"):
+        for name in ("max_image_pixels", "max_total_pixels", "max_images", "max_transfer_bytes"):
             _positive(getattr(self, name), name)
         if self.deadline is not None and (
             isinstance(self.deadline, bool)
