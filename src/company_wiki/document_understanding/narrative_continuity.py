@@ -23,7 +23,7 @@ from .hanging_indent_geometry import hanging_body_proof, is_bullet_start
 from .source_turn_markers import explicit_qa_marker, observed_source_turn, SOURCE_TURN_MARKER_PREFIX_CHARS
 from .text_boundaries import ends_complete_sentence
 
-NARRATIVE_CONTINUITY_FEATURE_VERSION = "native-narrative-continuity/12"
+NARRATIVE_CONTINUITY_FEATURE_VERSION = "native-narrative-continuity/13"
 _LIMITS = {
     "max_units": 50_000,
     "max_window_units": 8,
@@ -91,7 +91,7 @@ def source_member_neighbour(left: Mapping[str, Any], right: Mapping[str, Any], *
             and type(am.get("position")) is int and type(bm.get("position")) is int
             and bm["position"] == am["position"] + 1
             and type(am.get("count")) is int and am.get("count") == bm.get("count")
-            and 0 <= am["position"] < bm["position"] < am["count"] <= 64
+            and 0 <= am["position"] < bm["position"] < am["count"]
             and am.get("next") == right["unit_id"]
             and bm.get("previous") == left["unit_id"]):
         return {"left": left["unit_id"], "right": right["unit_id"],

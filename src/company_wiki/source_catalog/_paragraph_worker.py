@@ -68,8 +68,6 @@ def _convert_pages(converter, document_stream, data, request, *, checkpoints=Non
             if str(item.label) in {"text", "list_item"}:
                 page_items.append({"label": str(item.label), "text": getattr(item, "text", ""),
                                    "provenance": [p.model_dump(mode="json") for p in getattr(item, "prov", [])]})
-                if total_items + len(page_items) > 2048:
-                    raise ValueError("paragraph item count exceeded")
         total_items += len(page_items)
         if checkpoints is not None:
             emit(checkpoints.encode_page(request, page, sequence, page_items, peak_commit()))
@@ -101,7 +99,9 @@ def main():
         checkpoints = checkpoint_wire
         checkpoints.validate_request(request)
     pages = request["pages"]
-    if not isinstance(pages, list) or not 1 <= len(pages) <= checkpoint_wire.MAX_PAGES or any(type(p) is not int or p < 1 for p in pages):
+    if checkpoints is None and (
+        not isinstance(pages, list) or not pages or any(type(p) is not int or p < 1 for p in pages)
+    ):
         raise ValueError("invalid paragraph pages")
     data = base64.b64decode(request["pdf_base64"], validate=True)
     if len(data) > checkpoint_wire.MAX_INPUT_BYTES or sha256(data).hexdigest() != request["source_sha256"]:

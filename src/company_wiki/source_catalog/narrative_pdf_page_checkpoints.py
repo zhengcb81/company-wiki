@@ -18,10 +18,8 @@ from .narrative_pdf_environment import ENVIRONMENT_ALGORITHM
 CHECKPOINT_PROTOCOL = "pdf-paragraph-page-checkpoints/1"
 PAGE_SCHEMA = "pdf-paragraph-page-checkpoint/1"
 COMPLETE_SCHEMA = "pdf-paragraph-pages-complete/1"
-MAX_ITEMS = 2048
-# Existing public runtime ceilings; actual request limits may be lower.
-MAX_PAGES = 16
-MAX_SECONDS = 300
+# Transport and interpreter resource ceilings; page count, elapsed time
+# and completed text are governed by the request and actual process budget.
 MAX_INPUT_BYTES = 64 * 1024**2
 MAX_OUTPUT_BYTES = 32 * 1024**2
 MAX_MEMORY_BYTES = 8 * 1024**3
@@ -35,6 +33,14 @@ _RUNTIME_KEYS = {"python", "docling-core", "docling-ibm-models", "torch", "pymup
 
 def _digest(value: Any) -> bool:
     return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
+def has_runtime_inventory(value: Any) -> bool:
+    """Known dependencies must be present; the owner may bind more packages."""
+    return (isinstance(value, Mapping) and _RUNTIME_KEYS <= value.keys()
+            and all(isinstance(name, str) and name.strip()
+                    and isinstance(version, str) and version.strip()
+                    for name, version in value.items()))
 
 
 def _request_identity(request: Mapping[str, Any]) -> dict[str, Any]:
@@ -53,12 +59,12 @@ def _request_identity(request: Mapping[str, Any]) -> dict[str, Any]:
             raise ValueError("paragraph checkpoint digest is invalid")
     count, pages = request.get("source_page_count"), request.get("pages")
     if (type(count) is not int or count < 1 or not isinstance(pages, list)
-            or not 1 <= len(pages) <= MAX_PAGES or any(type(p) is not int or not 1 <= p <= count for p in pages)
+            or not pages or any(type(p) is not int or not 1 <= p <= count for p in pages)
             or len(set(pages)) != len(pages)):
         raise ValueError("paragraph checkpoint pages are invalid")
     seconds = request.get("max_seconds")
     if (not isinstance(seconds, (int, float)) or isinstance(seconds, bool)
-            or not math.isfinite(seconds) or not 0 < seconds <= MAX_SECONDS):
+            or not math.isfinite(seconds) or seconds <= 0):
         raise ValueError("paragraph checkpoint deadline is invalid")
     for key, maximum in (("max_memory_bytes", MAX_MEMORY_BYTES), ("max_output_bytes", MAX_OUTPUT_BYTES),
                          ("cpu_threads", MAX_CPU_THREADS)):
@@ -66,9 +72,8 @@ def _request_identity(request: Mapping[str, Any]) -> dict[str, Any]:
         if type(value) is not int or not 0 < value <= maximum:
             raise ValueError("paragraph checkpoint resource bound is invalid")
     versions = request.get("runtime_versions")
-    if (not isinstance(versions, Mapping) or set(versions) != _RUNTIME_KEYS
-            or not all(isinstance(v, str) and 0 < len(v) <= 128 for v in versions.values())
-            or not isinstance(request.get("docling_version"), str) or not 0 < len(request["docling_version"]) <= 128):
+    if (not has_runtime_inventory(versions)
+            or not isinstance(request.get("docling_version"), str) or not request["docling_version"].strip()):
         raise ValueError("paragraph checkpoint runtime binding is invalid")
     identity = {key: request[key] for key in _REQUEST_FIELDS}
     if algorithm is not None:
@@ -97,12 +102,12 @@ def _binding(request: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _items(value: Any, page: int) -> list[dict[str, Any]]:
-    if not isinstance(value, list) or len(value) > MAX_ITEMS:
+    if not isinstance(value, list):
         raise ValueError("paragraph checkpoint item count is invalid")
     for item in value:
         if (not isinstance(item, dict) or set(item) != {"label", "text", "provenance"}
                 or item["label"] not in {"text", "list_item"} or not isinstance(item["text"], str)
-                or not 0 < len(item["text"]) <= 16_384):
+                or not item["text"]):
             raise ValueError("paragraph checkpoint item is invalid")
         provenance = item["provenance"]
         if not isinstance(provenance, list) or len(provenance) != 1 or not isinstance(provenance[0], dict):
@@ -130,7 +135,7 @@ def encode_page(request: Mapping[str, Any], page: int, sequence: int, items: lis
 
 
 def encode_complete(request: Mapping[str, Any], total_items: int) -> bytes:
-    if type(total_items) is not int or not 0 <= total_items <= MAX_ITEMS:
+    if type(total_items) is not int or total_items < 0:
         raise ValueError("paragraph checkpoint total item count is invalid")
     return _encode({**_binding(request), "schema_version": COMPLETE_SCHEMA,
         "sequence": len(request["pages"]), "completed_pages": request["pages"], "total_items": total_items})
@@ -331,6 +336,7 @@ class CompletedPages:
 
 def decode_output(raw: bytes, request: Mapping[str, Any], *, process_failed: bool) -> CompletedPages:
     binding = _binding(request)
+    expected_binding = _encode(binding)
     if not isinstance(raw, bytes) or len(raw) > request["max_output_bytes"]:
         raise ValueError("paragraph checkpoint output byte bound exceeded")
     records = raw.split(b"\n", len(request["pages"]) + 1)
@@ -346,7 +352,7 @@ def decode_output(raw: bytes, request: Mapping[str, Any], *, process_failed: boo
         record = decode_single_json(line)
         if not isinstance(record, dict) or terminal:
             raise ValueError("paragraph checkpoint record order is invalid")
-        if _encode({key: record.get(key) for key in binding}) != _encode(binding):
+        if _encode({key: record.get(key) for key in binding}) != expected_binding:
             raise ValueError("paragraph checkpoint source/runtime/request binding differs")
         if record.get("schema_version") == COMPLETE_SCHEMA:
             if (set(record) != set(binding) | {"schema_version", "sequence", "completed_pages", "total_items"}
@@ -364,8 +370,6 @@ def decode_output(raw: bytes, request: Mapping[str, Any], *, process_failed: boo
                 or type(record.get("page")) is not int or record["page"] != request["pages"][len(completed)]):
             raise ValueError("paragraph checkpoint page order is invalid")
         page_items = _items(record["items"], record["page"])
-        if len(items) + len(page_items) > MAX_ITEMS:
-            raise ValueError("paragraph checkpoint aggregate item count exceeded")
         _peak(record["peak_job_commit_bytes"], request)
         observed = record["peak_job_commit_bytes"]
         if observed is not None:
@@ -388,8 +392,7 @@ __all__ = [
     "MAX_INPUT_BYTES",
     "MAX_MEMORY_BYTES",
     "MAX_OUTPUT_BYTES",
-    "MAX_PAGES",
-    "MAX_SECONDS",
+    "has_runtime_inventory",
     "CompletedPages",
     "decode_output",
     "decode_single_json",
