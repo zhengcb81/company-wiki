@@ -236,7 +236,16 @@ class SourceOperatingSession:
 
     def prepared_observation(self, uid: str) -> dict[str, Any]:
         owner = self.owner_for(uid)
-        return {"owner": owner, "fact": self.__facts.get(owner), "passage": self.__passages.get(owner)}
+        # Inspection reads observations already paid for in the main budget.
+        # An unvisited owner has no known capability or purpose.
+        fact, passage = self.__facts.get(owner), self.__passages.get(owner)
+        roles = self.__assertions.get(owner)
+        return {"owner": owner, "fact": fact, "passage": passage,
+                "purpose_tag": fact.purpose if fact is not None else None,
+                "financial_only": self.__financial.get(owner),
+                "independent_payload": roles.independent_payload if roles is not None else None,
+                "support_use": passage.use if passage is not None else None,
+                "source_scope": roles.source_scope if roles is not None else None}
 
     def prepared_relation_ids(self) -> tuple[str, ...]:
         return tuple(self.__results)

@@ -93,12 +93,16 @@ def _inspect_reading(parsed: DocumentStructure, pipeline: Mapping[str, Any],
     origins = pipeline.get("_carrier_origins", {})
     profiles = pipeline.get("reading_plan", {}).get("unit_profiles", {})
     prepared = {}
-    if session is not None:
-        for unit in parsed.units:
-            origin = origins.get(unit.unit_id, unit.unit_id)
-            prepared[unit.unit_id] = {
-                **session.prepared_observation(origin), "profile": deepcopy(profiles.get(origin)),
-            }
+    for unit in parsed.units:
+        origin = origins.get(unit.unit_id, unit.unit_id)
+        observation = session.prepared_observation(origin) if session is not None else {
+            "owner": origin, "fact": None, "passage": None, "purpose_tag": None,
+            "financial_only": None, "independent_payload": None, "support_use": None,
+            "source_scope": None,
+        }
+        if observation["support_use"] is not None and unit.source_role in CONTEXT_ROLES:
+            observation["support_use"] = "context_only"
+        prepared[unit.unit_id] = {**observation, "profile": deepcopy(profiles.get(origin))}
     fields = ("package_id", "kind", "anchor_unit_ids", "member_unit_ids", "required_context_unit_ids")
     return ReadingInspection(
         tuple(ReadingUnitObservation(unit.unit_id, unit.source_id, unit.coordinates.locator(),

@@ -223,13 +223,13 @@ _ABSTRACT_EN_WORDS = frozenset((
     "business businesses industry industries customer customers client clients "
     "development innovation transformation digital upgrade upgrading growth "
     "needs need demand demands engagement satisfaction value success benefits "
-    "efficiency happiness joy excellence prosperity "
+    "efficiency happiness joy excellence prosperity stakeholder stakeholders long-term "
     "basis foundation changing continuously continually improve improving "
     "support supporting meet meeting enable enabling aim aims aiming "
     "help helping enhance enhancing can could will would allow allows "
     "better evolving constantly is are be as capabilities ability "
     "software equipment workloads solutions solution provide provides provided "
-    "support supports supported form forms formed"
+    "support supports supported form forms formed seek seeks seeking sought"
 ).split())
 _ABSTRACT_EN_TOKEN = re.compile(r"[a-z]+(?:-[a-z]+)*|[^\s.,:()]+", re.I)
 _ABSTRACT_CN = re.compile(
@@ -240,7 +240,7 @@ _ABSTRACT_CN = re.compile(
     r"助力|推动|促进|使|能够|可以|旨在|目标|是|"
     r"[\s.。:：,，、;；()（）])+")
 _OBJECTIVE_PREDICATE = re.compile(
-    r"旨在|目标|使我们|\b(?:aims?|aiming|enabl\w*|help\w*)\b", re.I)
+    r"旨在|目标|使我们|\b(?:aims?|aiming|enabl\w*|help\w*|(?:seek(?:s|ing)?|sought)(?=\s+to\b))\b", re.I)
 _FUNCTION_ARGUMENT = re.compile(
     r"\b(?:process\w*|rout\w*|transactions?|maintenan\w*|repair\w*|diagnos\w*|"
     r"filter\w*|sterili[sz]\w*|assembl\w*|comput\w*|sequenc\w*|access|connect\w*|collateral)\b|"
@@ -933,6 +933,7 @@ __all__ = [
     "generic_source_predicate",
     "prepare_source_assertions",
     "source_argument_payload",
+    "source_argument_purpose",
     "source_nominal_members",
     "source_reporting_purpose",
 ]
