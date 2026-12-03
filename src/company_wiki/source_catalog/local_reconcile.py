@@ -649,7 +649,7 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
                 unresolved.append(observation)
                 progress.diagnostics.append({"reason": observation[1]})
             return False
-        if path.is_symlink() or getattr(status, "st_file_attributes", 0) & 0x400:
+        if path.is_symlink():
             return False
         return (path.is_dir() if directory else path.is_file()) and inside_configured_roots(
             Path(os.path.realpath(path)), (root,))

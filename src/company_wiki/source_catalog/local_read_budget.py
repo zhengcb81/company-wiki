@@ -166,8 +166,14 @@ class LocalReadBudget(ReadBudget):
     def walk_files(self, root):
         """Only explicit registration groups; bounded recursive file enumeration."""
         stack = [root]
+        real_root = root.resolve()
+        seen_directories = set()
         while stack:
             directory = stack.pop()
+            real_directory = directory.resolve()
+            if real_directory in seen_directories or not real_directory.is_relative_to(real_root):
+                continue
+            seen_directories.add(real_directory)
             self.observe_group()
             with os.scandir(directory) as entries:
                 for entry in entries:
@@ -175,11 +181,11 @@ class LocalReadBudget(ReadBudget):
                     if entry.is_symlink():
                         continue
                     status = entry.stat(follow_symlinks=False)
-                    if getattr(status, "st_file_attributes", 0) & 0x400:
-                        continue
                     if is_hydration_required(status):
                         raise SourceReadError("unavailable", "placeholder_not_hydrated")
                     path = Path(entry.path)
+                    if not path.resolve().is_relative_to(real_root):
+                        continue
                     if entry.is_dir(follow_symlinks=False):
                         if entry.name not in SKIP_DIRS:
                             stack.append(path)
@@ -198,7 +204,7 @@ class LocalReadBudget(ReadBudget):
         before = resolved.stat()
         if is_hydration_required(before):
             raise SourceReadError("unavailable", "placeholder_not_hydrated")
-        if path.is_symlink() or getattr(path.lstat(), "st_file_attributes", 0) & 0x400:
+        if path.is_symlink():
             raise SourceReadError("blocked", "artifact_path_outside_allowed_root")
         if before.st_size > self.max_bytes - self.bytes_read:
             self._stop("budget_exceeded", "max_bytes")

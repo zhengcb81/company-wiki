@@ -40,8 +40,9 @@ class SourceRegistrationScope:
 
     @staticmethod
     def _company_file(root: Path, company: str, path: Path) -> bool:
-        """Only direct originals or legacy raw descendants; never links/projections."""
+        """Only local originals in the issuer layout, including safe junctions."""
         from .models import DOCUMENT_EXTENSIONS
+        from .source_location import is_hydration_required
 
         try:
             parts = path.relative_to(root).parts
@@ -52,10 +53,12 @@ class SourceRegistrationScope:
             current = path
             while current != root:
                 status = current.lstat()
-                if current.is_symlink() or getattr(status, "st_file_attributes", 0) & 0x400:
+                if current.is_symlink() or is_hydration_required(status):
                     return False
                 current = current.parent
-            path.resolve(strict=True).relative_to((root / company).resolve(strict=True))
+            issuer = (root / company).resolve(strict=True)
+            issuer.relative_to(root.resolve(strict=True))
+            path.resolve(strict=True).relative_to(issuer)
             return path.is_file()
         except (OSError, ValueError):
             return False
@@ -65,12 +68,13 @@ class SourceRegistrationScope:
         from .filesystem_discovery import walk_document_files
 
         base = root / company
-        if not base.is_dir() or base.is_symlink():
+        if (base.is_symlink() or not base.is_dir()
+                or not base.resolve().is_relative_to(root.resolve())):
             return []
         paths = list(base.iterdir())
         raw = base / "raw"
         if raw.is_dir() and not raw.is_symlink():
-            paths.extend(walk_document_files(raw))
+            paths.extend(walk_document_files(raw, allowed_root=base))
         return sorted(path for path in paths if cls._company_file(root, company, path))
 
     def company_paths(self, root: Path, company: str, sidecar_suffix: str) -> list[Path]:
