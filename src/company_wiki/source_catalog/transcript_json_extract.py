@@ -9,7 +9,6 @@ from typing import Any
 
 
 _STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
-_COLON = re.compile(r'\s*:\s*')
 _TOKEN = re.compile(r'\\(?:u[0-9a-fA-F]{4}|["\\/bfnrt])|[^\\]')
 _BREAKS = frozenset('\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029')
 
@@ -55,28 +54,35 @@ def _record_content(source: str) -> str:
     return content
 
 
-def _encoded_content_span(source: str) -> tuple[int, int]:
-    spans: list[tuple[int, int]] = []
-    for token in _STRING.finditer(source):
-        colon = _COLON.match(source, token.end())
-        if colon is None or json.loads(token.group()) != 'content':
-            continue
-        value = _STRING.match(source, colon.end())
-        if value is not None:
-            if spans:
-                raise JsonTranscriptError('ambiguous transcript content field')
-            spans.append((value.start() + 1, value.end() - 1))
-    if len(spans) != 1:
-        raise JsonTranscriptError('ambiguous transcript content field')
-    return spans[0]
+def _next_json_token(source: str, index: int) -> int:
+    while index < len(source) and source[index] in ' \t\r\n':
+        index += 1
+    return index
 
 
 def _content_span(source: str) -> tuple[int, int]:
     content = _record_content(source)
-    start, end = _encoded_content_span(source)
-    if json.loads(source[start - 1:end + 1]) != content:
-        raise JsonTranscriptError('transcript content is not the selected record')
-    return start, end
+    # The whole document and the unique record were validated above. Walk only
+    # that object's direct fields; similarly named nested metadata is not a
+    # candidate transcript and cannot change the original-byte offset.
+    opening = _next_json_token(source, 0)
+    if source[opening] == '[':
+        opening = _next_json_token(source, opening + 1)
+    field = _next_json_token(source, opening + 1)
+    decoder = json.JSONDecoder()
+    while source[field] != '}':
+        key, key_end = decoder.raw_decode(source, field)
+        colon = _next_json_token(source, key_end)
+        value = _next_json_token(source, colon + 1)
+        if key == 'content':
+            encoded = _STRING.match(source, value)
+            if encoded is not None and decoder.decode(encoded.group()) == content:
+                return encoded.start() + 1, encoded.end() - 1
+            break
+        _, value_end = decoder.raw_decode(source, value)
+        delimiter = _next_json_token(source, value_end)
+        field = _next_json_token(source, delimiter + 1) if source[delimiter] == ',' else delimiter
+    raise JsonTranscriptError('transcript content is not the selected record')
 
 
 def _is_break(token: str) -> bool:
