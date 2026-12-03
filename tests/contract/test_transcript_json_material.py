@@ -89,3 +89,28 @@ def test_json_line_budget_counts_nonempty_lines(monkeypatch):
     oversized = json.dumps([{'content': 'first\nsecond\nthird'}]).encode()
     with pytest.raises(TranscriptMaterialError, match='line limit'):
         extract_transcript_material(oversized, mime_type='application/json')
+
+
+@pytest.mark.parametrize("escaped", [True, False])
+def test_selected_array_record_lines_have_exact_offsets_in_the_complete_original(escaped):
+    from company_wiki.source_catalog.transcript_json_extract import json_transcript_rows
+
+    distinct = "CEO: Selected growth evidence.\nAnalyst: Is this expansion conditional?"
+    first = {"metadata": "中文 at start", "content": "CEO: Decoy growth evidence."}
+    second = {"meta": {"content": "Also a decoy."}, "content": distinct}
+    source = json.dumps([first, second], ensure_ascii=escaped, indent=2)
+    raw = source.encode("utf-8")
+    rows = json_transcript_rows(source, max_lines=4, selected_index=1)
+    assert [line for line, _, _ in rows] == distinct.splitlines()
+    for line, start, end in rows:
+        assert json.loads('"' + raw[start:end].decode("utf-8") + '"') == line
+        assert start > raw.index(b"Also a decoy.")
+
+
+@pytest.mark.parametrize("index", [-1, 2, True, "1"])
+def test_selected_array_record_rejects_non_exact_locations(index):
+    from company_wiki.source_catalog.transcript_json_extract import JsonTranscriptError, json_transcript_rows
+
+    raw = '[{"content":"one"},{"content":"two"}]'
+    with pytest.raises(JsonTranscriptError):
+        json_transcript_rows(raw, max_lines=4, selected_index=index)

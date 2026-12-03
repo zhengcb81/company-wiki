@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from .acquisition_contracts import DownloadCandidate
 from .source_request import SourceRequest
 from .transcript_fmp_contract import (
+    FmpRecordBinding,
     validate_fmp_original,
     validate_fmp_period,
     validate_fmp_url,
@@ -83,6 +84,8 @@ class ValidatedTranscriptPayload:
     call_date: str | None = None
     publication_date: str | None = None
     as_of_cutoff_verified: bool = True
+    selected_record: FmpRecordBinding | None = None
+    exchange: str | None = None
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -374,8 +377,8 @@ def parse_transcript_tool_result(
         payload, original, max_bytes=max_bytes
     )
     _validate_provider_format(candidate.provider, mime_type, extraction)
-    if candidate.provider == "fmp":
-        validate_fmp_original(payload, original, request, candidate)
+    selected_record = (validate_fmp_original(payload, original, request, candidate)
+                       if candidate.provider == "fmp" else None)
     return ValidatedTranscriptPayload(
         original=original,
         mime_type=mime_type,
@@ -394,4 +397,6 @@ def parse_transcript_tool_result(
         call_date=call_date,
         publication_date=publication_date,
         as_of_cutoff_verified=cutoff_verified,
+        selected_record=selected_record,
+        exchange=payload["exchange"] if candidate.provider == "fmp" else None,
     )
