@@ -32,6 +32,18 @@ def html_content_type(mime_type: str, charset: str | None) -> str:
         return f"{mime_type}; charset={charset}"
     return mime_type
 
+def _text_codec(label: str) -> str | None:
+    try:
+        codec = codecs.lookup(label)
+        # A nonempty HTML character tests the actual bytes/text codec API and
+        # supplies the width and signature required by UTF-16 and UTF-32.
+        if "<".encode(codec.name).decode(codec.name) == "<":
+            return codec.name
+    except (LookupError, ValueError):
+        pass
+    return None
+
+
 def html_transport_charset(content_type: str | None) -> str | None:
     """Canonicalize a usable HTTP media charset without inventing a default."""
     if not content_type or "\r" in content_type or "\n" in content_type:
@@ -41,15 +53,7 @@ def html_transport_charset(content_type: str | None) -> str | None:
     if mime.get_content_type() not in HTML_MIME_TYPES:
         return None
     charset = mime.get_content_charset()
-    if not charset:
-        return None
-    try:
-        codec = codecs.lookup(charset)
-        # Python also exposes non-text codecs by name; those cannot decode a page.
-        b"".decode(codec.name)
-        return codec.name
-    except (LookupError, UnicodeError):
-        return None
+    return _text_codec(charset) if charset else None
 
 
 def decode_html_bytes(
@@ -73,7 +77,7 @@ def decode_html_bytes(
     if transport:
         try:
             return data.decode(transport), transport, "transport_charset", False
-        except UnicodeDecodeError:
+        except (LookupError, ValueError):
             pass
     declared = None
     match = _META_CHARSET_RE.search(data[:4096])
@@ -81,10 +85,10 @@ def decode_html_bytes(
         candidate = match.group(1).decode("ascii", "replace").strip().lower()
         if candidate:
             declared = candidate
-    if declared:
+    if declared and _text_codec(declared):
         try:
             return data.decode(declared), declared, "meta_charset", False
-        except (UnicodeDecodeError, LookupError):
+        except (LookupError, ValueError):
             pass
     try:
         return data.decode("utf-8"), "utf-8", "utf8_strict", False

@@ -6,11 +6,13 @@ import sys
 
 import pytest
 
-from company_wiki.document_normalization import NormalizationLimits
+from company_wiki.document_normalization import (
+    NormalizationLimits, html_transport_charset, normalization_identity, normalize_document,
+)
 from company_wiki.document_normalization.errors import UnsupportedFormatError
 from company_wiki.document_normalization.html_parser import decode_html_bytes
 
-from support.document_normalization_fixtures import html_page, normalize_html
+from support.document_normalization_fixtures import html_page, normalize_html, sha256_hex, source_id_for
 
 
 def texts(doc, kind=None):
@@ -203,6 +205,29 @@ class TestFootnotesAndContext:
 
 
 class TestEncoding:
+    @pytest.mark.parametrize("label", ["base64_codec", "rot13", "zlib_codec", "undefined"])
+    def test_unusable_transport_codec_yields_to_source_bytes(self, label):
+        mime = f"text/html; charset={label}"
+        raw = b"<html><body><p>\xff business</p></body></html>"
+        assert normalization_identity(mime) == normalization_identity("text/html")
+        doc = normalize_document(raw, source_id=source_id_for(raw), source_sha256=sha256_hex(raw), mime_type=mime)
+        assert texts(doc) == ["ÿ business"]
+        assert doc.metadata["encoding_strategy"] == "fallback_repair"
+        declared = ('<meta charset="gb18030"><p>营业收入</p>').encode("gb18030")
+        assert decode_html_bytes(declared, content_type=mime)[1:3] == ("gb18030", "meta_charset")
+        bad_meta = f'<meta charset="{label}"><p>营业收入</p>'.encode()
+        assert decode_html_bytes(bad_meta)[1:3] == ("utf-8", "utf8_strict")
+
+    @pytest.mark.parametrize("encoding", ["utf-16", "utf-32", "utf-16-le", "utf-32-be"])
+    def test_multibyte_transport_codec_keeps_valid_html(self, encoding):
+        source = "<html><body><p>收入与产能</p></body></html>"
+        mime = f"text/html; charset={encoding}"
+        assert html_transport_charset(mime) == encoding
+        text, _, strategy, repaired = decode_html_bytes(source.encode(encoding), content_type=mime)
+        assert source in text
+        assert strategy == ("transport_charset" if encoding.endswith(("-le", "-be")) else "bom")
+        assert repaired is False
+
     def test_meta_charset_gb18030(self):
         body = "<p>营业收入增长</p>".encode("gb18030")
         head = b'<meta charset="gb18030">'
