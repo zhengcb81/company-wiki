@@ -26,18 +26,23 @@ from typing import Any, BinaryIO
 from .acquisition_contracts import DownloadCandidate
 from .canonical_writer import CanonicalSourceWriter
 from .config import load_catalog_config
+from .read_budget import ReadBudget
 from .source_request import SourceRequest
 from .service import SourceCatalog
 from .transcript_import import (
     MAX_TOOL_RESULT_BYTES,
     MAX_PROVIDER_PAYLOAD_BYTES,
     TranscriptImportError,
+    import_selected_transcript_tool_result,
     import_transcript_tool_result,
 )
+from .transcript_projection import open_transcript_views
 
 
 REQUEST_SCHEMA = "company-wiki-transcript-import-request/2"
 RESPONSE_SCHEMA = "company-wiki-transcript-import-response/3"
+SELECTED_RESPONSE_SCHEMA = "company-wiki-transcript-import-response/4"
+READ_VIEW_SCHEMA = "company-wiki-transcript-view-read/1"
 MAX_ENVELOPE_BYTES = MAX_TOOL_RESULT_BYTES + 128 * 1024
 _ENVELOPE_FIELDS = frozenset(
     {"schema_version", "source_request", "candidate", "transcript_result"}
@@ -161,9 +166,42 @@ def _project(
         raise TranscriptImportCliError(f"{name} is invalid") from exc
 
 
+def _catalog_for_root(wiki_root: Path) -> SourceCatalog:
+    root = wiki_root.resolve(strict=True)
+    if not root.is_dir():
+        raise TranscriptImportCliError("wiki root is not a directory")
+    config = load_catalog_config(root / "config" / "source_catalog.yaml", project_root=root)
+    return SourceCatalog(config)
+
+
+def run_read_views(wiki_root: Path, projection_ids: list[str], *, max_original_bytes: int) -> dict[str, Any]:
+    catalog = _catalog_for_root(wiki_root)
+    try:
+        views = open_transcript_views(catalog, projection_ids, budget=ReadBudget(max_bytes=max_original_bytes))
+        return {
+            "schema_version": READ_VIEW_SCHEMA,
+            "status": "read",
+            "views": [
+                {
+                    "view": entry.view.to_dict(),
+                    "text_utf8": entry.material.text_utf8,
+                    "lines": [
+                        {"line_number": line.line_number, "source_locator": line.source_locator,
+                         "text_sha256": line.text_sha256}
+                        for line in entry.material.lines
+                    ],
+                }
+                for entry in views
+            ],
+        }
+    finally:
+        catalog.close()
+
+
 def run_import(wiki_root: Path, stream: BinaryIO, *,
     max_original_bytes: int = MAX_PROVIDER_PAYLOAD_BYTES,
     max_envelope_bytes: int | None = None,
+    selected_view: bool = False,
 ) -> dict[str, Any]:
     envelope = _read_envelope(stream, max_bytes=max_envelope_bytes)
     request = _project(
@@ -181,14 +219,28 @@ def run_import(wiki_root: Path, stream: BinaryIO, *,
         allow_nan=False,
     ).encode("utf-8")
 
-    root = wiki_root.resolve(strict=True)
-    if not root.is_dir():
-        raise TranscriptImportCliError("wiki root is not a directory")
-    config = load_catalog_config(root / "config" / "source_catalog.yaml", project_root=root)
-    catalog = SourceCatalog(config)
+    catalog = _catalog_for_root(wiki_root)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     writer = CanonicalSourceWriter(catalog)
     try:
+        if selected_view:
+            selected = import_selected_transcript_tool_result(
+                result_bytes, request=request, candidate=candidate, writer=writer, now=now,
+                max_original_bytes=max_original_bytes,
+            )
+            return {
+                "schema_version": SELECTED_RESPONSE_SCHEMA,
+                "status": "imported",
+                "canonical_status": selected.canonical_status,
+                "request_id": request.request_id,
+                "source_id": selected.source_ref.source_id,
+                "content_sha256": selected.source_ref.content_sha256,
+                "source_ref": selected.source_ref.to_dict(),
+                "provider_payload_sha256": selected.source_ref.content_sha256,
+                "selected_view": selected.selected.view.to_dict(),
+                "line_count": len(selected.selected.material.lines),
+                "extractor_version": selected.selected.material.extractor_version,
+            }
         imported = import_transcript_tool_result(
             result_bytes,
             request=request,
@@ -229,10 +281,23 @@ def execute(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--max-original-bytes", type=int, default=MAX_PROVIDER_PAYLOAD_BYTES)
     parser.add_argument("--max-envelope-bytes", type=int, default=None)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--selected-view", action="store_true",
+                      help="publish the exact selected FMP record as a view of the raw response")
+    mode.add_argument("--read-view", action="append", metavar="PROJECTION_ID",
+                      help="open a saved projection locally; can be repeated")
     args = parser.parse_args(argv)
+    response_schema = READ_VIEW_SCHEMA if args.read_view else (
+        SELECTED_RESPONSE_SCHEMA if args.selected_view else RESPONSE_SCHEMA
+    )
     try:
-        response = run_import(args.wiki_root, sys.stdin.buffer,
-            max_original_bytes=args.max_original_bytes, max_envelope_bytes=args.max_envelope_bytes)
+        if args.read_view:
+            response = run_read_views(args.wiki_root, args.read_view, max_original_bytes=args.max_original_bytes)
+        else:
+            response = run_import(
+                args.wiki_root, sys.stdin.buffer, max_original_bytes=args.max_original_bytes,
+                max_envelope_bytes=args.max_envelope_bytes, selected_view=args.selected_view,
+            )
     except (
         OSError,
         TypeError,
@@ -240,7 +305,7 @@ def execute(argv: list[str] | None = None) -> int:
         TranscriptImportError,
     ) as exc:
         response = {
-            "schema_version": RESPONSE_SCHEMA,
+            "schema_version": response_schema,
             "status": "rejected",
             "reason": "invalid_or_failed_import",
         }
@@ -249,7 +314,7 @@ def execute(argv: list[str] | None = None) -> int:
         exit_code = 2
     except Exception as exc:  # noqa: BLE001 - provide a bounded machine-readable failure
         response = {
-            "schema_version": RESPONSE_SCHEMA,
+            "schema_version": response_schema,
             "status": "rejected",
             "reason": "import_failed",
         }
@@ -258,6 +323,8 @@ def execute(argv: list[str] | None = None) -> int:
         exit_code = 2
     else:
         exit_code = 0
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     sys.stdout.write(json.dumps(response, ensure_ascii=False, separators=(",", ":")) + "\n")
     return exit_code
 

@@ -7,22 +7,28 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
+from company_wiki.source_contract import SourceRef
+
 from .acquisition_contracts import DownloadCandidate, DownloadReceipt
 from .canonical_writer import (
     CanonicalImportError,
     CanonicalImportResult,
+    CanonicalImportStatus,
     CanonicalSourceWriter,
 )
+from .read_budget import ReadBudget
 from .source_request import SourceRequest
 from .transcript_material import (
     TranscriptMaterial,
     TranscriptMaterialError,
     extract_transcript_material,
 )
+from .transcript_projection import ReadTranscriptView, publish_selected_transcript_view
 from .transcript_tool_contract import (
     MAX_PROVIDER_PAYLOAD_BYTES,
     MAX_TOOL_RESULT_BYTES,
     TranscriptToolContractError,
+    ValidatedTranscriptPayload,
     parse_transcript_tool_result,
 )
 
@@ -37,6 +43,13 @@ class TranscriptImportResult:
     material: TranscriptMaterial
     provider_payload_sha256: str
     provider_extraction_version: str
+
+
+@dataclass(frozen=True)
+class SelectedTranscriptImport:
+    source_ref: SourceRef
+    canonical_status: str
+    selected: ReadTranscriptView
 
 
 def _check_time(retrieved_at: str, now: str) -> None:
@@ -95,6 +108,21 @@ def _validate_import_context(
         raise TranscriptImportError("request is not for an earnings transcript")
 
 
+def _validated_payload(
+    raw_result: bytes | str, request: SourceRequest, candidate: DownloadCandidate,
+    writer: CanonicalSourceWriter, now: str, max_original_bytes: int,
+) -> ValidatedTranscriptPayload:
+    _validate_import_context(request, candidate, writer)
+    try:
+        payload = parse_transcript_tool_result(
+            raw_result, request=request, candidate=candidate, max_bytes=max_original_bytes,
+        )
+    except TranscriptToolContractError as exc:
+        raise TranscriptImportError(str(exc)) from exc
+    _check_time(payload.retrieved_at, now)
+    return payload
+
+
 def import_transcript_tool_result(
     raw_result: bytes | str,
     *,
@@ -111,22 +139,12 @@ def import_transcript_tool_result(
     receipt or provider policy file; it still validates that the returned
     document matches that request and candidate before writing anything.
     """
-    _validate_import_context(request, candidate, writer)
-    try:
-        payload = parse_transcript_tool_result(
-            raw_result,
-            request=request,
-            candidate=candidate,
-            max_bytes=max_original_bytes,
-        )
-    except TranscriptToolContractError as exc:
-        raise TranscriptImportError(str(exc)) from exc
+    payload = _validated_payload(raw_result, request, candidate, writer, now, max_original_bytes)
     # Import wire v2 carries the listing in its adapter payload. Promote it
     # only once the transcript contract has bound it to the request and tool
     # result, so the canonical writer sees the same verified listing.
     if candidate.security_id is None:
         candidate = replace(candidate, security_id=payload.security_id)
-    _check_time(payload.retrieved_at, now)
     try:
         material = extract_transcript_material(
             payload.original, mime_type=payload.mime_type,
@@ -197,10 +215,64 @@ def import_transcript_tool_result(
     )
 
 
+def import_selected_transcript_tool_result(
+    raw_result: bytes | str, *, request: SourceRequest, candidate: DownloadCandidate,
+    writer: CanonicalSourceWriter, now: str, max_original_bytes: int = MAX_PROVIDER_PAYLOAD_BYTES,
+) -> SelectedTranscriptImport:
+    """Adopt the verified capture and selected view entirely inside CWP."""
+    payload = _validated_payload(raw_result, request, candidate, writer, now, max_original_bytes)
+    selected = payload.selected_record
+    if selected is None:
+        raise TranscriptImportError("selected FMP transcript record is required")
+
+    status = "reused_existing"
+    try:
+        source_ref = writer.source_ref_for_import(request, candidate, payload.provider_payload_sha256)
+    except CanonicalImportError:
+        staged = _stage_original(writer, payload.original, payload.mime_type)
+        try:
+            imported = writer.import_shared_original_staged(
+                request_id=request.request_id, document_kind=request.document_kind,
+                title="FMP earnings transcript response", source_url=candidate.source_url,
+                publisher="Financial Modeling Prep", provider="fmp",
+                staged_path=staged, content_sha256=payload.provider_payload_sha256,
+                byte_size=len(payload.original), mime_type=payload.mime_type,
+                retrieved_at=payload.retrieved_at,
+                adapter_name=payload.adapter_name, adapter_version=payload.adapter_version,
+                capture_receipt={},
+                provenance_extensions={
+                    "transcript_acquisition": {
+                        "schema_version": "transcript-acquisition-audit/2",
+                        "provider_payload_sha256": payload.provider_payload_sha256,
+                        "provider_extraction_version": payload.extraction_version,
+                        "effective_url": payload.effective_url,
+                        "http_status": payload.http_status,
+                        "retrieved_at": payload.retrieved_at,
+                    }
+                },
+            )
+        except CanonicalImportError as exc:
+            raise TranscriptImportError(str(exc)) from exc
+        finally:
+            if staged.exists():
+                _remove_staged(staged, writer.staging_root)
+        source_ref = imported.source_ref
+        if imported.status is CanonicalImportStatus.IMPORTED_NEW:
+            status = "imported_new"
+
+    view = publish_selected_transcript_view(
+        writer.catalog, source_ref, request=request, selected=selected,
+        budget=ReadBudget(max_bytes=max_original_bytes),
+    )
+    return SelectedTranscriptImport(source_ref, status, view)
+
+
 __all__ = [
     "MAX_PROVIDER_PAYLOAD_BYTES",
     "MAX_TOOL_RESULT_BYTES",
     "TranscriptImportError",
+    "SelectedTranscriptImport",
     "TranscriptImportResult",
+    "import_selected_transcript_tool_result",
     "import_transcript_tool_result",
 ]

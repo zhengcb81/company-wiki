@@ -59,6 +59,9 @@ class TranscriptView:
             "as_of_cutoff_verified": self.as_of_cutoff_verified,
         }
 
+    def to_dict(self) -> dict[str, Any]:
+        return {"projection_id": self.projection_id, **self._payload()}
+
 
 @dataclass(frozen=True)
 class ReadTranscriptView:
@@ -134,6 +137,37 @@ def _record(record: Any, index: int) -> tuple[str, int, int, FmpRecordBinding]:
         raise TranscriptProjectionError("transcript projection record is invalid") from exc
 
 
+def _make_view(
+    source_ref: SourceRef, ticker: str, year: int, quarter: int, record: FmpRecordBinding,
+) -> TranscriptView:
+    base = TranscriptView("", source_ref, ticker, year, quarter, record)
+    return replace(base, projection_id=_projection_id(base._payload()))
+
+
+def publish_selected_transcript_view(
+    catalog: SourceCatalog, source_ref: SourceRef, *, request: SourceRequest,
+    selected: FmpRecordBinding, budget: SourceReadBudgetPort | None = None,
+) -> ReadTranscriptView:
+    """Publish the one selected view after a real replay of its exact parent."""
+    if source_ref.mime_type != "application/json" or request.document_kind != "investor_call_transcript":
+        raise TranscriptProjectionError("transcript projection requires a JSON transcript carrier and request")
+    content = SourceVersionReader(catalog).open_version(source_ref, purpose="source_export", budget=budget)
+    records = _records(content)
+    if not 0 <= selected.index < len(records):
+        raise TranscriptProjectionError("transcript projection record is missing")
+    ticker, year, quarter, record = _record(records[selected.index], selected.index)
+    if (
+        record != selected
+        or (ticker, year, f"Q{quarter}") != (request.security_id, request.fiscal_year, request.fiscal_period)
+        or record.call_date > request.as_of_date
+    ):
+        raise TranscriptProjectionError("selected transcript projection differs from the verified parent or scope")
+    view = _make_view(source_ref, ticker, year, quarter, record)
+    material = extract_verified_json_view(content, selected_index=record.index)
+    _save(catalog, view)
+    return ReadTranscriptView(view, material)
+
+
 def project_transcript_views(
     catalog: SourceCatalog, source_ref: SourceRef, *, request: SourceRequest,
     budget: SourceReadBudgetPort | None = None,
@@ -149,8 +183,7 @@ def project_transcript_views(
             continue
         if record.call_date > request.as_of_date or record.key in eligible:
             continue
-        base = TranscriptView("", source_ref, ticker, year, quarter, record)
-        eligible[record.key] = replace(base, projection_id=_projection_id(base._payload()))
+        eligible[record.key] = _make_view(source_ref, ticker, year, quarter, record)
     for view in eligible.values():
         _save(catalog, view)
     return tuple(eligible.values())
