@@ -9,17 +9,17 @@
 调用者必须提供：
 
 - 一个 `immutable_status=verified`、`mime_type=application/pdf` 的 canonical `SourceManifest`；
-- legacy v3 的精确八字段 mapping：`text`、`pages_read`、`total_pages`、`total_chars`、`quality_score`、`is_scanned`、`scan_confidence`、`error`；
+- legacy v3 必需字段为 `text`、`pages_read`、`total_pages`、`total_chars`、`quality_score`、`is_scanned`、`scan_confidence`、`error`；
 - 显式 semantic `parser_version`。
 
-mapping 不携带 source path、hash 或 source ID；adapter 只使用 manifest 的 canonical `source_id`，不从文件名、derived extract 或 entity 名称推断身份。缺字段、多字段、类型/计数不一致、非 NFC、非 LF、错误、扫描版或空输出均 fail closed。
+manifest 的 canonical `source_id` 是来源身份。附加字段可以存在，适配器只投影已识别的字段。字段类型或计数不一致、提取错误、扫描件或空输出仍 fail closed。
 
 ## Locator 语义
 
 v3 aggregate output 已把所有非空页面拼成单个文本，并丢失原 physical page/table identity。因此本 adapter 只按空行切分 normalized document：
 
 - `paragraph_index` 是 0-based global paragraph index；
-- `char_start`/`char_end` 是原 aggregate `text` 的全局 `[start, end)`；
+- `char_start`/`char_end` 使用 LF 与 NFC 归一化后的聚合文本范围 `[start, end)`。
 - `page_number`、`table_index`、`row_index`、`column_index` 必须为 `null`。
 
 adapter 不允许用 block 序号猜测 physical page。`[TABLE N]` 只作为 raw text 保留，并标记 `table_structure_ambiguous`；它不是 canonical table locator。
@@ -32,6 +32,8 @@ adapter 不允许用 block 序号猜测 physical page。`[TABLE N]` 只作为 ra
 - 无 flags：`parsed`。
 
 `is_scanned=true` 不会伪造 parser output；调用者必须使用另一个经过审计、带明确版本和质量信息的 OCR parser。
+
+兼容格式的归一化与原生提取报告的非零扫描置信度记录在 `adapter_diagnostics`。`scan_confidence` 必须是 0 至 1 的有限数。传统 PDF 提取入口的字符数和质量分数低于历史预估时提供提示，只要真实正文可读即可作为资料保存。
 
 ## 组合方式
 

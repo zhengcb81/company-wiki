@@ -264,24 +264,14 @@ def test_truncation_and_low_quality_become_extraction_flags(tmp_path):
     assert result.quality_flags == ("parser_warning", "truncated")
 
 
-@pytest.mark.parametrize(
-    "mutator",
-    (
-        lambda value: {key: item for key, item in value.items() if key != "text"},
-        lambda value: {**value, "unexpected": True},
-    ),
-)
-def test_adapter_rejects_missing_or_unknown_legacy_fields(tmp_path, mutator):
+def test_adapter_rejects_missing_required_legacy_fields(tmp_path):
     module = _adapter()
-    root = _root(tmp_path)
-    manifest, _ = _manifest(root)
+    manifest, _ = _manifest(_root(tmp_path))
+    absent_text = _extraction()
+    del absent_text["text"]
 
     with pytest.raises(module.PDFExtractV3AdapterError, match="fields"):
-        module.adapt_pdf_extract_v3(
-            manifest=manifest,
-            extraction=mutator(_extraction()),
-            parser_version="3.0.0",
-        )
+        module.adapt_pdf_extract_v3(manifest=manifest, extraction=absent_text, parser_version="3.0.0")
 
 
 @pytest.mark.parametrize(
@@ -296,9 +286,6 @@ def test_adapter_rejects_missing_or_unknown_legacy_fields(tmp_path, mutator):
         ({"quality_score": 10**400}, "quality_score"),
         ({"is_scanned": 0}, "is_scanned"),
         ({"scan_confidence": -0.1}, "scan_confidence"),
-        ({"scan_confidence": 0.2}, "scan_confidence"),
-        ({"text": "line one\r\nline two"}, "LF"),
-        ({"text": "e\u0301"}, "NFC"),
     ),
 )
 def test_adapter_strictly_validates_legacy_value_types_and_identities(
@@ -443,3 +430,45 @@ def test_adapter_contract_document_is_published_and_linked():
     assert "](contracts/pdf-extract-v3-adapter-v1.md)" in (
         root / "docs" / "source-catalog.md"
     ).read_text(encoding="utf-8")
+
+
+def test_adapter_normalizes_native_text_and_producer_observations_at_its_boundary(tmp_path):
+    adapter = _adapter()
+    contracts = _contracts()
+    manifest, source = _manifest(_root(tmp_path))
+    original_bytes = source.read_bytes()
+    raw_text = "Cafe\u0301\r\n\r\nRevenue drivers include capacity and geographic mix."
+    normalized = "Café\n\nRevenue drivers include capacity and geographic mix."
+    extraction = _extraction(text=raw_text, scan_confidence=0.08, raw_provider_metadata={"confidence_model": "historical"})
+    converted = adapter.adapt_pdf_extract_v3(manifest=manifest, extraction=extraction, parser_version="3.0.0")
+    assert [item.raw_text for item in converted] == normalized.split("\n\n")
+    for item in converted:
+        assert normalized[item.coordinates.char_start:item.coordinates.char_end] == item.raw_text
+        assert item.structured_value["scan_confidence"] == 0.08
+        assert item.structured_value["physical_page_locator_available"] is False
+        assert item.parse_status is contracts.ParseStatus.PARSED
+        assert set(item.structured_value["adapter_diagnostics"]) == {"normalized_extracted_text", "native_scan_confidence"}
+    assert source.read_bytes() == original_bytes
+    again = adapter.adapt_pdf_extract_v3(manifest=manifest, extraction=extraction, parser_version="3.0.0")
+    assert again == converted
+
+
+def test_historical_pdf_length_is_a_diagnostic_for_actual_short_native_report(tmp_path):
+    fitz = pytest.importorskip("pymupdf")
+    extractor = importlib.import_module("scripts.pdf_extract_v3")
+    path = tmp_path / "short-annual.pdf"
+    with fitz.open() as document:
+        page = document.new_page()
+        for index in range(18):
+            page.insert_text((40, 45 + index * 18), "Management describes capacity and expansion in its key markets.")
+        document.save(path)
+    original = path.read_bytes()
+    extraction = extractor.extract_pdf_text_v3(str(path))
+    result = extractor.validate_extraction(extraction, "annual_report")
+    assert extraction["is_scanned"] is False and extraction["text"].strip()
+    assert result["status"] == "passed"
+    assert result["checks"]["length"]["passed"] is False
+    assert "length" in result["warnings"]
+    assert "length" not in result["failed_checks"]
+    assert path.read_bytes() == original
+    assert extractor.validate_extraction({**extraction, "text": ""}, "annual_report")["status"] == "failed"

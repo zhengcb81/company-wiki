@@ -702,6 +702,7 @@ def validate_extraction(extract_result: Dict, doc_type: str) -> Dict:
     """
     checks = {}
     failed_checks = []
+    warnings = []
 
     # 获取文档类型的阈值
     type_config = DOC_TYPES.get(doc_type, DOC_TYPES["unknown"])
@@ -717,7 +718,7 @@ def validate_extraction(extract_result: Dict, doc_type: str) -> Dict:
         "passed": length_passed,
     }
     if not length_passed:
-        failed_checks.append("length")
+        warnings.append("length")
 
     # 检查2：质量评分
     quality_score = extract_result.get("quality_score", 0.0)
@@ -728,7 +729,7 @@ def validate_extraction(extract_result: Dict, doc_type: str) -> Dict:
         "passed": quality_passed,
     }
     if not quality_passed:
-        failed_checks.append("quality_score")
+        warnings.append("quality_score")
 
     # 检查3：扫描版检测
     is_scanned = extract_result.get("is_scanned", False)
@@ -747,23 +748,24 @@ def validate_extraction(extract_result: Dict, doc_type: str) -> Dict:
         failed_checks.append("error")
 
     # 确定状态
-    if not failed_checks:
-        status = "passed"
-        review_reason = ""
-    elif "is_scanned" in failed_checks:
+    text = extract_result.get("text")
+    if has_error or (not is_scanned and (not isinstance(text, str) or not text.strip())):
+        if not has_error:
+            failed_checks.append("empty_text")
+        status = "failed"
+        review_reason = f"提取失败：{', '.join(failed_checks)}"
+    elif is_scanned:
         status = "needs_review"
         review_reason = "扫描版PDF，需要OCR处理"
-    elif "length" in failed_checks:
-        status = "needs_review"
-        review_reason = f"文本长度不足（{actual_chars} < {min_chars}）"
     else:
-        status = "failed"
-        review_reason = f"检查失败: {', '.join(failed_checks)}"
+        status = "passed"
+        review_reason = ""
 
     return {
         "status": status,
         "checks": checks,
         "failed_checks": failed_checks,
+        "warnings": warnings,
         "review_reason": review_reason,
     }
 
