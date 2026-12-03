@@ -277,6 +277,14 @@ class AutomationStore:
         allowed_job_ids = normalize_id_scope(allowed_job_ids, name="allowed_job_ids")
         if allowed_job_ids == () or (allowed_job_types is not None and not allowed_job_types):
             return None
+        # A no-work poll is a WAL read. Repeat the selection under the writer
+        # before claiming because another worker can win after this snapshot.
+        available = self._unit_of_work.read(lambda connection: attempt_repo.next_claimable_job(
+            connection, now=now, expected_generation=expected_generation,
+            allowed_job_types=allowed_job_types, allowed_job_ids=allowed_job_ids,
+        ) is not None)
+        if not available:
+            return None
         return self._write_transaction(lambda connection: attempt_repo.claim_next_ready(
             connection, worker_id=worker_id, attempt_id=attempt_id, lease_token=lease_token,
             now=now, lease_until=lease_until, expected_generation=expected_generation,
@@ -339,6 +347,10 @@ class AutomationStore:
         allowed_job_ids = normalize_id_scope(allowed_job_ids, name="allowed_job_ids")
         if allowed_job_ids == ():
             return ()
+        if not self._unit_of_work.read(lambda connection: job_repo.has_pending_transitions(
+            connection, now=now, allowed_job_ids=allowed_job_ids,
+        )):
+            return ()
         return self._write_transaction(lambda connection: job_repo.promote_ready_jobs(
             connection,
             now=now, allowed_job_ids=allowed_job_ids,
@@ -359,6 +371,10 @@ class AutomationStore:
         if allowed_job_ids == ():
             return ()
         require_utc_timestamp(now)
+        if not self._unit_of_work.read(lambda connection: attempt_repo.has_expired_attempts(
+            connection, now=now, allowed_job_ids=allowed_job_ids,
+        )):
+            return ()
         return self._write_transaction(lambda connection: attempt_repo.reap_expired_attempt_outcomes(
             connection, now=now, allowed_job_ids=allowed_job_ids,
         ))

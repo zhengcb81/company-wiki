@@ -179,11 +179,10 @@ def list_attempts(conn: sqlite3.Connection, job_id: str) -> tuple[Attempt, ...]:
     return tuple(attempt_from_row(r) for r in rows)
 
 
-def claim_next_ready(
-    conn: sqlite3.Connection, *, worker_id: str, attempt_id: str, lease_token: str,
-    now: str, lease_until: str, expected_generation: int,
+def next_claimable_job(
+    conn: sqlite3.Connection, *, now: str, expected_generation: int,
     allowed_job_types: tuple[str, ...] | None, allowed_job_ids: tuple[str, ...] | None,
-) -> ClaimedWork | None:
+) -> tuple[int, sqlite3.Row] | None:
     gate = enabled_gate(conn, expected_generation)
     type_sql = ""
     params: list[object] = [JobStatus.READY.value, now]
@@ -209,8 +208,21 @@ def claim_next_ready(
         "ORDER BY j.priority DESC, j.created_at, j.job_id LIMIT 1",
         tuple(params),
     ).fetchone()
-    if row is None:
+    return (gate.control_generation, row) if row is not None else None
+
+
+def claim_next_ready(
+    conn: sqlite3.Connection, *, worker_id: str, attempt_id: str, lease_token: str,
+    now: str, lease_until: str, expected_generation: int,
+    allowed_job_types: tuple[str, ...] | None, allowed_job_ids: tuple[str, ...] | None,
+) -> ClaimedWork | None:
+    candidate = next_claimable_job(
+        conn, now=now, expected_generation=expected_generation,
+        allowed_job_types=allowed_job_types, allowed_job_ids=allowed_job_ids,
+    )
+    if candidate is None:
         return None
+    generation, row = candidate
     job = job_from_row(row)
     next_attempt = latest_attempt_no(conn, job.job_id) + 1
     attempt = Attempt(
@@ -227,7 +239,7 @@ def claim_next_ready(
         result_json=None,
         error_code=None,
         error_detail=None,
-        runtime_generation=gate.control_generation,
+        runtime_generation=generation,
     )
     leased = job_repo.transition_loaded_job(
         conn, job, target=JobStatus.LEASED, updated_at=now
@@ -327,9 +339,9 @@ def finish_attempt(
     return attempt_from_row(attempt_row(conn, attempt_id))
 
 
-def reap_expired_attempt_outcomes(
+def _expired_attempts(
     conn: sqlite3.Connection, *, now: str, allowed_job_ids: tuple[str, ...] | None,
-) -> tuple[ReapedAttempt, ...]:
+) -> tuple[int, sqlite3.Cursor]:
     gate_row = conn.execute(
         "SELECT desired_state,control_generation,updated_at FROM runtime_gate WHERE singleton_id=1"
     ).fetchone()
@@ -350,9 +362,23 @@ def reap_expired_attempt_outcomes(
         f"{scope_sql}"
         "ORDER BY a.job_id",
         parameters,
-    ).fetchall()
+    )
+    return generation, rows
+
+
+def has_expired_attempts(
+    conn: sqlite3.Connection, *, now: str, allowed_job_ids: tuple[str, ...] | None,
+) -> bool:
+    _, rows = _expired_attempts(conn, now=now, allowed_job_ids=allowed_job_ids)
+    return rows.fetchone() is not None
+
+
+def reap_expired_attempt_outcomes(
+    conn: sqlite3.Connection, *, now: str, allowed_job_ids: tuple[str, ...] | None,
+) -> tuple[ReapedAttempt, ...]:
+    generation, rows = _expired_attempts(conn, now=now, allowed_job_ids=allowed_job_ids)
     reaped: list[ReapedAttempt] = []
-    for row in rows:
+    for row in rows.fetchall():
         attempt = attempt_from_row(row)
         job = job_from_row(job_row(conn, attempt.job_id))
         if now < attempt.started_at:

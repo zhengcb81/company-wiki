@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+import sqlite3
 
 import pytest
 
@@ -99,6 +100,39 @@ def _claim(
     )
     assert claimed is not None
     return claimed
+
+
+@pytest.mark.parametrize("operation", ["reap", "promote", "claim"])
+def test_idle_worker_poll_reads_while_another_writer_holds_wal(tmp_path, operation):
+    db = tmp_path / "idle.db"
+    store = store_module.AutomationStore(db, timeout_seconds=0.12)
+    job = _seed_ready_job(store)
+    generation = _enable(store)
+    first = _claim(store, generation)
+    holder = sqlite3.connect(db)
+    try:
+        holder.execute("BEGIN IMMEDIATE")
+        if operation == "reap":
+            assert store.reap_expired_attempt_outcomes(now=T2) == ()
+        elif operation == "promote":
+            assert store.promote_ready_jobs(now=T2) == ()
+        else:
+            assert store.claim_next_ready(
+                worker_id="observer", attempt_id="idle", lease_token="idle",
+                now=T2, lease_until=T5, expected_generation=generation,
+                allowed_job_types=(job.job_type,),
+            ) is None
+        assert store.get_job(job.job_id).status is models.JobStatus.RUNNING
+        with pytest.raises(store_module.StoreBusyError):
+            store.reap_expired_attempt_outcomes(now=T9)
+    finally:
+        holder.rollback()
+        holder.close()
+
+    assert store.reap_expired_attempts(now=T9) == (first.attempt.attempt_id,)
+    assert store.reap_expired_attempts(now=T9) == ()
+    assert store.promote_ready_jobs(now=T9) == (job.job_id,)
+    assert len(store.list_attempts(job.job_id)) == 1
 
 
 def _success_result(*effects: models.Effect) -> models.HandlerResult:
