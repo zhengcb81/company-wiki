@@ -88,14 +88,17 @@
         "coordinator_owned": ["CWP-G13", "P3-00", "cross_owner_acceptance"],
         "dispatch_wave_2": {"optional_existing_harness": ["IQS-G05:registered_lenses"], "dispatched": ["RF-G04", "RFA-G05", "DASH-G04", "FF-G02", "SW-G12:quality_flags", "SQA-G13:locale"], "optional_status": "accepted_and_pushed"},
         "original_releases_at_previous_checkpoint": 7,
-        "remaining_gate_ids_not_fully_covered": 127,
+        "remaining_gate_ids_not_fully_covered": 124,
         "in_exact_release_validation": {
           "cwp_G02": {"state":"rework_after_hosted_regression","source":"06e2bf6f4276cbb2cc4e53b2d6438cdaafe757c0","pr":35,"ci":47008024074,"source_ci":47008024077},
-          "cwp_G06": {"source":"3a17c156be04fd26560ac6843e4ca19d772596b4","pr":36,"ci":47009372337,"source_ci":47009372371,"first_failed_ci":47006854931},
           "cwp_G04_publication": {"source":"c3a80182b11c005cb4e75a23103fc963a7fdf9b9","pr":37,"ci":47009995591,"source_ci":47009995579,"local_tests":32,"same_run_new_requests":0},
-          "iqs_G08": {"source":"e41f1b831472aa496ac35bdeb6e02e91901034d1","pr":22}
+          "cwp_G08_transcript_receipt": {"source":"bba8b14ebca25744e1845c95dd37e6e14a0bab1c","pr":38,"ci":47011854699,"source_ci":47011854634,"local_tests":93,"independent_tests":48},
+          "cwp_G09": {"source":"327d90c8f839fe5f4774413caba0551290406abd","local_tests":146,"state":"pending_independent_review"}
         },
         "verified_releases": {
+          "cwp_G06": {"source":"3a17c156be04fd26560ac6843e4ca19d772596b4","release":"def5fba64ab7e1c2f1c0d8eb5971a2813ce0ef0b","pr":36,"ci":47009372337,"source_ci":47009372371,"first_failed_ci":47006854931,"ci_jobs_passed":27},
+          "iqs_G08": {"source":"e41f1b831472aa496ac35bdeb6e02e91901034d1","release":"b286519df6b68341dc9fe3d02d2eebd1ebd28605","owner_pwf":"74e4507c07ea718670a1cf96d4544cc964db1daf","pr":22,"ci":47009889905},
+          "rfa_G09": {"source":"a33430d147c6e3edf7e18090145c91ba554d6cd0","local_main":"a09c2a60e4ef46bf0656744a4969a0c77213715c","remote":false,"independent_tests":9},
           "cwp_G05_existing": {"checked_release":"f2a6b05b927a1869db53ba817a32259edbf80a18","registration_calls":2,"registered_originals":1},
           "cwp_G17_existing": {"checked_release":"f2a6b05b927a1869db53ba817a32259edbf80a18","focused_native_tests":11},
           "iqs_G06_G07_read_only": {"source":"e031c51ea854d49675f28fd5fccc42c7be433888","release":"76710c7efcea8469695ed19ff78cd4f60f729324","owner_pwf":"e7a182f837241c9728b77ec88e7df198c6acd38f","ci":47005073072,"rows":19900},

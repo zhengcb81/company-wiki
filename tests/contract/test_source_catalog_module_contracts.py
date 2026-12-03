@@ -72,8 +72,8 @@ PUBLIC_PORTS = {
     },
     "narrative_pdf_page_checkpoints.py": {
         "CHECKPOINT_PROTOCOL", "MAX_CPU_THREADS", "MAX_INPUT_BYTES",
-        "MAX_MEMORY_BYTES", "MAX_OUTPUT_BYTES", "MAX_PAGES", "MAX_SECONDS",
-        "CompletedPages", "decode_output", "decode_single_json",
+        "MAX_MEMORY_BYTES", "MAX_OUTPUT_BYTES", "CompletedPages",
+        "decode_output", "decode_single_json", "has_runtime_inventory",
         "implementation_sha256", "request_sha256",
     },
     "narrative_pdf_candidates.py": {

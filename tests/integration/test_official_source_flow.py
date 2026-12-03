@@ -123,6 +123,60 @@ def test_official_import_is_pathless_byte_verified_and_idempotent():
         assert all(p.read_bytes() == b for p, b in before.items())
 
 
+
+@pytest.mark.parametrize("variation", ["encoding", "locale", "long_id", "extra_metadata"])
+def test_official_source_import_reads_compatible_originals_through_one_owner(variation):
+    from company_wiki.document_normalization.html_parser import decode_html_bytes
+    from company_wiki.source_catalog.official_source_flow import import_official_source
+
+    text = '<html><h1>Corporate update</h1><p>Export capacity expanded.</p></html>'
+    data = text.encode()
+    if variation == "encoding":
+        text = '<html><head><meta charset="gb18030"></head><body><p>海外业务扩大</p></body></html>'
+        data = text.encode("gb18030")
+    value = request(data, entity="Neutral Instruments")
+    source = value["source"]
+    if variation == "locale":
+        source.update(market="JP", language="ja", security_id="7213")
+    if variation == "long_id":
+        source["security_id"] = "GROUP.CLASS.LISTING.MAIN.BUSINESS"
+    if variation == "extra_metadata":
+        source["producer_annotation"] = {"synthetic_note": "unknown capture field"}
+    with owned_lake() as (root, catalog):
+        result = import_official_source(catalog, original=data, request=value)
+        ref_payload = result["source_ref"]
+        owner = SourceVersionReader(catalog)
+        ref = owner.query_ref(ref_payload["document_id"], ref_payload["source_id"], ref_payload["content_sha256"])
+        assert owner.open_version(ref, purpose="source_export").data == data
+        assert decode_html_bytes(data)[0] == text
+        stored = catalog.reader.exact_source_version(ref.document_id)
+        assert "producer_annotation" not in stored["metadata_json"]
+        if variation == "extra_metadata":
+            assert "producer_annotation" not in json.dumps(result)
+            assert all(b"unknown capture field" not in path.read_bytes() for path in root.rglob("*.json"))
+        if variation == "locale":
+            assert result["metadata"]["market"] == "JP" and result["metadata"]["language"] == "ja"
+        if variation == "long_id":
+            assert result["metadata"]["security_id"] == source["security_id"]
+        assert len(list((root / "companies").rglob("*.html"))) == 1
+
+
+@pytest.mark.parametrize(("key", "value"), [
+    ("market", "JP/TEST"), ("security_id", "../another-location"), ("security_id", "X" * 65),
+    ("language", "ja/unknown"),
+])
+def test_official_source_import_still_rejects_malformed_identity_fields(key, value):
+    from company_wiki.source_catalog.official_source_flow import OfficialSourceError, import_official_source
+
+    data = b"<html><h1>Export capacity expanded</h1></html>"
+    declared = request(data)
+    declared["source"][key] = value
+    with owned_lake() as (root, catalog):
+        with pytest.raises(OfficialSourceError, match="invalid_" + key):
+            import_official_source(catalog, original=data, request=declared)
+        assert not list((root / "companies").rglob("*.html"))
+
+
 @pytest.mark.parametrize("entity", ["Microsoft", "OpenAI"])
 def test_other_company_and_unknown_dates_are_never_relabelled(entity):
     with owned_lake() as (_, catalog):
