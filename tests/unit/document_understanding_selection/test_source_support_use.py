@@ -929,6 +929,11 @@ def _normalize_g02_report(texts):
 @pytest.mark.parametrize("text", (
     "Sales increased because the company introduced a modular installation service and added a new route to European customers.",
     "收入增加是因为公司提供独立的低温校准服务及现场诊断。",
+    "Revenue increased because the company added an onsite cryogenic calibration service for laboratory "
+    "customers, though the service is available only in two cities.",
+    "Revenue increased because 公司開始向實驗室提供模組化校準及設備診斷服務，海外據點尚未營運。",
+    "Sales increased because the company commissioned a submersible winch maintenance facility for "
+    "harbor operators, although the certified training bay has not opened.",
 ))
 def test_g02_quote_keeps_an_attached_independent_business_explanation(text):
     parsed = _normalize_g02_report([text])
@@ -952,6 +957,8 @@ def test_g02_original_inspection_and_summary_offer_are_independent():
         "plan": "We seek to open a cryogenic calibration bay in Porto if the permit is approved.",
         "scope": "Our calibration services comprise optical instrument repair and vacuum leak detection.",
         "finance": "Cash and cash equivalents were USD 42 million at period end.",
+        "causal_objective": ("Revenue improved because the company offered a high quality service to "
+                             "create long-term value for stakeholders."),
         "accounting": "Net sales declined because of an accounting policy change.",
         "recognition": ("Our instrument maintenance services are performance obligations satisfied over time "
                         "because customers simultaneously receive and consume the benefits."),
@@ -977,10 +984,11 @@ def test_g02_original_inspection_and_summary_offer_are_independent():
 
     quoted = {span.raw_text for span in selected.evidence_spans}
     assert set(rows[name] for name in ("plan", "scope", "recognition")) <= quoted
-    assert not (set(rows[name] for name in ("objective", "finance", "accounting")) & quoted)
+    assert not (set(rows[name] for name in ("objective", "finance", "accounting", "causal_objective")) & quoted)
     assert all(fields(name)["support_use"] == "support" for name in ("plan", "scope", "recognition"))
     assert fields("scope")["independent_payload"] is True
-    assert all(fields(name)["support_use"] == "context_only" for name in ("objective", "finance", "accounting"))
+    assert all(fields(name)["support_use"] == "context_only"
+               for name in ("objective", "finance", "accounting", "causal_objective"))
     assert fields("finance")["financial_only"] is True
     assert fields("objective")["independent_payload"] is False
 

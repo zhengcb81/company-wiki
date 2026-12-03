@@ -11,7 +11,7 @@ from collections.abc import Callable
 import re
 
 from company_wiki.document_understanding.operating_states.assertion_roles import (
-    AssertionRole, abstract_source_argument, generic_source_predicate, source_argument_payload,
+    AssertionRole, abstract_source_argument, generic_source_predicate, source_argument_payload, source_argument_purpose,
 )
 from company_wiki.document_understanding import observe_source_discourse
 from company_wiki.resource_budget import WorkBudget
@@ -124,12 +124,15 @@ def statement_complement_context(value: str, role: AssertionRole,
                            for scope in arguments)
     if prepared.objective_operator or role.operating or generic_function:
         payloads: dict[str, bool | None] = {}
+        direct_arguments = set()
         for scope in arguments:
             argument = ' '.join((*scope.argument_modifiers, *scope.argument_nominals))
             if argument and argument not in payloads:
                 if work_budget is not None:
                     work_budget.charge(SOURCE_TARGET_SCAN_PASSES * len(argument))
                 payloads[argument] = source_argument_payload(argument)
+            if argument and scope.attachment == 'complement':
+                direct_arguments.add(argument)
         if any(payload is True for payload in payloads.values()):
             return prepared
         if quantified_argument is not None and any(scope.argument_quantifiers
@@ -137,5 +140,14 @@ def statement_complement_context(value: str, role: AssertionRole,
             return replace(prepared, status='unresolved', reason='source_goal_quantity_unresolved', relevant=True)
         if payloads and all(payload is False for payload in payloads.values()):
             return replace(prepared, status='context', reason='source_abstract_objective')
+        # A known source operating role plus a locally bound, specific direct
+        # complement supports the quote even when its industry/object type is
+        # unknown. A beneficiary PP, objective, or accounting object cannot
+        # supply that argument. Event/issuer/measurement proof stays separate.
+        if not prepared.objective_operator and role.operating and any(
+            payloads[argument] is None and source_argument_purpose(argument) == 'unknown'
+            for argument in direct_arguments
+        ):
+            return prepared
         return replace(prepared, status='unresolved', reason='source_payload_unresolved')
     return prepared

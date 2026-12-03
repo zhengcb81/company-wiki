@@ -32,7 +32,7 @@ from .narrative_source_context import (
 )
 
 
-SOURCE_PASSAGE_POLICY_VERSION = 'source-passage/11'
+SOURCE_PASSAGE_POLICY_VERSION = 'source-passage/12'
 # Scope construction and quote fallback are separate work. Syntax/argument
 # owners already charge their detailed passes on the same account.
 _STATEMENT_SCOPE_SCAN_PASSES = 6
@@ -147,9 +147,6 @@ def prepare_source_statement_scope(text: str, roles: SourceAssertionRoles, *,
                                  and (clause.source_scope or scope_relation and scope_relation(clause.text)))
         if scope_description and not typed_business and clause.independent_payload is not True:
             context = replace(context, source_scope=True)
-        if (context.status == 'candidate' and not context.objective_operator and clause.operating
-                and clause.independent_payload is None and not typed_business and not scope_description):
-            context = replace(context, status='unresolved', reason='source_payload_unresolved')
         if context.status == 'candidate' and (context.objective_operator or
                 clause.operating and clause.independent_payload is not True and not typed_business and not scope_description):
             observation = observe_statement(clause.text, work_budget=grammar_work_budget,
@@ -241,31 +238,36 @@ def prepare_source_statement_scope(text: str, roles: SourceAssertionRoles, *,
     for (start, stop, allowed), segment, members in zip(segments, normalized, memberships):
         if source_allowed_segments[start]:
             source_clauses.extend(members)
+        cause = CAUSAL_LINK.search(segment)
+        readable_cause = False
+        account_cause = bool(cause and accounting_text(segment))
+        if allowed and cause and account_cause:
+            tail = (cause.group('embedded_cause') or segment[cause.end():]).strip()
+            if tail and not accounting_text(tail) and not _FINANCIAL_CAUSAL_ARGUMENT.search(tail):
+                if tail not in cause_payloads:
+                    cause_payloads[tail] = _readable_causal_tail(tail, work_budget=grammar_work_budget)
+                readable_cause = cause_payloads[tail]
+            if readable_cause:
+                # A full statement can supply its own local cause despite a
+                # matrix-wide classifier missing the concrete complement.
+                # Do not reopen questions, templates, or known nonbusiness
+                # roles. Keep original members and all qualifiers unchanged.
+                for clause in members:
+                    key = statement_assertion_key(clause.text)
+                    if contexts[key].reason == 'source_payload_unresolved' and not clause.rule_purpose:
+                        contexts[key] = SourceClauseContext()
         members = [clause for clause in members
                    if contexts[statement_assertion_key(clause.text)].status == 'candidate'
                    and (statement_assertion_key(clause.text) not in prepared_grammar
                         or prepared_grammar[statement_assertion_key(clause.text)].status != 'unknown')]
         if not members:
             allowed = False
-        cause = CAUSAL_LINK.search(segment)
-        if allowed and cause and accounting_text(segment):
+        if allowed and cause and account_cause:
             tail = (cause.group('embedded_cause') or segment[cause.end():]).strip()
             # Existing source-owned quantity/direction/action proof has higher
             # authority than generic quote grammar. It owns the cause's full
             # assertion/modality and must not be vetoed by a weaker noun test.
             source_cause = bool(causal_relation and causal_relation(segment))
-            readable_cause = False
-            if (not source_cause and tail and not _NON_ASSERTION.search(tail)
-                    and not accounting_text(tail) and not _FINANCIAL_CAUSAL_ARGUMENT.search(tail)):
-                if tail not in cause_payloads:
-                    # The already bounded causal complement has its own source
-                    # assertion roles. Use them only to quote the unchanged
-                    # disclosure, without adding a causal or event fact.
-                    tail_roles = prepare_source_assertions(tail, work_budget=grammar_work_budget)
-                    cause_payloads[tail] = any(not clause.rule_purpose and (
-                        clause.independent_payload is True or clause.source_scope)
-                        for clause in tail_roles.clauses)
-                readable_cause = cause_payloads[tail]
             business_cause = source_cause or readable_cause or bool(tail and not accounting_text(tail)
                 and not _FINANCIAL_CAUSAL_ARGUMENT.search(tail)
                 and not abstract_source_argument(tail)
@@ -298,7 +300,7 @@ def prepare_source_statement_scope(text: str, roles: SourceAssertionRoles, *,
                     replace(roles, clauses=source_view, bound_operating=False, bound_payload=False))
     return SourceStatementScope(''.join(masked), source_roles, suppressed,
                                 frozenset(assertion_keys), frozenset(causal_keys),
-                                tuple(grammar_results), context_results, fact_roles, frozenset(financial_keys),
+                                tuple(grammar_results), tuple(contexts.items()), fact_roles, frozenset(financial_keys),
                                 frozenset(source_causal_keys))
 
 
@@ -355,6 +357,19 @@ def _declarative(text: str, *, grammar_observations: list[StatementObservation] 
     if grammar_observations is not None:
         grammar_observations.append(observation)
     return observation.independent
+
+
+def _readable_causal_tail(text: str, *, work_budget: WorkBudget | None) -> bool:
+    """Observe exact clause quotation in the same grammar as standalone prose."""
+    roles = prepare_source_assertions(text, work_budget=work_budget)
+    for clause in roles.clauses:
+        if clause.rule_purpose or clause.independent_payload is False:
+            continue
+        if clause.independent_payload is True or _declarative(
+            clause.text, source_role=clause, grammar_work_budget=work_budget,
+        ):
+            return True
+    return False
 
 
 def _grammar_uncertainty(observations: list[StatementObservation]) -> SourcePassageCapability | None:
