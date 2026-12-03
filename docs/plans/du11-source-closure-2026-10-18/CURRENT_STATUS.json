@@ -90,7 +90,7 @@
         "dispatch_wave_2": {"optional_existing_harness": ["IQS-G05:registered_lenses"], "dispatched": ["RF-G04", "RFA-G05", "DASH-G04", "FF-G02", "SW-G12:quality_flags", "SQA-G13:locale"], "optional_status": "accepted_and_pushed"},
         "original_releases_at_previous_checkpoint": 7,
         "remaining_gate_ids_not_fully_covered": 105,
-        "active_business_milestone": {"cluster":"GR-01","research_stage":1,"checkpoint":"representative_public_entry_baseline_complete_group_design_active","server_owners":["StockQAbyLLM","StockWiki"],"consumer_order":["invest-quick-scan","investment-dashboard"],"parallel_acquisition":"ET_CWP_service_first_then_FF","release_record":"../ecosystem-quality-audit-2026-11-27/progress.md"},
+        "active_business_milestone": {"cluster":"GR-01","research_stage":1,"checkpoint":"parallel_owner_red_green_and_public_composition","server_owners":["StockQAbyLLM","StockWiki"],"consumer_order":["invest-quick-scan","investment-dashboard"],"parallel_acquisition":"ET_CWP_service_first_then_FF","release_record":"../ecosystem-quality-audit-2026-11-27/progress.md"},
         "dispatch_wave_3": {"state":"dispatched_by_user_20261203","cards":["g8-et-intent.md","g8-rf-history.md","g8-sid-discovery.md","g8-ir-report-inputs.md","g8-dashboard-saved-views.md"],"owner_gate_ids":11},
         "in_exact_release_validation": {
           "sqa_G11_budget": {"tree":"0b38245686b4168dfbf086b7e26b236a8bc27e7b","state":"baseline_complete_external_and_mcp_unrelated_questions_reproduced_group_design_open","published":false},

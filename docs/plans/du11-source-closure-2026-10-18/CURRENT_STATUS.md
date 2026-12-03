@@ -8,7 +8,7 @@ S6 按门禁清理、Phase 1/2 复审整改、原 Phase 3 收尾的顺序推进�
 
 12 月 3 日已恢复业务门禁清理。前两批 11 张外包已验收并入各自主线，第三批五张卡已交给五仓各自的 harness，覆盖 11 个门禁 ID。MC 三项和 CWP-G12 均已在正式主线按整项验收，冻结台账剩 105 个未整体覆盖的 ID。CWP 历史 SEC 与原件归属事务均已并线，并通过实际合流后的 14 项复验。RF 草稿、FF 指定电话会视图、IQS 筛选池分页已正式发布。IQS 配置重启已在正式主线验收。CWP 的 ET 原件、空队列竞争及 FF 两个公开输出均已发布，HTTP 字符集的原件与摘要冷读也已验收并线。StockQA 与 StockWiki 现按下述共同决策推进，五张已派卡继续由各仓实施。 [施工卡与工作目录](../ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md#12-月-3-日可独立开工的五仓) · [源码与验收证据](../ecosystem-quality-audit-2026-11-27/progress.md#正式发布与在验收版本)
 
-GR-01 当前位于服务端第一阶段。StockQA 搜索与 MCP 错挡另一题、StockWiki 三个非交互入口误拒的基线都已实测，现进入整组设计。IQS 与 Dashboard 的消费者切换在服务端兼容后进行。IQS 的历史集成测试修复已并线，业务门禁的计数未因此改变。[整组验收和切换顺序](../ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md#当前整组验收和切换顺序)
+GR-01 当前位于服务端第一阶段。StockQA 搜索与 MCP 错挡另一题、StockWiki 三个非交互入口误拒的基线都已实测，现于两仓隔离工区按整组测试并行改造。IQS 与 Dashboard 的消费者切换在服务端兼容后进行。IQS 的历史集成测试修复已并线，业务门禁的计数未因此改变。[整组验收和切换顺序](../ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md#当前整组验收和切换顺序)
 
 ## 2026-12-01　历史暂停检查点
 
