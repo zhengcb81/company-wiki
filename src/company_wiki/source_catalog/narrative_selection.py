@@ -80,7 +80,7 @@ class RawNarrativeSelector:
         raw = data.data if isinstance(data, VerifiedContent) else data
         if source_metadata.source_class == "filing":
             return self._select_pdf(raw, source_ref, source_metadata, checkpoint)
-        return self._select_transcript(raw, source_ref, source_metadata, checkpoint)
+        return self._select_transcript(data, source_ref, source_metadata, checkpoint)
 
     def _select_normalized(
         self, data: bytes | VerifiedContent, source_ref: SourceRefValue, source_metadata: SourceMetadataValue,
@@ -153,7 +153,7 @@ class RawNarrativeSelector:
         )
 
     def _select_transcript(
-        self, data: bytes, source_ref: SourceRefValue, source_metadata: SourceMetadataValue,
+        self, data: bytes | VerifiedContent, source_ref: SourceRefValue, source_metadata: SourceMetadataValue,
         checkpoint: Callable[[], None],
     ) -> RawNarrativeSelection:
         if source_ref.mime_type not in TRANSCRIPT_MIME_TYPES:
@@ -162,9 +162,8 @@ class RawNarrativeSelector:
                 "transcript MIME type is unsupported",
             )
         material = extract_transcript_material(
-            data, mime_type=source_ref.mime_type
+            data, mime_type=source_ref.mime_type, html_transport_charset=source_metadata.html_transport_charset,
         )
-        material.verify(data)
         parsed = parse_transcript_text(
             material.text_utf8,
             source_id=source_ref.source_id,

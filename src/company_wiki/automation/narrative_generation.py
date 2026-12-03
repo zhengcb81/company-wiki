@@ -23,10 +23,7 @@ from .narrative_contracts import (
     SUMMARY_RESULT_SCHEMA,
 )
 from company_wiki.source_catalog.narrative_formats import NORMALIZED_MIME_TYPES, parser_component
-from company_wiki.source_catalog.transcript_text_extract import (
-    TRANSCRIPT_MATERIAL_EXTRACTOR,
-    TRANSCRIPT_JSON_EXTRACTOR,
-)
+from company_wiki.source_catalog.transcript_text_extract import transcript_material_extractor
 from .narrative_transport import NarrativeTransportReader
 from .narrative_transport_contracts import NarrativeReadRequest, EXPECTED_SOURCE_FIELDS, NarrativeTransportError
 from .narrative_verify import BUNDLE_PRODUCER_VERSION
@@ -169,10 +166,8 @@ def generation_manifest(
     }
     _bind_reading_context_projection(result, versions)
     if payload.source_metadata.source_class == "transcript":
-        result["material_extractor"] = (
-            TRANSCRIPT_JSON_EXTRACTOR
-            if payload.source_ref.mime_type == "application/json"
-            else TRANSCRIPT_MATERIAL_EXTRACTOR
+        result["material_extractor"] = transcript_material_extractor(
+            payload.source_ref.mime_type, payload.source_metadata.html_transport_charset,
         )
     if (normalized or pdf) and parser_components is not None:
         # Caller supplies the actual producer fingerprint, never guessed config.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import hashlib
 import html
 import re
@@ -9,6 +10,7 @@ from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Any
 
+from company_wiki.document_normalization import HTML_MIME_TYPES, decode_html_bytes, html_content_type
 from company_wiki.source_contract import VerifiedContent, source_id_for_sha256
 from .transcript_json_extract import (
     JsonTranscriptError,
@@ -20,6 +22,7 @@ from .transcript_json_extract import (
 TRANSCRIPT_MATERIAL_SCHEMA = "transcript-material/2"
 TRANSCRIPT_MATERIAL_EXTRACTOR = "transcript-original-text/1.0.0"
 TRANSCRIPT_JSON_EXTRACTOR = "transcript-original-json/1.0.0"
+TRANSCRIPT_HTML_EXTRACTOR = "transcript-original-html/1.0.0"
 MAX_TRANSCRIPT_ORIGINAL_BYTES = 10 * 1024 * 1024
 MAX_TRANSCRIPT_LINES = 20000
 TRANSCRIPT_MIME_TYPES = frozenset(
@@ -64,6 +67,7 @@ class TranscriptMaterial:
     extractor_version: str
     lines: tuple[TranscriptTextLine, ...]
     text_utf8: str
+    html_transport_charset: str | None = None
 
     def lineage_dict(self) -> dict[str, Any]:
         return {
@@ -82,13 +86,35 @@ class TranscriptMaterial:
         verify_transcript_material(self, original)
 
 
+def transcript_material_extractor(mime_type: str, html_transport_charset: str | None = None) -> str:
+    if mime_type == "application/json":
+        return TRANSCRIPT_JSON_EXTRACTOR
+    if mime_type in HTML_MIME_TYPES and html_transport_charset is not None:
+        return TRANSCRIPT_HTML_EXTRACTOR
+    return TRANSCRIPT_MATERIAL_EXTRACTOR
+
+
+def _html_source(original: bytes, mime_type: str, charset: str | None) -> tuple[str, str, str]:
+    if charset is None:
+        # Preserve the exact byte-only recipe of successful historical transcripts,
+        # including UTF-8 BOM line positions. Other bytes had no published v1 material.
+        try:
+            return original.decode("utf-8"), "utf-8", "strict"
+        except UnicodeDecodeError:
+            pass
+    text, encoding, strategy, repaired = decode_html_bytes(original, content_type=html_content_type(mime_type, charset))
+    if strategy == "bom" and encoding.endswith(("-le", "-be")):
+        # The explicit-endian codec exposes the signature as a character. Its
+        # BOM-aware form consumes those actual bytes without emitting material.
+        text = text.removeprefix("\ufeff")
+        encoding = encoding.rsplit("-", 1)[0]
+    return text, encoding, "replace" if repaired else "strict"
+
+
 def _verify_identity(material: TranscriptMaterial) -> None:
     if material.schema_version != TRANSCRIPT_MATERIAL_SCHEMA:
         raise TranscriptMaterialError("unsupported material schema")
-    expected_extractor = (
-        TRANSCRIPT_JSON_EXTRACTOR if material.original_mime_type == "application/json"
-        else TRANSCRIPT_MATERIAL_EXTRACTOR
-    )
+    expected_extractor = transcript_material_extractor(material.original_mime_type, material.html_transport_charset)
     if material.extractor_version != expected_extractor:
         raise TranscriptMaterialError("unsupported extractor version")
     if material.original_mime_type not in TRANSCRIPT_MIME_TYPES:
@@ -111,7 +137,8 @@ def _verified_original(material: TranscriptMaterial, original: object) -> bytes:
 
 def _encoded_text(material: TranscriptMaterial, original: bytes) -> bytes:
     try:
-        original.decode("utf-8", errors="strict")
+        if material.original_mime_type not in HTML_MIME_TYPES:
+            original.decode("utf-8", errors="strict")
         body = material.text_utf8.encode("utf-8", errors="strict")
     except (UnicodeDecodeError, UnicodeEncodeError) as exc:
         raise TranscriptMaterialError(
@@ -140,10 +167,7 @@ def _replayed_source_text(
             return replay_json_transcript_fragment(source_text)
         except JsonTranscriptError as exc:
             raise TranscriptMaterialError("invalid JSON source locator") from exc
-    return _clean(
-        source_text,
-        html_entities=mime_type in {"text/html", "application/xhtml+xml"},
-    )
+    return _clean(source_text)
 
 
 def _verify_line(
@@ -154,6 +178,7 @@ def _verify_line(
     prior_end: int,
     original: bytes,
     mime_type: str,
+    decoder: codecs.IncrementalDecoder | None = None,
 ) -> int:
     if line.line_number != index or not (
         0 <= line.source_byte_start < line.source_byte_end <= len(original)
@@ -165,12 +190,31 @@ def _verify_line(
         text.encode("utf-8")
     ):
         raise TranscriptMaterialError("derived line hash mismatch")
-    if _replayed_source_text(original, line, mime_type) != text:
+    if decoder is None:
+        replayed = _replayed_source_text(original, line, mime_type)
+    else:
+        # Start in the original decoder state, including stateful escape sequences
+        # in skipped tags. A sender may use multiple byte spellings of one glyph.
+        try:
+            decoder.decode(original[prior_end:line.source_byte_start])
+            if decoder.getstate()[0]:
+                raise TranscriptMaterialError("source locator splits an HTML character")
+            fragment = decoder.decode(original[line.source_byte_start:line.source_byte_end],
+                                      final=line.source_byte_end == len(original))
+        except UnicodeDecodeError as exc:
+            raise TranscriptMaterialError("source locator splits an HTML character") from exc
+        if decoder.getstate()[0]:
+            raise TranscriptMaterialError("source locator splits an HTML character")
+        replayed = _clean(fragment, html_entities=True)
+    if replayed != text:
         raise TranscriptMaterialError("derived line does not replay from original")
     return line.source_byte_end
 
 
-def _verify_lines(material: TranscriptMaterial, original: bytes) -> None:
+def _verify_lines(
+    material: TranscriptMaterial, original: bytes, html_codec: tuple[str, str] | None = None,
+) -> None:
+    decoder = codecs.getincrementaldecoder(html_codec[0])(html_codec[1]) if html_codec else None
     text_lines = material.text_utf8.splitlines()
     if not text_lines or len(text_lines) != len(material.lines):
         raise TranscriptMaterialError("derived line count changed")
@@ -185,6 +229,7 @@ def _verify_lines(material: TranscriptMaterial, original: bytes) -> None:
             prior_end=prior_end,
             original=original,
             mime_type=material.original_mime_type,
+            decoder=decoder,
         )
 
 
@@ -194,7 +239,11 @@ def verify_transcript_material(
     _verify_identity(material)
     checked = _verified_original(material, original)
     _encoded_text(material, checked)
-    _verify_lines(material, checked)
+    html_codec = None
+    if material.original_mime_type in HTML_MIME_TYPES:
+        _, encoding, errors = _html_source(checked, material.original_mime_type, material.html_transport_charset)
+        html_codec = (encoding, errors)
+    _verify_lines(material, checked, html_codec)
 
 
 def _text_lines(
@@ -209,6 +258,7 @@ def _text_lines(
 def _material(
     original: bytes, mime_type: str, rows: list[tuple[str, int, int]], *,
     max_lines: int, original_sha256: str | None = None,
+    html_transport_charset: str | None = None, html_codec: tuple[str, str] | None = None,
 ) -> TranscriptMaterial:
     if not rows or len(rows) > max_lines:
         raise TranscriptMaterialError("transcript has no text or exceeds line limit")
@@ -223,21 +273,23 @@ def _material(
         original_byte_size=len(original),
         text_sha256=_sha(body),
         text_byte_size=len(body),
-        extractor_version=(TRANSCRIPT_JSON_EXTRACTOR if mime_type == "application/json"
-                           else TRANSCRIPT_MATERIAL_EXTRACTOR),
+        extractor_version=transcript_material_extractor(mime_type, html_transport_charset),
+        html_transport_charset=html_transport_charset,
         lines=_text_lines(rows),
         text_utf8=text_utf8,
     )
     _verify_identity(material)
     _encoded_text(material, original)
-    _verify_lines(material, original)
+    _verify_lines(material, original, html_codec)
     return material
 
 
 class _HTMLTextLines(HTMLParser):
-    def __init__(self, source: str, *, max_lines: int):
+    def __init__(self, source: str, original: bytes, *, encoding: str, errors: str, max_lines: int):
         super().__init__(convert_charrefs=True)
         self.source = source
+        self.original = original
+        self.decoder = codecs.getincrementaldecoder(encoding)(errors)
         self.max_lines = max_lines
         self.line_starts = [0]
         for match in re.finditer("\n", source):
@@ -255,11 +307,24 @@ class _HTMLTextLines(HTMLParser):
     def _byte_offset(self, char_offset: int) -> int:
         if char_offset < self._last_char_offset or char_offset > len(self.source):
             raise TranscriptMaterialError("HTML parser source offsets went backward")
-        self._last_byte_offset += len(
-            self.source[self._last_char_offset:char_offset].encode("utf-8")
-        )
-        self._last_char_offset = char_offset
-        return self._last_byte_offset
+        while self._last_char_offset < char_offset:
+            remaining = char_offset - self._last_char_offset
+            step = min(remaining, 8192, len(self.original) - self._last_byte_offset)
+            state = self.decoder.getstate()
+            while step:
+                end = self._last_byte_offset + step
+                decoded = self.decoder.decode(self.original[self._last_byte_offset:end],
+                                              final=end == len(self.original))
+                if len(decoded) <= remaining:
+                    break
+                # Some stateful codecs release several characters together.
+                self.decoder.setstate(state)
+                step //= 2
+            if not step or not self.source.startswith(decoded, self._last_char_offset):
+                raise TranscriptMaterialError("HTML character boundary has no exact original byte locator")
+            self._last_byte_offset = end
+            self._last_char_offset += len(decoded)
+        return self._last_byte_offset - len(self.decoder.getstate()[0])
 
     def handle_starttag(
         self, tag: str, attrs: list[tuple[str, str | None]]
@@ -305,8 +370,8 @@ def _plain_rows(original: bytes) -> list[tuple[str, int, int]]:
 
 
 def extract_transcript_material(
-    original: bytes, *, mime_type: str, max_original_bytes: int | None = None,
-    max_lines: int | None = None,
+    original: bytes | VerifiedContent, *, mime_type: str, max_original_bytes: int | None = None,
+    max_lines: int | None = None, html_transport_charset: str | None = None,
 ) -> TranscriptMaterial:
     """Derive untranslated UTF-8 lines with exact original byte locators."""
     if max_original_bytes is not None and (type(max_original_bytes) is not int or max_original_bytes <= 0):
@@ -314,27 +379,33 @@ def extract_transcript_material(
     limit = MAX_TRANSCRIPT_LINES if max_lines is None else max_lines
     if type(limit) is not int or limit <= 0:
         raise TranscriptMaterialError("invalid transcript line allocation")
+    known_sha = None
+    if isinstance(original, VerifiedContent):
+        verified = original.verified_observation()
+        known_sha, original = verified.content_sha256, verified.data
     if not isinstance(original, bytes) or not original or (
         max_original_bytes is not None and len(original) > max_original_bytes
     ):
         raise TranscriptMaterialError("original must be non-empty bounded bytes")
+    if mime_type in HTML_MIME_TYPES:
+        source, encoding, errors = _html_source(original, mime_type, html_transport_charset)
+        parser = _HTMLTextLines(source, original, encoding=encoding, errors=errors, max_lines=limit)
+        parser.feed(source)
+        parser.close()
+        return _material(original, mime_type, parser.rows, max_lines=limit, original_sha256=known_sha,
+                         html_transport_charset=html_transport_charset, html_codec=(encoding, errors))
     try:
         source = original.decode("utf-8", errors="strict")
     except UnicodeDecodeError as exc:
         raise TranscriptMaterialError("original is not strict UTF-8") from exc
     if mime_type == "text/plain":
-        return _material(original, mime_type, _plain_rows(original), max_lines=limit)
+        return _material(original, mime_type, _plain_rows(original), max_lines=limit, original_sha256=known_sha)
     if mime_type == "application/json":
         try:
             rows = json_transcript_rows(source, max_lines=limit)
-            return _material(original, mime_type, rows, max_lines=limit)
+            return _material(original, mime_type, rows, max_lines=limit, original_sha256=known_sha)
         except JsonTranscriptError as exc:
             raise TranscriptMaterialError(str(exc)) from exc
-    if mime_type in {"text/html", "application/xhtml+xml"}:
-        parser = _HTMLTextLines(source, max_lines=limit)
-        parser.feed(source)
-        parser.close()
-        return _material(original, mime_type, parser.rows, max_lines=limit)
     raise TranscriptMaterialError("unsupported original MIME type")
 
 def extract_verified_json_view(content: VerifiedContent, *, selected_index: int) -> TranscriptMaterial:
@@ -355,4 +426,5 @@ __all__ = [
     'TranscriptMaterialError',
     'TranscriptTextLine',
     'extract_transcript_material',
+    'transcript_material_extractor',
 ]

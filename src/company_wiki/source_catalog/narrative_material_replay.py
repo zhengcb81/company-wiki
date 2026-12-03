@@ -96,13 +96,13 @@ def _verify_transcript_binding(
 
 
 def _replay_transcript(
-    data: bytes,
+    data: bytes | VerifiedContent,
     selected: NarrativeSelectResult | NarrativeBundle,
 ) -> None:
     material = extract_transcript_material(
-        data, mime_type=selected.source_ref.mime_type
+        data, mime_type=selected.source_ref.mime_type,
+        html_transport_charset=selected.source_metadata.html_transport_charset,
     )
-    material.verify(data)
     if (
         selected.transcript_lineage is None
         or material.lineage_dict() != selected.transcript_lineage.to_dict()
@@ -226,7 +226,7 @@ def _replay_original(
                 )
             _require_full_replay(selected.evidence_spans, verified, failed)
         else:
-            _replay_transcript(data, selected)
+            _replay_transcript(original, selected)
     except (RuntimeError, ValueError) as exc:
         raise NarrativeReplayError("selected evidence could not be replayed") from exc
     return len(selected.evidence_spans)

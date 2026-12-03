@@ -1689,6 +1689,70 @@ def test_official_http_charset_survives_retained_capture_recovery(monkeypatch):
             new_catalog.close()
 
 
+
+@pytest.mark.parametrize("kind", ["investor_call_transcript", "investor_relations"])
+def test_local_incremental_html_read_binds_codec_to_source_and_cached_product(monkeypatch, kind):
+    import httpx
+    from company_wiki.source_catalog.incremental_read import IncrementalReadRequest, IncrementalReadService
+    from company_wiki.source_catalog.official_source_flow import capture_official_source
+
+    _mock_local_pair(monkeypatch)
+    # UTF-8 and CP1252 both decode these exact bytes without an error, but differ
+    # on the customer's name. Keep the language and all other inputs fixed.
+    statement = "We expanded new product shipments to the Café Group."
+    body = f"<html><body><p>Full Conference Call Transcript</p><p>CEO: {statement}</p></body></html>".encode()
+    calls = []
+    def provider(request):
+        calls.append(request.url)
+        return httpx.Response(200, headers={"Content-Type": "text/html; charset=windows-1252"}, content=body)
+
+    with owned_lake() as (_, catalog):
+        capture = _capture_request(body)
+        capture["source"].update(document_kind=kind, language="en", title="Acme earnings call")
+        receipt = capture_official_source(catalog, request=capture, transport=httpx.MockTransport(provider))
+        ref = SourceRef.from_dict(receipt["source_ref"])
+        reader = SourceVersionReader(catalog)
+        service = IncrementalReadService(catalog=catalog)
+        request = IncrementalReadRequest.from_dict({
+            "schema_version": "cwp-incremental-read-request/1", "run_id": "local-charset",
+            "reading_level": "local", "sources": [ref.to_dict()], "limits": None,
+        })
+
+        def product():
+            response = service.read(request)
+            item, = response.items
+            assert item.state == "read" and response.usage["model_requests"] == 0
+            return item, service.read_result_payload(item.result_ref)
+
+        first, first_payload = product()
+        assert first_payload["source_metadata"]["html_transport_charset"] == "cp1252"
+        assert any("CafÃ©" in span["raw_text"] for span in first_payload["evidence_spans"])
+        assert product()[0].reused
+
+        # Replace only the fixture's persisted transport observation, including a
+        # deliberately mismatched SHA first. The immutable source remains exact.
+        def change_acquisition(**changes):
+            with catalog.store.transaction() as connection:
+                sql = "SELECT metadata_json FROM documents WHERE document_id=?"
+                meta = json.loads(connection.execute(sql, (ref.document_id,)).fetchone()[0])
+                meta["acquisition"].update(changes)
+                connection.execute("UPDATE documents SET metadata_json=? WHERE document_id=?",
+                                   (json.dumps(meta), ref.document_id))
+
+        change_acquisition(content_sha256="0" * 64)
+        assert reader.describe_processing_version(ref).html_transport_charset is None
+        change_acquisition(content_sha256=ref.content_sha256, provenance_extensions={"html_transport_charset": "utf-8"})
+        assert reader.describe_processing_version(ref).html_transport_charset == "utf-8"
+        assert service.existing_product(request.sources[0], "local").result_ref is None
+        second, second_payload = product()
+        assert second.result_ref != first.result_ref and not second.reused
+        assert any(statement in span["raw_text"] for span in second_payload["evidence_spans"])
+        assert second_payload["source_metadata"]["html_transport_charset"] == "utf-8"
+        assert service.read_result_payload(first.result_ref) == first_payload
+        assert product()[0].result_ref == second.result_ref
+        assert len(calls) == 1 and reader.open_version(ref).data == body
+
+
 def test_local_import_capture_metadata_does_not_become_an_http_charset():
     text = "\u65b0\u54c1\u5df2\u91cf\u4ea7"
     body = f"<html><body><p>{text}</p></body></html>".encode("utf8")

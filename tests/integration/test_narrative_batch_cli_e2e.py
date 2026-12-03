@@ -720,8 +720,9 @@ def test_reasoning_meter_public_cli_persistence_compaction_and_read_only_resume(
 
 
 
+@pytest.mark.parametrize("kind", ["investor_relations", "investor_call_transcript"])
 def test_http_charset_is_frozen_in_native_auto_and_reused_from_another_process(
-    tmp_path_factory, loopback_model_server, monkeypatch,
+    tmp_path_factory, loopback_model_server, monkeypatch, kind,
 ):
     from contextlib import closing
 
@@ -733,13 +734,19 @@ def test_http_charset_is_frozen_in_native_auto_and_reused_from_another_process(
     from company_wiki.source_contract import SourceRef
 
     visible = "\u516c\u53f8\u5df2\u5b8c\u6210\u65b0\u4ea7\u54c1\u7684\u5ba2\u6237\u8ba4\u8bc1\uff0c\u5e76\u5411\u6d77\u5916\u5ba2\u6237\u4ea4\u4ed8\u9996\u6279\u8bbe\u5907\u3002"
-    original = f"<html><head><title>Acme disclosure</title></head><body><p>{visible}</p></body></html>".encode("gb18030")
+    if kind == "investor_call_transcript":
+        title = "Acme earnings call"
+        body = f"<h1>Full Conference Call Transcript</h1><p>CEO: {visible}</p><p>END</p>"
+    else:
+        title = "Acme business update"
+        body = f"<p>{visible}</p>"
+    original = f"<html><head><title>Acme disclosure</title></head><body>{body}</body></html>".encode("gb18030")
     capture_request = {
         "schema_version": "official-source-capture-request/1",
         "request_id": "charset-official-capture",
         "source": {
             "entity": "Acme", "market": "US", "security_id": "ACME",
-            "document_kind": "investor_relations", "title": "Acme business update",
+            "document_kind": kind, "title": title,
             "publisher": "Acme", "source_url": "https://issuer.example/disclosure",
             "published_date": "2026-08-26",
         },
@@ -789,7 +796,12 @@ def test_http_charset_is_frozen_in_native_auto_and_reused_from_another_process(
                 )
                 manifest = json.loads(current.artifact.metadata_json)["generation_manifest"]
                 assert manifest["source_ref"] == ref.to_dict()
-                assert manifest["parser_components"]["transport_charset"] == "gb18030"
+                if kind == "investor_relations":
+                    assert manifest["parser_components"]["transport_charset"] == "gb18030"
+                else:
+                    bindings = current.bundle.transcript_byte_bindings
+                    assert any(visible.encode("gb18030") in original[start:end]
+                               for binding in bindings for start, end in binding.source_byte_ranges)
                 assert current.bundle.source_metadata.html_transport_charset == "gb18030"
                 assert any(visible in (span.raw_text or "") for span in current.bundle.evidence_spans)
                 current_content = state.reader.open_version(ref, purpose="narrative_derivation")
@@ -805,11 +817,16 @@ def test_http_charset_is_frozen_in_native_auto_and_reused_from_another_process(
                 other = {
                     **manifest,
                     "source_metadata": {**manifest["source_metadata"], "html_transport_charset": "cp1252"},
-                    "parser_components": normalization_identity(alternative_mime),
+                    **({"parser_components": normalization_identity(alternative_mime)} if kind == "investor_relations" else {}),
                 }
                 lookup = {"document_id": ref.document_id, "source_id": ref.source_id, "source_sha256": ref.content_sha256}
                 assert with_archive.visible_generation_candidates(**lookup, generation_sha256=generation_sha256(manifest))
                 assert not with_archive.visible_generation_candidates(**lookup, generation_sha256=generation_sha256(other))
+
+            resumed_process, resumed = _invoke(state)
+            assert resumed_process.returncode == 0 and resumed["documents"] == cold["documents"]
+            assert resumed["budget"] == cold["budget"]
+            assert len(captures) == len(loopback_model_server.requests) == 1
 
             intent["run_id"] = "charset-cache-reuse"
             state.request_path.write_text(json.dumps(intent), encoding="utf-8")

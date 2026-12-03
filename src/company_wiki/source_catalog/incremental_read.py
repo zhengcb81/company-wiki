@@ -37,7 +37,8 @@ from .narrative_artifact_store import (
 )
 from .narrative_contracts import SourceMetadataValue, SourceRefValue
 from .narrative_formats import parser_component, source_class_for
-from .narrative_language import detect_narrative_language
+from .narrative_language import detect_narrative_language, source_html_transport_charset
+from company_wiki.document_normalization import HTML_MIME_TYPES, html_content_type
 from company_wiki.document_model import (
     READ_RESULT_PAYLOAD_SCHEMA, NarrativeLanguageError, narrative_language_family,
 )
@@ -304,7 +305,7 @@ class IncrementalReadResponse:
 
 def _read_result_work_key(
     source_ref: SourceRefValue, policy_sha256: str, parser_identity: tuple[str, str],
-    selector_version: str,
+    selector_version: str, html_charset: str | None = None,
 ) -> str:
     """One logical read product of one exact original and execution identity."""
     payload = json.dumps(
@@ -317,6 +318,7 @@ def _read_result_work_key(
             "parser": list(parser_identity),
             "selector_version": selector_version,
             "artifact_role": NARRATIVE_READ_RESULT_ROLE,
+            **({"html_transport_charset": html_charset} if html_charset is not None else {}),
         },
         sort_keys=True,
         ensure_ascii=False,
@@ -662,7 +664,8 @@ class IncrementalReadService:
             from .narrative_evidence import NARRATIVE_SELECTOR_VERSION
 
             selector_version = NARRATIVE_SELECTOR_VERSION
-        work_key = _read_result_work_key(ref, policy, parser_identity, selector_version)
+        html_charset = source_html_transport_charset(self._reader, current)
+        work_key = _read_result_work_key(ref, policy, parser_identity, selector_version, html_charset)
         opened = self._reader.open_version(
             current, purpose="narrative_derivation",
             expected_read_policy_sha256=policy,
@@ -674,12 +677,15 @@ class IncrementalReadService:
                 return cached
         checkpoint()
         if declared in {None, "unknown"}:
-            language = detect_narrative_language(opened.data, current.mime_type)
+            language = detect_narrative_language(
+                opened.data, html_content_type(current.mime_type, html_charset), source_class=source_class,
+            )
         else:
             assert declared is not None
             language = narrative_language_family(declared)
         metadata = SourceMetadataValue(
             source_class=source_class,
+            html_transport_charset=html_charset,
             title=title,
             document_kind=kind,
             language=language,
@@ -699,7 +705,7 @@ class IncrementalReadService:
         # batch select handler applies before any model call applies here.
         verify_selected_material(work.parsed, package, mime_type=ref.mime_type)
         payload = self._read_result_payload(
-            ref, kind, language, policy, parser_identity, selector_version, package,
+            ref, kind, language, policy, parser_identity, selector_version, package, html_charset=html_charset,
         )
         draft = NarrativeArtifactDraft(
             effect_id=f"read-{work_key}",
@@ -765,14 +771,17 @@ class IncrementalReadService:
     @staticmethod
     def _read_result_payload(
         ref: SourceRefValue, kind: str, language: str, policy: str,
-        parser_identity: tuple[str, str], selector_version: str, package,
+        parser_identity: tuple[str, str], selector_version: str, package, *, html_charset: str | None = None,
     ) -> dict[str, Any]:
         """The compact local reading product: selection plus located evidence."""
         return {
             "schema_version": READ_RESULT_PAYLOAD_SCHEMA,
             "source_ref": ref.to_dict(),
             "expected_read_policy_sha256": policy,
-            "source_metadata": {"document_kind": kind, "language": language},
+            "source_metadata": {
+                "document_kind": kind, "language": language,
+                **({"html_transport_charset": html_charset} if html_charset is not None else {}),
+            },
             "parser": {"name": parser_identity[0], "version": parser_identity[1]},
             "selector": {"version": selector_version},
             "selection": {
@@ -826,12 +835,18 @@ class IncrementalReadService:
             return self._summary_bundle_state(ref)
         return self._backlog_local_state(ref)
 
-    def result_available(self, result_ref: ReadResultRef | None) -> bool:
+    def result_available(self, result_ref: ReadResultRef | None, *, current_html_recipe: bool = False) -> bool:
         """Verify that an automatically selected artifact can actually be opened."""
         if result_ref is None:
             return False
         try:
-            self.read_result_payload(result_ref)
+            payload = self.read_result_payload(result_ref)
+            ref = result_ref.source_ref
+            if current_html_recipe and ref.mime_type in HTML_MIME_TYPES:
+                current = self._reader.query_ref(ref.document_id, ref.source_id, ref.content_sha256)
+                charset = source_html_transport_charset(self._reader, current)
+                metadata = payload.get("source_metadata")
+                return isinstance(metadata, dict) and metadata.get("html_transport_charset") == charset
         except (NarrativeArtifactError, SourceReadError, OSError):
             return False
         return True
@@ -913,7 +928,7 @@ class IncrementalReadService:
         version = self._visible_read_result(ref)
         if version is not None:
             item = self._local_product(ref, version, reused=True)
-            if self.result_available(item.result_ref):
+            if self.result_available(item.result_ref, current_html_recipe=True):
                 return item
         return ReadItemResult(ref, BACKLOG_UNREAD, None, False, ())
 

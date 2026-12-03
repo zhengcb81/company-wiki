@@ -313,7 +313,7 @@ class SourceMetadataValue:
                     "source_metadata.language does not match declared_language"
                 )
         charset = _text(item.get("html_transport_charset"), "source_metadata.html_transport_charset", optional=True)
-        if charset is not None and (source_class != "filing" or re.fullmatch(r"[a-z0-9_-]+", charset) is None):
+        if charset is not None and (source_class not in {"filing", "transcript"} or re.fullmatch(r"[a-z0-9_-]+", charset) is None):
             raise NarrativeContractError("source_metadata.html_transport_charset is invalid")
         return cls(
             source_class,
