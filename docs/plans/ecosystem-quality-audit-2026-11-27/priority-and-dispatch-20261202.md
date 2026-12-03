@@ -27,7 +27,7 @@ flowchart TD
 
 ### 门禁待办规模
 
-冻结台账逐项数得 71 项删除和 70 项放宽。8 个 ID 已整项分给外包包，另有 StockWiki、StockQA 的各一个子项和 IQS 的可选子项，后续仍须覆盖各 ID 的其余职责。扣除已发布的 CWP-G13、CWP-G03、CWP-G01、RFA-G01 以及已发布的 CWP-G06、IQS-G08、RFA-G09/G07/G10/G06/G08，并计入复验确认原主线已移除的 CWP-G05、CWP-G17，台账中 111 个 ID 仍未整体覆盖，其中包含已处理部分职责的 ID。本批另销账 CWP-G09、RFA-G03、RFA-G02、CWP-G02、RFA-G04、IQS-G17、CWP-G15、CWP-G16 与 IQS-G16。计数按原冻结台账和确认发布扣减。之后逐项依据实证销账。
+冻结台账逐项数得 71 项删除和 70 项放宽。8 个 ID 已整项分给外包包，另有 StockWiki、StockQA 的各一个子项和 IQS 的可选子项，后续仍须覆盖各 ID 的其余职责。扣除已发布的 CWP-G13、CWP-G03、CWP-G01、RFA-G01 以及已发布的 CWP-G06、IQS-G08、RFA-G09/G07/G10/G06/G08，并计入复验确认原主线已移除的 CWP-G05、CWP-G17，台账中 110 个 ID 仍未整体覆盖，其中包含已处理部分职责的 ID。本批另销账 CWP-G09、RFA-G03、RFA-G02、CWP-G02、RFA-G04、IQS-G17、CWP-G15、CWP-G16、IQS-G16 与 CWP-G10。计数按原冻结台账和确认发布扣减。之后逐项依据实证销账。
 
 ### 哪些可以并行
 
