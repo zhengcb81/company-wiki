@@ -200,12 +200,9 @@ def compare_and_set_status(
     )
 
 
-def fail_terminal_dependencies(
-    connection: sqlite3.Connection,
-    *,
-    now: str,
-    allowed_job_ids: tuple[str, ...] | None = None,
-) -> None:
+def _terminal_dependencies(
+    connection: sqlite3.Connection, allowed_job_ids: tuple[str, ...] | None,
+) -> sqlite3.Cursor:
     scope_sql = ""
     parameters: tuple[object, ...] = (
         JobStatus.PLANNED.value, JobStatus.DEAD_LETTER.value,
@@ -214,7 +211,7 @@ def fail_terminal_dependencies(
     if allowed_job_ids is not None:
         scope_sql = "AND child.job_id IN (" + ",".join("?" for _ in allowed_job_ids) + ") "
         parameters += allowed_job_ids
-    rows = connection.execute(
+    return connection.execute(
         "SELECT child.job_id AS child_id, parent.job_id AS parent_id, "
         "parent.status AS parent_status FROM jobs child "
         "JOIN job_dependencies d ON d.job_id = child.job_id "
@@ -223,9 +220,14 @@ def fail_terminal_dependencies(
         f"{scope_sql}"
         "ORDER BY child.job_id, parent.job_id",
         parameters,
-    ).fetchall()
+    )
+
+
+def fail_terminal_dependencies(
+    connection: sqlite3.Connection, *, now: str, allowed_job_ids: tuple[str, ...] | None = None,
+) -> None:
     failures: dict[str, list[str]] = {}
-    for row in rows:
+    for row in _terminal_dependencies(connection, allowed_job_ids):
         failures.setdefault(row["child_id"], []).append(
             f"{row['parent_id']}={row['parent_status']}"
         )
@@ -241,16 +243,15 @@ def fail_terminal_dependencies(
         )
 
 
-def promote_ready_jobs(
+def _promotable_jobs(
     conn: sqlite3.Connection, *, now: str, allowed_job_ids: tuple[str, ...] | None,
-) -> tuple[str, ...]:
-    fail_terminal_dependencies(conn, now=now, allowed_job_ids=allowed_job_ids)
+) -> sqlite3.Cursor:
     scope_sql = ""
     parameters: tuple[object, ...] = (JobStatus.PLANNED.value, JobStatus.RETRY_WAIT.value, now)
     if allowed_job_ids is not None:
         scope_sql = "AND j.job_id IN (" + ",".join("?" for _ in allowed_job_ids) + ") "
         parameters += allowed_job_ids
-    rows = conn.execute(
+    return conn.execute(
         f"SELECT {JOB_COLUMNS.replace('job_id', 'j.job_id', 1)} FROM jobs j "
         "WHERE j.status IN (?, ?) AND j.not_before <= ? "
         f"{scope_sql}"
@@ -261,7 +262,21 @@ def promote_ready_jobs(
         "AND a.outcome = 'succeeded' AND a.result_json IS NOT NULL))) "
         "ORDER BY j.priority DESC, j.created_at, j.job_id",
         parameters,
-    ).fetchall()
+    )
+
+
+def has_pending_transitions(
+    conn: sqlite3.Connection, *, now: str, allowed_job_ids: tuple[str, ...] | None,
+) -> bool:
+    return (_terminal_dependencies(conn, allowed_job_ids).fetchone() is not None
+            or _promotable_jobs(conn, now=now, allowed_job_ids=allowed_job_ids).fetchone() is not None)
+
+
+def promote_ready_jobs(
+    conn: sqlite3.Connection, *, now: str, allowed_job_ids: tuple[str, ...] | None,
+) -> tuple[str, ...]:
+    fail_terminal_dependencies(conn, now=now, allowed_job_ids=allowed_job_ids)
+    rows = _promotable_jobs(conn, now=now, allowed_job_ids=allowed_job_ids).fetchall()
     promoted: list[str] = []
     for row in rows:
         job = job_from_row(row)
