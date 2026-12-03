@@ -73,6 +73,46 @@ def test_html_original_maps_each_english_line_to_immutable_bytes():
         )
 
 
+
+@pytest.mark.parametrize("codec,hint", [
+    ("gb18030", "gb18030"),
+    ("iso2022_jp", "iso-2022-jp"),
+    ("utf-8-sig", "windows-1252"),
+    ("utf-16", "windows-1252"),
+    ("utf-32", "windows-1252"),
+])
+def test_html_transport_replays_actual_encoded_ranges_and_entities(codec, hint):
+    first = "日本語"
+    second = "製品 &amp; 取引先"
+    body = f"<html><body><p>{first}</p>\r\n<p>{second}</p></body></html>".encode(codec)
+    material = extract_transcript_material(body, mime_type="text/html", html_transport_charset=hint)
+    assert material.text_utf8 == "日本語\n製品 & 取引先\n"
+    assert len(material.lines) == 2
+    for line, text in zip(material.lines, [first, second], strict=True):
+        fragment = body[line.source_byte_start:line.source_byte_end]
+        fragment_codec = {"utf-16": "utf-16-le", "utf-32": "utf-32-le"}.get(codec, codec)
+        assert fragment.decode(fragment_codec) == text
+    material.verify(body)
+    assert load_transcript_material(
+        material.lineage_dict(), original=body, text_utf8=material.text_utf8.encode("utf-8"),
+        expected_mime_type="text/html", html_transport_charset=hint,
+    ) == material
+    with pytest.raises(TranscriptMaterialError):
+        replace(material, lines=(replace(material.lines[0], source_byte_start=0), material.lines[1])).verify(body)
+
+
+def test_unannotated_historical_utf8_bom_material_replays_identical_byte_ranges():
+    body = b"\xef\xbb\xbf<p>CEO: Plain UTF-8</p>"
+    material = extract_transcript_material(body, mime_type="text/html")
+    assert material.extractor_version == "transcript-original-text/1.0.0"
+    assert material.text_utf8 == "\ufeff\nCEO: Plain UTF-8\n"
+    assert [(row.source_byte_start, row.source_byte_end) for row in material.lines] == [(0, 3), (6, 22)]
+    assert load_transcript_material(
+        material.lineage_dict(), original=body, text_utf8=material.text_utf8.encode(),
+        expected_mime_type="text/html",
+    ) == material
+
+
 def test_plain_txt_keeps_language_and_literal_entities():
     original = b"Operator: Welcome\r\nCEO: R&D &amp; export expansion\r\n"
     material = extract_transcript_material(original, mime_type="text/plain")

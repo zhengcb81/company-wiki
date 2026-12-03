@@ -9,6 +9,7 @@ from .document import NormalizedDocument
 from .docx_parser import SUPPORTED_MIME_TYPES as _DOCX_MIME_TYPES
 from .docx_parser import _parse_docx
 from .errors import UnsupportedFormatError
+from .html_encoding import html_transport_charset
 from .html_parser import SUPPORTED_MIME_TYPES as _HTML_MIME_TYPES
 from .html_parser import _parse_html
 from .limits import DEFAULT_LIMITS, NormalizationLimits
@@ -88,7 +89,7 @@ def _normalize_source(
     if mime_main in _HTML_MIME_TYPES:
         if parser_version not in {None, PARSER_VERSION}:
             raise ValueError("unsupported HTML parser_version")
-        return _parse_html(source, limits=limits)
+        return _parse_html(source, limits=limits, content_type=mime_type)
     if mime_main in _PPTX_MIME_TYPES:
         version = (
             parser_version
@@ -122,11 +123,15 @@ def normalization_identity(mime_type: str, *, ocr=None) -> dict:
     if mime_main in _DOCX_MIME_TYPES:
         return {"parser_name": PARSER_NAME, "parser_version": DOCX_PARSER_VERSION, "format": FORMAT_DOCX}
     if mime_main in _HTML_MIME_TYPES:
-        return {
+        identity = {
             "parser_name": PARSER_NAME,
             "parser_version": PARSER_VERSION,
             "format": "html",
         }
+        charset = html_transport_charset(mime_type)
+        if charset is not None:
+            identity["transport_charset"] = charset
+        return identity
     if mime_main not in _PPTX_MIME_TYPES:
         raise UnsupportedFormatError("unsupported normalization MIME")
     identity = {

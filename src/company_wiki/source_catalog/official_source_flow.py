@@ -15,7 +15,7 @@ import uuid
 from urllib.parse import urlsplit
 from typing import Any
 
-from company_wiki.document_normalization import decode_html_bytes
+from company_wiki.document_normalization import decode_html_bytes, html_transport_charset
 from company_wiki.parser_adapters import NativePdfError, validate_native_pdf
 from company_wiki.source_contract import SourceReadError, SourceRef, source_id_for_sha256
 
@@ -124,7 +124,7 @@ def _metadata(value):
     return result
 
 
-def _validate_bytes(data, mime):
+def _validate_bytes(data, mime, *, html_charset=None):
     if not data:
         raise OfficialSourceError("empty_original")
     if mime == "application/pdf":
@@ -141,7 +141,8 @@ def _validate_bytes(data, mime):
     elif mime in {"text/html", "application/xhtml+xml"}:
         from bs4 import BeautifulSoup
 
-        text, _, _, encoding_repaired = decode_html_bytes(data)
+        content_type = f"{mime}; charset={html_charset}" if html_charset else mime
+        text, _, _, encoding_repaired = decode_html_bytes(data, content_type=content_type)
         soup = BeautifulSoup(text, "html.parser")
         if not soup.find(["html", "body", "article", "p", "h1", "table"]):
             if encoding_repaired:
@@ -268,8 +269,13 @@ def _import_retained(catalog, staged, descriptor, state, *, bytes_validated=Fals
         source, dt = _validate_import_request(original, request)
         if request.get("expected_content_sha256") not in {None, request["content_sha256"]}:
             raise OfficialSourceError("source_sha_mismatch")
+        saved_charset = state.get("html_transport_charset")
+        html_charset = (
+            html_transport_charset(f'{request["mime_type"]}; charset={saved_charset}')
+            if isinstance(saved_charset, str) else None
+        )
         if not bytes_validated:
-            _validate_bytes(original, request["mime_type"])
+            _validate_bytes(original, request["mime_type"], html_charset=html_charset)
         status = request["capture_receipt"].get("http_status")
         if status is not None and not 200 <= status < 300:
             raise OfficialSourceError("response_is_error")
@@ -301,6 +307,7 @@ def _import_retained(catalog, staged, descriptor, state, *, bytes_validated=Fals
                 byte_size=len(original), mime_type=request["mime_type"],
                 retrieved_at=dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 capture_receipt=request["capture_receipt"], cleanup_staged=False,
+            html_charset=html_charset,
             )
         except SourceReadError as exc:
             raise OfficialSourceError(exc.reason) from exc
@@ -653,13 +660,18 @@ def capture_official_source(catalog, *, request, budget=None, transport=None):
             return response
         async def aclose(self):
             await self.inner.aclose()
+    html_charset = None
     async def fetch():
+        nonlocal html_charset
         inner = CountedTransport(transport or httpx.AsyncHTTPTransport(retries=0))
         async with httpx.AsyncClient(transport=BudgetedAsyncHTTPTransport(inner, budget),
                                      follow_redirects=True, max_redirects=5, trust_env=False) as client:
             async with client.stream("GET", source["source_url"]) as response:
+                media_type = response.headers.get("content-type", "")
                 http_capture.update(http_status=response.status_code, effective_url=str(response.url),
-                               response_mime_type=response.headers.get("content-type", "").split(";")[0].strip().lower())
+                                    response_mime_type=media_type.split(";")[0].strip().lower())
+                if mime in {"text/html", "application/xhtml+xml"}:
+                    html_charset = html_transport_charset(media_type)
                 async for chunk in response.aiter_bytes():
                     partial.extend(chunk)
                     if len(partial) > cap:
@@ -717,7 +729,7 @@ def capture_official_source(catalog, *, request, budget=None, transport=None):
         local["expected_content_sha256"] = expected
     state = None
     try:
-        staged, descriptor, state = persist_capture(catalog, original, local)
+        staged, descriptor, state = persist_capture(catalog, original, local, html_charset=html_charset)
         if expected is not None and expected != sha:
             journal_capture(catalog, state, outcome="failed", reason="source_sha_mismatch",
                      error_type="OfficialSourceError", canonical_path=str(staged.resolve()))

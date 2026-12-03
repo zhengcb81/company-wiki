@@ -24,6 +24,8 @@ from .narrative_contracts import (
     NarrativeSelectResult,
     TranscriptByteBinding,
 )
+from company_wiki.document_normalization import html_content_type
+
 from .narrative_formats import NORMALIZED_MIME_TYPES, parser_component
 
 if TYPE_CHECKING:
@@ -94,13 +96,13 @@ def _verify_transcript_binding(
 
 
 def _replay_transcript(
-    data: bytes,
+    data: bytes | VerifiedContent,
     selected: NarrativeSelectResult | NarrativeBundle,
 ) -> None:
     material = extract_transcript_material(
-        data, mime_type=selected.source_ref.mime_type
+        data, mime_type=selected.source_ref.mime_type,
+        html_transport_charset=selected.source_metadata.html_transport_charset,
     )
-    material.verify(data)
     if (
         selected.transcript_lineage is None
         or material.lineage_dict() != selected.transcript_lineage.to_dict()
@@ -135,7 +137,7 @@ def _replay_normalized(original: bytes | VerifiedContent, selected, normalizatio
     if any(span.parser_version != version for span in selected.evidence_spans):
         raise NarrativeReplayError("selected span parser differs from bound generation")
     options = {
-        "mime_type": source.mime_type,
+        "mime_type": html_content_type(source.mime_type, getattr(selected.source_metadata, "html_transport_charset", None)),
         "evidence_spans": selected.evidence_spans,
         "parser_version": version,
         "language": selected.source_metadata.language,
@@ -224,7 +226,7 @@ def _replay_original(
                 )
             _require_full_replay(selected.evidence_spans, verified, failed)
         else:
-            _replay_transcript(data, selected)
+            _replay_transcript(original, selected)
     except (RuntimeError, ValueError) as exc:
         raise NarrativeReplayError("selected evidence could not be replayed") from exc
     return len(selected.evidence_spans)

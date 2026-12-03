@@ -73,12 +73,14 @@ def load_transcript_material(
     original: bytes,
     text_utf8: bytes,
     expected_mime_type: str,
+    html_transport_charset: str | None = None,
 ) -> TranscriptMaterial:
     """Replay compact lineage using MIME trusted from the source receipt."""
     _validate_lineage_shape(lineage)
     _validate_replay_inputs(lineage, original, text_utf8, expected_mime_type)
     extracted = extract_transcript_material(
         original, mime_type=expected_mime_type, max_lines=lineage["line_count"],
+        html_transport_charset=html_transport_charset,
     )
     if extracted.lineage_dict() != dict(lineage):
         raise TranscriptMaterialError(

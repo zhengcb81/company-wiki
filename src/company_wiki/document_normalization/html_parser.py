@@ -46,7 +46,7 @@ from .errors import (
     NormalizationLimitError,
     UnsupportedFormatError,
 )
-from .html_encoding import decode_html_bytes
+from .html_encoding import HTML_MIME_TYPES, decode_html_bytes
 from .limits import NormalizationLimits
 from .text import normalize_text
 from .units import (
@@ -58,7 +58,7 @@ from .units import (
 BACKEND = "html.parser"
 TRANSFORM = "html_visible_text_v1"
 
-SUPPORTED_MIME_TYPES = frozenset({"text/html", "application/xhtml+xml"})
+SUPPORTED_MIME_TYPES = HTML_MIME_TYPES
 
 EXCLUDE_TAGS = frozenset(
     {
@@ -654,9 +654,12 @@ def parse_html(
     return _parse_html(source, limits=limits)
 
 
-def _parse_html(source: _NormalizationSource, *, limits: NormalizationLimits) -> NormalizedDocument:
+def _parse_html(
+    source: _NormalizationSource, *, limits: NormalizationLimits,
+    content_type: str | None = None,
+) -> NormalizedDocument:
     text, encoding_used, encoding_strategy, encoding_repaired = decode_html_bytes(
-        source.data
+        source.data, content_type=content_type,
     )
     state = _HtmlScanState(
         source_id=source.source_id,
