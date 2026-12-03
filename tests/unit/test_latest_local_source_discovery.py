@@ -1,4 +1,7 @@
 from dataclasses import replace
+from pathlib import Path
+
+import pytest
 from unit.test_local_source_boundaries import cn_lake, cn_request, original_with_text, NAME
 from company_wiki.source_catalog.local_reconcile import prepare_local_source
 from company_wiki.source_catalog.source_reader import SourceRef, SourceVersionReader
@@ -107,3 +110,41 @@ def test_latest_existing_proved_source_does_not_hide_new_unknown_original(tmp_pa
     finally:
         cat.close()
 
+
+
+@pytest.mark.parametrize(("local_matches", "mode"), [(1, "exact"), (0, "exact"), (1, "latest_as_of"), (2, "exact")])
+def test_placeholder_does_not_hold_an_independently_proved_exact_original(tmp_path, monkeypatch, local_matches, mode):
+    from company_wiki.source_catalog import local_reconcile
+
+    cat, root = cn_lake(tmp_path)
+    try:
+        folder = root / NAME
+        folder.mkdir()
+        offline = folder / "offline.pdf"
+        offline.write_bytes(b"fixture for externally stored bytes")
+        inode = offline.lstat().st_ino
+        for index in range(local_matches):
+            original = original_with_text(NAME + "\n2026年半年度报告\n证券代码：600999" + f"\nDisclosure variant {index}")
+            (folder / f"available-{index}.pdf").write_bytes(original.data)
+        monkeypatch.setattr(local_reconcile, "is_hydration_required", lambda info: info.st_ino == inode)
+        open_path = Path.open
+
+        def no_hydration(path, *args, **kwargs):
+            assert path != offline, "delivery must not hydrate an unavailable original"
+            return open_path(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", no_hydration)
+        result = prepare_local_source(cat, replace(cn_request(), mode=mode))
+        assert result["download_events"] == 0
+        if local_matches == 2:
+            assert result["status"] == "ambiguous" and result["blocks_download"], result
+            assert result["reason"] == "multiple_local_matches"
+        elif local_matches == 1 and mode == "exact":
+            assert result["status"] == "ready", result
+            assert result["source_ref"]["content_sha256"] == original.ref.content_sha256
+            assert any(row["reason"] == "placeholder_not_hydrated" for row in result["diagnostics"])
+        else:
+            assert result["status"] == "unavailable" and result["blocks_download"]
+            assert result["reason"] == "placeholder_not_hydrated"
+    finally:
+        cat.close()

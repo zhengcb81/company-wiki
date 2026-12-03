@@ -19,14 +19,16 @@ from .source_location import is_hydration_required
 
 @dataclass(frozen=True)
 class LocalPrepareLimits:
-    max_candidates: int = 16
+    max_candidates: int | None = None
     max_bytes: int = 268435456
     timeout_seconds: float = 30.0
     max_discovery_groups: int = 256
     max_discovery_entries: int = 4096
 
     def __post_init__(self):
-        if type(self.max_candidates) is not int or self.max_candidates <= 0:
+        if self.max_candidates is not None and (
+            type(self.max_candidates) is not int or self.max_candidates <= 0
+        ):
             raise ValueError("invalid local candidate limit")
         if type(self.max_discovery_groups) is not int or self.max_discovery_groups <= 0:
             raise ValueError("invalid local discovery group limit")

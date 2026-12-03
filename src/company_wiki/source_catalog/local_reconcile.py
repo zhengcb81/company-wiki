@@ -644,7 +644,11 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
         except FileNotFoundError:
             return False
         if is_hydration_required(status):
-            raise SourceReadError("unavailable", "placeholder_not_hydrated")
+            observation = ("unavailable", "placeholder_not_hydrated")
+            if observation not in unresolved:
+                unresolved.append(observation)
+                progress.diagnostics.append({"reason": observation[1]})
+            return False
         if path.is_symlink() or getattr(status, "st_file_attributes", 0) & 0x400:
             return False
         return (path.is_dir() if directory else path.is_file()) and inside_configured_roots(
@@ -680,7 +684,7 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
             location = catalog.reader.location_registration(root.root_id, relative)
             if location is None or location.role != "original_primary":
                 # Each completed registration/proof survives a later bound.
-                if budget.candidates >= budget.max_candidates:
+                if budget.max_candidates is not None and budget.candidates >= budget.max_candidates:
                     raise SourceReadError("unavailable", "local_candidate_limit")
                 registered = _register_local_sources(catalog, root_id=root.root_id, relative_paths={relative}, budget=budget)
                 changed = True
@@ -738,11 +742,16 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
                     progress.record_unresolved(ref, getattr(exc, "reason", "local_fact_validation_failed"))
                     unresolved.append((getattr(exc, "status", "unavailable" if isinstance(exc, CatalogOperationLockedError) else "blocked"),
                                        getattr(exc, "reason", getattr(exc, "error_code", "local_fact_validation_failed"))))
-            if request.mode != "latest_as_of" and SourceVersionReader(catalog).query_local(request).status == "found":
+            if (request.mode != "latest_as_of" and not unresolved
+                    and SourceVersionReader(catalog).query_local(request).status == "found"):
                 return True
     if unresolved:
         # Includes registered generic-kind originals. The next retry sees
         # them again until a source owner can prove scope; no lost sentinel.
+        if (request.mode != "latest_as_of"
+                and all(reason == "placeholder_not_hydrated" for _, reason in unresolved)
+                and SourceVersionReader(catalog).query_local(request).status in {"found", "ambiguous"}):
+            return changed
         status, reason = unresolved[0]
         raise SourceReadError(status, reason)
     return changed
@@ -822,9 +831,8 @@ def _prepare_local_source(
         identity = qualification.identity
     if query.status == "ambiguous":
         return _result("ambiguous", query.reason, blocks=True)
-    if (
-        len(registrations) > 16
-        or sum(len(x.relative_paths) for x in registrations) > budget.max_candidates
+    if budget.max_candidates is not None and (
+        sum(len(scope.relative_paths) for scope in registrations) > budget.max_candidates
     ):
         raise ValueError("registration scope exceeds local limit")
     for scope in registrations:
@@ -929,7 +937,7 @@ def _prepare_local_source(
             getattr(exc, "reason", "verified_issuer_unavailable"),
             blocks=True,
         )
-    if len(candidates) > budget.max_candidates:
+    if budget.max_candidates is not None and len(candidates) > budget.max_candidates:
         return _result("unavailable", "local_candidate_limit", blocks=True)
     for candidate in candidates:
         budget.check()

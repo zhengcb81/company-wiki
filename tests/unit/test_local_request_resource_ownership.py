@@ -83,7 +83,7 @@ def test_explicit_local_resource_ceiling_is_not_reclamped_to_hidden_defaults():
     budget = LocalReadBudget(limits)
     assert budget.max_candidates == 512 and budget.max_bytes == 2**30 + 1
     assert budget.max_discovery_entries == 65537
-    assert LocalPrepareLimits().max_candidates == 16  # defaults do not silently grow
+    assert LocalPrepareLimits().max_candidates is None  # work is bounded by bytes, time, and discovery
 
 
 @pytest.mark.parametrize("value", [True, 0, -1, float("inf"), float("nan")])
