@@ -13,7 +13,7 @@
 ```mermaid
 flowchart TD
     A["已完成 · 十二仓业务门禁审计（187 条）"]
-    A --> B["? 现在 · CWP-G03 和已交付卡均已并线，按用户要求暂停"]
+    A --> B["? 现在 · 11 张外包卡均已并线，继续合批清理业务门禁"]
     B --> C["两批已分发 · 首批四卡，第二批六卡<br/>IQS 透镜由原 harness 排队"]
     B --> D["总控已合入 · CWP 采集参数修复<br/>共用 G8 工具与旧三卡"]
     C --> E["逐仓接收，再覆盖其余 71 项删除、70 项放宽、46 项保留中的所属项"]
@@ -78,7 +78,7 @@ flowchart TD
 
 ### 第二批门禁卡的分发情况
 
-已核对各仓正式源码、当前误拒和这批计划写入的文件。每个工区只交给一个 harness。StockWiki、Audit 使用本地发布分支，其余使用各自真实远端分支。用户已确认第二批施工卡发出。下表列出第二批的验收、并线及待交付状态。IQS 继续按原队列等待。发布版本和独审凭证见[进度记录](progress.md)。
+已核对各仓正式源码、当前误拒和这批计划写入的文件。每个工区只交给一个 harness。StockWiki、Audit 使用本地发布分支，其余使用各自真实远端分支。用户已确认第二批施工卡发出。下表列出第二批全部七张卡的验收和并线结果。发布版本和独审凭证见[进度记录](progress.md)。
 
 | 单项 | 卡片 | 独立工区 | 调度 |
 | --- | --- | --- | --- |
@@ -86,8 +86,8 @@ flowchart TD
 | RFA-G05 | [Audit 长、深证据定位](harness_lanes/g8-audit-evidence-pointer.md) | `C:/Temp/s6a/rfa-r10` | 已并入本地 main f9b470c4 |
 | DASH-G04 | [Dashboard 能力误报](harness_lanes/g8-dashboard-capabilities.md) | `C:/Temp/s6a/dash-r05` | 已并入 582a3b45 |
 | FF-G02 | [FF 候选文档不再整批丢失](harness_lanes/g8-ff-candidate-diagnostics.md) | `C:/Temp/s6a/ff-r07` | 已并入 71562882 |
-| SW-G12（品质标记子项） | [StockWiki 兼容新来源标记](harness_lanes/g8-stockwiki-quality-flags.md) | `C:/Temp/s6a/sw-r03` | 已分发，待正式交付 |
+| SW-G12（品质标记子项） | [StockWiki 兼容新来源标记](harness_lanes/g8-stockwiki-quality-flags.md) | `C:/Temp/s6a/sw-r03` | 已并入本地 master 4a1a3bc2 |
 | SQA-G13（语言子项） | [StockQA 检索语言](harness_lanes/g8-stockqa-search-locale.md) | `C:/Temp/s6a/qa-r01` | 已并入 6c828076 |
-| IQS-G05（已注册透镜子项） | [IQS 自定义题库透镜](harness_lanes/g8-iqs-lens-routing.md) | `C:/Temp/s6a/iq-r06` | 可选，原 IQS harness 有空时 |
+| IQS-G05（已注册透镜子项） | [IQS 自定义题库透镜](harness_lanes/g8-iqs-lens-routing.md) | `C:/Temp/s6a/iq-r06` | 已并入 37eaaedb |
 
 StockWiki 与 StockQA 的卡分别只覆盖新来源品质标记与检索语言。IQS 卡只覆盖已注册投资透镜的选择，默认 48 个模块没有此类透镜，优先留给原 IQS harness 的空档。FF 的候选诊断独立于 ET provider 迁移及 CWP 缺省预算；CWP 已发布单项或省略限额的公开接口，FF 透传由 FF 整卡排入其本仓工作队列，电话会 provider 切换要等 ET 公共协议。

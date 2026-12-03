@@ -92,7 +92,9 @@
           "rf_G04": {"source": "5a2effadbdf1383303c2aa88d3c968b15dc4aa78", "merge": "4b9747b4419ccd825e861cbb59df11550da9c0d8", "owner_pwf": "d0a60a3e7468591fb656f3d2c1419b0f0506979b", "run": 46987809684},
           "sid_G07": {"source": "46d088aa311b322f3571b78580be57737d909a54", "release": "d7fa4b13a1094bb11c7135b1faa77d8594d87226", "published_ref": "v2-clean-rewrite", "owner_pwf": "fb66bbe2cdbf1d01fcf3cf8ba7fd597599a38ed4", "run": 46984644621},
           "ir_G02": {"source": "9fac3f252ffbf3e344ee795b488b773b2e368e31", "release": "4ef0a68bf95b4b0c0f9cb14b942b08105ef7990c", "owner_pwf": "8d61ea38d639cc8970e366aa3a8cbd4b368a62c1", "run": 46983070539},
-          "rfa_G05": {"source": "8ea81f802ffa2c878cf17c31464fa682a8a5364e", "local_main": "f9b470c410fd6f8bb0237a2b8e1512ec4b1b5079", "remote": false, "open": "file evidence depth holds a separate refusal"},
+          "rfa_G05": {"source": "8ea81f802ffa2c878cf17c31464fa682a8a5364e", "local_main": "f9b470c410fd6f8bb0237a2b8e1512ec4b1b5079", "remote": false, "file_reader_source": "d6c93f2e895058e3acaa6cb076121eb16343aa5f", "file_reader_local_main": "a47e0222fd62071f55904d8b31bd4332fc09fab9"},
+          "sw_G12_quality_flags": {"source": "9160cba3eb59514177f5fc218b888f2caec0bd4f", "local_master": "4a1a3bc286e5a75399f0e38e3baf372cdb362b39", "remote": false, "independent_tests": 35},
+          "iqs_G05_registered_lens": {"source": "2780fae36b6540fea00c5546a7afe0a2e3b767cb", "release": "37eaaedbc221eb1d55b773a2863494a617cfd233", "owner_pwf": "20e924829d209acb916381386cb577be2b13d989", "ci": 47000864396},
           "dash_G04": {"source": "6d47860b2a98fbcfdc5996a2bd523497b37a0562", "release": "582a3b458c2a4cb7b5823681447f18cbf190fac1", "owner_pwf": "a56ba2847f8d2f20f2e14596565ad8691174b763", "run": 46986530242},
           "mc_G01": {"source": "21ce3457e5a45218764a6b9a6efe3bba65cfee3e", "release": "65937a38092b3d8b5298cd76803b1a3947abcda4", "owner_pwf": "869667004e364759a21a8ea15c5acb83b36603e3", "owner_pwf_ci": 46987871363},
           "cwp_G03": {"release": "96a188cb00252345d7b86e81a67190dfcd89a76d", "source": "c9f03701a0d736fa5c152511331295303f8bb4ae", "local_tests": 88, "independent_tests": 9, "ci_tasks": 27, "ci": 46992018213, "source_ci": 46992018239, "post_merge_ci": 46994990069, "post_merge_source": 46994989896},
@@ -121,7 +123,7 @@
             "owner_pwf": "2a536b13040622f25849148cdef84e042cb545b5"
           }
         },
-        "coordinator_checkpoint": {"state": "paused_after_current_acceptance", "method": "batch_by_common_cause_and_owner", "uncovered_frozen_rows": 131, "next": "CWP-G01/G02 shared source-content admission, plus acceptance of independently delivered work"},
+        "coordinator_checkpoint": {"state": "active_runtime_gate_cleanup", "method": "batch_by_common_cause_and_owner", "accepted_dispatched_packages": 11, "uncovered_frozen_rows": 131, "next": "CWP-G01/G02 source table and scope; IQS-G06/G07 read-only preview; RFA-G01 evidence input budgets"},
         "new_exit": "all twelve modules require original acceptance and G1 through G8"
       },
       "phase_3_last_checkpoint": {
