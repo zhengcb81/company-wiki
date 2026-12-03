@@ -86,9 +86,19 @@
         "independent_slices": ["SID-G07", "IR-G02", "MC-G01", "ET-G05"],
         "external_dispatch": "four_harnesses_dispatched_by_user_2026-12-02",
         "coordinator_owned": ["CWP-G13", "P3-00", "cross_owner_acceptance"],
-        "dispatch_wave_2": {"optional_existing_harness": ["IQS-G05:registered_lenses"], "dispatched": ["RF-G04", "RFA-G05", "DASH-G04", "FF-G02", "SW-G12:quality_flags", "SQA-G13:locale"], "optional_status": "existing IQS harness queue; no separate start confirmation"},
+        "dispatch_wave_2": {"optional_existing_harness": ["IQS-G05:registered_lenses"], "dispatched": ["RF-G04", "RFA-G05", "DASH-G04", "FF-G02", "SW-G12:quality_flags", "SQA-G13:locale"], "optional_status": "accepted_and_pushed"},
         "original_releases_at_previous_checkpoint": 7,
+        "remaining_gate_ids_not_fully_covered": 127,
+        "in_exact_release_validation": {
+          "cwp_G02": {"state":"rework_after_hosted_regression","source":"06e2bf6f4276cbb2cc4e53b2d6438cdaafe757c0","pr":35,"ci":47008024074,"source_ci":47008024077},
+          "cwp_G06": {"source":"3a17c156be04fd26560ac6843e4ca19d772596b4","pr":36,"ci":47009372337,"source_ci":47009372371,"first_failed_ci":47006854931},
+          "cwp_G04_publication": {"source":"c3a80182b11c005cb4e75a23103fc963a7fdf9b9","pr":37,"ci":47009995591,"source_ci":47009995579,"local_tests":32,"same_run_new_requests":0},
+          "iqs_G08": {"source":"e41f1b831472aa496ac35bdeb6e02e91901034d1","pr":22}
+        },
         "verified_releases": {
+          "cwp_G05_existing": {"checked_release":"f2a6b05b927a1869db53ba817a32259edbf80a18","registration_calls":2,"registered_originals":1},
+          "cwp_G17_existing": {"checked_release":"f2a6b05b927a1869db53ba817a32259edbf80a18","focused_native_tests":11},
+          "iqs_G06_G07_read_only": {"source":"e031c51ea854d49675f28fd5fccc42c7be433888","release":"76710c7efcea8469695ed19ff78cd4f60f729324","owner_pwf":"e7a182f837241c9728b77ec88e7df198c6acd38f","ci":47005073072,"rows":19900},
           "cwp_G01": {"source": "1cc614e495179c7a0c8d4be1da4c6a95f144abc9", "release": "79d9ba7d1326478a8290d4c855f856058c7be55f", "ci": 47002914878, "source_ci": 47002914838, "independent_tests": 285, "public_source_view": "understand_units.structure.source_tables"},
           "rfa_G01": {"source": "f62057e685ddb0055494751af395f83e565ea3dc", "local_main": "adf0b27c2dbe072ff17f7284e6fe3a107810bb8c", "remote": false, "independent_tests": 15},
           "rf_G04": {"source": "5a2effadbdf1383303c2aa88d3c968b15dc4aa78", "merge": "4b9747b4419ccd825e861cbb59df11550da9c0d8", "owner_pwf": "d0a60a3e7468591fb656f3d2c1419b0f0506979b", "run": 46987809684},

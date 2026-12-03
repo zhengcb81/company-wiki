@@ -6,10 +6,15 @@
 - SW-G12 品质标记子项从作者 2e161709 接收。补上空白、非文本、重复等协议形状回归，兼容新的非空品质标记并保留顺序和原文定位。源码 9160cba3，本仓测试及独审各 35 项通过。合入本地 master 4a1a3bc2 并更新本仓 PWF。该仓无远端。在途工作树原内容已逐项核对。
 - IQS-G05 透镜子项从原交接接收，首轮 CI 发现缺少离线清单登记。修正后 25 项本地验证和双平台 6/6 通过。另从实际 CLI 复验六种情况、已冻结题包 56 文件不变、wheel 从空目录运行、零付费。行为 2780fae3，合入 master 37eaaedb，本仓 PWF 20e92482 已推送。[PR #20](https://github.com/zhengcb81/invest-quick-scan/pull/20) · [正式 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/47000864396)。
 - RFA 文件读取补验已完成。普通和精确读取均删除默认 128 层门，调用者仍可设真实字节、时间及 token 工作上限。固定夹具走公开 CLI 验到 6,000 层。独审复现极端指数中止整批，修正后独立坏文件只影响自己的条目。精确源码 d6c93f2e 的本仓 193 项、74 子例通过并获独审，发布与 PWF 均在本地 main a47e0222。该仓无远端。
-- CWP G01 拆开物理表和摘要，已并入 master 79d9ba7d。独审 285/285，正式 CI 27/27，公开资料链通过。[PR #34](https://github.com/zhengcb81/company-wiki/pull/34) · [CI](https://github.com/zhengcb81/company-wiki/actions/runs/47002914878)。已冻结三种分部表和固定容量门的反例。真实药明康德年报第 183 页和金山云中报第 12 页通过几何探测，微软 10-K 实际第 14 张表有 88 个来源引用，四个分部同比值保持精确 DOM 定位。微软的 general_table 是未声称用途的标注。这些检查只验原页/表与直接读取。G02 在公开选择入口复现详细增长原因漏掉和套话占位，候选 a6b97341 本仓 411 项，正在独审与正式验收。[PR #35](https://github.com/zhengcb81/company-wiki/pull/35)。
+- CWP G01 拆开物理表和摘要，已并入 master 79d9ba7d。独审 285/285，正式 CI 27/27，公开资料链通过。[PR #34](https://github.com/zhengcb81/company-wiki/pull/34) · [CI](https://github.com/zhengcb81/company-wiki/actions/runs/47002914878)。已冻结三种分部表和固定容量门的反例。真实药明康德年报第 183 页和金山云中报第 12 页通过几何探测，微软 10-K 实际第 14 张表有 88 个来源引用，四个分部同比值保持精确 DOM 定位。微软的 general_table 是未声称用途的标注。这些检查只验原页/表与直接读取。
+- CWP-G02 独审找到真实微软 10-K 的受限增长原因漏掉，以及无事实载荷的目标词被提前。改用来源层共用的分句与论据结构，完整保留限定，定性策略、收入确认仍明确为披露内容。最终候选 06e2bf6f 同版 392 项，前一等效实现的整组 2,405 项通过。公开资料链通过；正式矩阵发现未经论据支持的英语套话和中文会计解释仍被提升为摘要材料，已重开源码修正。保留公开可读原文和实际经营证据两个不同判断。[PR #35](https://github.com/zhengcb81/company-wiki/pull/35) · [同版 CI](https://github.com/zhengcb81/company-wiki/actions/runs/47008024074)。
 - RFA-G01 清理文件、总字节、事件和运行时间的默认固定门。显式限制由唯一读取 owner 执行。两份超过 5 MiB 的真实文件夹具在缺省和 20 MiB 下可查，超过 4,096 条的事件仍可对齐。精确 f62057e6 本仓 209 项加 74 子例，独审 15/15，已入本地 main adf0b27c。独立便携工具的历史重复限制另有本仓记录。
-- CWP-G06 已在 PDF 增强调用链找到同一个上限在配置、页帧、旧响应、缓存和对齐重复执行。已跑到 24 页、32 KiB 以上密集原文和 2,050 条实际子流程结果。先前过度限制的测试已改为校验真实输出字节、页次、原文身份和完成帧的准确计数，定向 140/140。独立候选验收中。
-- IQS-G06/G07 只读预览子项经 79 项和独审，从公开命令打开 14,786,770 字节的过期冻结预览，原数据、历史准入状态和身份仍可核对。保留原担任付费验证的 StockWiki 调用。候选 e031c51e 在正式 CI。[IQS #21](https://github.com/zhengcb81/invest-quick-scan/pull/21)。
+- CWP-G06 已在 PDF 增强调用链找到同一个上限在配置、页帧、旧响应、缓存和对齐重复执行。已跑到 24 页、32 KiB 以上密集原文和 2,050 条实际子流程结果。独审另外发现 stderr 溢出会丢整页、65 个对齐原文块被拒。改动后定向 142 项，独审复验四项。首次完整 CI 暴露两项已退休常量仍写在公开接口清单中。现登记实际运行时清单接口，22 项架构及隔离测试通过，新版 3a17c156 进入正式复验。[PR #36](https://github.com/zhengcb81/company-wiki/pull/36) · [同版 CI](https://github.com/zhengcb81/company-wiki/actions/runs/47009372337)。
+- IQS-G06/G07 只读预览子项经本仓与独审各 79 项，从公开命令打开 14,786,770 字节、19,900 条的过期冻结预览，原历史状态和身份仍可核对，零外部请求。原 StockWiki 运行确认接口仍兼容。精确 e031c51e 正式 CI 6/6，已合入 master 76710c7e，本仓 PWF e7a182f8。两条台账 ID 仍有其他职责待处理。[IQS #21](https://github.com/zhengcb81/invest-quick-scan/pull/21) · [正式 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/47005073072)。
+- CWP-G05 源目录已与旧启用片区、快照和哈希脱钩。在已发布 f2a6b05b 的隔离原入口连跑两次，损坏旧快照保持原字节，目录只登记一个已验 SHA 的原文。旧维护命令已退役，历史兼容读取器仍按其原用途验证收据。
+- CWP-G17 已发布实现复验 11/11。摘要和原文引用里的路径字样按来源文字保留，存储位置字段仍由公开证据契约约束。两条旧门禁已在主线，无需变更生产代码。
+- CWP-G04 完成已付产物的发布恢复切片。精确 c3a80182 有 32 项与独审。真实 CLI 经本地替身先形成已付尚未激活的出版物，改坏原件仍拒绝并保留账。恢复字节、模拟旧 parser 不可用后能按原号发布，一次初始回环调用、零重复请求或费用。正在正式 CI；未完成的解析和新作业的缓存发现仍在本项范围。[PR #37](https://github.com/zhengcb81/company-wiki/pull/37) · [同版 CI](https://github.com/zhengcb81/company-wiki/actions/runs/47009995591)。
+- IQS-G08 候选 e41f1b8 在真实 HTTP 搜索测试和 StockWiki 公开 CLI 组合下按原查询恢复过期页，重新编号并明确标记刷新。正式双平台待验。两个 schema 7 历史 membership 用例已在旧版独立复现为消费端适配问题，留在本仓后续修正。[IQS #22](https://github.com/zhengcb81/invest-quick-scan/pull/22)。
 
 ## 2026-12-02　CWP-G03 与外包签收
 
