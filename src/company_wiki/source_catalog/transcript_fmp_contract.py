@@ -110,7 +110,7 @@ def validate_fmp_period(payload: dict[str, Any], candidate: DownloadCandidate, r
     return _validate_cutoff(payload, candidate, request)
 
 
-def _decode_record(original: bytes, *, index: int | None) -> dict[str, Any]:
+def decode_fmp_records(original: bytes) -> list[Any]:
     def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         record: dict[str, Any] = {}
         for key, value in pairs:
@@ -129,6 +129,11 @@ def _decode_record(original: bytes, *, index: int | None) -> dict[str, Any]:
         raise TranscriptToolContractError("FMP original JSON is invalid") from exc
     if not isinstance(data, list):
         raise TranscriptToolContractError("FMP original must contain a record array")
+    return data
+
+
+def _decode_record(original: bytes, *, index: int | None) -> dict[str, Any]:
+    data = decode_fmp_records(original)
     if index is None:
         if len(data) != 1:
             raise TranscriptToolContractError("FMP original must contain one record without a selection")
@@ -138,7 +143,7 @@ def _decode_record(original: bytes, *, index: int | None) -> dict[str, Any]:
     return data[index]
 
 
-def _validate_record_identity(record: dict[str, Any], payload: dict[str, Any], request: SourceRequest, candidate: DownloadCandidate) -> tuple[str, int, int]:
+def _record_scope(record: dict[str, Any]) -> tuple[str, int, int, str]:
     # Provider raw JSON is preserved, not rewritten into our envelope schema.
     # Optional metadata does not change the required identity/content binding.
     if not {"symbol", "year", "date", "content"}.issubset(record):
@@ -161,11 +166,10 @@ def _validate_record_identity(record: dict[str, Any], payload: dict[str, Any], r
             raise TranscriptToolContractError("FMP original fiscal quarter is invalid")
     if not quarters or len(set(quarters)) != 1:
         raise TranscriptToolContractError("FMP original fiscal quarter is absent or conflicting")
-    expected = (request.security_id, request.fiscal_period, request.fiscal_year)
     raw_symbol = record["symbol"]
-    symbol = raw_symbol.strip().upper() if isinstance(raw_symbol, str) else None
-    if symbol is None or (symbol, quarters[0], year) != expected:
-        raise TranscriptToolContractError("FMP original identity or period mismatch")
+    symbol = raw_symbol.strip().upper() if isinstance(raw_symbol, str) else ""
+    if not symbol:
+        raise TranscriptToolContractError("FMP original identity is invalid")
     raw_date = record["date"]
     if not isinstance(raw_date, str):
         raise TranscriptToolContractError("invalid FMP original call date")
@@ -173,20 +177,18 @@ def _validate_record_identity(record: dict[str, Any], payload: dict[str, Any], r
         call_date = datetime.fromisoformat(raw_date.replace("Z", "+00:00")).date().isoformat()
     except ValueError:
         call_date = _canonical_date(raw_date, "FMP original call date")
-    document_date = candidate.provider_document_id.rsplit(":", maxsplit=1)[-1]
-    if call_date != payload["call_date"] or document_date != call_date:
-        raise TranscriptToolContractError("FMP original call date mismatch")
-    return symbol, year, int(quarters[0][1:])
+    return symbol, year, int(quarters[0][1:]), call_date
 
 
-def _validate_record_content(record: dict[str, Any], payload: dict[str, Any]) -> None:
+def _record_content(record: dict[str, Any]) -> tuple[str, int]:
     content = record["content"]
     if not isinstance(content, str) or not content.strip():
         raise TranscriptToolContractError("FMP original transcript content is empty")
-    canonical = content.replace("\r\n", "\n").replace("\r", "\n").strip().encode("utf-8")
-    digest = hashlib.sha256(canonical).hexdigest()
-    if digest != payload["canonical_content_sha256"] or len(canonical) != payload["content_bytes"]:
-        raise TranscriptToolContractError("FMP canonical content hash or size mismatch")
+    try:
+        canonical = content.replace("\r\n", "\n").replace("\r", "\n").strip().encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise TranscriptToolContractError("FMP original transcript content is not UTF-8") from exc
+    return hashlib.sha256(canonical).hexdigest(), len(canonical)
 
 
 def _selected_record(payload: dict[str, Any]) -> tuple[dict[str, Any], int] | None:
@@ -213,24 +215,50 @@ def _observe_selected_time(raw_date: str, call_date: str) -> str:
         raise TranscriptToolContractError("invalid FMP selected record time") from exc
 
 
+def _bind_record(
+    record: dict[str, Any], index: int, ticker: str, year: int, quarter: int, call_date: str,
+    content_sha256: str, content_bytes: int,
+) -> FmpRecordBinding:
+    observed = _observe_selected_time(record["date"], call_date)
+    key_input = json.dumps((ticker, year, quarter, observed, content_sha256),
+                           separators=(",", ":")).encode("utf-8")
+    key = "fmp-record/1:" + hashlib.sha256(key_input).hexdigest()
+    return FmpRecordBinding(key, index, f"/{index}/content", call_date, observed,
+                            content_sha256, content_bytes)
+
+
+def bind_fmp_record(record: Any, index: int) -> tuple[str, int, int, FmpRecordBinding]:
+    """Describe a row re-opened from a verified canonical carrier."""
+    if not isinstance(record, dict):
+        raise TranscriptToolContractError("FMP selected original record is missing")
+    ticker, year, quarter, call_date = _record_scope(record)
+    content_sha256, content_bytes = _record_content(record)
+    return ticker, year, quarter, _bind_record(
+        record, index, ticker, year, quarter, call_date, content_sha256, content_bytes)
+
+
 def validate_fmp_original(
     payload: dict[str, Any], original: bytes, request: SourceRequest, candidate: DownloadCandidate,
 ) -> FmpRecordBinding | None:
     selected = _selected_record(payload)
     record = _decode_record(original, index=selected[1] if selected is not None else None)
-    issuer_scope = _validate_record_identity(record, payload, request, candidate)
-    _validate_record_content(record, payload)
+    ticker, year, quarter, call_date = _record_scope(record)
+    if (ticker, f"Q{quarter}", year) != (request.security_id, request.fiscal_period, request.fiscal_year):
+        raise TranscriptToolContractError("FMP original identity or period mismatch")
+    document_date = candidate.provider_document_id.rsplit(":", maxsplit=1)[-1]
+    if call_date != payload["call_date"] or document_date != call_date:
+        raise TranscriptToolContractError("FMP original call date mismatch")
+    content_sha256, content_bytes = _record_content(record)
+    if (content_sha256, content_bytes) != (payload["canonical_content_sha256"], payload["content_bytes"]):
+        raise TranscriptToolContractError("FMP canonical content hash or size mismatch")
     if selected is None:
         return None
     selection, index = selected
-    call_date = payload["call_date"]
-    observed = _observe_selected_time(record["date"], call_date)
-    content_sha = payload["canonical_content_sha256"]
-    size = payload["content_bytes"]
-    key_input = json.dumps((*issuer_scope, observed, content_sha), separators=(",", ":")).encode("utf-8")
-    key = "fmp-record/1:" + hashlib.sha256(key_input).hexdigest()
+    actual = _bind_record(record, index, ticker, year, quarter, call_date, content_sha256, content_bytes)
     if (selection.get("key"), selection.get("call_date"), selection.get("observed_time"),
             selection.get("canonical_content_sha256"), selection.get("content_bytes")) != (
-                key, call_date, observed, content_sha, size) or type(selection.get("content_bytes")) is not int:
+                actual.key, actual.call_date, actual.observed_time,
+                actual.canonical_content_sha256, actual.content_bytes
+            ) or type(selection.get("content_bytes")) is not int:
         raise TranscriptToolContractError("FMP selected record differs from the original")
-    return FmpRecordBinding(key, index, f"/{index}/content", call_date, observed, content_sha, size)
+    return actual
