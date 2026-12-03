@@ -4,6 +4,11 @@
 
 ### 正式发布与在验收版本
 
+- CWP [#48](https://github.com/zhengcb81/company-wiki/pull/48) 已正式并入 `74a78d6c`。[27 项 CI](https://github.com/zhengcb81/company-wiki/actions/runs/47190453312)及[来源集成](https://github.com/zhengcb81/company-wiki/actions/runs/47190453327)通过。总控用 ET 的真实公开格式夹具做了独立 CLI 冷读，630 字节原件只存一次，两种提取范围可分别记录，同长度改一个字节则拒绝。该发布只关闭 CWP 接收缺口，ET→FF→CWP 整链仍待组合。
+
+- 总控复查实际执行顺序：原 PWF 已要求按共同根因组批。IQS-G07 的原件、研究、目录、筛选池和设置分别发过版本，整行仍开放。IQS [#33](https://github.com/zhengcb81/invest-quick-scan/pull/33) 修正真实业务库与诊断日志的验收归属，正式合并 `ad28bb5a`，本仓 PWF `2a188a6b`，[六项 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/47192116784)通过。该工程修复不给业务台账扣项。
+- 当前主攻 GR-01 服务端。StockQA 双进程独审已验证模型预算、旧 writer 不回退限额、同作业不重复发送、同一内容的新步骤可运行。外部搜索还有按实体/范围遍历旧操作、再调用旧续跑判断的路径；其余入口按同一预算决策矩阵检查，SQA-G11 未结。StockWiki 在原服务端范围核查三处 TTY、旧委托和非交互公开入口。五张已派卡照原范围开展。
+
 - IQS [#32](https://github.com/zhengcb81/invest-quick-scan/pull/32) 已并入 `9aa3de05`，本仓 PWF `832286bf`。冻结源码 `aa9f3d8e` 的 [六项 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/47188508650) 全绿。公开入口接收 2,185,812 字节、2,200 项设置，重启后完整读回；并发写得到 200/409。IQS-G07 尚有其他入口。另有 [#33](https://github.com/zhengcb81/invest-quick-scan/pull/33) 区分历史集成测试中的诊断写入和真实业务修改。
 - 总控独审用双进程复现 StockQA 单笔待结算会阻断另一家公司、旧客户端会把收紧的费用上限写回、同一未知付费作业换尝试号后可重复申请。已用真实 SQLite 和原版客户端复现，费用记录与原作业恢复分别补测，本仓候选待独审发布。
 - CWP [#47](https://github.com/zhengcb81/company-wiki/pull/47) 字符集来源组合已绿。Linux E7 在无到期工作时仍抢写锁，真实双进程已复现并在独立修复上转绿。CWP [#48](https://github.com/zhengcb81/company-wiki/pull/48) 分别保留 ET 正文与整页哈希，真实原件复用无新增下载。FF [#27](https://github.com/zhengcb81/filing-fetch/pull/27) 的旧正式 CI 已绿，追加独审仍抓到两种公开输出对同一限额和来源状态给出不同结果，待按最终候选验收。

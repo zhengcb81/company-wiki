@@ -90,15 +90,18 @@
         "dispatch_wave_2": {"optional_existing_harness": ["IQS-G05:registered_lenses"], "dispatched": ["RF-G04", "RFA-G05", "DASH-G04", "FF-G02", "SW-G12:quality_flags", "SQA-G13:locale"], "optional_status": "accepted_and_pushed"},
         "original_releases_at_previous_checkpoint": 7,
         "remaining_gate_ids_not_fully_covered": 106,
+        "active_business_milestone": {"cluster":"GR-01","research_stage":1,"server_owners":["StockQAbyLLM","StockWiki"],"consumer_order":["invest-quick-scan","investment-dashboard"],"parallel_acquisition":"ET_CWP_service_first_then_FF","release_record":"../ecosystem-quality-audit-2026-11-27/progress.md"},
         "dispatch_wave_3": {"state":"dispatched_by_user_20261203","cards":["g8-et-intent.md","g8-rf-history.md","g8-sid-discovery.md","g8-ir-report-inputs.md","g8-dashboard-saved-views.md"],"owner_gate_ids":11},
         "in_exact_release_validation": {
           "cwp_G12_http_charset": {"source":"7e5e3f8e3535559be2c6d6e6d9d3556403212f3f","pr":47,"ci":47188831194,"source_ci":47188831247,"state":"charset_verified_native_empty_queue_write_contention_reproduced_owner_fix_in_test"},
-          "sqa_G11_budget": {"state":"owner_candidate_different_company_admission_and_same_task_or_mixed_writer_recovery_under_review"},
+          "sqa_G11_budget": {"state":"model_native_multi_process_verified_external_search_and_mcp_owner_scope_open"},
           "ff_G03": {"pr":27,"state":"dual_output_cap_scope_and_success_receipt_cross_checked_mixed_top_level_status_in_repair"},
-          "cwp_et_html_original": {"pr":48,"source":"35762ac4c9d333416a5e9f6ecc9fc35001f6b119","ci":47190453312,"source_ci":47190453327,"state":"real_html_and_no_provider_reuse_under_exact_release_validation"}
+          "cwp_idle_queue": {"pr":49,"source":"3c269456fac76cdb212a8d9c4d3c192ee5c0edb0","ci":47193216161,"state":"linux_benchmark_and_independent_process_races_green_complete_matrix_pending","gate_count_delta":0}
         },
         "verified_releases": {
           "iqs_G07_setup": {"source":"aa9f3d8e35c1bd2d02fbefa839d269bedf6337d4","release":"9aa3de054c3a030f1fdfd2755d06673d3f7cfc5a","owner_pwf":"832286bff6b34a51b4dae3782efcb63e14a46968","pr":32,"ci":47188508650,"ci_jobs_passed":6,"settings":2200,"bytes":2185812,"state":"setup_released_other_surfaces_open"},
+          "cwp_et_html_original": {"pr":48,"source":"35762ac4c9d333416a5e9f6ecc9fc35001f6b119","release":"74a78d6c45a5b80956dced59a51f796c2db9553b","ci":47190453312,"source_ci":47190453327,"ci_jobs_passed":[27,1],"state":"original_and_body_projection_released_cross_owner_chain_open"},
+          "iqs_external_owner_test_isolation": {"pr":33,"source":"8ba6160effb3a4646630f9b1d0fb76586c52d991","release":"ad28bb5ae3055511777266304909e2656fecaf83","owner_pwf":"2a188a6bc4e5e35acc0ae4be8da64f69f2020ffd","ci":47192116784,"ci_jobs_passed":6,"gate_count_delta":0},
           "mc_G02_G03_G04": {"source":"5a80fc1e22b311ddeced7a8a8804015a221dddd2","release":"05ab0d6aed9523b6a1033d94511597db4917ce1b","owner_pwf":"2aeaae6cbdf4d37ae3043bef9ad9e0b03cbe2102","pr":8,"ci":47184355030,"windows_passed":455,"linux_passed":451,"state":"closed"},
           "cwp_G14_scanner": {"source":"cfe8bfb7cbf47ccb63d6a647aaba2803ec9a7eef","release":"523d9d4eb64fd5764dde7150629d891f20c6b3b2","pr":45,"ci":47050200476,"source_ci":47050200542,"formal_jobs_passed":[27,1],"native_tests":115,"g11_combination_passed":14,"state":"atomic_attribution_and_scan_released_cross_process_lock_open"},
           "cwp_G11_sec": {"source":"40c5bb952843b14b7ad71ddea1599bcae226279a","release":"b2fa1b4ce2da23d64599f8561b6cc2b9da2333f2","pr":46,"ci":47049726562,"source_ci":47049726886,"ci_jobs_passed":27,"native_tests":103,"state":"primary_scope_released_older_captures_pending"},
