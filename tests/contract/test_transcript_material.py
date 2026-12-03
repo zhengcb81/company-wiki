@@ -103,6 +103,17 @@ def test_xhtml_original_is_supported_and_replayable():
     assert replay == material
 
 
+def test_html_literal_comparison_and_entities_replay_from_the_original():
+    expression = "利润 &amp; cash < 5 and margin &gt; 2".encode()
+    original = b"<html><body><p>" + expression + b"</p></body></html>"
+    material = extract_transcript_material(original, mime_type="text/html")
+    material.verify(original)
+    assert b"".join(original[row.source_byte_start:row.source_byte_end] for row in material.lines) == expression
+    assert " ".join(material.text_utf8.split()) == "利润 & cash < 5 and margin > 2"
+    with pytest.raises(TranscriptMaterialError, match="original bytes changed"):
+        material.verify(original.replace(b"< 5", b"< 6"))
+
+
 def test_html_multibyte_prefix_keeps_exact_byte_offsets():
     original = "<p>Café</p><p>CEO: New market opened.</p>".encode("utf-8")
     material = extract_transcript_material(original, mime_type="text/html")

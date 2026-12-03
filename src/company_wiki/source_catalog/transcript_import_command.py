@@ -299,6 +299,9 @@ def run_import(wiki_root: Path, stream: BinaryIO, *,
         "provider_payload_sha256": imported.provider_payload_sha256,
         "line_count": len(imported.material.lines),
         "extractor_version": imported.material.extractor_version,
+        "derived_text_sha256": imported.material.text_sha256,
+        "derived_text_bytes": imported.material.text_byte_size,
+        "provider_content_verification": imported.provider_content_verification,
     }
 
 

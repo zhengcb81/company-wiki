@@ -24,12 +24,16 @@ import sys
 
 import pytest
 
+from company_wiki.source_catalog import SourceCatalog, load_catalog_config
 from company_wiki.source_catalog import transcript_import_command as transcript_import_cli
+from company_wiki.source_catalog.source_reader import SourceVersionReader
 from company_wiki.source_catalog.acquisition import DownloadCandidate
 from company_wiki.source_catalog.resolver import SourceRequest
 from company_wiki.source_contract.source_version import SourceRef
 from company_wiki.source_catalog.transcript_import_command import TranscriptImportCliError
-from company_wiki.source_catalog.transcript_material import extract_transcript_material
+from company_wiki.source_catalog.transcript_material import (
+    TranscriptMaterialError, extract_transcript_material, load_transcript_material,
+)
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -204,6 +208,82 @@ def _remove_fixture(root: Path, parent: Path) -> None:
     shutil.rmtree(root)
 
 
+
+@pytest.mark.parametrize("claim", ["et_original", "changed_hash", "changed_size"])
+def test_et_html_original_and_provider_body_are_distinct_proofs(tmp_path, claim):
+    # This is FF's import envelope around ET's motley_candidate_v2.fetched_test_only
+    # golden. Only the provider's request echo is bound to the corresponding CWP request.
+    envelope = _wire(FIXTURE_ROOT / "et_motley_import_request_v2.json")
+    result = envelope["transcript_result"]
+    assert isinstance(result, dict)
+    original = _payload(envelope)
+    assert len(original) == 630
+    assert _sha(original) == "bb520a5de64462699ac193224fc741ab4f6eb7c0b487d29dc6628862b4842426"
+    assert (result["content_bytes"], result["canonical_content_sha256"]) == (
+        543, "97b5b19f0b9967c0ab40c9dd2b68854a0e229db30c7505af3948028b03a0f2ca",
+    )
+    if claim == "changed_hash":
+        result["canonical_content_sha256"] = "0" * 64
+    if claim == "changed_size":
+        result["content_bytes"] += 1
+    root = _scratch_root(tmp_path, "et-html")
+    try:
+        process = _run(root, envelope)
+        assert process.returncode == 0, process.stderr
+        response = json.loads(process.stdout)
+        raw, = _stored_files(root)
+        assert raw.read_bytes() == original
+        assert response["source_ref"]["content_sha256"] == _sha(original)
+        assert response["provider_content_verification"] == "provider_reported"
+        ref = SourceRef.from_dict(response["source_ref"])
+        config = load_catalog_config(root / "config" / "source_catalog.yaml", project_root=root)
+        catalog = SourceCatalog(config)
+        try:
+            opened = SourceVersionReader(catalog).open_version(ref, purpose="preview")
+            version = catalog.reader.exact_source_version(ref.document_id)
+            recorded = json.loads(version["metadata_json"])["acquisition"]
+            assert recorded["content_sha256"] == ref.content_sha256
+            audit = recorded["provenance_extensions"]["transcript_acquisition"]
+        finally:
+            catalog.close()
+        assert opened.data == original
+        assert audit == json.loads(raw.with_name(raw.name + ".source.json").read_bytes())["provenance_extensions"]["transcript_acquisition"]
+        assert audit["provider_content_verification"] == "provider_reported"
+        assert audit["provider_canonical_content_sha256"] == result["canonical_content_sha256"]
+        assert audit["provider_canonical_content_bytes"] == result["content_bytes"]
+        material = extract_transcript_material(opened.data, mime_type=ref.mime_type)
+        material.verify(original)
+        assert audit["derived_text_sha256"] == material.text_sha256
+        assert audit["derived_text_bytes"] == material.text_byte_size == 570
+        assert response["derived_text_sha256"] == material.text_sha256
+        assert material.text_sha256 != audit["provider_canonical_content_sha256"]
+        pinned = {**material.lineage_dict(), "text_sha256": audit["provider_canonical_content_sha256"]}
+        with pytest.raises(TranscriptMaterialError, match="lineage differs"):
+            load_transcript_material(pinned, original=opened.data, text_utf8=material.text_utf8.encode(),
+                                     expected_mime_type=ref.mime_type)
+        assert raw.read_bytes() == original
+        historical = _run(root, envelope)
+        assert historical.returncode == 0 and json.loads(historical.stdout)["source_ref"] == response["source_ref"]
+        assert _stored_files(root) == [raw]
+    finally:
+        _remove_fixture(root, tmp_path)
+
+
+@pytest.mark.parametrize("field,bad_value", [
+    ("provider_payload_sha256", "0" * 64), ("ticker", "RIVAL"), ("fiscal_period", "2026-Q1"),
+])
+def test_real_html_receipt_rejects_changed_original_or_source_scope(tmp_path, field, bad_value):
+    envelope = _wire(FIXTURE_ROOT / "et_motley_import_request_v2.json")
+    envelope["transcript_result"][field] = bad_value
+    root = _scratch_root(tmp_path, "et-html-invalid")
+    try:
+        reply = _run(root, envelope)
+        assert reply.returncode != 0 and json.loads(reply.stdout)["status"] == "rejected"
+        _assert_nothing_written(root)
+    finally:
+        _remove_fixture(root, tmp_path)
+
+
 def test_literal_generic_html_wire_imports_original_without_policy_files(
     tmp_path: Path,
 ) -> None:
@@ -217,6 +297,7 @@ def test_literal_generic_html_wire_imports_original_without_policy_files(
         assert response["status"] == "imported"
         assert response["canonical_status"] == "imported_new"
         assert response["provider_payload_sha256"] == _sha(body)
+        assert response["provider_content_verification"] == "verified_source_material"
 
         second = _run(root, envelope)
         assert second.returncode == 0, second.stderr
@@ -286,9 +367,6 @@ def test_literal_ff_wire_imports_through_real_catalog_and_verified_read(
     tmp_path: Path,
 ) -> None:
     """The released FF bytes go in; owner checks and a verified read come out."""
-    from company_wiki.source_catalog import SourceCatalog, load_catalog_config
-    from company_wiki.source_catalog.source_reader import SourceVersionReader
-
     root = _scratch_root(tmp_path, "company-wiki-fmp")
     envelope = _wire(FF_WIRE)
     original = _payload(envelope)
@@ -329,6 +407,7 @@ def test_literal_ff_wire_imports_through_real_catalog_and_verified_read(
         assert sidecar["provider"] == "fmp"
         assert sidecar["filing_date"] is None
         audit = sidecar["provenance_extensions"]["transcript_acquisition"]
+        assert imported["provider_content_verification"] == audit["provider_content_verification"] == "verified_json_field"
         assert audit["call_date"] == "2026-07-22"
         assert audit["publication_date"] is None
         assert audit["as_of_cutoff_verified"] is False
@@ -650,6 +729,40 @@ def test_envelope_json_hardening_is_unchanged(tmp_path: Path) -> None:
     finally:
         _remove_fixture(root, tmp_path)
     assert not root.exists()
+
+
+@pytest.mark.parametrize("field,value", [("symbol", "RIVAL"), ("year", 2025), ("content", "unrelated text")])
+def test_fmp_field_verification_reopens_actual_json_record(tmp_path, field, value):
+    envelope = _wire(FF_WIRE)
+    result = envelope["transcript_result"]
+    records = json.loads(_payload(envelope))
+    records[0][field] = value
+    changed = json.dumps(records).encode()
+    result["provider_payload_base64"] = base64.b64encode(changed).decode("ascii")
+    result["provider_payload_sha256"] = _sha(changed)
+    root = _scratch_root(tmp_path, "fmp-changed")
+    try:
+        reply = _run(root, envelope)
+        assert reply.returncode != 0 and json.loads(reply.stdout)["status"] == "rejected"
+        _assert_nothing_written(root)
+    finally:
+        _remove_fixture(root, tmp_path)
+
+
+def test_generic_json_mime_cannot_claim_fmp_field_verification(tmp_path):
+    envelope = _wire(FIXTURE_ROOT / "et_motley_import_request_v2.json")
+    result = envelope["transcript_result"]
+    original = _payload(_wire(FF_WIRE))
+    result["provider_payload_mime_type"] = "application/json"
+    result["provider_payload_base64"] = base64.b64encode(original).decode("ascii")
+    result["provider_payload_sha256"] = _sha(original)
+    root = _scratch_root(tmp_path, "non-fmp-json")
+    try:
+        reply = _run(root, envelope)
+        assert reply.returncode != 0 and json.loads(reply.stdout)["status"] == "rejected"
+        _assert_nothing_written(root)
+    finally:
+        _remove_fixture(root, tmp_path)
 
 
 @pytest.mark.parametrize(
