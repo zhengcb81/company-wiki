@@ -229,6 +229,7 @@ class SourceProcessingDescriptor:
     collector_name: str
     collector_version: str
     immutable_status: str
+    html_transport_charset: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.source_ref, SourceRef):

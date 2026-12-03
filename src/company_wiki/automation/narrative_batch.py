@@ -12,6 +12,7 @@ import re
 import time
 from typing import Any
 
+from company_wiki.document_normalization import html_content_type
 from company_wiki.file_mutex import FileMutexLockedError, os_file_mutex
 from company_wiki.resource_budget import document_work_budget_factory
 
@@ -240,7 +241,8 @@ def _validate_normalization_binding(manifests, snapshot):
             if components is None and not ocr:
                 continue  # Legal historical pure manifests carry only the parser tuple.
             port = NarrativeNormalization.from_snapshot(snapshot if ocr else None)
-            actual = port.identity(mime, parser_version=component["version"])
+            parser_mime = html_content_type(mime, manifest["source_metadata"].get("html_transport_charset"))
+            actual = port.identity(parser_mime, parser_version=component["version"])
             if components != actual or component != {
                 "name": actual["parser_name"],
                 "version": actual["parser_version"],

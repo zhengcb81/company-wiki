@@ -26,7 +26,7 @@ from .errors import (
     UnsupportedFormatError,
 )
 from .docx_parser import parse_docx as parse_docx
-from .html_encoding import decode_html_bytes
+from .html_encoding import HTML_MIME_TYPES, decode_html_bytes, html_content_type, html_transport_charset
 from .html_parser import parse_html as parse_html
 from .limits import DEFAULT_LIMITS, MAX_ZIP_MEMBERS, NormalizationLimits
 from .local_ocr import (
@@ -82,7 +82,10 @@ __all__ = [
     'PARSER_VERSION',
     'ReplayError',
     'UnsupportedFormatError',
+    'HTML_MIME_TYPES',
     'decode_html_bytes',
+    'html_content_type',
+    'html_transport_charset',
     'normalize_document',
     'normalize_verified_document',
     'replay_unit',

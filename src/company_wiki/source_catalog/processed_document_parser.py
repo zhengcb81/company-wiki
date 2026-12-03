@@ -21,6 +21,7 @@ from company_wiki.document_normalization import (
     NormalizationError,
     NormalizationLimits,
     UnsupportedFormatError,
+    html_content_type,
     normalize_verified_document,
 )
 from company_wiki.source_contract import (
@@ -109,6 +110,7 @@ def _direct_outcome(
     ref = descriptor.source_ref
     suffix = _format_suffix(descriptor)
     mime_type = _direct_lane_mime(suffix, ref.mime_type)
+    mime_type = html_content_type(mime_type, descriptor.html_transport_charset)
     from company_wiki.document_normalization.units import parser_version_for_format
 
     try:

@@ -1591,3 +1591,174 @@ def test_explicit_source_correction_can_still_repair_a_wrong_issuer():
         assert corrected["status"] == "recorded"
         assert SourceVersionReader(catalog).describe_version(ref)["display_name"] == "Acme"
         assert {path: path.read_bytes() for path in files_before} == files_before
+
+
+@pytest.mark.parametrize("codec,content_type,expected_hint,visible", [
+    ("gb18030", "text/html; charset=gbk", "gbk", "海外业务扩大"),
+    ("utf-8-sig", "text/html; charset=windows-1252", "cp1252", "海外业务扩大"),
+    ("utf-8", "text/html; charset=unknown-charset", None, "海外业务扩大"),
+    ("utf-8", "text/html", None, "海外业务扩大"),
+])
+def test_official_http_only_charset_survives_cold_processed_read_and_reuse(
+    monkeypatch, codec, content_type, expected_hint, visible,
+):
+    import httpx
+    from company_wiki.source_catalog.official_source_flow import capture_official_source
+    from company_wiki.source_catalog.processed_document import read_processed_document
+
+    _mock_local_pair(monkeypatch)
+    body = f"<html><head><title>Acme</title></head><body><p>{visible}</p></body></html>".encode(codec)
+    requests = []
+    def provider(request):
+        requests.append(request.url)
+        return httpx.Response(200, headers={
+            "Content-Type": content_type, "X-Unrelated-Header": "unrelated-value",
+        }, content=body)
+
+    with owned_lake() as (root, writer):
+        capture_request = _capture_request(body)
+        out = capture_official_source(writer, request=capture_request, transport=httpx.MockTransport(provider))
+        ref = SourceRef.from_dict(out["source_ref"])
+        assert ref.mime_type == "text/html" and ref.content_sha256 == hashlib.sha256(body).hexdigest()
+        assert ref.byte_size == len(body) and out["download_events"] == 1 and len(requests) == 1
+        writer.close()
+
+        reader_catalog = SourceCatalog(writer.config)
+        try:
+            reader = SourceVersionReader(reader_catalog)
+            def projection():
+                return read_processed_document(reader, {
+                    "schema_version": "company-wiki-processed-document/1",
+                    "source_ref": ref.to_dict(),
+                })
+            result = projection()
+            assert any(item["content"] == visible for item in result["units"])
+            hint = reader.describe_processing_version(ref).html_transport_charset
+            assert hint == expected_hint
+            assert reader.open_version(ref, purpose="source_export").data == body
+            assert all("unrelated-value" not in p.read_text(encoding="utf8")
+                       for p in (root / "companies").rglob("*.source.json"))
+
+            capture_request["expected_content_sha256"] = ref.content_sha256
+            def must_not_fetch(_request):
+                raise AssertionError("known original must not download again")
+            again = capture_official_source(reader_catalog, request=capture_request,
+                                           transport=httpx.MockTransport(must_not_fetch))
+            assert again["source_ref"] == ref.to_dict() and again["download_events"] == 0
+            assert again["acquisition_usage"]["response_bytes"] == 0
+            assert projection() == result
+
+        finally:
+            reader_catalog.close()
+
+
+def test_official_http_charset_survives_retained_capture_recovery(monkeypatch):
+    import httpx
+    from company_wiki.source_catalog.official_source_flow import capture_official_source
+    from company_wiki.source_catalog.processed_document import read_processed_document
+
+    _mock_local_pair(monkeypatch)
+    visible = "\u6d77\u5916\u5ba2\u6237\u5f00\u59cb\u8bd5\u7528\u65b0\u4ea7\u54c1"
+    body = f"<html><body><p>{visible}</p></body></html>".encode("gb18030")
+    def provider(_request):
+        return httpx.Response(200, headers={"Content-Type": "text/html; charset=gb18030"}, content=body)
+    def fail_import(*args, **kwargs):
+        raise OSError("simulated temporary storage failure")
+
+    with owned_lake() as (_, writer):
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(CanonicalSourceWriter, "import_original_staged", fail_import)
+            with pytest.raises(OSError, match="simulated temporary storage failure") as first:
+                capture_official_source(writer, request=_capture_request(body), transport=httpx.MockTransport(provider))
+            capture_id = first.value.capture_id
+        writer.close()
+        new_catalog = SourceCatalog(writer.config)
+        try:
+            restored = recover_official_source(new_catalog, capture_id=capture_id)
+            assert restored["download_events"] == restored["acquisition_usage"]["response_bytes"] == 0
+            ref = SourceRef.from_dict(restored["source_ref"])
+            reader = SourceVersionReader(new_catalog)
+            assert reader.describe_processing_version(ref).html_transport_charset == "gb18030"
+            result = read_processed_document(reader, {
+                "schema_version": "company-wiki-processed-document/1",
+                "source_ref": ref.to_dict(),
+            })
+            assert any(item["content"] == visible for item in result["units"])
+            assert reader.open_version(ref, purpose="source_export").data == body
+        finally:
+            new_catalog.close()
+
+
+
+@pytest.mark.parametrize("kind", ["investor_call_transcript", "investor_relations"])
+def test_local_incremental_html_read_binds_codec_to_source_and_cached_product(monkeypatch, kind):
+    import httpx
+    from company_wiki.source_catalog.incremental_read import IncrementalReadRequest, IncrementalReadService
+    from company_wiki.source_catalog.official_source_flow import capture_official_source
+
+    _mock_local_pair(monkeypatch)
+    # UTF-8 and CP1252 both decode these exact bytes without an error, but differ
+    # on the customer's name. Keep the language and all other inputs fixed.
+    statement = "We expanded new product shipments to the Café Group."
+    body = f"<html><body><p>Full Conference Call Transcript</p><p>CEO: {statement}</p></body></html>".encode()
+    calls = []
+    def provider(request):
+        calls.append(request.url)
+        return httpx.Response(200, headers={"Content-Type": "text/html; charset=windows-1252"}, content=body)
+
+    with owned_lake() as (_, catalog):
+        capture = _capture_request(body)
+        capture["source"].update(document_kind=kind, language="en", title="Acme earnings call")
+        receipt = capture_official_source(catalog, request=capture, transport=httpx.MockTransport(provider))
+        ref = SourceRef.from_dict(receipt["source_ref"])
+        reader = SourceVersionReader(catalog)
+        service = IncrementalReadService(catalog=catalog)
+        request = IncrementalReadRequest.from_dict({
+            "schema_version": "cwp-incremental-read-request/1", "run_id": "local-charset",
+            "reading_level": "local", "sources": [ref.to_dict()], "limits": None,
+        })
+
+        def product():
+            response = service.read(request)
+            item, = response.items
+            assert item.state == "read" and response.usage["model_requests"] == 0
+            return item, service.read_result_payload(item.result_ref)
+
+        first, first_payload = product()
+        assert first_payload["source_metadata"]["html_transport_charset"] == "cp1252"
+        assert any("CafÃ©" in span["raw_text"] for span in first_payload["evidence_spans"])
+        assert product()[0].reused
+
+        # Replace only the fixture's persisted transport observation, including a
+        # deliberately mismatched SHA first. The immutable source remains exact.
+        def change_acquisition(**changes):
+            with catalog.store.transaction() as connection:
+                sql = "SELECT metadata_json FROM documents WHERE document_id=?"
+                meta = json.loads(connection.execute(sql, (ref.document_id,)).fetchone()[0])
+                meta["acquisition"].update(changes)
+                connection.execute("UPDATE documents SET metadata_json=? WHERE document_id=?",
+                                   (json.dumps(meta), ref.document_id))
+
+        change_acquisition(content_sha256="0" * 64)
+        assert reader.describe_processing_version(ref).html_transport_charset is None
+        change_acquisition(content_sha256=ref.content_sha256, provenance_extensions={"html_transport_charset": "utf-8"})
+        assert reader.describe_processing_version(ref).html_transport_charset == "utf-8"
+        assert service.existing_product(request.sources[0], "local").result_ref is None
+        second, second_payload = product()
+        assert second.result_ref != first.result_ref and not second.reused
+        assert any(statement in span["raw_text"] for span in second_payload["evidence_spans"])
+        assert second_payload["source_metadata"]["html_transport_charset"] == "utf-8"
+        assert service.read_result_payload(first.result_ref) == first_payload
+        assert product()[0].result_ref == second.result_ref
+        assert len(calls) == 1 and reader.open_version(ref).data == body
+
+
+def test_local_import_capture_metadata_does_not_become_an_http_charset():
+    text = "\u65b0\u54c1\u5df2\u91cf\u4ea7"
+    body = f"<html><body><p>{text}</p></body></html>".encode("utf8")
+    inferred = request(body)
+    inferred["capture_receipt"]["html_transport_charset"] = "gbk"
+    with owned_lake() as (_, catalog):
+        original = import_official_source(catalog, original=body, request=inferred)
+        ref = SourceRef.from_dict(original["source_ref"])
+        assert SourceVersionReader(catalog).describe_processing_version(ref).html_transport_charset is None

@@ -7,10 +7,11 @@ import time
 from typing import Any, Protocol, TYPE_CHECKING, cast
 
 from company_wiki.document_model import narrative_language_family
+from company_wiki.document_normalization import html_content_type
 from company_wiki.narrative_subject import NarrativeSubjectRef
 from company_wiki.source_catalog.narrative_carriers import source_class_for
 from company_wiki.source_catalog.narrative_contracts import SourceRevisionEventPayload
-from company_wiki.source_catalog.narrative_language import detect_narrative_language
+from company_wiki.source_catalog.narrative_language import detect_narrative_language, source_html_transport_charset
 from company_wiki.source_contract import SourceRef
 
 from .models import Event, canonical_json, canonical_json_hash
@@ -123,6 +124,8 @@ def prepare_batch_sources(
         metadata = reader.describe_version(current)
         check_preparation_deadline(deadline)
         kind = cast(str | None, metadata["document_kind"]) or "unknown"
+        source_class = source_class_for(current.mime_type, kind)
+        html_charset = source_html_transport_charset(reader, current)
         language = cast(str | None, metadata.get("language"))
         declared_language = language
         if language is None or language == "unknown":
@@ -143,7 +146,8 @@ def prepare_batch_sources(
                     raise ValueError("SOURCE_LANGUAGE_SOURCE_MISMATCH") from exc
                 raise
             language = detect_narrative_language(
-                opened.data, current.mime_type, normalization=normalization
+                opened.data, html_content_type(current.mime_type, html_charset),
+                normalization=normalization, source_class=source_class,
             )
             check_preparation_deadline(deadline)
         else:
@@ -155,7 +159,8 @@ def prepare_batch_sources(
                     "source_ref": ref.to_dict(),
                     "expected_read_policy_sha256": policy,
                     "source_metadata": {
-                        "source_class": source_class_for(current.mime_type, kind),
+                        "source_class": source_class,
+                        **({"html_transport_charset": html_charset} if html_charset is not None else {}),
                         "title": metadata["title"],
                         "document_kind": kind,
                         "language": language,

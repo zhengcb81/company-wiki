@@ -274,6 +274,7 @@ class SourceMetadataValue:
     document_kind: str
     language: str
     declared_language: str | None = None
+    html_transport_charset: str | None = None
 
     @classmethod
     def from_dict(
@@ -283,9 +284,8 @@ class SourceMetadataValue:
             value,
             {"source_class", "title", "document_kind", "language"}
             | (
-                {"declared_language"}
-                if isinstance(value, Mapping) and "declared_language" in value
-                else set()
+                {"declared_language", "html_transport_charset"} & value.keys()
+                if isinstance(value, Mapping) else set()
             ),
             "source_metadata",
         )
@@ -312,12 +312,16 @@ class SourceMetadataValue:
                 raise NarrativeContractError(
                     "source_metadata.language does not match declared_language"
                 )
+        charset = _text(item.get("html_transport_charset"), "source_metadata.html_transport_charset", optional=True)
+        if charset is not None and (source_class not in {"filing", "transcript"} or re.fullmatch(r"[a-z0-9_-]+", charset) is None):
+            raise NarrativeContractError("source_metadata.html_transport_charset is invalid")
         return cls(
             source_class,
             _text(item["title"], "source_metadata.title", optional=True),
             _text(item["document_kind"], "source_metadata.document_kind"),
             language,
             declared,
+            charset,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -329,6 +333,8 @@ class SourceMetadataValue:
         }
         if self.declared_language is not None:
             result["declared_language"] = self.declared_language
+        if self.html_transport_charset is not None:
+            result["html_transport_charset"] = self.html_transport_charset
         return result
 
 

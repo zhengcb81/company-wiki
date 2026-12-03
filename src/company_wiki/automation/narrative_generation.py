@@ -10,6 +10,7 @@ from typing import Any, Literal, TypeVar
 from urllib.parse import urlsplit
 
 from company_wiki.narrative_subject import NarrativeSubject
+from company_wiki.document_normalization import html_content_type, normalization_identity
 from .models import canonical_json_hash
 from .narrative_generation_binding import generation_sha256
 from .narrative_contracts import (
@@ -22,10 +23,7 @@ from .narrative_contracts import (
     SUMMARY_RESULT_SCHEMA,
 )
 from company_wiki.source_catalog.narrative_formats import NORMALIZED_MIME_TYPES, parser_component
-from company_wiki.source_catalog.transcript_text_extract import (
-    TRANSCRIPT_MATERIAL_EXTRACTOR,
-    TRANSCRIPT_JSON_EXTRACTOR,
-)
+from company_wiki.source_catalog.transcript_text_extract import transcript_material_extractor
 from .narrative_transport import NarrativeTransportReader
 from .narrative_transport_contracts import NarrativeReadRequest, EXPECTED_SOURCE_FIELDS, NarrativeTransportError
 from .narrative_verify import BUNDLE_PRODUCER_VERSION
@@ -122,6 +120,10 @@ def generation_manifest(
     )
     pdf = (payload.source_ref.mime_type == "application/pdf"
            and payload.source_metadata.source_class == "filing")
+    if normalized and parser_components is None and payload.source_metadata.html_transport_charset is not None:
+        parser_components = normalization_identity(html_content_type(
+            payload.source_ref.mime_type, payload.source_metadata.html_transport_charset,
+        ))
     if pdf and parser_components is None:
         from company_wiki.source_catalog.narrative_pdf_reading import PdfReading
         parser_components = PdfReading().describe_recipe()
@@ -164,10 +166,8 @@ def generation_manifest(
     }
     _bind_reading_context_projection(result, versions)
     if payload.source_metadata.source_class == "transcript":
-        result["material_extractor"] = (
-            TRANSCRIPT_JSON_EXTRACTOR
-            if payload.source_ref.mime_type == "application/json"
-            else TRANSCRIPT_MATERIAL_EXTRACTOR
+        result["material_extractor"] = transcript_material_extractor(
+            payload.source_ref.mime_type, payload.source_metadata.html_transport_charset,
         )
     if (normalized or pdf) and parser_components is not None:
         # Caller supplies the actual producer fingerprint, never guessed config.

@@ -26,7 +26,7 @@ def official_staging_root(catalog):
     return writer.staging_root
 
 
-def persist_capture(catalog, original, request, *, complete=True):
+def persist_capture(catalog, original, request, *, complete=True, html_charset=None):
     """Persist bytes and their immutable actual observation before import.
 
     These two staging objects are recovery material, not another task queue.
@@ -41,6 +41,8 @@ def persist_capture(catalog, original, request, *, complete=True):
     state = {"schema_version": "official-source-retained-capture/1",
              "capture_id": capture_id, "staged_name": staged.name, "request": request,
              "complete": complete}
+    if html_charset is not None:
+        state["html_transport_charset"] = html_charset
     if len(str(descriptor).encode("utf-16-le")) // 2 > 259:
         raise OfficialSourceError("staging_root_path_limit")
     # Write-once names avoid adoption/cleanup of another call's originals.

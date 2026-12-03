@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import hashlib
 import os
+import socket
 from pathlib import Path
 import subprocess
 import sys
@@ -30,6 +31,7 @@ from tools.n4c_live_preflight import consumer_bootstrap
 
 
 loopback_model_server = batch_fixtures.loopback_model_server
+_SOCKET_CONNECT = socket.socket.connect
 
 
 @pytest.fixture
@@ -229,7 +231,7 @@ def _prepare(
 
 
 def _invoke(state, *, llm_config=None, llm_provider=None, launcher=None, timeout_seconds=60,
-            expected_run_id="cli-e2e"):
+            expected_run_id="cli-e2e", work_name="run-work"):
     env = dict(os.environ)
     repo = Path(__file__).resolve().parents[2]
     # Match the supported configured launch: Config comes from scripts/, which
@@ -249,9 +251,10 @@ def _invoke(state, *, llm_config=None, llm_provider=None, launcher=None, timeout
     process = subprocess.run([
         *entrypoint,
         "--project-root", str(state.root), "--catalog-config", str(state.config_path),
-        "--automation-db", str(state.store.db_path), "--work-dir", str(state.root / "run-work"),
+        "--automation-db", str(state.store.db_path), "--work-dir", str(state.root / work_name),
         "--request", str(state.request_path),
-    ], cwd=state.root, env=env, capture_output=True, text=True, encoding="utf-8", timeout=timeout_seconds)
+    ], cwd=state.root, env=env, capture_output=True, text=True, encoding="utf-8", timeout=timeout_seconds,
+       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     assert KEY not in process.stdout + process.stderr
     assert "LEGACY WRITER BLOCKED" not in process.stdout + process.stderr, (
         process.returncode, process.stdout, process.stderr,
@@ -712,5 +715,126 @@ def test_reasoning_meter_public_cli_persistence_compaction_and_read_only_resume(
             assert len(loopback_model_server.requests) == 1
             assert_originals_and_foreign_jobs_untouched(state, originals,
                 output=process.stdout + process.stderr + again.stdout + again.stderr)
+        finally:
+            state.catalog.close()
+
+
+
+@pytest.mark.parametrize("kind", ["investor_relations", "investor_call_transcript"])
+def test_http_charset_is_frozen_in_native_auto_and_reused_from_another_process(
+    tmp_path_factory, loopback_model_server, monkeypatch, kind,
+):
+    from contextlib import closing
+
+    import httpx
+    from company_wiki.automation.narrative_generation_binding import generation_sha256
+    from company_wiki.document_normalization import normalize_document, normalization_identity
+    from company_wiki.source_catalog.official_source_flow import capture_official_source
+    from company_wiki.source_catalog.narrative_material_replay import replay_verified_narrative_evidence
+    from company_wiki.source_contract import SourceRef
+
+    visible = "\u516c\u53f8\u5df2\u5b8c\u6210\u65b0\u4ea7\u54c1\u7684\u5ba2\u6237\u8ba4\u8bc1\uff0c\u5e76\u5411\u6d77\u5916\u5ba2\u6237\u4ea4\u4ed8\u9996\u6279\u8bbe\u5907\u3002"
+    if kind == "investor_call_transcript":
+        title = "Acme earnings call"
+        body = f"<h1>Full Conference Call Transcript</h1><p>CEO: {visible}</p><p>END</p>"
+    else:
+        title = "Acme business update"
+        body = f"<p>{visible}</p>"
+    original = f"<html><head><title>Acme disclosure</title></head><body>{body}</body></html>".encode("gb18030")
+    capture_request = {
+        "schema_version": "official-source-capture-request/1",
+        "request_id": "charset-official-capture",
+        "source": {
+            "entity": "Acme", "market": "US", "security_id": "ACME",
+            "document_kind": kind, "title": title,
+            "publisher": "Acme", "source_url": "https://issuer.example/disclosure",
+            "published_date": "2026-08-26",
+        },
+        "mime_type": "text/html", "max_bytes": 4096, "max_seconds": 5,
+    }
+    captures = []
+
+    def provider(request):
+        captures.append(request.url)
+        return httpx.Response(200, headers={"Content-Type": "text/html; charset=gb18030"}, content=original)
+
+    def local_pair(sock, address):
+        assert address[0] in {"127.0.0.1", "::1"}
+        return _SOCKET_CONNECT(sock, address)
+
+    with isolated_batch_directory(tmp_path_factory) as root:
+        state = _prepare(root, loopback_model_server.endpoint, one_source=True)
+        try:
+            with monkeypatch.context() as wakeup:
+                # Windows asyncio creates its local wakeup socket. The original
+                # itself always comes through MockTransport, never a real HTTP GET.
+                wakeup.setattr(socket.socket, "connect", local_pair)
+                capture = capture_official_source(
+                    state.catalog, request=capture_request, transport=httpx.MockTransport(provider),
+                )
+            ref = SourceRef.from_dict(capture["source_ref"])
+            intent = json.loads(state.request_path.read_bytes())
+            intent["sources"] = [ref.to_dict()]
+            state.request_path.write_text(json.dumps(intent), encoding="utf-8")
+            originals = _originals(state)
+            assert state.reader.describe_processing_version(ref).html_transport_charset == "gb18030"
+            assert state.reader.describe_version(ref)["language"] is None
+            assert state.reader.open_version(ref).data == original
+            state.catalog.close()
+
+            cold_process, cold = _invoke(state)
+            assert cold_process.returncode == 0 and cold["status"] == "completed", (cold, cold_process.stderr)
+            assert len(captures) == len(loopback_model_server.requests) == 1
+            assert loopback_model_server.errors == []
+            model, _request_bytes = loopback_model_server.requests[0]
+            assert visible in str(model["evidence"])
+            assert cold["documents"][0]["artifact_ref"]["source_sha256"] == ref.content_sha256
+
+            with closing(state.catalog.open_narrative_artifact_reader()) as with_archive:
+                current = NarrativeBundleReader(with_archive).read(
+                    document_id=ref.document_id, source_id=ref.source_id, source_sha256=ref.content_sha256,
+                )
+                manifest = json.loads(current.artifact.metadata_json)["generation_manifest"]
+                assert manifest["source_ref"] == ref.to_dict()
+                if kind == "investor_relations":
+                    assert manifest["parser_components"]["transport_charset"] == "gb18030"
+                else:
+                    bindings = current.bundle.transcript_byte_bindings
+                    assert any(visible.encode("gb18030") in original[start:end]
+                               for binding in bindings for start, end in binding.source_byte_ranges)
+                assert current.bundle.source_metadata.html_transport_charset == "gb18030"
+                assert any(visible in (span.raw_text or "") for span in current.bundle.evidence_spans)
+                current_content = state.reader.open_version(ref, purpose="narrative_derivation")
+                assert replay_verified_narrative_evidence(current_content, current.bundle) == len(current.bundle.evidence_spans)
+                # The same exact raw bytes are materially different if decoded under
+                # another usable codec. That decoder has no candidate in the real
+                # visible generation index and must not inherit the old artifact.
+                alternative_mime = "text/html; charset=cp1252"
+                alternative = normalize_document(
+                    original, source_id=ref.source_id, source_sha256=ref.content_sha256, mime_type=alternative_mime,
+                )
+                assert all(visible not in unit.raw_text for unit in alternative.units)
+                other = {
+                    **manifest,
+                    "source_metadata": {**manifest["source_metadata"], "html_transport_charset": "cp1252"},
+                    **({"parser_components": normalization_identity(alternative_mime)} if kind == "investor_relations" else {}),
+                }
+                lookup = {"document_id": ref.document_id, "source_id": ref.source_id, "source_sha256": ref.content_sha256}
+                assert with_archive.visible_generation_candidates(**lookup, generation_sha256=generation_sha256(manifest))
+                assert not with_archive.visible_generation_candidates(**lookup, generation_sha256=generation_sha256(other))
+
+            resumed_process, resumed = _invoke(state)
+            assert resumed_process.returncode == 0 and resumed["documents"] == cold["documents"]
+            assert resumed["budget"] == cold["budget"]
+            assert len(captures) == len(loopback_model_server.requests) == 1
+
+            intent["run_id"] = "charset-cache-reuse"
+            state.request_path.write_text(json.dumps(intent), encoding="utf-8")
+            warm_process, warm = _invoke(state, expected_run_id=intent["run_id"], work_name="warm-work")
+            assert warm_process.returncode == 0 and warm["status"] == "completed", (warm, warm_process.stderr)
+            assert warm["documents"][0]["artifact_ref"] == cold["documents"][0]["artifact_ref"]
+            assert warm["budget"]["tokens"] == 0 and warm["budget"]["estimated_micro_usd"] == 0
+            assert len(captures) == len(loopback_model_server.requests) == 1
+            assert _originals(state) == originals
         finally:
             state.catalog.close()
