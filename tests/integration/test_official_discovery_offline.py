@@ -513,8 +513,9 @@ class TestLimitsHonesty:
         with pytest.raises(ValueError, match="invalid_discovery_limits"):
             _discover([_page('<a href="/x.pdf">Earnings call</a>')],
                       start="2026-10-21", as_of="2026-01-01")
-        with pytest.raises(ValueError, match="invalid_discovery_limits"):
-            _discover([_page('<a href="/x.pdf">Earnings call</a>')], max_items=31)
+        for invalid in (0, -1, False):
+            with pytest.raises(ValueError, match="invalid_discovery_limits"):
+                _discover([_page('<a href="/x.pdf">Earnings call</a>')], max_items=invalid)
         with pytest.raises(ValueError, match="invalid_discovery_limits"):
             _discover([_page('<a href="/x.pdf">Earnings call</a>')], max_bytes=0)
 
@@ -720,3 +721,84 @@ class TestPublicCliEndToEnd:
         failure = json.loads(call.stderr)
         assert failure["status"] == "failed"
         assert "KeyError" not in call.stderr
+
+
+class TestDiscoveryG09Budget:
+    def _invoke(self, tmp_path, values):
+        request = {
+            "schema_version": "official-discovery-request/1",
+            "entity": "Neutral Instruments",
+            "start_date": "2026-01-01",
+            "as_of_date": "2026-10-21",
+            **values,
+        }
+        request_file = tmp_path / "request-g09.json"
+        request_file.write_text(json.dumps(request), encoding="utf-8")
+        env = _cli_env(Path(__file__).resolve().parents[2])
+        env["NO_PROXY"] = "127.0.0.1"
+        result = subprocess.run(
+            [sys.executable, "-X", "utf8", "-B", "-m", "company_wiki.source_catalog.official_source_cli",
+             "--operation", "discover", "--request", str(request_file)],
+            cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+
+    @pytest.mark.parametrize("more_urls", [False, True])
+    def test_cli_keeps_independent_public_pages_after_a_failed_connection(self, tmp_path, more_urls):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from threading import Thread
+
+        received = []
+
+        class IndexServer(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                received.append(self.path)
+                if self.path == "/drop":
+                    self.close_connection = True
+                    return
+                body = f'<a href="/original{self.path}.pdf">Q3 2026 Financial Results</a>'.encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        count = 9 if more_urls else 2
+        with ThreadingHTTPServer(("127.0.0.1", 0), IndexServer) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                base = f"http://127.0.0.1:{server.server_port}"
+                paths = ["/drop"] + [f"/{index}" for index in range(count)]
+                values = {"urls": [base + path for path in paths], "max_bytes": 10000, "max_seconds": 10}
+                if more_urls:
+                    values.update(max_items=100, max_bytes=9 * 1024 * 1024, max_seconds=140)
+                result = self._invoke(tmp_path, values)
+            finally:
+                server.shutdown()
+                thread.join()
+        assert received == paths
+        assert len(result["candidates"]) == count
+        first, *others = result["fetch_receipts"]
+        assert first["status"] == "failed" and first["usage_complete"] is False
+        assert all(row["status"] == "opened" and row["usage_complete"] is True for row in others)
+        assert all(row["cost_usd"] == "0" for row in result["fetch_receipts"])
+        assert result["coverage_status"] == "partial" and "index_fetch_incomplete" in result["limitations"]
+
+    def test_cli_ingests_ten_local_indexes_with_caller_resource_limits(self, tmp_path):
+        pages = []
+        for i in range(10):
+            path = tmp_path / f"index-{i}.html"
+            path.write_text("".join(
+                f'<a href="/reports/{i}-{j}.pdf">Corporate Deck 2026</a>' for j in range(4)
+            ), encoding="utf-8")
+            pages.append({"url": "https://ir.example/ir", "input_file": str(path),
+                          "mime_type": "text/html", "capture_id": f"p{i}"})
+        result = self._invoke(tmp_path, {"pages": pages, "max_items": 100, "max_bytes": 9 * 1024 * 1024})
+        assert len(result["candidates"]) == 40
+        assert result["receipt"]["event_ids"] == [f"p{i}" for i in range(10)]
+        assert "item_limit_reached" not in result["limitations"]

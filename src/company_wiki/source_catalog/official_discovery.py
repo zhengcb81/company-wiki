@@ -12,6 +12,9 @@ from ..document_normalization.html_parser import decode_html_bytes
 from .narrative_routing import classify_document_kind
 
 DISCOVERY_RESULT_SCHEMA = "official-discovery-result/1"
+DEFAULT_INDEX_MAX_ITEMS = 30
+DEFAULT_INDEX_MAX_BYTES = 8 * 1024 * 1024
+DEFAULT_INDEX_MAX_SECONDS = 120
 
 # Document file suffixes are a bounded lead signal: accepted only when no
 # legal/site-section veto applies, and never treated as a business original.
@@ -420,7 +423,8 @@ def _item_title(anchor, title: str, folded: str) -> tuple[str, str]:
 
 
 def discover_official_documents(
-    pages, *, entity, as_of_date, start_date, max_items=30, max_bytes=8388608
+    pages, *, entity, as_of_date, start_date,
+    max_items=DEFAULT_INDEX_MAX_ITEMS, max_bytes=DEFAULT_INDEX_MAX_BYTES
 ):
     """Parse bounded actual index snapshots, preserving unknown and partial coverage.
 
@@ -432,9 +436,9 @@ def discover_official_documents(
     if (
         start > asof
         or type(max_items) is not int
-        or not 1 <= max_items <= 30
+        or max_items <= 0
         or type(max_bytes) is not int
-        or not 0 < max_bytes <= 8388608
+        or max_bytes <= 0
     ):
         raise ValueError("invalid_discovery_limits")
     candidates: list[Any] = []
@@ -634,21 +638,23 @@ def discover_official_documents(
     }
 
 
-def fetch_official_indexes(urls, *, max_bytes=8388608, max_seconds=120, transport=None):
+def fetch_official_indexes(
+    urls, *, max_bytes=DEFAULT_INDEX_MAX_BYTES, max_seconds=DEFAULT_INDEX_MAX_SECONDS, transport=None,
+):
     """Bound actual index GETs through existing shared byte/deadline accounting.
 
-    At most six explicitly supplied official index URLs. No crawling, paid API,
-    implicit body import or infinite daemon. Async operation deadline encloses
-    headers and streamed body; every redirect/response uses the same budget.
+    Explicitly supplied URLs only. All redirects and streamed responses share
+    the operation's byte and deadline budget. A failed free GET leaves a partial
+    observation for that URL, while unrelated URLs may use the remaining budget.
     """
     import asyncio
     from datetime import datetime, timezone
     import uuid
     import httpx
     from .download_budget import AcquisitionBudget
-    from .bounded_http import BudgetedAsyncHTTPTransport
+    from .bounded_http import BudgetedAsyncHTTPTransport, ProviderBudgetStop
 
-    if not isinstance(urls, list) or not 1 <= len(urls) <= 6:
+    if not isinstance(urls, list) or not urls:
         raise ValueError("invalid_index_urls")
     for url in urls:
         parsed = urlsplit(url)
@@ -659,14 +665,6 @@ def fetch_official_indexes(urls, *, max_bytes=8388608, max_seconds=120, transpor
             or parsed.password
         ):
             raise ValueError("invalid_index_url")
-    if (
-        type(max_bytes) is not int
-        or not 0 < max_bytes <= 8388608
-        or isinstance(max_seconds, bool)
-        or not isinstance(max_seconds, (int, float))
-        or not 0 < max_seconds <= 120
-    ):
-        raise ValueError("invalid_discovery_limits")
     budget = AcquisitionBudget.from_limits(
         max_response_bytes=max_bytes, max_seconds=max_seconds, max_cost_usd="0"
     )
@@ -721,23 +719,23 @@ def fetch_official_indexes(urls, *, max_bytes=8388608, max_seconds=120, transpor
 
                 try:
                     await asyncio.wait_for(one(), timeout=budget.remaining_seconds)
-                except Exception as exc:
+                except (httpx.HTTPError, asyncio.TimeoutError, ProviderBudgetStop) as exc:
                     receipt["error_type"] = type(exc).__name__
-                    if isinstance(exc, (httpx.TransportError, asyncio.TimeoutError)):
-                        budget.observe_provider(started=True, complete=None)
+                    if isinstance(exc, ProviderBudgetStop):
+                        receipt["error_code"] = exc.error_code
+                    # Body accounting is local and charged as it arrives. A
+                    # transport failure is incomplete evidence for this URL;
+                    # there is no unknown purchase to fence on other free GETs.
+                    receipt["usage_complete"] = isinstance(exc, httpx.HTTPStatusError)
                 finally:
                     receipt.update(
                         completed_at=datetime.now(timezone.utc).isoformat(),
                         cumulative_response_bytes=budget.response_bytes_used,
-                        usage_complete=budget.usage_complete,
                         cost_usd="0",
                     )
+                    receipt.setdefault("usage_complete", True)
                     receipts.append(receipt)
-                if (
-                    budget.remaining_seconds <= 0
-                    or budget.remaining_response_bytes <= 0
-                    or not budget.usage_complete
-                ):
+                if budget.remaining_seconds <= 0 or budget.remaining_transport_bytes <= 0:
                     break
         if len(receipts) < len(urls):
             receipts.append(
@@ -751,3 +749,13 @@ def fetch_official_indexes(urls, *, max_bytes=8388608, max_seconds=120, transpor
         return pages, receipts
 
     return asyncio.run(fetch())
+
+
+__all__ = [
+    "DEFAULT_INDEX_MAX_BYTES",
+    "DEFAULT_INDEX_MAX_ITEMS",
+    "DEFAULT_INDEX_MAX_SECONDS",
+    "DISCOVERY_RESULT_SCHEMA",
+    "discover_official_documents",
+    "fetch_official_indexes",
+]
