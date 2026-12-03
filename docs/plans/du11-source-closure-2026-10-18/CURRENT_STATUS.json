@@ -79,6 +79,7 @@
       "failure_replay_progress": "../ecosystem-quality-audit-2026-11-27/progress.md#当前验收与发布",
       "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-06", "P3-07"],
       "phase_3_coordinator_state": "ACTIVE_RUNTIME_GATES_FIRST",
+      "phase_3_execution_hold": "PAUSED_BY_USER_AT_RUNTIME_GATE_CHECKPOINT",
       "phase_3_priority_20261202": {
         "order": ["runtime_gate_cleanup_G8", "phase_1_2_remediation_G1_G7", "original_phase_3_closure"],
         "plan": "../ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md",
@@ -88,14 +89,21 @@
         "coordinator_owned": ["CWP-G13", "P3-00", "cross_owner_acceptance"],
         "dispatch_wave_2": {"optional_existing_harness": ["IQS-G05:registered_lenses"], "dispatched": ["RF-G04", "RFA-G05", "DASH-G04", "FF-G02", "SW-G12:quality_flags", "SQA-G13:locale"], "optional_status": "accepted_and_pushed"},
         "original_releases_at_previous_checkpoint": 7,
-        "remaining_gate_ids_not_fully_covered": 111,
+        "remaining_gate_ids_not_fully_covered": 109,
         "in_exact_release_validation": {
-          "cwp_G11_sec_candidate": {"source":"deda6c7417ce539c20c9fffabfb1346465540197","pr":46,"ci":47037970623,"source_ci":47037971813,"native_tests":118,"refreshed_main_tests":68,"state":"targeted_candidate_official_ci_queued"},
-          "cwp_G08_selected_view": {"source":"7bdf1782359255d51b5fbaeeb981e0045ecd2bac","filing_fetch_candidate":"3275543c35033af7b8c6eedd2244d0b75a9e7bff","pr":43,"ci":47035963060,"source_ci":47035963115,"native_cross_owner":2,"independent_adversarial_checks":10,"state":"cwp_hosted_validation_before_explicit_ff_adoption"},
-          "cwp_G14_scanner": {"source":"74a87fa27dcf51a993775378a4c59de0d3701567","author_b0":"7eab0b91ae93df793bf8907ebddb91e2d45be584","prior_composed_tests":95,"independent_boundary_tests":6,"state":"b0_combine_short_transaction_and_ownership_and_independent_b1_design"},
-          "cwp_G10_local_slice": {"source":"c025e1d7dfe42306b96c6088273ed8edd68fdb30","first_combined_failure_ci":47032228850,"old_deferred_import_ci":47033966761,"ci":47035943442,"source_ci":47035943441,"native_follow_up_tests":147,"rerun_architecture_and_budget":11,"exact_combined_native":2,"pr":41,"state":"exact_ci_queued"}
+          "cwp_G14_scanner": {"source":"cfe8bfb7cbf47ccb63d6a647aaba2803ec9a7eef","pr":45,"ci":47050200476,"source_ci":47050200542,"native_tests":115,"state":"atomic_attribution_candidate_ci_and_local_g11_combination_unfinished"},
+          "cwp_G12_http_charset": {"source":"254289a196e314856408bd9a4d1a643d86c05cb5","native_tests":139,"state":"capture_and_generation_replay_locally_verified_waiting_for_current_base"},
+          "mc_G02_G04_media": {"branch":"codex/s6-mc-g01-owner-acceptance","final_targeted_tests":14,"state":"isolated_uncommitted_candidate_pending_exact_matrix"}
         },
         "verified_releases": {
+          "cwp_G11_sec": {"source":"40c5bb952843b14b7ad71ddea1599bcae226279a","release":"b2fa1b4ce2da23d64599f8561b6cc2b9da2333f2","pr":46,"ci":47049726562,"source_ci":47049726886,"ci_jobs_passed":27,"native_tests":103,"state":"primary_scope_released_older_captures_pending"},
+          "rf_G08_draft": {"source":"a8193312d59a010c517b164668fdde5979ac0ae9","release":"1cafff4a354aa4c4a72c81a042b79fcfdc56bfb9","owner_pwf":"01a710d0","pr":10,"ci":47052283404,"first_red_ci":47050840285,"ci_jobs_passed":2,"native_tests":104,"independent_tests":36,"state":"closed"},
+          "ff_G08_explicit_view": {"source":"e23dcc0266e3b8cadfc6cb6049e201c9c8c28cf0","release":"b3506dd08fe5cec329465da77b7f56b7336c7ec8","owner_pwf":"d9b4d68dfd80ed74d78043a108809831919c4f38","pr":26,"ci":47051479614,"ci_jobs_passed":7,"state":"explicit_view_released_cwp_cache_and_rf_pending"},
+          "iqs_G07_pool_page": {"source":"675d7753ff75631d3aff2b7cfe0cacad23f58060","release":"4163d24ea0d1c31baef14295546fec1c955cc278","owner_pwf":"436399b833117f608b6ba71b55c3a8680437cd87","pr":31,"ci":47051065884,"ci_jobs_passed":6,"rows":101,"references":18180,"state":"pool_pagination_released_setup_pending"},
+          "cwp_G10": {"source":"c025e1d7dfe42306b96c6088273ed8edd68fdb30","release":"3fb806908e03b9a52e852d26ce8f181f5189314c","pr":41,"ci":47035943442,"source_ci":47035943441,"ci_jobs_passed":27,"native_followup":147,"combined_no_provider_tests":2,"prior_deferred_import_ci":47033966761,"state":"closed"},
+          "cwp_G08_explicit_view": {"source":"7bdf1782359255d51b5fbaeeb981e0045ecd2bac","release":"a904b3b7f04b3218badbbc9e29f11ef11ac4b2d2","pr":43,"ci":47035963060,"source_ci":47035963115,"ci_jobs_passed":27,"cross_native_tests":2,"cross_adversarial":10,"state":"cwp_owner_released_ff_narrative_rf_pending"},
+          "iqs_G07_job_catalog": {"source":"75b46f630c24c44c6ae2255ed50d63dd9d3800fe","release":"232fdf6c76f0df0ecc65758e1c7b2036b04ae89a","owner_pwf":"4835cf086a4b60f2c678d6b007e9c060620577d2","pr":29,"ci":47037179555,"ci_jobs_passed":6,"independent_tests":12},
+          "iqs_G07_research": {"source":"a2184c1f3c87386c4633354688681e026510aba4","release":"21098a8e8e55f14a6c48b37fb51cba2f738ad059","owner_pwf":"13ca8b6ae9ce5a5b94bea96c885d44cb4df5ad60","pr":30,"ci":47040586937,"ci_jobs_passed":6,"independent_tests":11,"native_tests":176,"source_leads":1501},
           "iqs_G16_provisional_readonly": {"source":"12e129efb504f542d169736592beee23d4432b06","release":"5c40fbcec38c1530f435f454c42de3ea9c59d5a5","owner_pwf":"f8497bb99cf9e4127ddd2a3adfd5756b76a6b56f","pr":28,"ci":47036177335,"ci_jobs_passed":6,"native_tests":128,"native_subtests":61,"independent_tests":9,"state":"closed"},
           "cwp_G14_short_transaction": {"source":"9316a0367796409f4683e52c28a0795a2d61bd5d","release":"951641bfe186cc1a2dc4c8a1f600cc0b80a47a17","pr":44,"ci":47031119350,"source_ci":47031119403,"ci_jobs_passed":27,"independent_tests":122},
           "iqs_G16_historical_replay": {"source":"005ef755c62196719c0762895718af67f116f67a","release":"9e77ef1ee308046c7fe06e796e371c05cdc7f220","owner_pwf":"0c18d64edf17822fa19d790af38e81f3011b0be7","pr":27,"ci":47031549427,"ci_jobs_passed":6,"local_tests":183,"local_subtests":61,"independent_tests":10,"remaining":"provisional_issuer_attribution"},

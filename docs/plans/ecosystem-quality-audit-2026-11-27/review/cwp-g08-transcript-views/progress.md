@@ -14,3 +14,9 @@ FF 组合 E2E 已证明 d0a5aa58 可以发布选中记录，但它的共享 raw 
 `--lookup-view` 查 CWP 所属的精确挂牌、期次和 record key 范围。只访问该范围的持久索引，不扫描原件或全部项目。索引只负责记录已见父 SHA/成员、完成状态和视图 ID，视图 ID 与实际原件的一致性仍由 `--read-view` 核验。写入中断保留 pending，不能解释成真缺失或再次付费。重放已取得的 ET 原始响应能完成原有 CWP 发布。仍不改变 CWP 默认旧导入模式或 ET/RF 正式部署。
 
 Windows 隔离原生测试 5 项已通过，包括单一父源、同日版本、挂牌范围、紧凑冷读及标记 pending 后复用。范围索引读写统一走已有 Win32 路径适配，测试根中的真实超长路径已复验。
+
+### 2026-12-03 · CWP 主线发布
+
+选中电话会视图及挂牌范围证明经 PR #43 并入 `master`，合并提交为 `a904b3b7f04b3218badbbc9e29f11ef11ac4b2d2`，验收源码为 `7bdf1782359255d51b5fbaeeb981e0045ecd2bac`。正式防绕过 2 项、正常推送冒烟 23 项、远端 CI 27/27 和来源组合 1/1 通过。 [PR #43](https://github.com/zhengcb81/company-wiki/pull/43) [CI](https://github.com/zhengcb81/company-wiki/actions/runs/47035963060) [来源组合](https://github.com/zhengcb81/company-wiki/actions/runs/47035963115)
+
+FF `3275543c35033af7b8c6eedd2244d0b75a9e7bff` 与 ET `569528fa0b34bcfd5bb82e07a4b58b4873533b3d` 在 GitHub 生成的组合提交 `38d91a9c1801ec65227286df5b87159ab460483f` 完成 2 项公开离线端到端。实际合并的 `src` 树 `90eeb06eae7d6102dcd6447924ceefb9800f7195` 和 `pyproject.toml` 对象 `94f070a73e49c3a64d19c0df681f0e0b8db457e4` 与已验组合一致。G10 随后更新了共有的读预算和来源版本读取，进一步在当前 `3fb806908e03b9a52e852d26ce8f181f5189314c` 重跑，2 项仍通过。现有配置继续使用原来的默认流程；FF 显式入口单独发布，RF 叙述采用安排在后续节点。
