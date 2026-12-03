@@ -4,6 +4,14 @@
 
 ### 正式发布与在验收版本
 
+- **GR-01 服务端进入统一设计。** StockQA 的 Brave 第一题已有结果、费用待核，仅用 1/10 次、预留 1/25 美元、在途为零。冷开同库，第二道不同题仍报 `external_search_unresolved`。预付 MCP 还有 2,400,000 额度且占用为零，第一题结果未知也会连带挡住第二题。已完成的预付序列可从原单复用且新增发送 0。搜索账本与 MCP 阶段账本共享了按公司和范围遍历历史的准入决定。跨路由费率边界是代码线索，另记待证。StockQA 旧库确认、单笔费用、发送去重及合法的新步骤由同组用例核对。参考本仓 `docs/plans/s6-p3-01-stockqa/findings.md`。
+- StockWiki 基线 `4a1a3bc2` 的 SW-G01–05 已按同一套临时输入调查。现有刷新、已知付费响应、资格三个公开入口均因没有交互终端误拒，在业务输入相同时三个正对照全部成功。旧委托及保存研究发布另依赖能力文件；已有可信材料重放不应再走一次人工许可。当前主工区已有其他项目的研究框架和测试改动，在该工作区只读取证。先由两仓分别提出覆盖各自全部入口的设计，再做 IQS 与 Dashboard 消费者切换。冻结发现不计为清除门禁。
+
+- CWP [#49](https://github.com/zhengcb81/company-wiki/pull/49) 已合入 `e403b878`，冻结源码 `3c269456` 的[正式 CI](https://github.com/zhengcb81/company-wiki/actions/runs/47193216161) 27/27。Linux 六轮共 270 个任务；Windows 独立双进程确认空轮询让出写事务，已有或换代的租约仍只处理一次。这是队列工程修复，业务门禁计数不变。
+- FF [#27](https://github.com/zhengcb81/filing-fetch/pull/27) 已合入 `f271fb43`，本仓 PWF 已推 `453ad940`。冻结源码 `78216ff0` 的[正式 CI](https://github.com/zhengcb81/filing-fetch/actions/runs/47195823389) 7/7，Linux 2,137 项、Windows 2,154 项。总控用固定的 CWP 版本复跑 28 项，两个输出入口都能保留来源模块实际返回的缺件或阻断，并按本次请求限额工作，复验新增下载与供应商字节均为零。FF-G03 仍需待 ET 的兼容卡交付后收掉余下的 FMP 专用路径。
+- StockQA 已暂存可复现候选 Git 树 `0b38245686b4168dfbf086b7e26b236a8bc27e7b`，独立审查直接从冻结树取源码，五次冷开 SQLite 进入公开发送入口，原单重放、相同 SDK 标签换输入、相同输入换独立执行的累计预留为 1→1→2→2→3，实际供应商调用与费用均为零。较早一轮扩大回归发现 17 项失败，修正后一组 19 项定向重跑通过，扩大回归尚待整组复验。提交时 Windows 的 pre-commit 宿主恢复环境，两个合法空值在原生 Git 子进程中丢失。同一工区的只读命令在恢复前退出 0，恢复后退出 128。此项记为开发工具问题，候选未发布，不计业务门禁。
+- StockWiki 在 `4a1a3bc2` 对照刷新 CLI 的 15 个选择器与工作决策、资格入口。用 `tests/test_quick_scan_refresh_delegation.py`、`tests/test_quick_scan_work_decision_owner.py` 及 `interop/test_c06_qualification_review.py` 的同一来源和幂等键，在管道输入和原确认入口间切换即可复现。真实非交互资格调用新增反馈日志，但原来的三份 SQLite 与主体策略字节均未改。保存发布目前只验证到资格检查，未执行实际发布。
+
 - CWP [#48](https://github.com/zhengcb81/company-wiki/pull/48) 已正式并入 `74a78d6c`。[27 项 CI](https://github.com/zhengcb81/company-wiki/actions/runs/47190453312)及[来源集成](https://github.com/zhengcb81/company-wiki/actions/runs/47190453327)通过。总控用 ET 的真实公开格式夹具做了独立 CLI 冷读，630 字节原件只存一次，两种提取范围可分别记录，同长度改一个字节则拒绝。该发布只关闭 CWP 接收缺口，ET→FF→CWP 整链仍待组合。
 
 - 总控复查实际执行顺序：原 PWF 已要求按共同根因组批。IQS-G07 的原件、研究、目录、筛选池和设置分别发过版本，整行仍开放。IQS [#33](https://github.com/zhengcb81/invest-quick-scan/pull/33) 修正真实业务库与诊断日志的验收归属，正式合并 `ad28bb5a`，本仓 PWF `2a188a6b`，[六项 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/47192116784)通过。该工程修复不给业务台账扣项。
@@ -11,7 +19,7 @@
 
 - IQS [#32](https://github.com/zhengcb81/invest-quick-scan/pull/32) 已并入 `9aa3de05`，本仓 PWF `832286bf`。冻结源码 `aa9f3d8e` 的 [六项 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/47188508650) 全绿。公开入口接收 2,185,812 字节、2,200 项设置，重启后完整读回；并发写得到 200/409。IQS-G07 尚有其他入口。另有 [#33](https://github.com/zhengcb81/invest-quick-scan/pull/33) 区分历史集成测试中的诊断写入和真实业务修改。
 - 总控独审用双进程复现 StockQA 单笔待结算会阻断另一家公司、旧客户端会把收紧的费用上限写回、同一未知付费作业换尝试号后可重复申请。已用真实 SQLite 和原版客户端复现，费用记录与原作业恢复分别补测，本仓候选待独审发布。
-- CWP [#47](https://github.com/zhengcb81/company-wiki/pull/47) 字符集来源组合已绿。Linux E7 在无到期工作时仍抢写锁，真实双进程已复现并在独立修复上转绿。CWP [#48](https://github.com/zhengcb81/company-wiki/pull/48) 分别保留 ET 正文与整页哈希，真实原件复用无新增下载。FF [#27](https://github.com/zhengcb81/filing-fetch/pull/27) 的旧正式 CI 已绿，追加独审仍抓到两种公开输出对同一限额和来源状态给出不同结果，待按最终候选验收。
+- CWP [#47](https://github.com/zhengcb81/company-wiki/pull/47) 的字符集候选已纳入空队列修复，冻结为 `5ae8f726`，原生组合 19 项通过。[主 CI 27/27](https://github.com/zhengcb81/company-wiki/actions/runs/47194281632)及[来源集成 1/1](https://github.com/zhengcb81/company-wiki/actions/runs/47194281916)全过，已合入 `ba3f7091`。与 [#40](https://github.com/zhengcb81/company-wiki/pull/40) 的日本市场、语言和长证券 ID 正反例合并验收，CWP-G12 整行结清，当前剩 105 项。
 
 - MeetingConverter [#8](https://github.com/zhengcb81/MeetingConverter/pull/8) 已并入正式 master 05ab0d6a，本仓 PWF 2aeaae6c。源码 5a80fc1e 的[正式双平台 CI](https://github.com/zhengcb81/MeetingConverter/actions/runs/47184355030)通过，Windows 455 项、Linux 451 项，另各自 26 项工具自检。独审使用未知后缀的 307,451 字节双声道媒体，核对实际 MP3、PCM、按用户段长生成文本，以及原件 SHA、时间戳和零付费。旧 PyAV 17 与托管 PyAV 19 均已验证。按原台账结清 MC-G02、G03、G04，剩 106 项。
 

@@ -89,16 +89,17 @@
         "coordinator_owned": ["CWP-G13", "P3-00", "cross_owner_acceptance"],
         "dispatch_wave_2": {"optional_existing_harness": ["IQS-G05:registered_lenses"], "dispatched": ["RF-G04", "RFA-G05", "DASH-G04", "FF-G02", "SW-G12:quality_flags", "SQA-G13:locale"], "optional_status": "accepted_and_pushed"},
         "original_releases_at_previous_checkpoint": 7,
-        "remaining_gate_ids_not_fully_covered": 106,
-        "active_business_milestone": {"cluster":"GR-01","research_stage":1,"server_owners":["StockQAbyLLM","StockWiki"],"consumer_order":["invest-quick-scan","investment-dashboard"],"parallel_acquisition":"ET_CWP_service_first_then_FF","release_record":"../ecosystem-quality-audit-2026-11-27/progress.md"},
+        "remaining_gate_ids_not_fully_covered": 105,
+        "active_business_milestone": {"cluster":"GR-01","research_stage":1,"checkpoint":"representative_public_entry_baseline_complete_group_design_active","server_owners":["StockQAbyLLM","StockWiki"],"consumer_order":["invest-quick-scan","investment-dashboard"],"parallel_acquisition":"ET_CWP_service_first_then_FF","release_record":"../ecosystem-quality-audit-2026-11-27/progress.md"},
         "dispatch_wave_3": {"state":"dispatched_by_user_20261203","cards":["g8-et-intent.md","g8-rf-history.md","g8-sid-discovery.md","g8-ir-report-inputs.md","g8-dashboard-saved-views.md"],"owner_gate_ids":11},
         "in_exact_release_validation": {
-          "cwp_G12_http_charset": {"source":"7e5e3f8e3535559be2c6d6e6d9d3556403212f3f","pr":47,"ci":47188831194,"source_ci":47188831247,"state":"charset_verified_native_empty_queue_write_contention_reproduced_owner_fix_in_test"},
-          "sqa_G11_budget": {"state":"model_native_multi_process_verified_external_search_and_mcp_owner_scope_open"},
-          "ff_G03": {"pr":27,"state":"dual_output_cap_scope_and_success_receipt_cross_checked_mixed_top_level_status_in_repair"},
-          "cwp_idle_queue": {"pr":49,"source":"3c269456fac76cdb212a8d9c4d3c192ee5c0edb0","ci":47193216161,"state":"linux_benchmark_and_independent_process_races_green_complete_matrix_pending","gate_count_delta":0}
+          "sqa_G11_budget": {"tree":"0b38245686b4168dfbf086b7e26b236a8bc27e7b","state":"baseline_complete_external_and_mcp_unrelated_questions_reproduced_group_design_open","published":false},
+          "ff_G03_ET": {"state":"dual_output_release_complete_remaining_ET_provider_compatibility_then_composition"}
         },
         "verified_releases": {
+          "cwp_G12": {"pr":47,"prior_pr":40,"source":"5ae8f7261036ca70b76992d9a78011d59273965e","release":"ba3f7091ae918a09b0bbe17c863b753d7c5590c6","ci":47194281632,"source_ci":47194281916,"ci_jobs_passed":[27,1],"state":"whole_gate_released"},
+          "cwp_idle_queue": {"pr":49,"source":"3c269456fac76cdb212a8d9c4d3c192ee5c0edb0","release":"e403b878c5abfd0f27743aae66cf966945dbdcf7","ci":47193216161,"ci_jobs_passed":27,"gate_count_delta":0},
+          "ff_G03_dual_output": {"pr":27,"source":"78216ff06d11cd923fd2b2b4122cda1b9fb7f663","release":"f271fb4363620d301bd3fb94b661ae2069fe291e","ci":47195823389,"ci_jobs_passed":7,"owner_pwf":"453ad940cd34ee7d13f5cb39157e60239a168c25","root_tests":28,"whole_gate_open":true},
           "iqs_G07_setup": {"source":"aa9f3d8e35c1bd2d02fbefa839d269bedf6337d4","release":"9aa3de054c3a030f1fdfd2755d06673d3f7cfc5a","owner_pwf":"832286bff6b34a51b4dae3782efcb63e14a46968","pr":32,"ci":47188508650,"ci_jobs_passed":6,"settings":2200,"bytes":2185812,"state":"setup_released_other_surfaces_open"},
           "cwp_et_html_original": {"pr":48,"source":"35762ac4c9d333416a5e9f6ecc9fc35001f6b119","release":"74a78d6c45a5b80956dced59a51f796c2db9553b","ci":47190453312,"source_ci":47190453327,"ci_jobs_passed":[27,1],"state":"original_and_body_projection_released_cross_owner_chain_open"},
           "iqs_external_owner_test_isolation": {"pr":33,"source":"8ba6160effb3a4646630f9b1d0fb76586c52d991","release":"ad28bb5ae3055511777266304909e2656fecaf83","owner_pwf":"2a188a6bc4e5e35acc0ae4be8da64f69f2020ffd","ci":47192116784,"ci_jobs_passed":6,"gate_count_delta":0},
@@ -177,7 +178,7 @@
             "owner_pwf": "2a536b13040622f25849148cdef84e042cb545b5"
           }
         },
-        "coordinator_checkpoint": {"state": "active_runtime_gate_cleanup", "method": "batch_by_common_cause_and_owner", "accepted_dispatched_packages": 11, "uncovered_frozen_rows": 129, "next": "CWP-G02/G06 and IQS-G06/G07 exact CI, then shared runtime gate batches"},
+        "coordinator_checkpoint": {"state": "active_runtime_gate_cleanup", "method": "batch_by_common_cause_and_owner", "accepted_dispatched_packages": 11, "uncovered_frozen_rows": 105, "next": "GR-01 service-owner group design and scenario replay before IQS and Dashboard switch"},
         "new_exit": "all twelve modules require original acceptance and G1 through G8"
       },
       "phase_3_last_checkpoint": {
