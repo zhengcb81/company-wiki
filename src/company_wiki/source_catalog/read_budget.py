@@ -17,7 +17,7 @@ class ReadBudget:
     or silently resetting the byte/candidate accounting.
     """
 
-    max_candidates: int = DEFAULT_REQUEST_MAX_CANDIDATES
+    max_candidates: int | None = DEFAULT_REQUEST_MAX_CANDIDATES
     max_bytes: int = DEFAULT_REQUEST_MAX_BYTES
     candidates: int = 0
     bytes_read: int = 0
@@ -40,7 +40,7 @@ class ReadBudget:
     def take_candidate(self) -> str:
         if self.cancelled:
             return "cancelled"
-        if self.candidates >= self.max_candidates:
+        if self.max_candidates is not None and self.candidates >= self.max_candidates:
             return "budget_exceeded"
         self.candidates += 1
         return ""

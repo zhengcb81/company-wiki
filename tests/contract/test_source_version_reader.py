@@ -1132,10 +1132,6 @@ def test_stream_version_accepts_a_structural_budget_port(source_version_fixture,
             self.inner = ReadBudget(max_candidates=2, max_bytes=len(BODY))
 
         @property
-        def max_candidates(self):
-            return self.inner.max_candidates
-
-        @property
         def max_bytes(self):
             return self.inner.max_bytes
 

@@ -1,9 +1,9 @@
 """Finite, request-owned IO accounting for one local preparation or evidence read."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 import hashlib
 import json
-import math
+import logging
 import os
 from pathlib import Path
 import time
@@ -12,35 +12,14 @@ from typing import Any, NoReturn
 from company_wiki.source_contract import SourceReadError
 
 from .filesystem_discovery import SKIP_DIRS
+from .local_prepare_limits import LocalPrepareLimits as LocalPrepareLimits
 from .models import DOCUMENT_EXTENSIONS
+from .optional_sec_cache import read_optional_sec_cache
 from .read_budget import ReadBudget
 from .source_location import is_hydration_required
 
 
-@dataclass(frozen=True)
-class LocalPrepareLimits:
-    max_candidates: int = 16
-    max_bytes: int = 268435456
-    timeout_seconds: float = 30.0
-    max_discovery_groups: int = 256
-    max_discovery_entries: int = 4096
-
-    def __post_init__(self):
-        if type(self.max_candidates) is not int or self.max_candidates <= 0:
-            raise ValueError("invalid local candidate limit")
-        if type(self.max_discovery_groups) is not int or self.max_discovery_groups <= 0:
-            raise ValueError("invalid local discovery group limit")
-        if type(self.max_discovery_entries) is not int or self.max_discovery_entries <= 0:
-            raise ValueError("invalid local discovery entry limit")
-        if type(self.max_bytes) is not int or self.max_bytes <= 0:
-            raise ValueError("invalid local byte limit")
-        if (
-            isinstance(self.timeout_seconds, bool)
-            or not isinstance(self.timeout_seconds, (int, float))
-            or not math.isfinite(self.timeout_seconds)
-            or self.timeout_seconds <= 0
-        ):
-            raise ValueError("invalid local deadline")
+_logger = logging.getLogger(__name__)
 
 
 class LocalReadBudget(ReadBudget):
@@ -58,6 +37,7 @@ class LocalReadBudget(ReadBudget):
         self.max_discovery_entries = limits.max_discovery_entries
         self.discovery_groups = 0
         self.discovery_entries = 0
+        self.optional_metadata_diagnostics: list[dict[str, str]] = []
 
     def begin_request(self):
         """Keep this parent operation's account across nested Resolver calls."""
@@ -102,14 +82,14 @@ class LocalReadBudget(ReadBudget):
         self.phase = "source_group_discovery"
         self.check()
         self.discovery_groups += 1
-        if self.discovery_groups > self.max_discovery_groups:
+        if self.max_discovery_groups is not None and self.discovery_groups > self.max_discovery_groups:
             self._stop("local_source_group_limit", "max_discovery_groups")
 
     def observe_entry(self):
         self.phase = "source_entry_discovery"
         self.check()
         self.discovery_entries += 1
-        if self.discovery_entries > self.max_discovery_entries:
+        if self.max_discovery_entries is not None and self.discovery_entries > self.max_discovery_entries:
             self._stop("local_discovery_entry_limit", "max_discovery_entries")
 
     def read_metadata_observation(self, path, *, root):
@@ -156,16 +136,37 @@ class LocalReadBudget(ReadBudget):
         return value, hashlib.sha256(data).hexdigest()
 
     def metadata_reader(self, root):
+        """Read optional inventory hints through the same charged owner read."""
+        observed: dict[Path, dict[str, Any]] = {}
+
         def read(path):
-            observation = self.read_metadata_observation(path, root=root)
-            return observation[0] if observation is not None else {}
+            self.check()
+            if path not in observed:
+                def record(reason: str) -> None:
+                    reference = "sha256:" + hashlib.sha256(os.fsencode(path)).hexdigest()
+                    diagnostic = {"reason": reason, "role": "optional_source_metadata", "metadata_ref": reference}
+                    if diagnostic not in self.optional_metadata_diagnostics:
+                        self.optional_metadata_diagnostics.append(diagnostic)
+                        _logger.warning("Optional source metadata ignored: %s (%s)", reason, reference)
+
+                observation = read_optional_sec_cache(
+                    lambda: self.read_metadata_observation(path, root=root), on_invalid=record,
+                )
+                observed[path] = observation[0] if observation is not None else {}
+            return dict(observed[path])
         return read
 
     def walk_files(self, root):
         """Only explicit registration groups; bounded recursive file enumeration."""
         stack = [root]
+        real_root = root.resolve()
+        seen_directories = set()
         while stack:
             directory = stack.pop()
+            real_directory = directory.resolve()
+            if real_directory in seen_directories or not real_directory.is_relative_to(real_root):
+                continue
+            seen_directories.add(real_directory)
             self.observe_group()
             with os.scandir(directory) as entries:
                 for entry in entries:
@@ -173,11 +174,11 @@ class LocalReadBudget(ReadBudget):
                     if entry.is_symlink():
                         continue
                     status = entry.stat(follow_symlinks=False)
-                    if getattr(status, "st_file_attributes", 0) & 0x400:
-                        continue
                     if is_hydration_required(status):
                         raise SourceReadError("unavailable", "placeholder_not_hydrated")
                     path = Path(entry.path)
+                    if not path.resolve().is_relative_to(real_root):
+                        continue
                     if entry.is_dir(follow_symlinks=False):
                         if entry.name not in SKIP_DIRS:
                             stack.append(path)
@@ -196,7 +197,7 @@ class LocalReadBudget(ReadBudget):
         before = resolved.stat()
         if is_hydration_required(before):
             raise SourceReadError("unavailable", "placeholder_not_hydrated")
-        if path.is_symlink() or getattr(path.lstat(), "st_file_attributes", 0) & 0x400:
+        if path.is_symlink():
             raise SourceReadError("blocked", "artifact_path_outside_allowed_root")
         if before.st_size > self.max_bytes - self.bytes_read:
             self._stop("budget_exceeded", "max_bytes")

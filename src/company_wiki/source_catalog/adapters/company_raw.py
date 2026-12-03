@@ -37,20 +37,21 @@ class CompanyRawAdapter:
         is_local, metadata_reader, observe_group, observe_entry,
     ) -> set[str]:
         """Finite issuer-local originals; the caller owns I/O and budget checks."""
-        selected, seen_bases = set(), set()
+        selected, seen_directories = set(), set()
         for name in sorted(set(names)):
             if relative_segments(name) != (name,):
                 continue
             base = root_path / name
             if not is_local(base, directory=True):
                 continue
-            base_key = os.path.normcase(os.path.realpath(base))
-            if base_key in seen_bases:
-                continue
-            seen_bases.add(base_key)
+            issuer_root = Path(os.path.realpath(base))
             stack = [base]
             while stack:
                 directory = stack.pop()
+                real_directory = Path(os.path.realpath(directory))
+                if real_directory in seen_directories or not real_directory.is_relative_to(issuer_root):
+                    continue
+                seen_directories.add(real_directory)
                 observe_group()
                 with os.scandir(directory) as entries:
                     for entry in entries:
