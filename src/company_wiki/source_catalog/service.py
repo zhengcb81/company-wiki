@@ -793,6 +793,10 @@ class SourceCatalog:
 
         return SourceVersionReader(self)
 
+    def describe_source_version(self, ref: SourceRef) -> dict[str, str | int | None]:
+        """Return existing source facts without exposing the read-side assembly."""
+        return self._version_reader().describe_version(ref)
+
     def verify_reusable_filing(
         self, ref: SourceRef, *, request: SourceRequest, metadata: dict[str, Any],
         budget: SourceReadBudgetPort,

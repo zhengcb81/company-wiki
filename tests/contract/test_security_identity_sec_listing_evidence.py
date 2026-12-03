@@ -654,6 +654,11 @@ def test_source_catalog_imports_only_exact_verified_ref_and_is_idempotent(tmp_pa
     )
     ref = SourceRef.from_dict(import_result["source_ref"])
 
+    # Atomic source facts make the existing post-import projection usable before
+    # an explicit replay. Verify it came from these bytes, not the security master.
+    automatic = store._load_issuer_link_evidence()
+    assert len(automatic) == 1
+    assert automatic[0].source_sha256 == ref.content_sha256
     first = catalog.register_sec_20f_listing_link(
         document_id=ref.document_id,
         source_id=ref.source_id,
@@ -692,7 +697,8 @@ def test_source_catalog_imports_only_exact_verified_ref_and_is_idempotent(tmp_pa
     assert bili_evidence is not None
     store._write_issuer_link(bili_evidence)
 
-    assert first["status"] == "registered"
+    assert first["status"] == "already_registered"
+    assert first["issuer_link_id"] == automatic[0].issuer_link_id
     assert repaired["status"] == "registered"
     assert second["status"] == "already_registered"
     cached = store._load_issuer_link_evidence()

@@ -17,10 +17,13 @@ from typing import Any
 
 from company_wiki.document_normalization import decode_html_bytes
 from company_wiki.parser_adapters import NativePdfError, validate_native_pdf
+from company_wiki.source_contract import SourceReadError, SourceRef, source_id_for_sha256
 
-from .assertion_values import SOURCE_FACT_FIELDS, source_fact_identifier_matches
+from .assertion_service import restore_document_facts
+from .assertion_values import SOURCE_FACT_FIELDS, official_capture_facts, source_fact_identifier_matches
 from .canonical_writer import CanonicalSourceWriter, CanonicalImportError
 from .lock import acquisition_mutex
+from .local_inventory import LocalPrepareLimits, LocalReadBudget, observe_document
 from company_wiki.catalog_storage import canonical_json
 from .document_kinds import SOURCE_FACT_KINDS
 from .source_request import SourceRequest
@@ -270,47 +273,37 @@ def _import_retained(catalog, staged, descriptor, state, *, bytes_validated=Fals
         status = request["capture_receipt"].get("http_status")
         if status is not None and not 200 <= status < 300:
             raise OfficialSourceError("response_is_error")
-        # Byte identity and fact corrections compose the existing source API.
-        facts = {key: source[key] for key in SOURCE_FACT_FIELDS if key in source}
-        facts["provider"] = "official"
         sha = request["content_sha256"]
-        evidence = {key: {"locator": "official-import-declaration:/" + key,
-                          "value": value, "content_sha256": sha}
-                    for key, value in facts.items()}
-        from company_wiki.source_contract import source_id_for_sha256
-        from .source_reader import SourceRef, SourceReadError
-        from .assertion_service import restore_document_facts
-        from .local_inventory import LocalPrepareLimits, LocalReadBudget, observe_document
         source_id = source_id_for_sha256(sha)
         document_id = source_id.replace("urn:company-wiki:source:", "urn:company-wiki:document:")
         existing = (catalog.reader.exact_source_version(document_id)
                     if catalog.config.database_path.exists() else None)
-        if existing is not None:
+        if existing is not None and existing["source_status"] != "active":
             ref = SourceRef(document_id, source_id, sha, len(original), request["mime_type"])
-            if existing["source_status"] == "active":
-                manifest = SourceVersionReader(catalog).describe_version(ref)
-                if manifest.get("display_name") not in {None, source["entity"]}:
-                    raise OfficialSourceError("source_identity_conflict")
-            else:
-                try:
-                    read_budget = LocalReadBudget(LocalPrepareLimits())
-                    restore_document_facts(catalog, ref=ref, facts=facts, evidence=evidence,
-                                           retirement_observation=observe_document(catalog, document_id, budget=read_budget),
-                                           budget=read_budget)
-                except SourceReadError as exc:
-                    raise OfficialSourceError(exc.reason) from exc
+            facts, evidence = official_capture_facts(source, sha)
+            try:
+                read_budget = LocalReadBudget(LocalPrepareLimits())
+                restore_document_facts(
+                    catalog, ref=ref, facts=facts, evidence=evidence,
+                    retirement_observation=observe_document(catalog, document_id, budget=read_budget),
+                    budget=read_budget, capture_entity=source["entity"],
+                )
+            except SourceReadError as exc:
+                raise OfficialSourceError(exc.reason) from exc
         intent = SourceRequest(entity=source["entity"], document_kind=source["document_kind"],
                                as_of_date=dt.date().isoformat(), market=source.get("market"),
                                security_id=source.get("security_id"), fiscal_year=source.get("fiscal_year"),
                                fiscal_period=source.get("fiscal_period"), language=source.get("language"))
         writer = CanonicalSourceWriter(catalog)
-        result = writer.import_original_staged(
-            request=intent, metadata=source, staged_path=staged, content_sha256=sha,
-            byte_size=len(original), mime_type=request["mime_type"],
-            retrieved_at=dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            capture_receipt=request["capture_receipt"], cleanup_staged=False,
-        )
-        catalog.record_source_facts(ref=result.source_ref, facts=facts, evidence=evidence)
+        try:
+            result = writer.import_original_staged(
+                request=intent, metadata=source, staged_path=staged, content_sha256=sha,
+                byte_size=len(original), mime_type=request["mime_type"],
+                retrieved_at=dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                capture_receipt=request["capture_receipt"], cleanup_staged=False,
+            )
+        except SourceReadError as exc:
+            raise OfficialSourceError(exc.reason) from exc
         manifest = SourceVersionReader(catalog).describe_version(result.source_ref)
         if manifest.get("display_name") not in {None, source["entity"]}:
             raise OfficialSourceError("source_identity_conflict")
