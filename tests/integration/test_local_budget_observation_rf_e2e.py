@@ -16,14 +16,24 @@ FF = Path(os.environ.get("FF_LOCAL_OBSERVATION_ROOT", str(ROOT.parent / "filing-
 RF = Path(os.environ.get("RF_LOCAL_OBSERVATION_ROOT", str(ROOT.parent / "revenue-forecast")))
 
 SETUP = r'''
-import json,sys
+import json,os,sys
 from pathlib import Path
 from helpers.source_fact_fixture import lake,close
 from contract.test_local_discovery_limits import groups
 root=Path(sys.argv[1]);root.mkdir()
 cat=lake(root,portfolio=True)
-groups(cat,257)
+groups(cat,1)
 for path in cat.config.roots[1].path.rglob('old.htm'): path.unlink()
+metadata,=cat.config.roots[1].path.rglob('meta.json')
+with metadata.open('wb') as stream:
+ if os.name=='nt':
+  import ctypes,msvcrt
+  from ctypes import wintypes
+  returned=wintypes.DWORD()
+  handle=wintypes.HANDLE(msvcrt.get_osfhandle(stream.fileno()))
+  if not ctypes.windll.kernel32.DeviceIoControl(handle,0x900C4,None,0,None,0,ctypes.byref(returned),None):
+   raise OSError('could not create a sparse metadata size fixture')
+ stream.truncate(256*1024*1024+1)
 close(cat)
 (root/'config').mkdir()
 (root/'config/source_catalog.yaml').write_text(
@@ -78,7 +88,7 @@ def test_actual_local_discovery_bound_reaches_rf_with_owner_measurements(tmp_pat
     assert result.returncode != 0 and not result.stdout, (result.returncode, result.stdout, result.stderr)
     error = json.loads(result.stderr)
     cause = error["upstream_cause"]
-    assert cause["operation"] == "local_prepare" and cause["code"] == "local_source_group_limit", error
+    assert cause["operation"] == "local_prepare" and cause["code"] == "budget_exceeded", error
     assert cause["provider_started"] is False
     complete = error["filing_fetch_result"]
     observation = complete["local_preparation_observation"]
@@ -86,9 +96,10 @@ def test_actual_local_discovery_bound_reaches_rf_with_owner_measurements(tmp_pat
     rows = [row for row in observation["operations"] if row.get("operation") == "local_read_budget"]
     assert len(rows) == 1, observation
     owner = rows[0]
-    assert owner["triggered_bound"] == "max_discovery_groups"
-    assert owner["consumed"]["discovery_groups"] == owner["limits"]["max_discovery_groups"] + 1
+    assert owner["triggered_bound"] == "max_bytes"
+    assert owner["limits"]["max_discovery_groups"] is None
     assert owner["consumed"]["observed_charge_bytes"] >= owner["consumed"]["charged_read_bytes"]
+    assert owner["consumed"]["observed_charge_bytes"] < 1024 * 1024
     assert owner["usage_scope"] == "local_original_verification"
     assert complete["downloads"] == 0 and not marker.exists()
     assert str(wiki) not in json.dumps(error)
@@ -130,19 +141,20 @@ def test_acquisition_local_budget_bound_reaches_rf_before_provider_start(tmp_pat
     assert result.returncode != 0 and not result.stdout, (result.returncode, result.stdout, result.stderr)
     error = json.loads(result.stderr)
     cause = error["upstream_cause"]
-    assert cause["operation"] == "ensure" and cause["code"] == "local_source_group_limit", (error, result.stderr.decode(errors="replace"))
+    assert cause["operation"] == "ensure" and cause["code"] == "budget_exceeded", (error, result.stderr.decode(errors="replace"))
     assert cause["provider_started"] is False and cause["usage_complete"] is True
     complete = error["filing_fetch_result"]
     observation = complete["local_preparation_observation"]
     assert observation["schema_version"] == "filing-local-preparation-observation/1"
     assert observation["status"] == "unavailable"
-    assert observation["reason"] == "local_source_group_limit"
+    assert observation["reason"] == "budget_exceeded"
     assert observation["blocks_download"] is True
     rows = [row for row in observation["operations"] if row.get("operation") == "local_read_budget"]
     assert len(rows) == 1, observation
     owner = rows[0]
-    assert owner["triggered_bound"] == "max_discovery_groups", owner
-    assert owner["consumed"]["discovery_groups"] == owner["limits"]["max_discovery_groups"] + 1
+    assert owner["triggered_bound"] == "max_bytes", owner
+    assert owner["limits"]["max_discovery_groups"] is None
+    assert owner["consumed"]["observed_charge_bytes"] < 1024 * 1024
     assert complete["downloads"] == 0 and not marker.exists()
     assert observation["local_io_usage"] is None
     assert not (wiki / "provider_called").exists()

@@ -38,7 +38,9 @@ def _inventory_rows(catalog, sql, parameters, *, budget):
     after = 0
     while True:
         budget.check()
-        size = min(128, max(1, budget.max_discovery_entries - budget.discovery_entries + 1))
+        size = 128
+        if budget.max_discovery_entries is not None:
+            size = min(size, max(1, budget.max_discovery_entries - budget.discovery_entries + 1))
         rows = catalog.reader.fetchall(sql + " AND rowid>? ORDER BY rowid LIMIT ?", (*parameters, after, size))
         budget.check()
         for row in rows:

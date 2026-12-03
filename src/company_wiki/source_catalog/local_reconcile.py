@@ -1127,6 +1127,8 @@ def _prepare_local_source_operation(
         result = _result("unavailable", "local_reconcile_busy", blocks=True)
     # The terminal refusal must not erase earlier completed operations or
     # observations. Retain the existing eight-field wire shape and reasons.
+    progress.diagnostics.extend(item for item in budget.optional_metadata_diagnostics
+                               if item not in progress.diagnostics)
     for key in ("operations", "diagnostics"):
         observed = list(getattr(progress, key))
         observed.extend(item for item in result[key] if item not in observed)
