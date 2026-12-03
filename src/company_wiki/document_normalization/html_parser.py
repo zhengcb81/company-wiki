@@ -85,6 +85,10 @@ _META_CHARSET_RE = re.compile(
     rb"""<meta[^>]+charset\s*=\s*["']?\s*([A-Za-z0-9_.:-]+)""",
     re.IGNORECASE,
 )
+_HTML_LANG_RE = re.compile(
+    rb'''<html(?=[\s>])[^>]*?\s(?:xml:)?lang\s*=\s*["']?([A-Za-z0-9-]+)''',
+    re.IGNORECASE,
+)
 _BOMS = (
     (b"\xef\xbb\xbf", "utf-8-sig"),
     (b"\xff\xfe\x00\x00", "utf-32-le"),
@@ -138,6 +142,20 @@ def decode_html_bytes(data: bytes) -> tuple[str, str, str, bool]:
     try:
         return data.decode("utf-8"), "utf-8", "utf8_strict", False
     except UnicodeDecodeError:
+        # Explicit Unicode or declared charset already won. Old HTML may
+        # omit charset while declaring simplified Chinese as its language.
+        # Restrict the inference to that signal; neutral and Western pages
+        # retain the established fallback.
+        language = _HTML_LANG_RE.search(data[:4096])
+        if language:
+            primary, *subtags = language[1].lower().split(b"-")
+            if primary == b"zh" and b"hant" not in subtags and (
+                b"hans" in subtags or b"cn" in subtags or b"sg" in subtags
+            ):
+                try:
+                    return data.decode("gb18030"), "gb18030", "language_charset_hint", False
+                except UnicodeDecodeError:
+                    pass
         return (
             data.decode(_FALLBACK_ENCODING, "replace"),
             _FALLBACK_ENCODING,
