@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import codecs
+from email.message import Message
 import re
 
 
@@ -22,7 +24,27 @@ _BOMS = (
 )
 _FALLBACK_ENCODING = "windows-1252"
 
-def decode_html_bytes(data: bytes) -> tuple[str, str, str, bool]:
+def html_transport_charset(content_type: str | None) -> str | None:
+    """Canonicalize a usable HTTP media charset without inventing a default."""
+    if not content_type or "\r" in content_type or "\n" in content_type:
+        return None
+    mime = Message()
+    mime["Content-Type"] = content_type
+    charset = mime.get_content_charset()
+    if not charset:
+        return None
+    try:
+        codec = codecs.lookup(charset)
+        # Python also exposes non-text codecs by name; those cannot decode a page.
+        b"".decode(codec.name)
+        return codec.name
+    except (LookupError, UnicodeError):
+        return None
+
+
+def decode_html_bytes(
+    data: bytes, *, content_type: str | None = None,
+) -> tuple[str, str, str, bool]:
     """Decode HTML bytes with a deterministic, fully offline strategy.
 
     Returns ``(text, encoding_used, strategy, encoding_repaired)``.
@@ -37,6 +59,12 @@ def decode_html_bytes(data: bytes) -> tuple[str, str, str, bool]:
                 return data.decode(encoding), encoding, "bom", False
             except UnicodeDecodeError:  # pragma: no cover - BOM implies validity
                 break
+    transport = html_transport_charset(content_type)
+    if transport:
+        try:
+            return data.decode(transport), transport, "transport_charset", False
+        except UnicodeDecodeError:
+            pass
     declared = None
     match = _META_CHARSET_RE.search(data[:4096])
     if match:

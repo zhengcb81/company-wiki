@@ -654,9 +654,12 @@ def parse_html(
     return _parse_html(source, limits=limits)
 
 
-def _parse_html(source: _NormalizationSource, *, limits: NormalizationLimits) -> NormalizedDocument:
+def _parse_html(
+    source: _NormalizationSource, *, limits: NormalizationLimits,
+    content_type: str | None = None,
+) -> NormalizedDocument:
     text, encoding_used, encoding_strategy, encoding_repaired = decode_html_bytes(
-        source.data
+        source.data, content_type=content_type,
     )
     state = _HtmlScanState(
         source_id=source.source_id,

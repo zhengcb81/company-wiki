@@ -288,3 +288,21 @@ class TestCoverageContract:
         assert len(svg_assets) == 1
         assert svg_assets[0].gap_reason == "svg_not_transcribed"
         assert "chart below" in texts(doc)
+
+
+def test_public_normalizer_keeps_mime_charset_for_unmarked_html():
+    import hashlib
+
+    from company_wiki.document_normalization import normalize_document, normalization_identity
+
+    sentence = "\u5382\u623f\u4ea7\u80fd\u5f00\u5de5"
+    raw = f"<html><head><title>Disclosure</title></head><body><p>{sentence}</p></body></html>".encode("gb18030")
+    mime = 'text/html; charset="GB18030"'
+    document = normalize_document(raw, source_id="fixture",
+                                  source_sha256=hashlib.sha256(raw).hexdigest(), mime_type=mime)
+    assert any(sentence in unit.raw_text for unit in document.units)
+    assert document.metadata["encoding_strategy"] == "transport_charset"
+    identity = normalization_identity(mime)
+    assert identity == normalization_identity("text/html; charset=gb18030")
+    assert identity != normalization_identity("text/html")
+    assert normalization_identity("text/html; charset=unknown-charset") == normalization_identity("text/html")
