@@ -4,6 +4,13 @@
 
 ### 正式发布与在验收版本
 
+- CWP-G15 [#42](https://github.com/zhengcb81/company-wiki/pull/42) 已并入 `f38a3090`，冻结 `b015f068` 的 [正式 CI 27/27](https://github.com/zhengcb81/company-wiki/actions/runs/47025305296) 及来源集成通过。额外独审找出少字原生 PDF 误判，以及纯图本该进 OCR 却只报空文档。修复统一在旧 PDF 所属解析边界，用真实页面区分可读正文、可见光栅来源和空页，保留原件字节与经规范化的段落定位。原生独立 46 项加三个可见面积对照。
+- Filing-fetch [#25](https://github.com/zhengcb81/filing-fetch/pull/25) 已并入 `6f58bde`，本仓 PWF 推送 `9045c76`，[正式 CI 7/7](https://github.com/zhengcb81/filing-fetch/actions/runs/47024240241)。CWP 提供可空计数后，FF 和 RF 都曾因数字必填丢掉整段诊断。最终隔离 CWP→FF→RF 真实入口 2/2，字节拦截发生在读取前并完整保留回执，原下载事件和供应商请求均为零。RF [#9](https://github.com/zhengcb81/revenue-forecast/pull/9) 冻结 `414ca733`，69 项本仓、61 项独立。独审复现了镜像凭据路径，已在同一数值过滤修复并复验。CWP [#41](https://github.com/zhengcb81/company-wiki/pull/41) 修订 `2a0bf0e4` 同时解决 Dayu 不相关分组的误拒和显式架构问题，等 RF 的正式版后更新原 PR。
+- IQS [#26](https://github.com/zhengcb81/invest-quick-scan/pull/26) 的原件读取切片已并入 `04b9330`，本仓 PWF `77ec5f4`。[精确 CI 6/6](https://github.com/zhengcb81/invest-quick-scan/actions/runs/47024734815)，本机 201 项、独立 10 项。以前 512 KiB 的重复验收上限不再挡住已有原件，同一 SHA、实际请求容量和可公开身份仍经原合同验证。原包更广的队列、HTTP、分页是同条目剩余职责。
+- CWP-G08 [#43](https://github.com/zhengcb81/company-wiki/pull/43) 的显式选中记录发布与冷读 `d0a5aa58` 经 194 项全局架构和新旧入口测试。一次本地捕获保留全数组，同一个原件支持两个相同日期的不同视图，各自可确定性回放原字节。应用到 FF 的已知视图冷读、摘要缓存区分和 RF 独立电话会证据仍由各模块顺序实施。
+- CWP-G12/G16 [#40](https://github.com/zhengcb81/company-wiki/pull/40) 的修订 `9de2dd02` 把共享编码通过归一化层公开接口导出。前两次正式 CI 暴露了延迟导入和私有导入两类真实边界问题，按所属接口修复，160 项原生架构与入口验证通过，等待[新同版全 CI](https://github.com/zhengcb81/company-wiki/actions/runs/47028474983)。
+- CWP-G14 原件发布证实有全库锁和 SQLite 提前占用两个独立因素。实际供应商目标获取本来已有独立并发锁。第一阶段将文件发现、解析和校验移出数据库写事务，源码 `9288f411`，原生 152 项、独立专项及架构 122 项。独审追加覆盖等写锁期间文件变更和交易回滚，再做正式发布。后续按 SHA 与真实发布位置收敛原件发布；旧版同 SHA 不同发行人可发生补写覆盖的问题已经复现。
+
 - **CWP-G02 已发布。** [`a81be201`](https://github.com/zhengcb81/company-wiki/pull/35) 经本仓定向 1,333 项、原红灯相关 158 项独立复验及 [正式 CI 27/27](https://github.com/zhengcb81/company-wiki/actions/runs/47013718388)、[来源集成](https://github.com/zhengcb81/company-wiki/actions/runs/47013718394) 后并入 `e059d4f9`。把来源材料是否有用与模型排序解耦，包含实际 SEC 文档收入确认、定性业务范围和经营驱动原文的严格定位复验。
 - **Audit-G04 已在本地发布。** 源 `06b7f630` 独立 30 项加 16 子例，组合 54 项加 16 子例，本地主线 `f7e4dd28`。5,000 份历史已验证的按 SHA 原件可按原路径读回，新原件按 SHA 分片，真正的进程级磁盘预算照常生效。Audit 的 G01–G10 全部按各自证据验收，G11–G13 保留真实保护。
 - **ET G08 生产者已发布，CWP 消费者仍在实施。** `18107d3e` 的 156 项本仓和 ROOT 独立 16 项通过，真实 CLI 和 worker 以离线桩收取一次并保留全原始数组。无关证券或期次不升级为整个查询失败，目标本身身份不明或真正歧义继续如实报告。[ET #8](https://github.com/zhengcb81/earnings-transcripts/pull/8) 经[双平台正式 CI](https://github.com/zhengcb81/earnings-transcripts/actions/runs/47019915865) 合入 `3d0a4997`，本仓 PWF 已推 `569528f`。CWP 已复验收据和原文定位 55 项，独审发现 Python 3.10 的 Z 时区兼容与静态类型缺口，已在 `6d92b027` 修订，49 项定向测试和实际离线 ET → CWP 收据及 UTF-8 定位通过。持久视图与多记录冷读验收仍打开。

@@ -6,7 +6,7 @@
 
 S6 按门禁清理、Phase 1/2 复审整改、原 Phase 3 收尾的顺序推进。首批四卡和第二批七卡已全部验收并线。总控已继续按共因清理门禁，CWP 表格、PDF 检查点和电话会接收，RFA 文件证据、空换算账本、原包恢复、完整捕获及统一请求限额，IQS 只读预览和搜索续页均已并线。CWP 旧启用和路径字样限制已在正式版本复验。CWP 叙述材料、已付发布恢复和官网索引正在正式验收。电话会多记录由 ET 和 CWP 分别承担。官网导入及 DOCX/OCR 配额进入组合验收。CWP-G13 和共享工具自测收集修复已经合入，完整 v2 及跨仓组合继续由 ROOT 负责。各工区见 [调度工作表](../ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md)，分仓签收和发布状态见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。W12 仍停在原作业。
 
-本批正式并入 CWP 官网索引和 IQS 扩展读取，并完成 Audit 公司池冷读。CWP G02、ET 多记录生产者和 Audit G04 同步完成。剩余未整体覆盖 114 个门禁 ID。CWP G12/G16 在正式 CI，IQS G17 和 G16 零事实切片均已并线；CWP G10 和 ET→CWP 多记录就地复验。[当前冻结版本、测试与发布记录](../ecosystem-quality-audit-2026-11-27/progress.md#正式发布与在验收版本)
+本批正式并入 CWP 官网索引和 IQS 扩展读取，并完成 Audit 公司池冷读。CWP G02、ET 多记录生产者和 Audit G04 同步完成。PDF 兼容已发布，FF 本地诊断正式发布；RF/CWP 三仓组合已验但后两仓等发布。CWP 并发收尾已经进入真实 SQLite 测试。剩余未整体覆盖 113 个门禁 ID。CWP G12/G16 在正式 CI，IQS G17 和 G16 零事实切片均已并线；CWP G10 和 ET→CWP 多记录就地复验。[当前冻结版本、测试与发布记录](../ecosystem-quality-audit-2026-11-27/progress.md#正式发布与在验收版本)
 
 ## 2026-12-01　历史暂停检查点
 
