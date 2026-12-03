@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from company_wiki._atomic_file import atomic_output
+from company_wiki.atomic_file import atomic_output
 from company_wiki.source_contract import SourceReadBudgetPort, SourceRef, VerifiedContent
 
 from .service import SourceCatalog
