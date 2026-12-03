@@ -90,8 +90,10 @@
         "original_releases_at_previous_checkpoint": 7,
         "remaining_gate_ids_not_fully_covered": 110,
         "in_exact_release_validation": {
-          "cwp_G11_sec_candidate": {"source":"deda6c7417ce539c20c9fffabfb1346465540197","pr":46,"ci":47037970623,"source_ci":47037971813,"native_tests":118,"refreshed_main_tests":68,"state":"targeted_candidate_official_ci_queued"},
-          "cwp_G14_scanner": {"source":"74a87fa27dcf51a993775378a4c59de0d3701567","author_b0":"7eab0b91ae93df793bf8907ebddb91e2d45be584","prior_composed_tests":95,"independent_boundary_tests":6,"state":"b0_combine_short_transaction_and_ownership_and_independent_b1_design"}
+          "cwp_G11_sec_candidate": {"source":"40c5bb952843b14b7ad71ddea1599bcae226279a","pr":46,"ci":47049726562,"source_ci":47049726886,"native_tests":103,"state":"refresh_combination_exact_ci"},
+          "cwp_G14_scanner": {"source":"cfe8bfb7cbf47ccb63d6a647aaba2803ec9a7eef","pr":45,"ci":47050200476,"source_ci":47050200542,"native_tests":115,"state":"atomic_attribution_and_directed_scan_exact_ci"},
+          "cwp_G12_http_charset": {"source":"254289a196e314856408bd9a4d1a643d86c05cb5","native_tests":139,"state":"capture_and_generation_replay_locally_verified_waiting_for_current_base"},
+          "rf_G08_draft": {"source":"a8193312d59a010c517b164668fdde5979ac0ae9","pr":10,"first_red_ci":47050840285,"native_tests":104,"independent_tests":36,"state":"historical_dispatch_and_evidence_owners_fixed_exact_ci"}
         },
         "verified_releases": {
           "cwp_G10": {"source":"c025e1d7dfe42306b96c6088273ed8edd68fdb30","release":"3fb806908e03b9a52e852d26ce8f181f5189314c","pr":41,"ci":47035943442,"source_ci":47035943441,"ci_jobs_passed":27,"native_followup":147,"combined_no_provider_tests":2,"prior_deferred_import_ci":47033966761,"state":"closed"},
