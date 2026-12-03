@@ -117,6 +117,7 @@ def test_paid_outbox_resumes_frozen_selector_across_default_upgrade_without_new_
             }
             assert len(objects) == 1
             upgraded = _launcher(root, "new-default")
+            recovery_launcher = upgraded
             if schema == "narrative-batch-request/1":
                 before = _dump(root / "AUTO.sqlite")
                 path.write_text(json.dumps({**intent, "selector_version": "0.9.0"}), encoding="utf-8")
@@ -124,13 +125,9 @@ def test_paid_outbox_resumes_frozen_selector_across_default_upgrade_without_new_
                 assert process.returncode == 2 and refused["error"] == "BATCH_REQUEST_CHANGED", refused
                 assert _dump(root / "AUTO.sqlite") == before
                 path.write_text(json.dumps(intent), encoding="utf-8")
-                unavailable = _launcher(root, "unavailable-prompt", prompt="unsupported-test-prompt/99")
-                process, refused = invoke(root, config, path, llm, "default-old", launcher=unavailable)
-                assert process.returncode == 2 and refused["error"] == (
-                    "BATCH_EXECUTION_VERSION_UNAVAILABLE_NEW_RUN_REQUIRED"
-                ), refused
-                assert _dump(root / "AUTO.sqlite") == before
-                assert len(loopback_model_server.requests) == 1
+                # The already-paid, prepared v1 publication can be activated
+                # without re-entering the now-unavailable prompt runtime.
+                recovery_launcher = _launcher(root, "unavailable-prompt", prompt="unsupported-test-prompt/99")
                 changed_llm = root / "changed-llm.yaml"
                 changed_llm.write_text(
                     llm.read_text(encoding="utf-8").replace("temperature: 0.7", "temperature: 0.9"),
@@ -142,7 +139,7 @@ def test_paid_outbox_resumes_frozen_selector_across_default_upgrade_without_new_
                 assert process.returncode == 2 and refused["error"] == "BATCH_REQUEST_CHANGED", refused
                 assert _dump(root / "AUTO.sqlite") == before
                 assert len(loopback_model_server.requests) == 1
-            process, completed = invoke(root, config, path, llm, "default-old", launcher=upgraded)
+            process, completed = invoke(root, config, path, llm, "default-old", launcher=recovery_launcher)
             assert process.returncode == 0 and completed["status"] == "completed", completed
             assert len(loopback_model_server.requests) == 1
             assert runs.get_run("default-old").binding_json == saved_run.binding_json
