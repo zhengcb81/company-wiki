@@ -89,6 +89,8 @@
         "dispatch_wave_2": {"optional_existing_harness": ["IQS-G05:registered_lenses"], "dispatched": ["RF-G04", "RFA-G05", "DASH-G04", "FF-G02", "SW-G12:quality_flags", "SQA-G13:locale"], "optional_status": "existing IQS harness queue; no separate start confirmation"},
         "original_releases_at_previous_checkpoint": 7,
         "verified_releases": {
+          "cwp_G01": {"source": "1cc614e495179c7a0c8d4be1da4c6a95f144abc9", "release": "79d9ba7d1326478a8290d4c855f856058c7be55f", "ci": 47002914878, "source_ci": 47002914838, "independent_tests": 285, "public_source_view": "understand_units.structure.source_tables"},
+          "rfa_G01": {"source": "f62057e685ddb0055494751af395f83e565ea3dc", "local_main": "adf0b27c2dbe072ff17f7284e6fe3a107810bb8c", "remote": false, "independent_tests": 15},
           "rf_G04": {"source": "5a2effadbdf1383303c2aa88d3c968b15dc4aa78", "merge": "4b9747b4419ccd825e861cbb59df11550da9c0d8", "owner_pwf": "d0a60a3e7468591fb656f3d2c1419b0f0506979b", "run": 46987809684},
           "sid_G07": {"source": "46d088aa311b322f3571b78580be57737d909a54", "release": "d7fa4b13a1094bb11c7135b1faa77d8594d87226", "published_ref": "v2-clean-rewrite", "owner_pwf": "fb66bbe2cdbf1d01fcf3cf8ba7fd597599a38ed4", "run": 46984644621},
           "ir_G02": {"source": "9fac3f252ffbf3e344ee795b488b773b2e368e31", "release": "4ef0a68bf95b4b0c0f9cb14b942b08105ef7990c", "owner_pwf": "8d61ea38d639cc8970e366aa3a8cbd4b368a62c1", "run": 46983070539},
@@ -123,7 +125,7 @@
             "owner_pwf": "2a536b13040622f25849148cdef84e042cb545b5"
           }
         },
-        "coordinator_checkpoint": {"state": "active_runtime_gate_cleanup", "method": "batch_by_common_cause_and_owner", "accepted_dispatched_packages": 11, "uncovered_frozen_rows": 131, "next": "CWP-G01/G02 source table and scope; IQS-G06/G07 read-only preview; RFA-G01 evidence input budgets"},
+        "coordinator_checkpoint": {"state": "active_runtime_gate_cleanup", "method": "batch_by_common_cause_and_owner", "accepted_dispatched_packages": 11, "uncovered_frozen_rows": 129, "next": "CWP-G02/G06 and IQS-G06/G07 exact CI, then shared runtime gate batches"},
         "new_exit": "all twelve modules require original acceptance and G1 through G8"
       },
       "phase_3_last_checkpoint": {
