@@ -8,8 +8,9 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any
+from urllib.parse import urlsplit
 
 from .acquisition_contracts import DownloadCandidate
 from .source_request import SourceRequest
@@ -25,7 +26,10 @@ TRANSCRIPT_RESULT_SCHEMA = "earnings-transcript-result/2"
 MAX_TOOL_RESULT_BYTES = 25 * 1024 * 1024
 MAX_PROVIDER_PAYLOAD_BYTES = 16 * 1024 * 1024
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
-_UTC_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+_RETRIEVAL_TIMESTAMP = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]+)?(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
+)
 _MIME_TYPES = frozenset({"text/html", "application/xhtml+xml", "text/plain"})
 _FMP_MIME = "application/json"
 _RESULT_FIELDS = frozenset(
@@ -112,15 +116,14 @@ def _digest(value: Any, name: str) -> str:
 
 
 def _timestamp(value: Any) -> str:
-    if not isinstance(value, str) or not _UTC_TIMESTAMP.fullmatch(value):
+    """Translate the producer's aware timestamp to the catalog's UTC precision."""
+    if not isinstance(value, str) or not _RETRIEVAL_TIMESTAMP.fullmatch(value):
         raise TranscriptToolContractError("invalid retrieved_at")
     try:
-        parsed = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
-    except ValueError as exc:
+        instant = datetime.fromisoformat(value[:-1] + "Z" if value.endswith("z") else value)
+        return instant.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    except (ValueError, OverflowError) as exc:
         raise TranscriptToolContractError("invalid retrieved_at") from exc
-    if parsed.strftime("%Y-%m-%dT%H:%M:%SZ") != value:
-        raise TranscriptToolContractError("invalid retrieved_at")
-    return value
 
 
 def _raw_text(raw_result: bytes | str) -> str:
@@ -147,13 +150,11 @@ def _load_payload(raw_result: bytes | str) -> dict[str, Any]:
         )
     except (json.JSONDecodeError, TranscriptToolContractError) as exc:
         raise TranscriptToolContractError("tool result is invalid JSON") from exc
-    if not isinstance(payload, dict) or frozenset(payload) not in {
-        _RESULT_FIELDS, _FMP_RESULT_FIELDS
-    }:
-        raise TranscriptToolContractError("tool result fields differ from schema")
-    if payload["schema_version"] != TRANSCRIPT_RESULT_SCHEMA:
+    if not isinstance(payload, dict):
+        raise TranscriptToolContractError("tool result must be an object")
+    if payload.get("schema_version") != TRANSCRIPT_RESULT_SCHEMA:
         raise TranscriptToolContractError("unsupported transcript result schema")
-    if payload["status"] != "fetched":
+    if payload.get("status") != "fetched":
         raise TranscriptToolContractError("transcript result is not fetched")
     return payload
 
@@ -175,8 +176,6 @@ def _decode_original(payload: dict[str, Any], *, max_bytes: int = MAX_PROVIDER_P
         raise TranscriptToolContractError("invalid base64 provider payload") from exc
     if not original or len(original) > max_bytes:
         raise TranscriptToolContractError("provider payload is empty or oversized")
-    if base64.b64encode(original).decode("ascii") != encoded:
-        raise TranscriptToolContractError("provider payload base64 is noncanonical")
     return original
 
 
@@ -193,27 +192,36 @@ def _validate_result_binding(
         )
     if payload["source_url"] != candidate.source_url:
         raise TranscriptToolContractError("result source URL does not match candidate")
-    if payload["effective_url"] != candidate.source_url:
-        raise TranscriptToolContractError(
-            "result effective URL differs from selected source"
-        )
 
 
-def _validate_safe_source_url(
-    source_url: str, *, provider: str, request: SourceRequest
-) -> None:
-    if provider == "fmp":
+def _source_origin(url: str, *, allow_query: bool = False) -> tuple[str, int]:
+    if any(ord(character) < 32 or character in "\x7f\\" or character.isspace() for character in url):
+        raise TranscriptToolContractError("transcript URL is invalid")
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port
+    except ValueError as exc:
+        raise TranscriptToolContractError("transcript URL is invalid") from exc
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or parsed.password is not None or parsed.fragment or (parsed.query and not allow_query)):
+        raise TranscriptToolContractError("transcript URL is not publishable")
+    return parsed.hostname, 443 if port is None else port
+
+
+def _validate_source_urls(
+    source_url: str, effective_url: Any, *, provider: str, request: SourceRequest,
+) -> str:
+    """Preserve both links while keeping publisher authority and scope bound."""
+    if not isinstance(effective_url, str):
+        raise TranscriptToolContractError("result effective URL is invalid")
+    fmp = provider == "fmp"
+    if _source_origin(source_url, allow_query=fmp) != _source_origin(effective_url, allow_query=fmp):
+        raise TranscriptToolContractError("result effective URL differs from selected source origin")
+    if fmp:
         validate_fmp_url(source_url, request)
-        return
-    from urllib.parse import urlsplit
-
-    parsed = urlsplit(source_url)
-    if (
-        parsed.scheme != "https" or not parsed.hostname
-        or parsed.username is not None or parsed.password is not None
-        or parsed.query or parsed.fragment
-    ):
-        raise TranscriptToolContractError("candidate source URL is not canonical")
+        if effective_url != source_url:
+            validate_fmp_url(effective_url, request)
+    return effective_url
 
 
 def _validate_period(
@@ -341,15 +349,15 @@ def parse_transcript_tool_result(
     max_bytes: int = MAX_PROVIDER_PAYLOAD_BYTES,
 ) -> ValidatedTranscriptPayload:
     payload = _load_payload(raw_result)
-    expected_fields = _FMP_RESULT_FIELDS if payload.get("provider") == "fmp" else _RESULT_FIELDS
-    if set(payload) != expected_fields:
-        raise TranscriptToolContractError("provider result fields differ from schema")
+    required_fields = _FMP_RESULT_FIELDS if candidate.provider == "fmp" else _RESULT_FIELDS
+    if not required_fields.issubset(payload):
+        raise TranscriptToolContractError("provider result lacks required fields")
+    _validate_result_binding(payload, request, candidate)
+    effective_url = _validate_source_urls(
+        candidate.source_url, payload["effective_url"], provider=candidate.provider, request=request,
+    )
     _validate_byte_cap(b"", max_bytes)
     original = _decode_original(payload, max_bytes=max_bytes)
-    _validate_result_binding(payload, request, candidate)
-    _validate_safe_source_url(
-        candidate.source_url, provider=candidate.provider, request=request
-    )
     call_date: str | None
     publication_date: str | None
     cutoff_verified: bool
@@ -379,7 +387,7 @@ def parse_transcript_tool_result(
         ),
         provider_payload_sha256=payload_sha,
         extraction_version=extraction,
-        effective_url=payload["effective_url"],
+        effective_url=effective_url,
         http_status=payload["http_status"],
         canonical_content_sha256=payload["canonical_content_sha256"],
         content_bytes=payload["content_bytes"],

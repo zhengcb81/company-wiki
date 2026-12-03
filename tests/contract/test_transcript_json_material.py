@@ -56,11 +56,23 @@ def test_json_escaped_newlines_quotes_unicode_and_literal_backslashes(ensure_asc
     b'[{"content":42}]',
     b'[{"content":"\\ud800"}]',
     b'[{"content":"text","x":NaN}]',
-    b'[{"content":"text","nested":{"content":"another"}}]',
 ])
 def test_json_ambiguous_or_invalid_original_is_rejected(original):
     with pytest.raises(TranscriptMaterialError):
         extract_transcript_material(original, mime_type='application/json')
+
+
+@pytest.mark.parametrize('wrapped', [False, True])
+def test_json_metadata_content_does_not_shadow_the_unique_record_content(wrapped):
+    record = {'section': {'content': 'CEO: Unrelated provider metadata.'},
+              'content': 'CEO: 披露内容。\nAnalyst: Follow-up?',
+              'metadata': [{'content': 'Lookalike'}]}
+    original = json.dumps([record] if wrapped else record, ensure_ascii=False).encode('utf-8')
+    material = extract_transcript_material(original, mime_type='application/json')
+    assert material.text_utf8.splitlines() == ['CEO: 披露内容。', 'Analyst: Follow-up?']
+    material.verify(original)
+    for span in material.lines:
+        assert b'Unrelated' not in original[span.source_byte_start:span.source_byte_end]
 
 
 def test_legacy_plain_extractor_version_is_preserved():
