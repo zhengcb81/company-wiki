@@ -472,3 +472,55 @@ def test_historical_pdf_length_is_a_diagnostic_for_actual_short_native_report(tm
     assert "length" not in result["failed_checks"]
     assert path.read_bytes() == original
     assert extractor.validate_extraction({**extraction, "text": ""}, "annual_report")["status"] == "failed"
+
+
+@pytest.mark.parametrize(
+    ("pages", "max_pages", "scanned", "status", "text_pages"),
+    [
+        (("native",) * 6, None, False, "passed", 6),
+        (("raster",), None, True, "needs_review", 0),
+        (("rotated_raster",), None, True, "needs_review", 0),
+        (("blank",), None, False, "failed", 0),
+        (("icon",), None, False, "failed", 0),
+        (("watermark_with_text",), None, False, "passed", 1),
+        (("raster", "native"), None, False, "passed", 1),
+        (("raster", "native"), 1, True, "needs_review", 0),
+        (("blank", "raster"), 1, False, "failed", 0),
+    ],
+)
+def test_native_pdf_classifies_visible_raster_and_preserves_sparse_text(
+    tmp_path, pages, max_pages, scanned, status, text_pages
+):
+    fitz = pytest.importorskip("pymupdf")
+    extractor = importlib.import_module("scripts.pdf_extract_v3")
+    path = tmp_path / "extraction.pdf"
+    raster = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 40, 70), False)
+    raster.clear_with(255)
+    for y in range(5, 65, 7):
+        for x in range(3, 34):
+            raster.set_pixel(x, y, (20, 20, 20))
+    with fitz.open() as document:
+        for part in pages:
+            page = document.new_page(width=400, height=600)
+            if part in {"raster", "rotated_raster", "watermark_with_text"}:
+                page.insert_image(page.rect, pixmap=raster, keep_proportion=False)
+            if part == "icon":
+                page.insert_image(fitz.Rect(10, 10, 40, 40), pixmap=raster)
+            if part in {"native", "watermark_with_text"}:
+                page.insert_text((60, 60), "Management updates capex.")
+            if part == "rotated_raster":
+                page.set_rotation(90)
+        document.save(path)
+
+    original = path.read_bytes()
+    extracted = extractor.extract_pdf_text_v3(path, max_pages=max_pages)
+    validation = extractor.validate_extraction(extracted, "annual_report")
+    assert extracted["error"] is None
+    assert extracted["total_pages"] == len(pages) and extracted["pages_read"] == text_pages
+    assert extracted["is_scanned"] is scanned
+    assert validation["status"] == status
+    assert ("is_scanned" in validation["failed_checks"]) is scanned
+    if text_pages:
+        assert "Management updates capex." in extracted["text"]
+        assert validation["failed_checks"] == []
+    assert path.read_bytes() == original
