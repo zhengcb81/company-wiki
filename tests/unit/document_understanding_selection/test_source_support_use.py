@@ -911,3 +911,83 @@ def test_complete_partial_source_business_fixture_is_supported_without_changing_
 def test_shared_target_heads_cannot_donate_across_clauses_or_turn_financial_audit_objects_into_support(text):
     fact,_roles,use=_ci_source_assessment(text)
     assert not fact.eligible and use[0]!='support'
+
+def _normalize_g02_report(texts):
+    from hashlib import sha256
+    from html import escape
+
+    from company_wiki.document_normalization import normalize_document
+    from company_wiki.source_contract import source_id_for_sha256
+
+    escaped = "".join(f"<p>{escape(text)}</p>" for text in texts)
+    raw = f"<html><body><h2>Business review</h2>{escaped}</body></html>".encode()
+    digest = sha256(raw).hexdigest()
+    return normalize_document(raw, source_id=source_id_for_sha256(digest),
+                              source_sha256=digest, mime_type="text/html").structure
+
+
+@pytest.mark.parametrize("text", (
+    "Sales increased because the company introduced a modular installation service and added a new route to European customers.",
+    "收入增加是因为公司提供独立的低温校准服务及现场诊断。",
+))
+def test_g02_quote_keeps_an_attached_independent_business_explanation(text):
+    parsed = _normalize_g02_report([text])
+    original = next(unit for unit in parsed.units if unit.raw_text == text)
+    observed = []
+    result = reading.select_reading_evidence(parsed, title="Annual report", existing_kind="annual_report",
+                                             observe=observed.append)
+    span = next((item for item in result.evidence_spans if item.raw_text == text), None)
+    assert span is not None
+    assert span.source_id == parsed.source_id and span.coordinates.locator() == original.coordinates.locator()
+    source = observed[0].prepared_units[original.unit_id]
+    assert source["support_use"] == "support" and source["financial_only"] is False
+    assert not ({"operating_milestone", "operating_causal_driver"} & set(source["fact"].reasons))
+
+
+def test_g02_original_inspection_and_summary_offer_are_independent():
+    from company_wiki.resource_budget import WorkBudget
+
+    rows = {
+        "objective": "We seek to enhance long-term value for all our stakeholders.",
+        "plan": "We seek to open a cryogenic calibration bay in Porto if the permit is approved.",
+        "scope": "Our calibration services comprise optical instrument repair and vacuum leak detection.",
+        "finance": "Cash and cash equivalents were USD 42 million at period end.",
+        "accounting": "Net sales declined because of an accounting policy change.",
+        "recognition": ("Our instrument maintenance services are performance obligations satisfied over time "
+                        "because customers simultaneously receive and consume the benefits."),
+    }
+    parsed = _normalize_g02_report(rows.values())
+    runs = []
+    selected = reading.select_reading_evidence(parsed, title="Annual report", existing_kind="annual_report",
+                                               observe=runs.append)
+    view, = runs
+    by_text = {unit.raw_text: unit for unit in view.original_units}
+    annotations = ("purpose_tag", "financial_only", "independent_payload", "support_use", "source_scope")
+    assert set(by_text) >= set(rows.values())
+    assert set(view.prepared_units) == {unit.unit_id for unit in parsed.units}
+
+    def fields(name):
+        source = by_text[rows[name]]
+        original = next(unit for unit in parsed.units if unit.unit_id == source.unit_id)
+        assert source.source_id == parsed.source_id and source.locator == original.coordinates.locator()
+        result = view.prepared_units[source.unit_id]
+        assert all(key in result for key in annotations)
+        assert "raw_text" not in result  # original text already lives in one view
+        return result
+
+    quoted = {span.raw_text for span in selected.evidence_spans}
+    assert set(rows[name] for name in ("plan", "scope", "recognition")) <= quoted
+    assert not (set(rows[name] for name in ("objective", "finance", "accounting")) & quoted)
+    assert all(fields(name)["support_use"] == "support" for name in ("plan", "scope", "recognition"))
+    assert fields("scope")["independent_payload"] is True
+    assert all(fields(name)["support_use"] == "context_only" for name in ("objective", "finance", "accounting"))
+    assert fields("finance")["financial_only"] is True
+    assert fields("objective")["independent_payload"] is False
+
+    limited = []
+    reading.select_reading_evidence(parsed, title="Annual report", existing_kind="annual_report",
+                                   work_budget=WorkBudget(1), observe=limited.append)
+    exhausted, = limited
+    assert exhausted.work["complete"] is False
+    assert len(exhausted.prepared_units) == len(parsed.units)
+    assert all(entry[k] is None for entry in exhausted.prepared_units.values() for k in annotations)

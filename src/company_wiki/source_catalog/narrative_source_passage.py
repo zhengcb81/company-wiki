@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 import re
 
 from company_wiki.document_understanding.operating_states.assertion_roles import (
-    AssertionRole, SourceAssertionRoles, abstract_source_argument, STATE_HEAD_PATTERN,
+    AssertionRole, SourceAssertionRoles, abstract_source_argument, prepare_source_assertions, STATE_HEAD_PATTERN,
 )
 from company_wiki.document_understanding.structure.table_purpose import accounting_field
 from company_wiki.document_understanding.source_turn_markers import (
@@ -32,7 +32,7 @@ from .narrative_source_context import (
 )
 
 
-SOURCE_PASSAGE_POLICY_VERSION = 'source-passage/10'
+SOURCE_PASSAGE_POLICY_VERSION = 'source-passage/11'
 # Scope construction and quote fallback are separate work. Syntax/argument
 # owners already charge their detailed passes on the same account.
 _STATEMENT_SCOPE_SCAN_PASSES = 6
@@ -66,6 +66,7 @@ class SourceStatementScope:
     # generic or unresolved argument remains an observed grammatical role.
     fact_roles: SourceAssertionRoles | None = None
     financial_context_keys: frozenset[str] = frozenset()
+    source_causal_keys: frozenset[str] = frozenset()
 
 
 _CN_QUESTION = re.compile(r'\s*(?:请问|請問|是否|会不会|會不會)')
@@ -235,6 +236,8 @@ def prepare_source_statement_scope(text: str, roles: SourceAssertionRoles, *,
     assertion_keys = set()
     causal_keys: set[str] = set()
     financial_keys: set[str] = set()
+    source_causal_keys: set[str] = set()
+    cause_payloads: dict[str, bool] = {}
     for (start, stop, allowed), segment, members in zip(segments, normalized, memberships):
         if source_allowed_segments[start]:
             source_clauses.extend(members)
@@ -251,7 +254,19 @@ def prepare_source_statement_scope(text: str, roles: SourceAssertionRoles, *,
             # authority than generic quote grammar. It owns the cause's full
             # assertion/modality and must not be vetoed by a weaker noun test.
             source_cause = bool(causal_relation and causal_relation(segment))
-            business_cause = source_cause or bool(tail and not accounting_text(tail)
+            readable_cause = False
+            if (not source_cause and tail and not _NON_ASSERTION.search(tail)
+                    and not accounting_text(tail) and not _FINANCIAL_CAUSAL_ARGUMENT.search(tail)):
+                if tail not in cause_payloads:
+                    # The already bounded causal complement has its own source
+                    # assertion roles. Use them only to quote the unchanged
+                    # disclosure, without adding a causal or event fact.
+                    tail_roles = prepare_source_assertions(tail, work_budget=grammar_work_budget)
+                    cause_payloads[tail] = any(not clause.rule_purpose and (
+                        clause.independent_payload is True or clause.source_scope)
+                        for clause in tail_roles.clauses)
+                readable_cause = cause_payloads[tail]
+            business_cause = source_cause or readable_cause or bool(tail and not accounting_text(tail)
                 and not _FINANCIAL_CAUSAL_ARGUMENT.search(tail)
                 and not abstract_source_argument(tail)
                 and (BUSINESS_OBJECT_PATTERN.search(tail) or STATE_HEAD_PATTERN.search(tail))
@@ -265,7 +280,9 @@ def prepare_source_statement_scope(text: str, roles: SourceAssertionRoles, *,
             if not allowed:
                 financial_keys.update(statement_assertion_key(clause.text) for clause in members)
             if business_cause:
-                causal_keys.update(clause.text.strip(' \t\r\n.。!?？！;；') for clause in members)
+                causal_keys.update(statement_assertion_key(clause.text) for clause in members)
+            if readable_cause:
+                source_causal_keys.update(statement_assertion_key(clause.text) for clause in members)
         suppressed |= not allowed
         masked.append(text[start:stop] if allowed else ' ' * (stop-start))
         if allowed:
@@ -281,7 +298,8 @@ def prepare_source_statement_scope(text: str, roles: SourceAssertionRoles, *,
                     replace(roles, clauses=source_view, bound_operating=False, bound_payload=False))
     return SourceStatementScope(''.join(masked), source_roles, suppressed,
                                 frozenset(assertion_keys), frozenset(causal_keys),
-                                tuple(grammar_results), context_results, fact_roles, frozenset(financial_keys))
+                                tuple(grammar_results), context_results, fact_roles, frozenset(financial_keys),
+                                frozenset(source_causal_keys))
 
 
 def _declarative(text: str, *, grammar_observations: list[StatementObservation] | None = None,
@@ -470,7 +488,8 @@ def prepare_source_passage(
         finance_seen |= account
         # Positive role evidence already prepared by the source owner remains
         # valid. Generic readable narration below confers no such proof.
-        if clause.independent_payload is True:
+        if (clause.independent_payload is True
+                or statement_assertion_key(text) in statement_scope.source_causal_keys):
             readable = True
         elif not account and _declarative(text, grammar_observations=grammar_observations,
                                          grammar_results=grammar_results,
