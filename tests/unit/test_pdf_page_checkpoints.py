@@ -480,3 +480,56 @@ def test_g06_alignment_does_not_discard_a_dense_exact_original_passage():
     aligned = align_paragraphs(parsed, [proposal(parsed)], work_budget=WorkBudget(1_000_000))
     assert aligned.accepted_groups == 1
     assert tuple(unit.raw_text for unit in aligned.parsed.units) == texts
+
+
+
+@pytest.mark.timeout(12)
+def test_g06_diagnostic_stderr_does_not_discard_a_valid_completion():
+    from company_wiki.bounded_process import run_bounded
+
+    data, parsed = two_pages()
+    script = (
+        "import sys\n"
+        "payload = sys.stdin.buffer.read()\n"
+        "sys.stderr.buffer.write(b'warning\\n' * 12_000); sys.stderr.buffer.flush()\n"
+        "sys.stdout.buffer.write(payload); sys.stdout.buffer.flush()\n"
+    )
+    def runner(command, **kwargs):
+        request = json.loads(kwargs["input_bytes"])
+        payload = encoded(page_frame(request, parsed), page_frame(request, parsed, 2, 1),
+                          complete_frame(request, parsed))
+        kwargs["input_bytes"] = payload
+        kwargs["timeout_seconds"] = 5
+        return run_bounded([sys.executable, "-B", "-S", "-c", script], **kwargs)
+
+    result = ParagraphEnhancement(config(), runner=runner).enhance(
+        data, parsed, work_budget=WorkBudget(100_000), deadline=None)
+    execution = result.layout_coverage["reading_execution"]
+    assert execution["stream_complete"] and execution["completed_pages"] == [1, 2]
+    assert execution["stderr_bytes_read"] == 96_000
+    assert execution["stderr_tail_retained_bytes"] == 65_536
+    assert [u.raw_text for u in result.units] == [u.raw_text for u in parsed.units]
+
+
+def test_g06_alignment_links_large_exact_member_group_without_exceeding_real_work():
+    from company_wiki.document_understanding.narrative_continuity import source_member_neighbour
+    from company_wiki.document_understanding.observation_adapter import build_observation
+    from company_wiki.source_catalog.narrative_pdf_paragraphs import align_paragraphs
+    from unit.test_pdf_paragraph_alignment import document, proposal
+
+    parsed = document(tuple(f"original line {i}" for i in range(65)))
+    units = tuple(replace(u, metadata={**u.metadata, "reading_layout": {"layout": {
+        **u.metadata["reading_layout"]["layout"], "page_height": 1_600,
+    }}}) for u in parsed.units)
+    parsed = replace(parsed, units=units)
+    candidate = proposal(parsed, bbox=(60, 100, 500, 1395), page_height=1_600)
+    aligned = align_paragraphs(parsed, [candidate], work_budget=WorkBudget(300_000))
+    assert aligned.accepted_groups == 1
+    projected = build_observation(aligned.parsed.units, source_id=parsed.source_id,
+                                  source_sha256=parsed.source_sha256)["units"]
+    last, next_last = projected[-2:]
+    provenance = {"source_id": parsed.source_id}
+    proof = source_member_neighbour(last, next_last, left_provenance=provenance, right_provenance=provenance)
+    assert proof["basis"] == "source_exact_paragraph_membership"
+    changed = {**next_last, "hints": {**next_last["hints"], "source_id": "foreign"}}
+    assert source_member_neighbour(last, changed, left_provenance=provenance, right_provenance=provenance) is None

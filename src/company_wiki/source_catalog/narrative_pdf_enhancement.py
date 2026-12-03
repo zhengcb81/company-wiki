@@ -258,13 +258,21 @@ class ParagraphEnhancement:
                             raw = self._runner(child_launch_command(self.config.python,
                                 Path(__file__).with_name("_paragraph_worker.py")),
                                 input_bytes=encoded, env=env, timeout_seconds=max(0.001, remaining-(time.monotonic()-tick)),
-                                stdout_cap_bytes=self.config.max_output_bytes, stderr_cap_bytes=65536)
+                                stdout_cap_bytes=self.config.max_output_bytes,
+                                stderr_cap_bytes=65536, stderr_log_tail=True)
                         except (ChildTimeout, ChildFailed) as failure:
                             process_failure = failure
-                            raw = {"stdout": getattr(failure, "stdout", b"")}
+                            raw = {"stdout": getattr(failure, "stdout", b""),
+                                   "stderr": getattr(failure, "stderr", b""),
+                                   "stderr_bytes_read": getattr(failure, "stderr_bytes_read", None)}
                     diagnostic["temporary_root_restored_absent"] = not Path(folder).exists()
                     if process_failure is not None:
                         _observe_failure(diagnostic, process_failure)
+                    stderr_tail = raw.get("stderr")
+                    stderr_count = raw.get("stderr_bytes_read")
+                    if isinstance(stderr_tail, bytes) and type(stderr_count) is int:
+                        diagnostic["stderr_bytes_read"] = stderr_count
+                        diagnostic["stderr_tail_retained_bytes"] = len(stderr_tail)
                     stdout = raw["stdout"]
                     if not isinstance(stdout, bytes) or len(stdout) > self.config.max_output_bytes:
                         raise ValueError("paragraph runtime output byte bound exceeded")
@@ -329,6 +337,7 @@ class ParagraphEnhancement:
             "status", "pages", "accepted_groups", "rejected_groups", "actual_engine", "engine_version",
             "model_sha256", "converter_instances", "peak_job_commit_bytes", "seconds", "reason",
             "last_stage", "worker_error", "worker_returncode", "temporary_root_restored_absent",
+            "stderr_bytes_read", "stderr_tail_retained_bytes",
             "completed_pages", "pending_pages", "stream_complete", "truncated_final_record",
             "checkpoint_protocol") if key in diagnostic}
         coverage = dict(result.layout_coverage or {})

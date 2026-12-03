@@ -193,7 +193,7 @@ def align_paragraphs(parsed: DocumentStructure, proposals: Sequence[ParagraphPro
                     or layout.get("page_height") != proposal.page_height):
                 invalid = True
             members.append((index, unit))
-        if invalid or not 2 <= len(members) <= 64:
+        if invalid or len(members) < 2:
             continue
         indices = [i for i, _ in members]
         texts = [u.raw_text for _, u in members]
