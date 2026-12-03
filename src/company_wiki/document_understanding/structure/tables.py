@@ -1,9 +1,8 @@
-"""Operating-table semantic units.
+"""Source table scopes and the separate narrative projection.
 
-A business table row carries numbers that are meaningless without its unit
-caption, its period header, and its footnote.  This module binds those
-dependencies and refuses to merge a financial-only table with an operating one
-even when both sit on the same page.
+A table remains readable with its exact original references regardless of the
+purpose annotation. Business evidence can use just the rows and context the
+selection owner has a reason to send.
 """
 
 from __future__ import annotations
@@ -68,7 +67,8 @@ def _operating_header(text: str) -> bool:
 
 
 def _is_caption(unit: ObservationUnit) -> bool:
-    return unit.kind == "table_caption" or _CAPTION.match(unit.text) is not None
+    return (unit.kind == "table_caption" or unit.native_table_context
+            or _CAPTION.match(unit.text) is not None)
 
 
 def _is_note(unit: ObservationUnit) -> bool:
@@ -125,16 +125,17 @@ def _scopes(ordering: Ordering) -> dict[str, list[ObservationUnit]]:
     return scopes
 
 
-def build_operating_tables(
+def build_table_scopes(
     units: Sequence[ObservationUnit],
     ordering: Ordering,
     unit_section: dict[str, str],
     *,
     limits: Mapping[str, int],
     consumed: set[str],
-) -> tuple[tuple[TableDraft, ...], tuple[dict, ...]]:
+) -> tuple[tuple[TableDraft, ...], list[dict], tuple[dict, ...]]:
     diagnostics: list[dict] = []
     drafts: list[TableDraft] = []
+    source_tables: list[dict] = []
     work = 0
 
     def flush(draft: TableDraft) -> None:
@@ -203,7 +204,7 @@ def build_operating_tables(
             neutral_period = _period_row(unit.text) and (
                 not purpose_seen or _PERIOD.search(unit.text) is not None
             )
-            if unit.kind == "table_header" or neutral_period or (
+            if unit.kind == "table_header" or unit.native_column_header or neutral_period or (
                 unit.row == 0 and _YEAR.search(unit.text) is not None
             ) or (
                 purpose and _NUMBER.search(unit.text) is None
@@ -221,11 +222,26 @@ def build_operating_tables(
             caption_texts=[unit.text for unit in scope if unit.unit_id in caption_set],
             max_chars=limits["max_work_units"],
         )
+        # This is source metadata and does not promote rows to business
+        # claims. Every materialized member keeps the original ID and locator.
+        if body:
+            source_tables.append({
+                "source_id": scope[0].source_id,
+                "table_id": scope[0].table_id,
+                "page": scope[0].page,
+                "members": [unit.reference() for unit in scope if unit.text.strip()],
+                "header_unit_ids": headers,
+                "body_unit_ids": body,
+                "caption_unit_ids": captions,
+                "footnote_unit_ids": notes,
+                "table_role": qualification.table_role,
+                "purpose_hint": qualification.reason,
+            })
         if not qualification.eligible:
             if qualification.status == "incomplete":
                 diagnostics.append({"code": qualification.reason,
                                     "unit_ids": [unit.unit_id for unit in scope],
-                                    "detail": "table purpose is unknown; original rows remain unread or unqualified"})
+                                    "detail": "table purpose is unknown; source members remain readable"})
             continue
         scoped_body = [unit.unit_id for unit in scope if unit.unit_id in body_set]
         body = [scoped_body[index] for index in qualification.eligible_row_indices]
@@ -245,7 +261,7 @@ def build_operating_tables(
                         if (match := _CAPTION.match(unit.text)) is not None), None)
         draft.unit_label = caption
         flush(draft)
-    return tuple(drafts), tuple(diagnostics)
+    return tuple(drafts), source_tables, tuple(diagnostics)
 
 
-__all__ = ["TableDraft", "build_operating_tables"]
+__all__ = ["TableDraft", "build_table_scopes"]

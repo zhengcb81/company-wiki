@@ -17,8 +17,7 @@ from company_wiki.document_model.text_matching import matching_reading_text
 
 from ..profiles.registry import configured_table_signal
 
-FEATURE_VERSION = "operating-table-purpose/6"
-MAX_PURPOSE_CHARS = 2_000_000
+FEATURE_VERSION = "operating-table-purpose/7"
 
 # These are account identities, not financial-section locations. Operating
 # tables within financial notes remain eligible; a bare retention signal does
@@ -82,6 +81,19 @@ _NAMED_PROJECT_CAPACITY = re.compile(
     r"(?:年产|年產)\s*\d[\d,.]*(?:万|萬|亿|億)?\s*(?:吨|噸|台|套|片|件|千瓦|兆瓦|GWh|MWh|kWh)"
     r"|(?:annual|yearly)\s+(?:capacity|production)\s+(?:of\s+)?\d[\d,.]*\s*"
     r"(?:tonnes?|tons?|units|wafers|GWh|MWh|kWh)\b", re.IGNORECASE)
+# Labels of the declared reporting axis, not the product or business names.
+# Require a matching measure in this table's own header or caption as well.
+_SEGMENT_AXIS = re.compile(
+    r"分(?:业务|業務|产品|產品|行业|行業|地区|地區)|(?:业务|業務|经营|經營|报告|報告)分部|分部(?:收入|營收|營業額)|"
+    r"\b(?:(?:reportable|operating|business|geographic(?:al)?) segments?|"
+    r"segments? (?:results|revenue|reporting|information)|by (?:(?:business|operating) )?segments?)\b",
+    re.IGNORECASE,
+)
+_SEGMENT_MEASURE = re.compile(
+    r"营业收入|營業收入|營業額|營收|收入|毛利|"
+    r"\b(?:revenues?|sales|turnover|gross (?:profit|margin)|operating (?:income|profit))\b",
+    re.IGNORECASE,
+)
 _FINANCIAL_TOTAL_ROW = re.compile(
     r"^\s*(?:营业收入|收入|净利润|经营溢利|股东应占溢利|毛利率|毛利|"
     r"(?:total\s+|net\s+)?(?:revenues?|sales|income|profits?)\b|"
@@ -128,6 +140,7 @@ class TablePurpose:
     status: Literal["eligible", "not_business", "incomplete"]
     reason: str
     eligible_row_indices: tuple[int, ...] = ()
+    table_role: str = "general_table"
 
     @property
     def eligible(self) -> bool:
@@ -139,7 +152,7 @@ def qualify_table(
     row_texts: Sequence[str],
     *,
     caption_texts: Sequence[str] = (),
-    max_chars: int = MAX_PURPOSE_CHARS,
+    max_chars: int | None = None,
 ) -> TablePurpose:
     """Interpret one table's actual fields and rows without IO or model calls.
 
@@ -147,13 +160,15 @@ def qualify_table(
     and a footnote cannot certify the purpose of otherwise financial rows.
     Missing/empty body or a resource stop is explicit unknown, never no-business.
     """
-    if type(max_chars) is not int or max_chars < 0:
+    if max_chars is not None and (type(max_chars) is not int or max_chars < 0):
         raise ValueError("max_chars must be a nonnegative integer")
     used = 0
     header_operating = False
     header_measure = False
     header_account = False
     header_money = False
+    segment_axis = False
+    segment_measure = False
     account_seen = False
     money_seen = False
     body_read = False
@@ -166,7 +181,7 @@ def qualify_table(
                 raise TypeError("table purpose input must contain strings")
             # The per-entry unit also bounds arbitrarily many empty values.
             used += 1 + len(value)
-            if used > max_chars:
+            if max_chars is not None and used > max_chars:
                 return TablePurpose("incomplete", "TABLE_PURPOSE_RESOURCE_LIMIT")
             actual = _text(value)
             if _COMMENT.search(actual) or _FIELD_DEFINITION.search(actual):
@@ -192,6 +207,8 @@ def qualify_table(
                 header_measure = header_measure or measure
                 header_account = header_account or has_account
                 header_money = header_money or has_money
+                segment_axis = segment_axis or bool(_SEGMENT_AXIS.search(actual))
+                segment_measure = segment_measure or bool(_SEGMENT_MEASURE.search(actual))
                 continue
             if not any(character.isalnum() for character in actual):
                 continue
@@ -208,14 +225,17 @@ def qualify_table(
                 continue
             if (header_account or header_money) and not (header_measure or measure):
                 continue
-            if operating or header_operating:
+            if operating or header_operating or segment_axis and segment_measure:
                 eligible.append(index)
     if not body_read:
         return TablePurpose("incomplete", "TABLE_BODY_NOT_READ")
     if eligible:
-        return TablePurpose("eligible", "OBSERVED_OPERATING_TABLE_FIELDS_AND_ROWS", tuple(eligible))
+        if segment_axis and segment_measure:
+            return TablePurpose("eligible", "OBSERVED_SEGMENT_BREAKDOWN", tuple(eligible), "segment_breakdown")
+        return TablePurpose("eligible", "OBSERVED_OPERATING_TABLE_FIELDS_AND_ROWS",
+                            tuple(eligible), "operating_metric")
     if account_seen:
-        return TablePurpose("not_business", "ACCOUNTING_TABLE_PURPOSE")
+        return TablePurpose("not_business", "ACCOUNTING_TABLE_PURPOSE", table_role="financial_statement")
     if money_seen:
         return TablePurpose(
             "not_business", "PROJECT_AMOUNTS_WITHOUT_OPERATING_RELATION"
@@ -252,7 +272,7 @@ def _native_row_scope(unit: Any) -> tuple[Any, ...] | None:
 
 
 def attach_native_row_headers(tables, units, *, work_budget=None) -> None:
-    """Project observed row/rowgroup headers onto this call's typed units.
+    """Project native scope and header observations onto this call's typed units.
 
     This is classification context only. Real references and measured spans
     remain owned by the native descriptor; no inferred PDF role is added.
@@ -275,7 +295,19 @@ def attach_native_row_headers(tables, units, *, work_budget=None) -> None:
             continue
         seen.add(identity)
         cells = table['cells']
-        charge(len(cells))
+        header_rows = set(table.get('header_rows', ()))
+        charge(len(cells) + len(header_rows))
+        for ref in table.get('context_refs', ()):
+            charge()
+            unit = by_id.get(ref['unit_id'])
+            if (unit is not None and unit.source_id == scope['parent_id']
+                    and unit.page == scope['page'] and unit.dom_path
+                    and unit.table_id is None and unit.row is None
+                    and 0 <= ref['char_start'] < ref['char_end'] <= len(unit.text)):
+                # Direct native table context, such as HTML <caption>, may be
+                # emitted as a paragraph with a DOM locator outside the cells.
+                unit.table_id = scope['table_id']
+                unit.native_table_context = True
         rows = {cell['row'] for cell in cells}
         charge(len(rows) * max(1, len(rows).bit_length()))
         ordered_rows = sorted(rows)
@@ -330,11 +362,14 @@ def attach_native_row_headers(tables, units, *, work_budget=None) -> None:
                 if (unit is not None and unit.source_id == scope['parent_id']
                         and unit.table_id == scope['table_id'] and unit.page == scope['page']):
                     unit.native_row_headers = texts
+                    unit.native_column_header = bool(
+                        cell['is_header'] and (cell['row'] in header_rows
+                                                or cell['header_scope'] in {'col', 'colgroup'}))
 
 
 def qualify_native_rows(
     header_texts: Sequence[str], body_units: Sequence[Any], *,
-    caption_texts: Sequence[str] = (), max_chars: int = MAX_PURPOSE_CHARS,
+    caption_texts: Sequence[str] = (), max_chars: int | None = None,
 ) -> TablePurpose:
     """Qualify native rows and project the decision onto their original units.
 
@@ -343,7 +378,7 @@ def qualify_native_rows(
     rejected. Units without a native row remain separate; no role is inferred.
     The joined view is classification only, never a source or numeric carrier.
     """
-    if type(max_chars) is not int or max_chars < 0:
+    if max_chars is not None and (type(max_chars) is not int or max_chars < 0):
         raise ValueError('max_chars must be a nonnegative integer')
     if max_chars == 0:
         return TablePurpose('incomplete', 'TABLE_PURPOSE_RESOURCE_LIMIT')
@@ -360,14 +395,14 @@ def qualify_native_rows(
             if not isinstance(text, str):
                 raise TypeError('table purpose input must contain strings')
             cost += 1 + len(text)
-            if cost > max_chars:
+            if max_chars is not None and cost > max_chars:
                 return TablePurpose('incomplete', 'TABLE_PURPOSE_RESOURCE_LIMIT')
             prefix.append(text)
         bounded.append(prefix)
     for index, unit in enumerate(body_units):
         text = unit['text'] if isinstance(unit, Mapping) else unit.text
         cost += 3 + len(text)  # includes the temporary classification separator
-        if cost > max_chars:
+        if max_chars is not None and cost > max_chars:
             return TablePurpose('incomplete', 'TABLE_PURPOSE_RESOURCE_LIMIT')
         texts.append(text)
         scope = _native_row_scope(unit)
@@ -376,7 +411,7 @@ def qualify_native_rows(
         context = unit.get('native_row_headers', ()) if isinstance(unit, Mapping) else unit.native_row_headers
         for header in context:
             cost += 3 + len(header)
-            if cost > max_chars:
+            if max_chars is not None and cost > max_chars:
                 return TablePurpose('incomplete', 'TABLE_PURPOSE_RESOURCE_LIMIT')
             if header not in row_headers.setdefault(key, []):
                 row_headers[key].append(header)
@@ -386,7 +421,7 @@ def qualify_native_rows(
          for key, group in groups.items()],
         caption_texts=bounded[1], max_chars=max_chars)
     return TablePurpose(result.status, result.reason, tuple(
-        index for row in result.eligible_row_indices for index in members[row]))
+        index for row in result.eligible_row_indices for index in members[row]), result.table_role)
 
 
 def qualify_package_table(package: Mapping, units: Mapping) -> TablePurpose:

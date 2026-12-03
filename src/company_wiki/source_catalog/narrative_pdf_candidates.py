@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 import math
+import re
 from typing import Any, TypeGuard
 
 from company_wiki.implementation_identity import code_sha256
@@ -18,11 +19,12 @@ from company_wiki.document_understanding.structure.table_purpose import (
 from company_wiki.resource_budget import WorkBudget, WorkBudgetExceeded
 from .narrative_pdf_qa import QA_ANSWER_PATTERN, has_pdf_question
 
-SIGNATURE_VERSION = "pdf-measured-candidate/1"
+SIGNATURE_VERSION = "pdf-measured-candidate/2"
 MAX_SPANS = 20000
 MAX_COLUMNS = 16
 MAX_FIELD = 128
 MAX_MEMO = 4096
+_NUMERIC_CELL = re.compile(r"\s*[(（]?\s*[+?-]?\s*\d[\d,.，．]*\s*[%％年]?[)）]?\s*")
 
 
 class _CandidateWork:
@@ -253,6 +255,41 @@ def _qa_marker(text, parser_version):
     return has_pdf_question(text, parser_version) or bool(QA_ANSWER_PATTERN.search(text))
 
 
+def _numeric_cell(text, budget):
+    budget.charge(1 + len(text))
+    return _NUMERIC_CELL.fullmatch(text) is not None
+
+
+def _structured_columns(headers, body, pairs, budget):
+    # At least two aligned columns change from short labels to values.
+    # This is a provisional geometric table signal, including finance-only
+    # tables. It neither admits a summary row nor joins two source tables.
+    columns = []
+    for header_idx, value_idx in pairs:
+        label = headers[header_idx]['text']
+        budget.charge(1 + len(label))
+        if (len(label) <= MAX_FIELD and any(char.isalpha() for char in label)
+                and not _numeric_cell(label, budget)
+                and _numeric_cell(body[value_idx]['text'], budget)):
+            columns.append(value_idx)
+    return columns if len(columns) >= 2 else []
+
+
+def _repeated_value_columns(first, second, pairs, budget):
+    if not pairs or not all(any(char.isalpha() for char in cells[0]['text']) for cells in (first, second)):
+        return ()
+    columns = tuple(j for i, j in pairs
+                    if _numeric_cell(first[i]['text'], budget) and _numeric_cell(second[j]['text'], budget))
+    return columns if len(columns) >= 2 else ()
+
+
+def _matches_value_columns(cells, columns, budget):
+    return all(index < len(cells) and (
+        _numeric_cell(cells[index]['text'], budget)
+        or cells[index]['text'].strip() in {'-', '–', '—'}
+    ) for index in columns)
+
+
 def _pair_candidate(first, second, budget, qa, parser_version):
     pairs = _aligned(first['cells'], second['cells'], budget, qa=qa)
     if not pairs:
@@ -272,6 +309,10 @@ def _pair_candidate(first, second, budget, qa, parser_version):
         fields = _field_eligibility(second['cells'], first['cells'], [(j, i) for i, j in pairs], budget)
     if fields:
         return {'kind': 'operating', 'fields': fields, 'reason': 'aligned_operating_fields_and_rows'}
+    numeric_columns = _structured_columns(first['cells'], second['cells'], pairs, budget)
+    if numeric_columns:
+        return {'kind': 'structural', 'fields': [], 'numeric_columns': numeric_columns,
+                'reason': 'aligned_label_and_value_columns'}
     return None
 
 
@@ -279,7 +320,8 @@ def _continuation(previous, width, height, budget, qa):
     budget.charge()
     if not isinstance(previous, Mapping) or previous.get('schema_version') != SIGNATURE_VERSION:
         return None
-    if previous.get('kind') not in ('operating', 'qa') or previous.get('kind') == 'qa' and not qa:
+    kind = previous.get('kind')
+    if kind not in ('operating', 'structural', 'qa') or kind == 'qa' and not qa:
         return None
     old_width, old_height = previous.get('width'), previous.get('height')
     if (not _number(old_width) or not _number(old_height)
@@ -300,15 +342,26 @@ def _continuation(previous, width, height, budget, qa):
                 or not 0 <= pair[0] < pair[1] <= width):
             return None
         cells.append({'x0': pair[0], 'x1': pair[1]})
-    if previous['kind'] == 'operating' and not fields:
+    if kind == 'operating' and not fields:
         return None
-    return {'kind': previous['kind'], 'fields': list(fields), 'columns': cells,
+    numeric_columns = previous.get('numeric_columns', ())
+    if kind == 'structural' and (
+        not _sequence(numeric_columns)
+        or not 2 <= len(numeric_columns) <= len(cells)
+        or any(type(index) is not int or not 0 <= index < len(cells) for index in numeric_columns)
+        or len(set(numeric_columns)) != len(numeric_columns)
+    ):
+        return None
+    return {'kind': kind, 'fields': list(fields), 'columns': cells,
+            **({'numeric_columns': list(numeric_columns)} if kind == 'structural' else {}),
             'reason': 'measured_table_continuation'}
 
 
 def _eligible_continuation(active, row, budget):
     if active['kind'] == 'qa':
         return True
+    if active['kind'] == 'structural':
+        return _matches_value_columns(row['cells'], active['numeric_columns'], budget)
     text = _text(row['cells'], budget)
     return budget.purpose(active['fields'], text).eligible
 
@@ -349,6 +402,7 @@ def observe_pdf_candidate(snapshot, *, work_budget: WorkBudget, qa: bool = False
                 body.append(row)
         prior = _continuation(previous, width, height, budget, qa)
         active, last = None, None
+        pending_columns = ()
         for index, row in enumerate(body):
             budget.charge()
             cells = row['cells']
@@ -365,6 +419,7 @@ def observe_pdf_candidate(snapshot, *, work_budget: WorkBudget, qa: bool = False
                     continue
             if not (1 if qa else 2) <= len(cells) <= MAX_COLUMNS:
                 active, last = None, None
+                pending_columns = ()
                 continue
             close = last is not None and row['y0'] - last['y1'] <= max(24, 3 * typical)
             if (active and last is not None and close
@@ -377,13 +432,29 @@ def observe_pdf_candidate(snapshot, *, work_budget: WorkBudget, qa: bool = False
                 candidate = _pair_candidate(last, row, budget, qa, parser_version) if close else None
                 if candidate:
                     active = dict(candidate, rows=2)
+                    pending_columns = ()
                     result.update(candidate=True, reason=candidate['reason'])
                 elif (index == 0 and prior and row['y0'] <= height * .2
                       and _aligned(prior['columns'], cells, budget, exact=True, qa=prior['kind'] == 'qa')
                       and _eligible_continuation(prior, row, budget)):
                     active = dict(prior, rows=1)
+                    pending_columns = ()
                 else:
                     active = None
+                    if last is None or not close:
+                        pending_columns = ()
+                    else:
+                        previous_cells = last['cells']
+                        measured = _aligned(previous_cells, cells, budget, exact=True)
+                        if measured and pending_columns and _matches_value_columns(cells, pending_columns, budget):
+                            # A repeated grid can have a split, displaced or
+                            # missing header, including blank/missing measures.
+                            active = {'kind': 'structural', 'fields': [], 'numeric_columns': list(pending_columns),
+                                      'reason': 'repeated_aligned_value_columns', 'rows': 3}
+                            result.update(candidate=True, reason=active['reason'])
+                            pending_columns = ()
+                        else:
+                            pending_columns = _repeated_value_columns(previous_cells, cells, measured, budget)
             last = row
         if (active and active['rows'] >= 2 and last is not None and body[-1] is last
                 and last['y1'] >= height * .75 and not malformed):
@@ -393,6 +464,8 @@ def observe_pdf_candidate(snapshot, *, work_budget: WorkBudget, qa: bool = False
                 'width': width, 'height': height,
                 'columns': [[c['x0'], c['x1']] for c in last['cells']],
                 'fields': active['fields'][:MAX_COLUMNS],
+                **({'numeric_columns': active['numeric_columns']}
+                   if active['kind'] == 'structural' else {}),
             }
         return result
     except WorkBudgetExceeded:

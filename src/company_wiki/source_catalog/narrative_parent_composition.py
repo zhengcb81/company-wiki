@@ -99,6 +99,7 @@ class _Composer:
         structure['semantic_units'] = [self.ids(row, parent)
                                         for row in self.rows(structure.get('semantic_units', ()))]
         self.rows(structure.get('relations', ()))  # endpoints are source-bound unit IDs
+        self.rows(structure.get('source_tables', ()))  # complete source scope with bound locators
         structure['diagnostics'] = [self.ids(row, parent)
                                      for row in self.rows(structure.get('diagnostics', ()))]
         packages = self.shell(part['packages'])
@@ -151,7 +152,7 @@ class _Composer:
         output['route'] = first['route']
         for owner, names in (
             ('observation', ('units',)),
-            ('structure', ('sections', 'semantic_units', 'relations', 'diagnostics')),
+            ('structure', ('sections', 'semantic_units', 'source_tables', 'relations', 'diagnostics')),
             ('packages', ('packages', 'diagnostics')),
             ('reading_plan', ('used_profiles', 'policy_components', 'diagnostics')),
             ('layout_hints', ('unit_hints', 'groups', 'relations', 'reading_order', 'diagnostics')),

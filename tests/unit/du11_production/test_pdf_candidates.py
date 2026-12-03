@@ -48,8 +48,6 @@ def test_project_overview_has_measured_fields_and_body_not_money_only():
              (120, [(50, 550, '项目尚在建设中，未来贡献收入仍存在不确定性。')])),
     snapshot((100, [(50, '科目'), (200, '2025年'), (350, '2024年')]),
              (120, [(50, '资产总计'), (200, '100'), (350, '90')])),
-    snapshot((100, [(50, '项目名称'), (200, '项目总投资'), (350, '募集资金')]),
-             (120, [(50, '项目A'), (200, '100'), (350, '90')])),
     snapshot((70, [(50, 550, '公司年产能已达到100万吨。')]),
              (100, [(50, '科目'), (200, '2025年'), (350, '2024年')]),
              (120, [(50, '营业收入'), (200, '100'), (350, '90')])),
@@ -65,6 +63,47 @@ def test_single_operating_prose_line_cannot_certify_adjacent_financial_grid():
                      (120, [(50, '营业收入'), (250, '100'), (400, '90')]),
                      (140, [(50, '净利润'), (250, '10'), (400, '9')]))
     assert not observe(value)['candidate']
+
+
+def test_g01_project_investment_amounts_can_be_physically_read_without_operating_proof():
+    value = snapshot((100, [(50, '项目名称'), (200, '项目总投资'), (350, '募集资金')]),
+                     (120, [(50, '项目A'), (200, '100'), (350, '90')]))
+    result = observe(value)
+    assert result['candidate'] and result['reason'] == 'aligned_label_and_value_columns'
+    assert not result.get('business_eligible', False)
+
+
+@pytest.mark.parametrize("headers", [
+    ("产品", "营业收入", "毛利率"),
+    ("業務分部", "分部收入", "毛利率"),
+    ("Reportable segment", "Revenue", "Gross margin"),
+    ("Item", "Paid-in capital", "Retained earnings"),
+])
+def test_g01_measured_column_roles_do_not_require_operating_keywords(headers):
+    first = snapshot((700, list(zip((50, 200, 350), headers))),
+                     (725, [(50, "Alpha"), (200, "100"), (350, "20%")]),
+                     (750, [(50, "Beta"), (200, "80"), (350, "25%")]))
+    result = observe(first)
+    assert result["candidate"]
+    assert result["continuation"]
+    second = snapshot((80, [(50, "Gamma"), (200, "90"), (350, "21%")]),
+                      (105, [(50, "Delta"), (200, "75"), (350, "27%")]))
+    assert observe(second, previous=result["continuation"])["candidate"]
+    assert not observe(second)["candidate"]
+
+
+def test_g01_measured_body_rows_survive_split_header_and_cells_without_values():
+    value = snapshot(
+        (200, [(290, 350, '二零二四年'), (363, 420, '二零二五年'), (435, 490, '二零二五年')]),
+        (215, [(320, 350, '人民幣'), (390, 420, '人民幣'), (466, 490, '美元')]),
+        (235, [(290, 350, '千元'), (360, 420, '千元'), (430, 490, '千元')]),
+        (285, [(55, '網絡服務'), (305, 350, '2,400,000'), (375, 420, '2,900,000'), (455, 490, '420,000')]),
+        (305, [(55, '專業服務'), (305, 350, '1,200,000'), (375, 420, '1,300,000'), (455, 490, '188,000')]),
+        (325, [(55, '其它'), (325, 350, '152'), (415, 420, '—'), (485, 490, '—')]),
+    )
+    result = observe(value)
+    assert result['candidate']
+    assert result['reason'] == 'repeated_aligned_value_columns'
 
 
 def test_misaligned_header_and_body_are_not_same_table():

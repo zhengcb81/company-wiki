@@ -42,7 +42,7 @@ from .relations import (
 )
 from .sections import build_sections
 from .table_purpose import attach_native_row_headers
-from .tables import build_operating_tables
+from .tables import build_table_scopes
 
 __all__ = [
     'build_structure',
@@ -90,6 +90,7 @@ def build_structure(
     state: dict[str, Any] = {
         "sections": [],
         "semantic_units": [],
+        "source_tables": [],
         "relations": [],
         "diagnostics": [],
         "completed_stage": "none",
@@ -121,6 +122,7 @@ def _partial_structure(observation, state, budget):
         },
         "sections": state["sections"],
         "semantic_units": state["semantic_units"],
+        "source_tables": state["source_tables"],
         "relations": state["relations"],
         "coverage": {
             "native_scan": native,
@@ -280,7 +282,7 @@ def _build_structure(observation, *, limits=None, work_budget=None, state=None, 
 
     if work is not None:
         work.stage(passes=5, sorts=1)  # scoped table rows, labels and qualification
-    table_drafts, table_diagnostics = build_operating_tables(
+    table_drafts, source_tables, table_diagnostics = build_table_scopes(
         units,
         ordering,
         section_build.unit_section,
@@ -288,6 +290,8 @@ def _build_structure(observation, *, limits=None, work_budget=None, state=None, 
         consumed=consumed,
     )
     diagnostics.extend(table_diagnostics)
+    if state is not None:
+        state["source_tables"] = source_tables
 
     if len(projects) > 1:
         projects = _resolve_project_overlap(projects, diagnostics)
@@ -406,6 +410,7 @@ def _build_structure(observation, *, limits=None, work_budget=None, state=None, 
         "source_ref": envelope["source_ref"],
         "sections": [_section_wire(section) for section in section_build.sections],
         "semantic_units": semantic_units,
+        "source_tables": source_tables,
         "relations": [dict(relation) for relation in builder.relations()],
         "coverage": coverage,
         "diagnostics": _sorted_diagnostics(diagnostics),
@@ -616,6 +621,7 @@ def _empty_result(envelope: Mapping[str, Any]) -> dict:
         "source_ref": envelope["source_ref"],
         "sections": [],
         "semantic_units": [],
+        "source_tables": [],
         "relations": [],
         "coverage": {
             "native_scan": native_scan,

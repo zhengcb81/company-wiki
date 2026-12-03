@@ -383,3 +383,86 @@ def test_background_original_context_reaches_public_citation_views_with_support_
     row_views = [view for view in views if view["support_evidence_ids"] == [row]]
     assert row_views and all(set(view["context_evidence_ids"]) == expected for view in row_views)
     assert all(not expected.intersection(view["support_evidence_ids"]) for view in views)
+
+
+@pytest.mark.parametrize(
+    "language,heading,headers,rows",
+    [
+        ("zh", "主营业务分产品", ("产品名称", "营业收入", "毛利率"),
+         (("移动终端", "105", "20%"), ("数字服务", "53", "26%"))),
+        ("zh", "業務分部", ("業務分部", "分部收入", "毛利率"),
+         (("物流服務", "105", "20%"), ("數字服務", "53", "26%"))),
+        ("en", "Reportable segments", ("Reportable segment", "Revenue", "Gross margin"),
+         (("Device solutions", "105", "20%"), ("Digital services", "53", "26%"))),
+    ],
+)
+def test_g01_segment_breakdown_survives_public_reading_with_exact_source_locators(
+    language, heading, headers, rows,
+):
+    from hashlib import sha256
+    from html import escape
+
+    from company_wiki.document_normalization import normalize_document
+
+    def table(caption, labels, values):
+        fields = "".join(f"<th>{escape(label)}</th>" for label in labels)
+        body = "".join(
+            "<tr><th scope='row'>" + escape(row[0]) + "</th>"
+            + "".join(f"<td>{escape(value)}</td>" for value in row[1:]) + "</tr>"
+            for row in values
+        )
+        return (
+            f"<table><caption>{escape(caption)}</caption>"
+            f"<thead><tr>{fields}</tr></thead><tbody>{body}</tbody></table>"
+        )
+
+    raw = (
+        "<html><body>"
+        + table(heading, headers, rows)
+        + table("Balance sheet", ("Account", "2025", "2024"),
+                (("Total liabilities", "999", "888"),))
+        + "</body></html>"
+    ).encode()
+    digest = sha256(raw).hexdigest()
+    source_id = source_id_for_sha256(digest)
+    parsed = normalize_document(
+        raw, source_id=source_id, source_sha256=digest, mime_type="text/html",
+    ).structure
+    parsed = replace(parsed, language=language)
+    structure = understand_units(
+        parsed.units, source_id=source_id, source_sha256=digest,
+        declared_kind="annual_report", mime_type="text/html", language=language,
+    )
+    expected_text = {value for row in rows for value in row}
+    expected_units = {unit.unit_id: unit for unit in parsed.units
+                      if unit.raw_text in expected_text}
+    assert len(expected_units) == 6
+    segment, = [package for package in structure["packages"]["packages"]
+                if package.get("table_role") == "segment_breakdown"]
+    assert expected_units.keys() <= set(segment["member_unit_ids"])
+    assert segment["purpose_hint"]
+    raw_tables = structure["structure"]["source_tables"]
+    assert {table["table_role"] for table in raw_tables} == {"segment_breakdown", "financial_statement"}
+    source_refs = {member["unit_id"]: member["locator"]
+                   for table in raw_tables for member in table["members"]}
+    for unit in parsed.units:
+        assert source_refs[unit.unit_id] == unit.metadata["source_locator"]
+    result = evidence.select_narrative_evidence(
+        parsed, title="Annual report", existing_kind="annual_report", selector_version="0.9.0",
+    )
+    selected = {span.raw_text: span for span in result.evidence_spans}
+    for unit in expected_units.values():
+        assert selected[unit.raw_text].coordinates.locator() == unit.coordinates.locator()
+        assert selected[unit.raw_text].source_id == source_id
+    assert not {"999", "888", "Total liabilities"} & selected.keys()
+
+
+def test_g01_purpose_hint_has_no_implicit_document_character_cutoff():
+    from company_wiki.document_understanding.structure.table_purpose import qualify_table
+
+    ordinary = "Capacity (units) | As of December 31, 2025"
+    same_field_with_native_spacing = " " * 2_000_001 + ordinary
+    expected = qualify_table([ordinary], ["Factory A | 600"])
+    assert expected.eligible
+    assert qualify_table([same_field_with_native_spacing], ["Factory A | 600"]) == expected
+    assert qualify_table([same_field_with_native_spacing], ["Factory A | 600"], max_chars=32).status == "incomplete"
