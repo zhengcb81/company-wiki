@@ -1403,10 +1403,12 @@ def _run_prepared(
             if previous.blocked:
                 status = _blocked_status(previous)
             return _receipt(previous.run_id, status, documents, runs, guard)
-    if previous is not None:
-        # Only a fully returned public read can avoid execution admission.
-        # Pending work, paid-response recovery and activation recovery still
-        # require the exact deployed recipe before any workers/gate writes.
+    if previous is not None and (
+        paid_recovery or any(job.status not in _TERMINAL for job in current_jobs)
+    ):
+        # Worker recovery must have the frozen execution inputs. A completed
+        # run with an outstanding publication only reconciles its immutable
+        # effect under the existing publication lock; it won't run a parser.
         _validate_normalization_binding(
             binding.generation_manifests, binding.normalization_config
         )

@@ -180,7 +180,7 @@ def test_binding_decoder_retains_published_recipe_without_instantiating_current_
     assert run.binding_json == frozen
 
 
-def _resume_harness(tmp_path, monkeypatch, *, status, completed):
+def _resume_harness(tmp_path, monkeypatch, *, status, completed, begin_publication=None):
     request = _request()
     manifest = _manifest()
     # A genuine saved producer can differ in any software detail after install.
@@ -189,7 +189,8 @@ def _resume_harness(tmp_path, monkeypatch, *, status, completed):
     binding = batch.BatchEvents("a" * 64, (), generation_manifests={"doc-a": manifest})
     run = SimpleNamespace(run_id=request.run_id, job_ids=("job-a",), blocked=False)
     gate = SimpleNamespace(desired_state=RuntimeState.PAUSED)
-    store = SimpleNamespace(read_runtime_gate=lambda: gate)
+    store = SimpleNamespace(read_runtime_gate=lambda: gate,
+                            has_running_jobs_outside_scope=lambda _job_ids: False)
     runs = SimpleNamespace(get_run=lambda _run_id: run)
     jobs = (SimpleNamespace(status=status, last_error_code=None),)
     db = tmp_path / "auto.db"
@@ -197,7 +198,8 @@ def _resume_harness(tmp_path, monkeypatch, *, status, completed):
     monkeypatch.setattr(batch, "AutomationStore", lambda path: store)
     monkeypatch.setattr(batch, "NarrativeRunStore", lambda path: runs)
     monkeypatch.setattr(batch, "_resume_binding", lambda *args, **kwargs: (binding, batch._execution_versions(request), jobs))
-    monkeypatch.setattr(batch, "build_batch_storage_budget", lambda *args, **kwargs: object())
+    budget = SimpleNamespace(owned_accounting=True, object_write_policy=lambda _bytes: None)
+    monkeypatch.setattr(batch, "build_batch_storage_budget", lambda *args, **kwargs: budget)
     monkeypatch.setattr(batch, "_paid_summary_recovery_candidates", lambda *args: ())
     artifacts = SimpleNamespace(close=lambda: None)
     monkeypatch.setattr(batch, "_final_documents", lambda *args, **kwargs: [
@@ -206,7 +208,10 @@ def _resume_harness(tmp_path, monkeypatch, *, status, completed):
     monkeypatch.setattr(batch, "_receipt", lambda *args: "read-only receipt")
     ports = batch.BatchCatalogPorts(
         reader=SimpleNamespace(), replay_reader=SimpleNamespace(), storage=SimpleNamespace(),
-        publication=SimpleNamespace(open_narrative_artifact_reader=lambda: artifacts),
+        publication=SimpleNamespace(
+            open_narrative_artifact_reader=lambda: artifacts,
+            open_narrative_artifact_store=begin_publication,
+        ),
         projection_loader=lambda _subject: pytest.fail("raw recovery must not read official projections"),
     )
     return lambda: batch._run_prepared(request, ports, tmp_path, tmp_path / "config.json", db, tmp_path / "work",
@@ -220,10 +225,30 @@ def test_completed_restore_does_not_require_current_recipe(tmp_path, monkeypatch
     assert restore() == "read-only receipt"
 
 
-@pytest.mark.parametrize("status,completed", [(JobStatus.READY, False), (JobStatus.SUCCEEDED, False)])
-def test_unfinished_or_unactivated_restore_rejects_recipe_drift_before_execution(tmp_path, monkeypatch, status, completed):
-    restore = _resume_harness(tmp_path, monkeypatch, status=status, completed=completed)
+def test_unfinished_processing_keeps_execution_recipe_binding(tmp_path, monkeypatch):
+    def publication_must_not_start(**kwargs):
+        pytest.fail("new parse with a retired recipe cannot start publication")
+
+    restore = _resume_harness(tmp_path, monkeypatch, status=JobStatus.READY, completed=False,
+                              begin_publication=publication_must_not_start)
     with pytest.raises(batch.BatchResumeError, match="BATCH_FROZEN_BINDING_INVALID"):
+        restore()
+
+
+def test_g04_completed_processing_can_recover_pending_publication_after_parser_retirement(tmp_path, monkeypatch):
+    class PendingPublicationReached(Exception):
+        pass
+
+    def begin_publication(**kwargs):
+        raise PendingPublicationReached()
+
+    def forbidden_execution_validation(*args, **kwargs):
+        pytest.fail("pending publication tried to require available compute handlers")
+
+    monkeypatch.setattr(batch, "_effective_execution_versions", forbidden_execution_validation)
+    restore = _resume_harness(tmp_path, monkeypatch, status=JobStatus.SUCCEEDED, completed=False,
+                              begin_publication=begin_publication)
+    with pytest.raises(PendingPublicationReached):
         restore()
 
 
