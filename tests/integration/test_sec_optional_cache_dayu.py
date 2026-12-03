@@ -120,6 +120,8 @@ def test_exact_filing_proof_survives_a_different_unresolved_group(lake):
     assert exact["status"] == "ready", exact
     assert exact["source_ref"]["content_sha256"] == hashlib.sha256(DATA).hexdigest()
     assert exact["download_events"] == 0
+    assert {"reason": "dayu_local_original_ambiguous"} in exact["diagnostics"]
+    assert original.read_bytes() == DATA
     latest = prepare(lake, mode="latest_as_of")
     assert latest["status"] == "blocked" and latest["blocks_download"], latest
     assert latest["reason"] == "dayu_local_original_ambiguous"

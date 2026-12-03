@@ -602,6 +602,8 @@ class CanonicalSourceWriter:
         capture_receipt: Mapping[str, Any], provenance_extensions: Mapping[str, Any],
         cleanup_staged: bool = True, market: str | None = None,
         language: str | None = None, storage_group: str = "_shared",
+        provider: str = "official", adapter_name: str = "official-json-import",
+        adapter_version: str = "1.0.0",
     ) -> CanonicalImportResult:
         """Commit a shared, source-oriented page without a company owner.
 
@@ -616,13 +618,13 @@ class CanonicalSourceWriter:
             raise CanonicalImportError("staged original byte identity mismatch")
         candidate = _SharedOriginal(
             title=title, source_url=source_url, document_kind=document_kind,
-            publisher=publisher, provider="official",
+            publisher=publisher, provider=provider,
             provider_document_id=content_sha256, market=market,
             language=language, storage_group=storage_group,
         )
         receipt = _OriginalStorageReceipt(str(staged), content_sha256, byte_size,
                                           mime_type, retrieved_at,
-                                          adapter_name="official-json-import")
+                                          adapter_name=adapter_name, adapter_version=adapter_version)
         intent = _SharedImportIntent(request_id=request_id,
                                      document_kind=document_kind,
                                      storage_group=storage_group)
@@ -947,8 +949,10 @@ class CanonicalSourceWriter:
             # their subject identity in provenance extensions instead.
             payload.update({"company_name": None,
                             "publisher": candidate.publisher,
-                            "collector_name": "official-json-import",
-                            "collector_version": "2.0.0"})
+                            "collector_name": ("official-json-import" if candidate.provider == "official"
+                                               else receipt.adapter_name),
+                            "collector_version": ("2.0.0" if candidate.provider == "official"
+                                                  else receipt.adapter_version)})
         if isinstance(candidate, ThirdPartyDatasetOriginal):
             payload.update({"publisher": candidate.publisher,
                             "collector_name": "third-party-dataset-import",
