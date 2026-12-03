@@ -13,22 +13,29 @@ from pathlib import Path
 import re
 import shutil
 import unicodedata
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import Any, Mapping
 
 from company_wiki.atomic_file import atomic_output
-from company_wiki.source_contract import source_id_for_sha256
+from company_wiki.source_contract import SourceReadError, SourceRef, source_id_for_sha256
 
 from .acquisition_contracts import DownloadCandidate, DownloadReceipt
+from .assertion_service import (
+    evidence_payload,
+    get_verified_assertion,
+    prepare_source_fact_write,
+    require_capture_entity,
+    validate_source_facts,
+    write_source_fact_projection,
+)
+from .assertion_values import official_capture_facts
 from .download_budget import AcquisitionBudget
 from .lock import CatalogOperationLock
 from .source_request import SourceRequest
 from .registration_scope import SourceRegistrationScope, register_catalog_sources
 from .service import SourceCatalog
-from .store import canonical_json
+from .store import CatalogStore, canonical_json
 from .source_location import SourceLocationError, resolve_source_location
-
-if TYPE_CHECKING:
-    from .source_reader import SourceRef
+from .source_reader import SourceVersionReader
 
 
 CANONICAL_IMPORT_SCHEMA_VERSION = "1.0"
@@ -404,20 +411,28 @@ class CanonicalSourceWriter:
         ):
             if budget is not None:
                 budget.ensure_open()
+            official_basis = None
             if not reactivate_retired:
                 # A local import cannot turn a withdrawal into fresh provider approval.
-                document_id = source_id_for_sha256(receipt.content_sha256).replace(
-                    "urn:company-wiki:source:", "urn:company-wiki:document:")
+                source_id = source_id_for_sha256(receipt.content_sha256)
+                document_id = source_id.replace("urn:company-wiki:source:", "urn:company-wiki:document:")
                 current = (self.catalog.reader.exact_source_version(document_id)
                            if self.catalog.config.database_path.exists() else None)
-                if current is not None and current["source_status"] != "active":
-                    raise CanonicalImportError("local import requires atomic metadata reconciliation")
+                if current is not None:
+                    if current["source_status"] != "active":
+                        raise CanonicalImportError("local import requires atomic metadata reconciliation")
+                    if isinstance(candidate, _OfficialOriginal):
+                        ref = SourceRef(document_id, source_id, receipt.content_sha256,
+                                        receipt.byte_size, receipt.mime_type)
+                        official_basis = SourceVersionReader(self.catalog).describe_version(ref)
+                        require_capture_entity(official_basis.get("display_name"), candidate.entity)
             existing = self._existing_original(receipt.content_sha256)
             if existing is not None:
                 with self.catalog.store.coalesced_transactions():
-                    self._record_validated_capture(request,candidate,receipt,self.catalog.store)
-                    if reactivate_retired:
-                        self._reactivate_if_retired(receipt.content_sha256)
+                    self._complete_registration(
+                        request, candidate, receipt, self.catalog.store,
+                        reactivate_retired=reactivate_retired, official_basis=official_basis,
+                    )
                 source_ref = self.source_ref_for_import(request, candidate, receipt.content_sha256)
                 if cleanup_staged:
                     self._remove_staged(staged)
@@ -467,7 +482,9 @@ class CanonicalSourceWriter:
                 self.catalog.config, self.catalog.store,
                 registration,
                 on_registered=lambda store: self._complete_registration(
-                    request,candidate,receipt,store,reactivate_retired=reactivate_retired),
+                    request, candidate, receipt, store,
+                    reactivate_retired=reactivate_retired, official_basis=official_basis,
+                ),
             )
             source_ref = self.source_ref_for_import(request, candidate, receipt.content_sha256)
             if cleanup_staged:
@@ -496,7 +513,7 @@ class CanonicalSourceWriter:
 
         OfficialSourceFlow owns MIME/capture/metadata validation. This storage
         boundary checks the staged byte identity and owns the immutable copy,
-        deduplication, provenance and registration. It does not label a local
+        deduplication, provenance and atomic fact registration. It does not label a local
         import as an HTTP download or manufacture a financial reporting year.
         """
         staged = staged_path.resolve(strict=True)
@@ -614,21 +631,53 @@ class CanonicalSourceWriter:
                                   provenance_extensions=dict(provenance_extensions),
                                   reactivate_retired=False, cleanup_staged=cleanup_staged)
 
-    def _complete_registration(self,request,candidate,receipt,store,*,reactivate_retired):
-        self._record_validated_capture(request,candidate,receipt,store)
+    def _complete_registration(
+        self, request, candidate, receipt, store, *, reactivate_retired, official_basis,
+    ):
+        if isinstance(candidate, _OfficialOriginal):
+            self._record_official_capture(candidate, receipt, store, official_basis)
+        else:
+            self._record_validated_capture(request, candidate, receipt, store)
         if reactivate_retired:
             self._reactivate_if_retired(receipt.content_sha256)
+
+    def _record_official_capture(
+        self,
+        candidate: _OfficialOriginal,
+        receipt: _OriginalStorageReceipt,
+        store: CatalogStore,
+        current: Mapping[str, Any] | None,
+    ) -> None:
+        """Append a v1 capture's facts using the registration write transaction."""
+        sha = receipt.content_sha256
+        source_id = source_id_for_sha256(sha)
+        document_id = source_id.replace("urn:company-wiki:source:", "urn:company-wiki:document:")
+        registered = store.registered_primary_source(document_id, source_id)
+        if registered is None or (registered["content_sha256"], registered["byte_size"]) != (sha, receipt.byte_size):
+            raise CanonicalImportError("canonical_registered_version_conflict")
+        if registered["source_status"] == "retired":
+            raise SourceReadError("blocked", "retirement_not_metadata_only")
+        if registered["source_status"] != "active":
+            raise SourceReadError("unavailable", "local_observation_changed")
+        ref = SourceRef(document_id, source_id, sha, receipt.byte_size, registered["mime_type"])
+        facts, evidence = official_capture_facts(candidate.metadata, sha)
+        basis = current if current is not None else {
+            **candidate.metadata, "display_name": candidate.entity,
+            "provider_document_id": candidate.provider_document_id,
+        }
+        assertion, projection, _ = prepare_source_fact_write(
+            self.catalog, ref, basis, facts, evidence, assertion_store=store,
+            capture_entity=candidate.entity,
+        )
+        if assertion is not None:
+            with store.fact_write_transaction() as writer:
+                write_source_fact_projection(writer, ref, assertion, projection)
 
     def _record_validated_capture(self, request, candidate, receipt, store):
         """Internal writer event, never reconstructed from a scanner-side declaration."""
         if not isinstance(request, SourceRequest) or not isinstance(candidate, DownloadCandidate):
-            # Official JSON/shared source intake has its own source-fact owner.
+            # Shared originals and third-party datasets have their own attribution owners.
             return
-        from .assertion_service import (
-            evidence_payload, prepare_source_fact_write, validate_source_facts,
-            write_source_fact_projection, get_verified_assertion,
-        )
-        from .source_reader import SourceRef
 
         source_id = source_id_for_sha256(receipt.content_sha256)
         document_id = source_id.replace("urn:company-wiki:source:", "urn:company-wiki:document:")
@@ -715,7 +764,6 @@ class CanonicalSourceWriter:
         historical cutoff is required to identify committed bytes.
         """
         from .source_references import query_source_reference
-        from company_wiki.source_contract.source_version import SourceReadError
 
         source_id = source_id_for_sha256(sha256)
         document_id = source_id.replace("urn:company-wiki:source:", "urn:company-wiki:document:")

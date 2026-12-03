@@ -525,6 +525,15 @@ class CatalogStore(CatalogDatabase):
         with self.fact_write_transaction() as writer:
             writer.append_assertion(assertion)
 
+    def registered_primary_source(self, document_id: str, source_id: str) -> sqlite3.Row | None:
+        """Read the exact primary original and state in the current write scope."""
+        return self.fetchone(
+            """SELECT d.source_status,s.content_sha256,s.byte_size,s.mime_type
+               FROM documents d JOIN sources s ON s.source_id=d.primary_source_id
+               WHERE d.document_id=? AND s.source_id=?""",
+            (document_id, source_id),
+        )
+
     def registered_original(self, source_id: str) -> tuple[str, int, str] | None:
         row = self.fetchone("SELECT content_sha256,byte_size,mime_type FROM sources WHERE source_id=?", (source_id,))
         return (row["content_sha256"], row["byte_size"], row["mime_type"]) if row is not None else None
