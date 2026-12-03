@@ -15,9 +15,10 @@ import uuid
 from urllib.parse import urlsplit
 from typing import Any
 
+from company_wiki.document_normalization import decode_html_bytes
 from company_wiki.parser_adapters import NativePdfError, validate_native_pdf
 
-from .assertion_values import SOURCE_FACT_FIELDS
+from .assertion_values import SOURCE_FACT_FIELDS, source_fact_identifier_matches
 from .canonical_writer import CanonicalSourceWriter, CanonicalImportError
 from .lock import acquisition_mutex
 from company_wiki.catalog_storage import canonical_json
@@ -57,12 +58,18 @@ _SUPPORTED_MIMES = {
 }
 
 
-def _metadata(value):
+_DECLARED_SOURCE_FIELDS = SOURCE_FACT_FIELDS | {"publisher", "canonical_entity_id"}
+_LANGUAGE_TAG = re.compile(r"[a-zA-Z]{2,8}(?:-[A-Za-z0-9]{1,8})*")
+
+
+def _declared_metadata(value):
     if not isinstance(value, dict):
         raise OfficialSourceError("invalid_source_metadata")
-    allowed = SOURCE_FACT_FIELDS | {"title", "publisher", "canonical_entity_id"}
-    if not set(value) <= allowed:
-        raise OfficialSourceError("unsupported_source_metadata_field")
+    return {key: member for key, member in value.items() if key in _DECLARED_SOURCE_FIELDS}
+
+
+def _metadata(value):
+    value = _declared_metadata(value)
     result = {**value}
     for field in ["entity", "document_kind", "title", "publisher", "source_url"]:
         result[field] = require_capture_text(value.get(field), field)
@@ -87,14 +94,15 @@ def _metadata(value):
         result[field] = item
     for field in ["market", "security_id", "fiscal_year", "fiscal_period", "language"]:
         result.setdefault(field, None)
-    if result["market"] is not None and (not isinstance(result["market"], str) or result["market"] not in {"CN", "HK", "US"}):
+    if not source_fact_identifier_matches("market", result["market"]):
         raise OfficialSourceError("invalid_market")
     if result["fiscal_year"] is not None and (
         type(result["fiscal_year"]) is not int
         or not 1900 <= result["fiscal_year"] <= 2200
     ):
         raise OfficialSourceError("invalid_fiscal_year")
-    if result["language"] is not None and (not isinstance(result["language"], str) or result["language"] not in {"unknown", "en", "zh", "mixed"}):
+    language = result["language"]
+    if language is not None and (not isinstance(language, str) or not _LANGUAGE_TAG.fullmatch(language)):
         raise OfficialSourceError("invalid_language")
     for field in [
         "security_id",
@@ -105,9 +113,7 @@ def _metadata(value):
     ]:
         if result.get(field) is not None:
             result[field] = require_capture_text(result[field], field)
-    if result.get("security_id") is not None and not re.fullmatch(
-        r"[A-Za-z0-9][A-Za-z0-9.-]{0,19}", result["security_id"]
-    ):
+    if not source_fact_identifier_matches("security_id", result.get("security_id")):
         raise OfficialSourceError("invalid_security_id")
     if result.get("provider") not in {None, "official"}:
         raise OfficialSourceError("invalid_provider")
@@ -132,12 +138,16 @@ def _validate_bytes(data, mime):
     elif mime in {"text/html", "application/xhtml+xml"}:
         from bs4 import BeautifulSoup
 
-        try:
-            text = data.decode("utf-8-sig")
-        except UnicodeError as original_error:
-            raise OfficialSourceError("invalid_html_encoding") from original_error
+        text, _, _, encoding_repaired = decode_html_bytes(data)
         soup = BeautifulSoup(text, "html.parser")
         if not soup.find(["html", "body", "article", "p", "h1", "table"]):
+            if encoding_repaired:
+                # A fallback is helpful for an HTML document. If the bytes
+                # contain no document markup, retain the original decode error.
+                try:
+                    data.decode("utf-8-sig")
+                except UnicodeError as original_error:
+                    raise OfficialSourceError("invalid_html_encoding") from original_error
             raise OfficialSourceError("mime_mismatch")
         title = (soup.title.get_text(" ", strip=True) if soup.title else "").casefold()
         body = soup.get_text(" ", strip=True).casefold()
@@ -338,7 +348,10 @@ def import_official_source(catalog, *, original: bytes, request: dict[str, Any])
     """Register local verified original, retaining it if immutable commit fails."""
     _validate_import_request(original, request)
     _validate_bytes(original, request["mime_type"])
-    staged, descriptor, state = persist_capture(catalog, original, request)
+    # Unknown producer annotations are not source facts or capture evidence.
+    # Project the declared fields before the durable request or source is stored.
+    retained_request = {**request, "source": _declared_metadata(request["source"])}
+    staged, descriptor, state = persist_capture(catalog, original, retained_request)
     return _import_retained(catalog, staged, descriptor, state, bytes_validated=True)
 
 
