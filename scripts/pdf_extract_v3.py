@@ -595,16 +595,13 @@ def extract_pdf_text_v3(
                     read_pages += 1
                     quality_scores.append(_text_quality_score(text))
 
+            scan_confidence = 0.0 if text_parts else _first_scan_raster_coverage(doc, end_page)
+
         full_text = "\n\n".join(text_parts)
         total_chars = len(full_text)
 
         avg_quality = (
             sum(quality_scores) / len(quality_scores) if quality_scores else 0.0
-        )
-
-        # 扫描版检测
-        is_scanned, scan_confidence = _detect_scanned(
-            doc if "doc" in locals() else None, read_pages, total_chars, avg_quality
         )
 
         return {
@@ -613,7 +610,7 @@ def extract_pdf_text_v3(
             "total_pages": total_pages,
             "total_chars": total_chars,
             "quality_score": avg_quality,
-            "is_scanned": is_scanned,
+            "is_scanned": scan_confidence > 0,
             "scan_confidence": scan_confidence,
             "error": None,
         }
@@ -631,53 +628,24 @@ def extract_pdf_text_v3(
         }
 
 
-def _detect_scanned(
-    doc, read_pages: int, total_chars: int, avg_quality: float
-) -> tuple:
-    """
-    多指标扫描版检测。
-    返回 (is_scanned: bool, confidence: float)
-
-    检测指标：
-    1. 文本密度：每页平均字符数（正常PDF > 100，扫描版 < 50）
-    2. 质量评分：文本质量（正常PDF > 0.3，扫描版 < 0.01）
-    3. 字符数极低：大量空白页
-    4. 图像比例：扫描版通常有大量图像
-    """
-    # 指标1：文本密度（每页平均字符数）
-    if read_pages >= 5:
-        chars_per_page = total_chars / read_pages
-        if chars_per_page < 50:
-            return True, 0.95
-        elif chars_per_page < 100:
-            # 可能是扫描版，但不确定
-            pass
-
-    # 指标2：质量评分
-    if read_pages >= 3 and avg_quality < 0.01:
-        return True, 0.90
-
-    # 指标3：字符数极低
-    if read_pages >= 10 and total_chars < 100:
-        return True, 0.99
-
-    # 指标4：综合判断
-    # 如果有文档对象，检查图像数量
-    if doc is not None:
-        try:
-            image_count = 0
-            for page_idx in range(min(read_pages, 10)):  # 只检查前10页
-                page = doc[page_idx]
-                image_list = page.get_images()
-                image_count += len(image_list)
-
-            # 如果平均每页有超过2个图像，可能是扫描版
-            if read_pages > 0 and image_count / read_pages > 2:
-                return True, 0.85
-        except Exception:
-            pass
-
-    return False, 0.0
+def _first_scan_raster_coverage(document, inspected_pages: int) -> float:
+    """Return the coverage of a page-sized raster when no native text was found."""
+    for page_index in range(inspected_pages):
+        page = document[page_index]
+        # Image coordinates are unrotated, unlike page.rect. Clip to the
+        # actual visible page so an off-page image cannot look like a scan.
+        visible = page.rect * page.derotation_matrix
+        page_area = visible.get_area()
+        if not page_area:
+            continue
+        for image in page.get_image_info():
+            raster = fitz.Rect(image["bbox"]) & visible
+            coverage = raster.get_area() / page_area
+            # A scan typically occupies most of the physical page. Small
+            # stamps and icons alone do not establish a raster document.
+            if coverage > 0.5:
+                return coverage
+    return 0.0
 
 
 def validate_extraction(extract_result: Dict, doc_type: str) -> Dict:
@@ -702,6 +670,7 @@ def validate_extraction(extract_result: Dict, doc_type: str) -> Dict:
     """
     checks = {}
     failed_checks = []
+    warnings = []
 
     # 获取文档类型的阈值
     type_config = DOC_TYPES.get(doc_type, DOC_TYPES["unknown"])
@@ -717,7 +686,7 @@ def validate_extraction(extract_result: Dict, doc_type: str) -> Dict:
         "passed": length_passed,
     }
     if not length_passed:
-        failed_checks.append("length")
+        warnings.append("length")
 
     # 检查2：质量评分
     quality_score = extract_result.get("quality_score", 0.0)
@@ -728,7 +697,7 @@ def validate_extraction(extract_result: Dict, doc_type: str) -> Dict:
         "passed": quality_passed,
     }
     if not quality_passed:
-        failed_checks.append("quality_score")
+        warnings.append("quality_score")
 
     # 检查3：扫描版检测
     is_scanned = extract_result.get("is_scanned", False)
@@ -747,23 +716,24 @@ def validate_extraction(extract_result: Dict, doc_type: str) -> Dict:
         failed_checks.append("error")
 
     # 确定状态
-    if not failed_checks:
-        status = "passed"
-        review_reason = ""
-    elif "is_scanned" in failed_checks:
+    text = extract_result.get("text")
+    if has_error or (not is_scanned and (not isinstance(text, str) or not text.strip())):
+        if not has_error:
+            failed_checks.append("empty_text")
+        status = "failed"
+        review_reason = f"提取失败：{', '.join(failed_checks)}"
+    elif is_scanned:
         status = "needs_review"
         review_reason = "扫描版PDF，需要OCR处理"
-    elif "length" in failed_checks:
-        status = "needs_review"
-        review_reason = f"文本长度不足（{actual_chars} < {min_chars}）"
     else:
-        status = "failed"
-        review_reason = f"检查失败: {', '.join(failed_checks)}"
+        status = "passed"
+        review_reason = ""
 
     return {
         "status": status,
         "checks": checks,
         "failed_checks": failed_checks,
+        "warnings": warnings,
         "review_reason": review_reason,
     }
 

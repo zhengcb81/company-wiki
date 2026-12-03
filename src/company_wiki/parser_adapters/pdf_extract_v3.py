@@ -32,6 +32,7 @@ _EXPECTED_FIELDS = frozenset(
         "error",
     }
 )
+_LEGACY_NEWLINE_RE = re.compile(r"\r\n?")
 _TABLE_MARKER_RE = re.compile(r"\[TABLE [1-9]\d*\]")
 
 
@@ -60,18 +61,14 @@ def _validate_input(
         raise PDFExtractV3AdapterError("manifest must have verified immutable status")
     if not isinstance(extraction, Mapping):
         raise TypeError("extraction must be a mapping")
-    if set(extraction) != _EXPECTED_FIELDS:
+    if not _EXPECTED_FIELDS.issubset(extraction):
         raise PDFExtractV3AdapterError(
-            "legacy extraction fields must exactly match pdf_extract_v3 output"
+            "legacy extraction lacks required pdf_extract_v3 fields"
         )
 
     text = extraction["text"]
     if not isinstance(text, str):
         raise PDFExtractV3AdapterError("text must be a string")
-    if "\r" in text:
-        raise PDFExtractV3AdapterError("text must use LF line endings")
-    if unicodedata.normalize("NFC", text) != text:
-        raise PDFExtractV3AdapterError("text must use Unicode NFC")
 
     is_scanned = extraction["is_scanned"]
     if not isinstance(is_scanned, bool):
@@ -79,10 +76,6 @@ def _validate_input(
     scan_confidence = require_ratio(
         extraction["scan_confidence"], "scan_confidence", error=PDFExtractV3AdapterError,
     )
-    if not is_scanned and scan_confidence != 0.0:
-        raise PDFExtractV3AdapterError(
-            "scan_confidence must be zero when is_scanned is false"
-        )
 
     error = extraction["error"]
     if error is not None:
@@ -125,17 +118,18 @@ def adapt_pdf_extract_v3(
     extraction: Mapping[str, Any],
     parser_version: str,
 ) -> tuple[ParserResult, ...]:
-    """Map one strict aggregate v3 result into normalized paragraph results."""
+    """Map an aggregate v3 result into normalized paragraph working coordinates."""
 
     text, pages_read, total_pages, quality_score, scan_confidence = _validate_input(
         manifest=manifest,
         extraction=extraction,
     )
-    paragraphs = paragraph_ranges(text)
+    normalized_text = unicodedata.normalize("NFC", _LEGACY_NEWLINE_RE.sub("\n", text))
+    paragraphs = paragraph_ranges(normalized_text)
     if not paragraphs:
         raise PDFExtractV3AdapterError("legacy extraction text is empty")
 
-    metadata = {
+    metadata: dict[str, Any] = {
         "adapter": "pdf_extract_v3_aggregate",
         "physical_page_locator_available": False,
         "quality_score": quality_score,
@@ -143,6 +137,13 @@ def adapt_pdf_extract_v3(
         "pages_read": pages_read,
         "total_pages": total_pages,
     }
+    diagnostics = []
+    if normalized_text != text:
+        diagnostics.append("normalized_extracted_text")
+    if scan_confidence:
+        diagnostics.append("native_scan_confidence")
+    if diagnostics:
+        metadata["adapter_diagnostics"] = diagnostics
     base_flags: list[QualityFlag] = []
     if pages_read < total_pages:
         base_flags.append(QualityFlag.TRUNCATED)
