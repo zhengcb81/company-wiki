@@ -508,6 +508,7 @@ class CanonicalSourceWriter:
         self, *, request: SourceRequest, metadata: Mapping[str, Any],
         staged_path: Path, content_sha256: str, byte_size: int, mime_type: str,
         retrieved_at: str, capture_receipt: Mapping[str, Any], cleanup_staged: bool = True,
+        html_charset: str | None = None,
     ) -> CanonicalImportResult:
         """Commit already verified local original through the same storage path.
 
@@ -532,12 +533,15 @@ class CanonicalSourceWriter:
         )
         receipt = _OriginalStorageReceipt(str(staged), content_sha256, byte_size,
                                           mime_type, retrieved_at)
+        provenance: dict[str, Any] = {"official_capture": dict(capture_receipt)}
+        if html_charset is not None:
+            provenance["html_transport_charset"] = html_charset
         result = self._commit_staged(
             request,
             candidate,
             receipt,
             staged,
-            provenance_extensions={"official_capture": dict(capture_receipt)},
+            provenance_extensions=provenance,
             reactivate_retired=False,
             cleanup_staged=cleanup_staged,
         )

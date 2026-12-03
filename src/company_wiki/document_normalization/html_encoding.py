@@ -30,6 +30,8 @@ def html_transport_charset(content_type: str | None) -> str | None:
         return None
     mime = Message()
     mime["Content-Type"] = content_type
+    if mime.get_content_type() not in {"text/html", "application/xhtml+xml"}:
+        return None
     charset = mime.get_content_charset()
     if not charset:
         return None

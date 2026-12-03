@@ -109,6 +109,8 @@ def _direct_outcome(
     ref = descriptor.source_ref
     suffix = _format_suffix(descriptor)
     mime_type = _direct_lane_mime(suffix, ref.mime_type)
+    if descriptor.html_transport_charset is not None:
+        mime_type = f"{mime_type}; charset={descriptor.html_transport_charset}"
     from company_wiki.document_normalization.units import parser_version_for_format
 
     try:
