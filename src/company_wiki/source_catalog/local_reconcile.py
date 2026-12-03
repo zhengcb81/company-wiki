@@ -627,7 +627,8 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
     """Finite issuer-layout metadata enumeration, separate from raw verification."""
     from .adapter_dispatch import discover_issuer_paths
     changed = False
-    unresolved = []
+    discovery_gaps: list[tuple[str, str]] = []
+    unresolved_originals: list[tuple[str, str]] = []
     progress = _progress or _PreparationProgress()
     excluded = progress.not_relevant_documents
     if identity is None:
@@ -637,6 +638,12 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
         names = {identity.canonical_name, identity.ticker, identity.security_id}
         security_ids = (identity.ticker, identity.security_id)
 
+    def record_discovery_gap(status: str, reason: str) -> None:
+        observation = (status, reason)
+        if observation not in discovery_gaps:
+            discovery_gaps.append(observation)
+            progress.diagnostics.append({"reason": reason})
+
     def local_path(path, root, *, directory):
         budget.check()
         try:
@@ -644,10 +651,7 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
         except FileNotFoundError:
             return False
         if is_hydration_required(status):
-            observation = ("unavailable", "placeholder_not_hydrated")
-            if observation not in unresolved:
-                unresolved.append(observation)
-                progress.diagnostics.append({"reason": observation[1]})
+            record_discovery_gap("unavailable", "placeholder_not_hydrated")
             return False
         if path.is_symlink():
             return False
@@ -668,7 +672,7 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
             metadata_reader=budget.metadata_reader(root.path),
             observe_group=budget.observe_group, observe_entry=budget.observe_entry,
             is_registered_primary=is_registered_primary,
-            record_unresolved_primary=lambda reason: unresolved.append(("blocked", reason)),
+            record_unresolved_primary=lambda reason: record_discovery_gap("blocked", reason),
         )
         def priority(relative):
             # Hints order work only. Qualification below observes actual bytes.
@@ -740,19 +744,25 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
                     raise
                 if not isinstance(exc, SourceReadError) or exc.reason != "local_original_missing":
                     progress.record_unresolved(ref, getattr(exc, "reason", "local_fact_validation_failed"))
-                    unresolved.append((getattr(exc, "status", "unavailable" if isinstance(exc, CatalogOperationLockedError) else "blocked"),
-                                       getattr(exc, "reason", getattr(exc, "error_code", "local_fact_validation_failed"))))
-            if (request.mode != "latest_as_of" and not unresolved
+                    unresolved_originals.append((
+                        getattr(exc, "status", "unavailable" if isinstance(exc, CatalogOperationLockedError) else "blocked"),
+                        getattr(exc, "reason", getattr(exc, "error_code", "local_fact_validation_failed")),
+                    ))
+            if (request.mode != "latest_as_of" and not discovery_gaps and not unresolved_originals
                     and SourceVersionReader(catalog).query_local(request).status == "found"):
                 return True
-    if unresolved:
-        # Includes registered generic-kind originals. The next retry sees
-        # them again until a source owner can prove scope; no lost sentinel.
+    if unresolved_originals:
+        # A specific candidate failed owner verification, including a registered
+        # generic-kind original whose scope could not be proved. Keep that cause.
+        status, reason = unresolved_originals[0]
+        raise SourceReadError(status, reason)
+    if discovery_gaps:
+        # Missing group-level hints do not veto separately verified exact bytes.
+        # Finish visible candidates first so a real conflicting match survives.
         if (request.mode != "latest_as_of"
-                and all(reason == "placeholder_not_hydrated" for _, reason in unresolved)
                 and SourceVersionReader(catalog).query_local(request).status in {"found", "ambiguous"}):
             return changed
-        status, reason = unresolved[0]
+        status, reason = discovery_gaps[0]
         raise SourceReadError(status, reason)
     return changed
 

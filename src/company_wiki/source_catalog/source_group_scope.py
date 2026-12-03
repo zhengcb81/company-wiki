@@ -6,6 +6,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable, Protocol, TypeVar
 
+from .filesystem_discovery import walk_document_files
+from .models import DOCUMENT_EXTENSIONS
+from .source_location import is_hydration_required
+
+
 class GroupCandidate(Protocol):
     @property
     def relative_path(self) -> str: ...
@@ -41,9 +46,6 @@ class SourceRegistrationScope:
     @staticmethod
     def _company_file(root: Path, company: str, path: Path) -> bool:
         """Only local originals in the issuer layout, including safe junctions."""
-        from .models import DOCUMENT_EXTENSIONS
-        from .source_location import is_hydration_required
-
         try:
             parts = path.relative_to(root).parts
             if (len(parts) < 2 or parts[0] != company
@@ -65,8 +67,6 @@ class SourceRegistrationScope:
 
     @classmethod
     def all_company_paths(cls, root: Path, company: str) -> list[Path]:
-        from .filesystem_discovery import walk_document_files
-
         base = root / company
         if (base.is_symlink() or not base.is_dir()
                 or not base.resolve().is_relative_to(root.resolve())):
