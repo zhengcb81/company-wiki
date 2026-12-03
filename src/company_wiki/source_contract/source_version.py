@@ -252,7 +252,6 @@ class SourceReadBudgetPort(Protocol):
     ``SourceReadError(reason="cancelled")`` when caller cancellation is set.
     """
 
-    max_candidates: int
     max_bytes: int
     candidates: int
     bytes_read: int

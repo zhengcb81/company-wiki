@@ -650,7 +650,8 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
     """Finite issuer-layout metadata enumeration, separate from raw verification."""
     from .adapter_dispatch import discover_issuer_paths
     changed = False
-    unresolved = []
+    discovery_gaps: list[tuple[str, str]] = []
+    unresolved_originals: list[tuple[str, str]] = []
     progress = _progress or _PreparationProgress()
     excluded = progress.not_relevant_documents
     if identity is None:
@@ -660,6 +661,12 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
         names = {identity.canonical_name, identity.ticker, identity.security_id}
         security_ids = (identity.ticker, identity.security_id)
 
+    def record_discovery_gap(status: str, reason: str) -> None:
+        observation = (status, reason)
+        if observation not in discovery_gaps:
+            discovery_gaps.append(observation)
+            progress.diagnostics.append({"reason": reason})
+
     def local_path(path, root, *, directory):
         budget.check()
         try:
@@ -667,8 +674,9 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
         except FileNotFoundError:
             return False
         if is_hydration_required(status):
-            raise SourceReadError("unavailable", "placeholder_not_hydrated")
-        if path.is_symlink() or getattr(status, "st_file_attributes", 0) & 0x400:
+            record_discovery_gap("unavailable", "placeholder_not_hydrated")
+            return False
+        if path.is_symlink():
             return False
         return (path.is_dir() if directory else path.is_file()) and inside_configured_roots(
             Path(os.path.realpath(path)), (root,))
@@ -687,7 +695,7 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
             metadata_reader=budget.metadata_reader(root.path),
             observe_group=budget.observe_group, observe_entry=budget.observe_entry,
             is_registered_primary=is_registered_primary,
-            record_unresolved_primary=lambda reason: unresolved.append(("blocked", reason)),
+            record_unresolved_primary=lambda reason: record_discovery_gap("blocked", reason),
         )
         def priority(relative):
             # Hints order work only. Qualification below observes actual bytes.
@@ -703,7 +711,7 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
             location = catalog.reader.location_registration(root.root_id, relative)
             if location is None or location.role != "original_primary":
                 # Each completed registration/proof survives a later bound.
-                if budget.candidates >= budget.max_candidates:
+                if budget.max_candidates is not None and budget.candidates >= budget.max_candidates:
                     raise SourceReadError("unavailable", "local_candidate_limit")
                 registered = _register_local_sources(catalog, root_id=root.root_id, relative_paths={relative}, budget=budget)
                 changed = True
@@ -759,14 +767,25 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
                     raise
                 if not isinstance(exc, SourceReadError) or exc.reason != "local_original_missing":
                     progress.record_unresolved(ref, getattr(exc, "reason", "local_fact_validation_failed"))
-                    unresolved.append((getattr(exc, "status", "unavailable" if isinstance(exc, CatalogOperationLockedError) else "blocked"),
-                                       getattr(exc, "reason", getattr(exc, "error_code", "local_fact_validation_failed"))))
-            if request.mode != "latest_as_of" and SourceVersionReader(catalog).query_local(request).status == "found":
+                    unresolved_originals.append((
+                        getattr(exc, "status", "unavailable" if isinstance(exc, CatalogOperationLockedError) else "blocked"),
+                        getattr(exc, "reason", getattr(exc, "error_code", "local_fact_validation_failed")),
+                    ))
+            if (request.mode != "latest_as_of" and not discovery_gaps and not unresolved_originals
+                    and SourceVersionReader(catalog).query_local(request).status == "found"):
                 return True
-    if unresolved:
-        # Includes registered generic-kind originals. The next retry sees
-        # them again until a source owner can prove scope; no lost sentinel.
-        status, reason = unresolved[0]
+    if unresolved_originals:
+        # A specific candidate failed owner verification, including a registered
+        # generic-kind original whose scope could not be proved. Keep that cause.
+        status, reason = unresolved_originals[0]
+        raise SourceReadError(status, reason)
+    if discovery_gaps:
+        # Missing group-level hints do not veto separately verified exact bytes.
+        # Finish visible candidates first so a real conflicting match survives.
+        if (request.mode != "latest_as_of"
+                and SourceVersionReader(catalog).query_local(request).status in {"found", "ambiguous"}):
+            return changed
+        status, reason = discovery_gaps[0]
         raise SourceReadError(status, reason)
     return changed
 
@@ -848,9 +867,8 @@ def _prepare_local_source(
         identity = qualification.identity
     if query.status == "ambiguous":
         return _result("ambiguous", query.reason, blocks=True)
-    if (
-        len(registrations) > 16
-        or sum(len(x.relative_paths) for x in registrations) > budget.max_candidates
+    if budget.max_candidates is not None and (
+        sum(len(scope.relative_paths) for scope in registrations) > budget.max_candidates
     ):
         raise ValueError("registration scope exceeds local limit")
     for scope in registrations:
@@ -954,7 +972,7 @@ def _prepare_local_source(
             blocks=True,
         )
     progress.observe_issuer(identity)
-    if len(candidates) > budget.max_candidates:
+    if budget.max_candidates is not None and len(candidates) > budget.max_candidates:
         return _result("unavailable", "local_candidate_limit", blocks=True)
     for candidate in candidates:
         budget.check()
@@ -1144,6 +1162,8 @@ def _prepare_local_source_operation(
         result = _result("unavailable", "local_reconcile_busy", blocks=True)
     # The terminal refusal must not erase earlier completed operations or
     # observations. Retain the existing eight-field wire shape and reasons.
+    progress.diagnostics.extend(item for item in budget.optional_metadata_diagnostics
+                               if item not in progress.diagnostics)
     for key in ("operations", "diagnostics"):
         observed = list(getattr(progress, key))
         observed.extend(item for item in result[key] if item not in observed)

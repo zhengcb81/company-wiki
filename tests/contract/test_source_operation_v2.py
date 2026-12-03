@@ -245,6 +245,17 @@ def test_ensure_v2_preserves_valid_local_read_budget_observation() -> None:
     assert not _contains_physical_field(result)
 
 
+def test_ensure_v2_preserves_the_producers_optional_and_explicit_discovery_limits() -> None:
+    observation = _local_read_budget_observation()
+    observation["limits"].update(max_candidates=None, max_discovery_groups=None, max_discovery_entries=100001)
+    payload = _blocked_ensure_payload({
+        "status": "unavailable", "reason": "local_discovery_entry_limit",
+        "blocks_download": True, "causes": [], "local_read_budget": observation,
+    })
+    result = project_operation_result(payload, operation="ensure", reader=_Reader())
+    assert result["local_preparation"]["local_read_budget"] == observation
+
+
 @pytest.mark.parametrize("change", [
     {"unexpected": 1},
     {"limits": {"max_candidates": 16, "max_bytes": 100, "timeout_seconds": 30.0}},
