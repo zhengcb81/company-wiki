@@ -28,9 +28,15 @@ PERIODIC_DOCUMENT_KINDS = frozenset({
 })
 
 
+# EDGAR XBRL Guide, Annual Financial and Quarterly Financial submission sets.
+SEC_ANNUAL_FORMS = frozenset({"10-K", "10-KT", "20-F", "40-F"})
+SEC_QUARTERLY_FORMS = frozenset({"10-Q", "10-QT"})
+SEC_FISCAL_FORMS = SEC_ANNUAL_FORMS | SEC_QUARTERLY_FORMS
+
+
 def sec_primary_document_kind(form_type: str) -> str:
     """Classify an observed primary SEC form independently of a query."""
-    return 'annual_report' if form_type.removesuffix('/A') in {'10-K','20-F'} else 'regulatory_filing'
+    return 'annual_report' if form_type.removesuffix('/A') in SEC_ANNUAL_FORMS else 'regulatory_filing'
 
 
 def requested_kind_candidates(requested: str) -> tuple[str, ...]:

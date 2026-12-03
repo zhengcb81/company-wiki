@@ -1101,6 +1101,9 @@ class SecurityIdentityResolver:
             return self._candidate(
                 record, basis="ticker_exact", matched_value=record.ticker, score=1.0
             )
+        return self._exact_name(record, query)
+
+    def _exact_name(self, record: SecurityRecord, query: str) -> IdentityCandidate | None:
         # Names and aliases compare through suffix-equivalent normalization so
         # "Alibaba Group Holding Limited" matches canonical
         # "Alibaba Group Holding Ltd"; tickers above stay strictly exact.
@@ -1217,6 +1220,37 @@ class SecurityIdentityResolver:
             )
             for record in records
         ), key=_candidate_sort_key))
+
+    def sec_issuer_for_source(
+        self, entity: str, *, security_id: str | None,
+    ) -> IdentityCandidate | None:
+        """Resolve archived SEC scope by exact issuer labels and a verified CIK."""
+        rows = tuple(row for row in self.master.records if row.market == "US")
+        names = tuple(candidate for row in rows if (candidate := self._exact_name(row, entity)))
+        named = self._cik_candidates(names or (self._exact(row, entity) for row in rows))
+        listed = (
+            self._cik_candidates(self._exact(row, security_id) for row in rows)
+            if security_id else named
+        )
+        if not named or not listed:
+            return None
+        common = named.keys() & listed.keys()
+        if len(common) != 1:
+            raise SecurityIdentityError("SEC issuer labels do not identify one CIK")
+        return listed[next(iter(common))]
+
+    @staticmethod
+    def _cik_candidates(
+        candidates: Iterable[IdentityCandidate | None],
+    ) -> dict[str, IdentityCandidate]:
+        found: dict[str, IdentityCandidate] = {}
+        for candidate in candidates:
+            if candidate is None or not candidate.verified:
+                continue
+            cik = candidate.identifiers.get("cik")
+            if isinstance(cik, str) and re.fullmatch(r"[0-9]+", cik) and int(cik):
+                found.setdefault(str(int(cik)), candidate)
+        return found
 
     def identify(
         self,

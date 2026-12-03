@@ -166,3 +166,208 @@ def test_latest_discovery_keeps_each_originals_issuer_proof_local(tmp_path, monk
             assert (folder / name).read_bytes() == data
     finally:
         close(cat)
+
+
+@pytest.mark.parametrize("form", ["40-F", "10-KT", "6-K", "8-K"])
+def test_sec_original_issuer_proof_is_not_optional_for_other_forms(tmp_path, form):
+    from dataclasses import replace
+
+    from helpers.source_fact_fixture import evidence
+
+    cat = lake(tmp_path)
+    try:
+        periodic = form in {"40-F", "10-KT"}
+        original = html(form=form, cik="54321")
+        ref, path = imported(cat, original, published="2026-07-30",
+                             declared_year=2026 if periodic else None, document_kind="regulatory_filing")
+        facts = {"form_type": form}
+        if periodic:
+            facts["fiscal_period"] = "FY"
+        cat.record_source_facts(ref=ref, facts=facts, evidence=evidence(ref, facts))
+        requested = replace(
+            request(), document_kind="regulatory_filing", form_type=form,
+            fiscal_year=2026 if periodic else None, fiscal_period="FY" if periodic else None,
+        )
+        result = prepare_local_source(cat, requested)
+        assert result["status"] == "blocked" and result["blocks_download"], result
+        reasons = {result["reason"], *(d["reason"] for d in result["diagnostics"])}
+        assert "primary_issuer_conflict" in reasons, result
+        assert result["download_events"] == 0 and path.read_bytes() == original
+    finally:
+        close(cat)
+
+
+@pytest.mark.parametrize("form", ["6-K", "8-K"])
+@pytest.mark.parametrize("raw_cik", [True, False])
+def test_nonperiodic_sec_original_can_reuse_verified_form_without_fiscal_fields(tmp_path, form, raw_cik):
+    from dataclasses import replace
+
+    from helpers.source_fact_fixture import evidence
+
+    cat = lake(tmp_path)
+    try:
+        issuer = '<ix:nonNumeric name="dei:EntityCentralIndexKey">12345</ix:nonNumeric>' if raw_cik else ""
+        original = (
+            f'<html><body><ix:nonNumeric name="dei:DocumentType">{form}</ix:nonNumeric>'
+            f'{issuer}<p>Issuer operational update.</p></body></html>'
+        ).encode()
+        ref, path = imported(cat, original, published="2026-07-30", document_kind="regulatory_filing")
+        facts = {"form_type": form}
+        cat.record_source_facts(ref=ref, facts=facts, evidence=evidence(ref, facts))
+        requested = replace(request(), document_kind="regulatory_filing", form_type=form,
+                            fiscal_year=None, fiscal_period=None)
+        result = prepare_local_source(cat, requested)
+        if raw_cik:
+            assert result["status"] == "ready", result
+            assert result["source_ref"]["content_sha256"] == ref.content_sha256
+        else:
+            # A local import declaration can express a source URL, but does
+            # not attest that the original was transferred from that URL.
+            assert result["status"] == "blocked" and result["blocks_download"], result
+        assert result["download_events"] == 0 and path.read_bytes() == original
+    finally:
+        close(cat)
+
+
+def test_sec_generic_request_can_find_current_form_from_original_without_fiscal_fields(tmp_path):
+    from dataclasses import replace
+
+    cat = lake(tmp_path)
+    try:
+        original = (
+            b'<html><body><ix:nonNumeric name="dei:DocumentType">8-K</ix:nonNumeric>'
+            b'<ix:nonNumeric name="dei:EntityCentralIndexKey">12345</ix:nonNumeric>'
+            b'<p>Company update.</p></body></html>'
+        )
+        ref, path = imported(cat, original, published="2026-07-30", document_kind="regulatory_filing")
+        requested = replace(request(), document_kind="regulatory_filing",
+                            form_type=None, fiscal_year=None, fiscal_period=None)
+        result = prepare_local_source(cat, requested)
+        assert result["status"] == "ready", result
+        assert result["source_ref"]["content_sha256"] == ref.content_sha256
+        assert result["download_events"] == 0 and path.read_bytes() == original
+    finally:
+        close(cat)
+
+
+@pytest.mark.parametrize("registrant,title,context,source_url,ready", [
+    ("Acme", "Form 6-K", "", None, True),
+    ("Acme", "Issuer current disclosure", "", None, True),
+    ("Other Issuer", "Form 6-K", "", None, False),
+    ("Acme", "Form 6-K", "<h2>Exhibit 99.1</h2>", None, False),
+    ("Acme", "Form 6-K", "<h2>Exhibit: template</h2>", None, False),
+    ("Acme", "Form 6-K", "", "https://www.sec.gov/Archives/edgar/data/12345/anything", False),
+])
+def test_sec_current_report_can_use_its_native_cover_registrant(
+    tmp_path, registrant, title, context, source_url, ready,
+):
+    from dataclasses import replace
+
+    from helpers.source_fact_fixture import evidence
+
+    cat = lake(tmp_path)
+    try:
+        original = (
+            f'<html><head><title>{title}</title></head><body><h2>FORM 6-K</h2>'
+            f'<p>REPORT OF FOREIGN PRIVATE ISSUER</p>{context}'
+            f'<p><strong>{registrant}</strong></p>'
+            '<p>(Translation of registrant\'s name into English)</p>'
+            '</body></html>'
+        ).encode()
+        ref, path = imported(cat, original, published="2026-07-30",
+                             document_kind="regulatory_filing", source_url=source_url)
+        facts = {"form_type": "6-K"}
+        cat.record_source_facts(ref=ref, facts=facts, evidence=evidence(ref, facts))
+        requested = replace(request(), document_kind="regulatory_filing", form_type="6-K",
+                            fiscal_year=None, fiscal_period=None)
+        result = prepare_local_source(cat, requested)
+        if ready:
+            assert result["status"] == "ready" and result["source_ref"]["content_sha256"] == ref.content_sha256
+        else:
+            assert result["status"] == "blocked" and result["blocks_download"]
+        assert result["download_events"] == 0 and path.read_bytes() == original
+    finally:
+        close(cat)
+
+
+@pytest.mark.parametrize("form", ["40-F", "10-KT"])
+def test_annual_sec_forms_with_intrinsic_dei_can_fill_fiscal_scope(tmp_path, form):
+    from dataclasses import replace
+
+    cat = lake(tmp_path)
+    try:
+        original = html(form=form)
+        ref, path = imported(cat, original, published="2026-07-30", document_kind="annual_report")
+        result = prepare_local_source(cat, replace(request(), form_type=form))
+        assert result["status"] == "ready", result
+        assert result["source_ref"]["content_sha256"] == ref.content_sha256
+        assert result["download_events"] == 0 and path.read_bytes() == original
+    finally:
+        close(cat)
+
+
+@pytest.mark.parametrize("ticker_reissued", [False, True])
+def test_verified_archived_sec_issuer_can_qualify_historical_local_filing(tmp_path, ticker_reissued):
+    from dataclasses import replace
+
+    from company_wiki.source_catalog.filing_scope_qualification import SourceScopeQualification, source_issuer_identity
+    from company_wiki.source_catalog.security_identity import SecurityMasterStore
+    from company_wiki.source_contract import SourceReadError
+
+    cat = lake(tmp_path)
+    try:
+        master = SecurityMasterStore(cat.config.catalog_dir / "security_master")
+        current, = master.load(markets=("US",)).records
+        historical = replace(current, active=False)
+        successor = replace(current, canonical_name="Different issuer", aliases=(),
+                            security_id="ACME-NEW", source_record_id="54321", identifiers={"cik": "54321"})
+        rows = (historical, successor) if ticker_reissued else (historical,)
+        master.write_market("US", rows, retrieved_at="2026-10-09T00:00:00Z", sources=("sec",))
+
+        historical_request = replace(request(), fiscal_year=2022)
+        identified = source_issuer_identity(cat, historical_request, None)
+        assert not identified.active
+        assert identified.identifiers["cik"] == "12345"
+        assert identified.canonical_name == historical.canonical_name
+
+        original = html(year=2022, end="2022-06-30")
+        ref, path = imported(
+            cat, original, published="2022-07-30", declared_year=2022,
+            source_url="https://www.sec.gov/Archives/edgar/data/12345/000001234522000007/original.htm",
+        )
+        result = prepare_local_source(cat, historical_request)
+        assert result["status"] == "ready", result
+        assert {"reason": "inactive_issuer"} in result["diagnostics"]
+        assert result["source_ref"]["content_sha256"] == ref.content_sha256
+        assert result["download_events"] == 0 and path.read_bytes() == original
+
+        check = SourceScopeQualification(
+            ref=ref, identity=identified, expected={"fiscal_year": 2022, "form_type": "10-K"},
+            document_kind="annual_report", primary=None,
+        )
+        assert check.verify(original)["cik"] == "12345"
+        with pytest.raises(SourceReadError, match="primary_issuer_conflict"):
+            check.verify(html(year=2022, end="2022-06-30", cik="54321"))
+    finally:
+        cat.close()
+
+
+def test_shared_sec_ticker_and_alias_without_unique_issuer_still_conflict(tmp_path):
+    from dataclasses import replace
+
+    from company_wiki.source_catalog.filing_scope_qualification import source_issuer_identity
+    from company_wiki.source_catalog.security_identity import SecurityMasterStore
+    from company_wiki.source_contract import SourceReadError
+
+    cat = lake(tmp_path)
+    try:
+        master = SecurityMasterStore(cat.config.catalog_dir / "security_master")
+        current, = master.load(markets=("US",)).records
+        other = replace(current, canonical_name="Different issuer", aliases=(current.canonical_name,),
+                        security_id="ACME-NEW", source_record_id="54321", identifiers={"cik": "54321"})
+        master.write_market("US", (replace(current, active=False), other),
+                            retrieved_at="2026-10-09T00:00:00Z", sources=("sec",))
+        with pytest.raises(SourceReadError):
+            source_issuer_identity(cat, replace(request(), fiscal_year=2022), None)
+    finally:
+        cat.close()

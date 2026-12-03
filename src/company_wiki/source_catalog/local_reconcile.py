@@ -22,8 +22,10 @@ from .assertion_service import (
     sec_original,
     sec_archive_cik,
     SOURCE_SCOPE_METHOD as SEC_SCOPE_METHOD,
+    SOURCE_COVER_SCOPE_METHOD as SEC_COVER_SCOPE_METHOD,
 )
 from .dayu_fiscal_metadata import extract_sec_scope, complete_sec_primary, FiscalMetadataError
+from .document_kinds import sec_primary_document_kind
 from .identity_candidates import iter_identity_filing_candidates
 from .policy import root_is_reusable_for_filing
 from .optional_sec_cache import read_optional_sec_cache
@@ -58,6 +60,12 @@ class _PreparationProgress:
     verified_original_url: str | None = None
     # Only actual owner proof in this call may establish non-relevance.
     not_relevant_documents: set[str] = field(default_factory=set)
+
+    def observe_issuer(self, identity: object) -> None:
+        if getattr(identity, "active", None) is False:
+            observation = {"reason": "inactive_issuer"}
+            if observation not in self.diagnostics:
+                self.diagnostics.append(observation)
 
     def record_operation(self, operation: dict[str, Any]) -> None:
         """Both intake paths retain the same pathless completed-owner facts."""
@@ -307,10 +315,10 @@ def _prior_source_facts(catalog, ref):
 
 
 def _scope_matches(primary, request):
-    return (all(getattr(request, key) is None or getattr(request, key) == primary[key]
+    return (all(getattr(request, key) is None or getattr(request, key) == primary.get(key)
                 for key in ("fiscal_year", "fiscal_period", "form_type"))
             and (request.document_kind != "annual_report"
-                 or primary["form_type"].removesuffix("/A") in {"10-K", "20-F"}))
+                 or sec_primary_document_kind(primary["form_type"]) == "annual_report"))
 
 
 
@@ -477,6 +485,39 @@ def _cn_cover_scope(original, identity, budget, *, allow_other_kinds=False):
     raise SourceReadError("blocked", "local_metadata_incomplete")
 
 
+def _sec_fact_observations(ref, identity, facts, primary, publication_proof):
+    issuer_keys = {"entity", "market", "security_id"}
+    form_keys = {"form_type", "document_kind"}
+    locators = {
+        **dict.fromkeys(issuer_keys, "primary-dei:/EntityCentralIndexKey"),
+        **dict.fromkeys(form_keys, "primary-dei:/DocumentType"),
+        "period_end": "primary-dei:/DocumentPeriodEndDate",
+        "fiscal_year": "primary-dei:/DocumentFiscalYearFocus",
+        "fiscal_period": "primary-dei:/DocumentFiscalPeriodFocus",
+        "title": "html:/html/head/title",
+    }
+    cover = set()
+    if primary.get("issuer_from_cover"):
+        cover.update(issuer_keys)
+        locators.update(dict.fromkeys(issuer_keys, "html:/body/cover/registrant"))
+    if primary.get("form_from_cover"):
+        cover.update(form_keys)
+        locators.update(dict.fromkeys(form_keys, "html:/body/cover/form"))
+    evidence = {
+        key: {
+            "locator": locators[key], "value": value, "content_sha256": ref.content_sha256,
+            "issuer_record_id": identity.source_record_id,
+            "extraction_method": SEC_COVER_SCOPE_METHOD if key in cover else SEC_SCOPE_METHOD,
+        }
+        for key, value in facts.items()
+        if key in locators
+    }
+    for key in issuer_keys:
+        evidence[key]["primary_cik"] = primary["cik"]
+    evidence.update(publication_proof)
+    return evidence
+
+
 def _proven_facts(
     catalog, original, identity, request, budget, *, progress, claimed_match=False, match_scope=True,
 ):
@@ -484,7 +525,7 @@ def _proven_facts(
     prior_patch, prior_proof = _prior_source_facts(catalog, ref)
     qualification = source_scope_qualification(catalog, ref,
         metadata={"market": identity.market, "document_kind": request.document_kind,
-                  "form_type": prior_patch.get("form_type")},
+                  "form_type": prior_patch.get("form_type"), "source_url": prior_patch.get("source_url")},
         request=request, identity=identity)
     if qualification is not None:
         reused_scope = not qualification.needs_original
@@ -494,13 +535,13 @@ def _proven_facts(
             if claimed_match:
                 raise SourceReadError("blocked", "primary_scope_conflict")
             return None, None
-        if not reused_scope and matches:
+        if not reused_scope and matches and qualification.requires_fiscal_scope:
             primary = complete_sec_primary(primary)
         # Discovery records the source's actual observed scope, including a
         # different period, so bounded retries can move past it. Irrelevance
         # does not require publication/provider details from another period.
         cache = None
-        if matches:
+        if matches and primary.get("report_date") is not None:
             def report_invalid(reason):
                 progress.record_invalid_sec_metadata(ref, reason, cache=True)
 
@@ -531,7 +572,6 @@ def _proven_facts(
                 publication_proof[key] = proof or {
                     "locator": "source-metadata:unknown", "value": value, "content_sha256": ref.content_sha256,
                 }
-        from .document_kinds import sec_primary_document_kind
         facts = {
             "entity": identity.canonical_name,
             "market": identity.market,
@@ -544,28 +584,11 @@ def _proven_facts(
             "title": primary.get("title"),
             **publication,
         }
-        evidence = {
-            key: {
-                "locator": "primary-dei:/"
-                + (
-                    {
-                        "period_end": "DocumentPeriodEndDate",
-                        "fiscal_year": "DocumentFiscalYearFocus",
-                        "fiscal_period": "DocumentFiscalPeriodFocus",
-                        "form_type": "DocumentType",
-                    }.get(key, "EntityCentralIndexKey")
-                ),
-                "value": value,
-                "content_sha256": ref.content_sha256,
-                "issuer_record_id": identity.source_record_id,
-                "extraction_method": SEC_SCOPE_METHOD,
-            }
-            for key, value in facts.items()
+        facts = {
+            key: value for key, value in facts.items()
+            if value is not None or key in publication or key == "title"
         }
-        for key in {"entity", "market", "security_id"}:
-            evidence[key]["primary_cik"] = primary["cik"]
-        evidence["title"]["locator"] = "html:/html/head/title"
-        evidence.update(publication_proof)
+        evidence = _sec_fact_observations(ref, identity, facts, primary, publication_proof)
         return facts, evidence
     # Other already-verified source fact declarations can be rechecked against their actual bytes.
     required = {"entity", "market", "security_id", "document_kind"}
@@ -805,14 +828,17 @@ def _prepare_local_source(
             qualification = source_scope_qualification(catalog, ref,
                 metadata=metadata if metadata is not None else reader.describe_version(ref),
                 request=request, identity_cache_dir=identity_cache_dir)
-            if qualification is None or qualification.primary is not None:
+            if (qualification is None or qualification.primary is not None
+                    or not qualification.requires_fiscal_scope):
                 reader.verify_version_with_scope(
                     ref,
                     purpose="filing_reuse",
                     budget=budget,
                     scope_qualification=qualification,
                 )
-                return _result("ready", ready_reason, ref=ref)
+                if qualification is not None:
+                    progress.observe_issuer(qualification.identity)
+                return _result("ready", ready_reason, ref=ref, diagnostics=progress.diagnostics)
         except (ValueError, SourceReadError) as exc:
             return _result(getattr(exc, "status", "blocked"),
                            getattr(exc, "reason", "local_fact_validation_failed"), blocks=True,
@@ -833,9 +859,7 @@ def _prepare_local_source(
             root_id=scope.root_id, relative_paths=set(scope.relative_paths), budget=budget
         )
     resolver = SourceResolver(catalog)
-    identity_tokens = resolver.issuer_identity_tokens(
-        request.entity, market=request.market, security_id=request.security_id,
-    )
+    identity_tokens = resolver.filing_identity_tokens(request, identity_cache_dir=identity_cache_dir)
     indexed_candidates = iter_identity_filing_candidates(
         catalog, document_kind=request.document_kind, source_statuses=("active", "retired"),
         identity_tokens=identity_tokens,
@@ -929,6 +953,7 @@ def _prepare_local_source(
             getattr(exc, "reason", "verified_issuer_unavailable"),
             blocks=True,
         )
+    progress.observe_issuer(identity)
     if len(candidates) > budget.max_candidates:
         return _result("unavailable", "local_candidate_limit", blocks=True)
     for candidate in candidates:
