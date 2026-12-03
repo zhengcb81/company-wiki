@@ -270,10 +270,7 @@ class SourceVersionReader:
             return SourceQueryResult(status, matches, reason,
                                      excluded_candidates=tuple(excluded))
 
-        candidate_tokens = resolver.issuer_identity_tokens(
-            request.entity, market=request.market, security_id=request.security_id,
-            issuer_link_id=request.issuer_link_id,
-        )
+        candidate_tokens = resolver.filing_identity_tokens(request)
         for document in self.__candidate_pages(
             request, include_unknown_publication=True, identity_tokens=candidate_tokens,
         ):

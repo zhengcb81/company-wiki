@@ -8,6 +8,10 @@ import re
 import unicodedata
 from typing import Any
 
+from company_wiki.source_contract import normalize_identity_text
+
+from .document_kinds import SEC_FISCAL_FORMS, SEC_QUARTERLY_FORMS
+
 
 class FiscalMetadataError(ValueError):
     """Provider metadata cannot prove the requested fiscal identity."""
@@ -131,7 +135,7 @@ def _sec_raw_observations(data: bytes):
     title = next(iter(titles)) if len(titles) == 1 else None
     if not title or len(title) > 2048:
         title = None
-    return observed, dates, title
+    return observed, dates, title, soup
 
 
 def _normalize_sec_dates(dates):
@@ -141,7 +145,7 @@ def _normalize_sec_dates(dates):
 
 def _sec_primary_observations(data: bytes):
     """Compatibility for the four-field SEC candidate validator."""
-    observed, dates, _title = _sec_raw_observations(data)
+    observed, dates, _title, _soup = _sec_raw_observations(data)
     dates = _normalize_sec_dates(dates)
     observed["documentperiodenddate"] = {item["normalized"] for item in dates}
     return observed, dates
@@ -153,7 +157,7 @@ def extract_sec_scope(data: bytes) -> dict[str, Any]:
     Unreadable, missing or conflicting scope never proves absence. Cache year,
     filename, request labels and timestamps do not participate in this proof.
     """
-    observed, dates, title = _sec_raw_observations(data)
+    observed, dates, title, _soup = _sec_raw_observations(data)
     fields = set(observed) - {"documentperiodenddate"}
     if any(len(observed[key]) != 1 for key in fields):
         raise FiscalMetadataError("SEC primary DEI scope is missing or ambiguous")
@@ -161,13 +165,99 @@ def extract_sec_scope(data: bytes) -> dict[str, Any]:
     year = values["documentfiscalyearfocus"]
     period = values["documentfiscalperiodfocus"]
     form = re.sub(r"\s+", "", values["documenttype"]).upper()
-    if not re.fullmatch(r"(?:19|20|21)\d{2}", year) or period not in {"Q1", "Q2", "Q3", "FY"} or form not in {"10-Q", "10-Q/A", "10-K", "10-K/A", "20-F", "20-F/A"}:
+    if not re.fullmatch(r"(?:19|20|21)\d{2}", year) or period not in {"Q1", "Q2", "Q3", "FY"} or form.removesuffix("/A") not in SEC_FISCAL_FORMS:
         raise FiscalMetadataError("SEC primary fiscal identity is unsupported")
-    if (form.startswith("10-Q")) != (period != "FY"):
+    if (form.removesuffix("/A") in SEC_QUARTERLY_FORMS) != (period != "FY"):
         raise FiscalMetadataError("SEC primary form and period conflict")
     return {"kind":"primary_dei", "cik":values["entitycentralindexkey"],
             "fiscal_year":int(year), "fiscal_period":period, "form_type":form,
             "date_observations":dates, "title":title}
+
+
+_COVER_FORM = re.compile(
+    r"FORM\s+(?P<form>[A-Z0-9]+(?:-[A-Z0-9]+)+(?:/A)?)",
+    re.IGNORECASE,
+)
+_REGISTRANT_CAPTIONS = frozenset({
+    "exactnameofregistrantasspecifiedinitscharter",
+    "translationofregistrantsnameintoenglish",
+})
+_COVER_BLOCKS = ("p", "div", "td", "center", "h1", "h2", "h3", "h4")
+_FILING_SECTION = re.compile(
+    r"^\s*(?:ITEM\s+[0-9]+(?:\.[0-9]+)?\b|PART\s+(?:[IVX]+|\d+)\b|EXHIBITS?\b|"
+    r"(?:SIGNATURES?|FINANCIAL STATEMENTS|TABLE OF CONTENTS)\s*$)",
+    re.IGNORECASE,
+)
+
+
+def _sec_cover_identity(soup, title):
+    """Observe a standalone SEC form and the text explicitly labelled registrant."""
+    if soup.body is None:
+        return None, None
+    lines = []
+    for tag in soup.body.find_all(_COVER_BLOCKS):
+        if tag.find(_COVER_BLOCKS) is None and (text := tag.get_text(" ", strip=True)):
+            if _FILING_SECTION.search(text):
+                break
+            lines.append(text)
+    captions = [
+        index for index, line in enumerate(lines) if index > 0
+        and normalize_identity_text(line) in _REGISTRANT_CAPTIONS
+    ]
+    if not captions:
+        return None, None
+    forms = {
+        match["form"].upper() for line in lines[:captions[0]]
+        if (match := _COVER_FORM.fullmatch(line))
+    }
+    if len(forms) != 1:
+        return None, None
+    cover_form = next(iter(forms))
+    title_match = _COVER_FORM.fullmatch(title or "")
+    if title_match is not None and title_match["form"].upper() != cover_form:
+        return None, None
+    registrants = {normalize_identity_text(lines[index - 1]) for index in captions}
+    return cover_form, next(iter(registrants)) if len(registrants) == 1 else None
+
+
+def extract_sec_filing_identity(
+    data: bytes, *, verified_issuer_name: str, registered_archive_cik: str | None,
+) -> dict[str, Any]:
+    """Observe a source-bound issuer and form without imposing periodic fields."""
+    observed, dates, title, soup = _sec_raw_observations(data)
+    forms = {re.sub(r"\s+", "", raw).upper() for raw in observed["documenttype"]}
+    ciks = observed["entitycentralindexkey"]
+    cover_form, registrant = _sec_cover_identity(soup, title)
+    if cover_form is not None and forms and cover_form not in forms:
+        raise FiscalMetadataError("SEC form conflicts with the original cover")
+    form_from_cover = not forms and cover_form is not None
+    if form_from_cover and cover_form is not None:
+        forms.add(cover_form)
+    issuer_from_cover = (
+        not ciks and cover_form in forms and registered_archive_cik is not None
+        and registrant == normalize_identity_text(verified_issuer_name)
+    )
+    if issuer_from_cover and registered_archive_cik is not None:
+        ciks.add(registered_archive_cik)
+    if len(forms) != 1 or len(ciks) != 1:
+        raise FiscalMetadataError("SEC form or issuer is missing or ambiguous")
+    form = next(iter(forms))
+    if not re.fullmatch(r"[A-Z0-9]+(?:[- ][A-Z0-9]+)*(?:/A)?", form):
+        raise FiscalMetadataError("SEC form is invalid")
+    years = observed["documentfiscalyearfocus"]
+    periods = observed["documentfiscalperiodfocus"]
+    year = next(iter(years)) if len(years) == 1 else ""
+    period = next(iter(periods)) if len(periods) == 1 else None
+    return {
+        "cik": next(iter(ciks)),
+        "form_type": form,
+        "issuer_from_cover": issuer_from_cover,
+        "form_from_cover": form_from_cover,
+        "fiscal_year": int(year) if re.fullmatch(r"(?:19|20|21)\d{2}", year) else None,
+        "fiscal_period": period if period in {"Q1", "Q2", "Q3", "FY"} else None,
+        "date_observations": dates,
+        "title": title,
+    }
 
 
 def complete_sec_primary(scope: dict[str, Any]) -> dict[str, Any]:

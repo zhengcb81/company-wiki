@@ -13,17 +13,27 @@ from company_wiki.source_contract import SourceReadError
 from .assertion_records import get_verified_assertion
 from .assertion_values import evidence_payload
 from . import dayu_fiscal_metadata
-from .document_kinds import sec_primary_document_kind
-from .security_identity import IdentityStatus, SecurityIdentityResolver, SecurityMasterStore
+from .document_kinds import SEC_ANNUAL_FORMS, SEC_FISCAL_FORMS, sec_primary_document_kind
+from .security_identity import (
+    IdentityStatus, SecurityIdentityError, SecurityIdentityResolver, SecurityMasterStore,
+)
 
 
 def source_issuer_identity(catalog, request, cache_dir):
     master = SecurityMasterStore(
         cache_dir or catalog.config.catalog_dir / "security_master"
     ).load(markets=(request.market,) if request.market else None)
-    result = SecurityIdentityResolver(master).identify(
-        request.security_id or request.entity, market=request.market
-    )
+    resolver = SecurityIdentityResolver(master)
+    if request.market == "US":
+        try:
+            historical = resolver.sec_issuer_for_source(request.entity, security_id=request.security_id)
+        except SecurityIdentityError as exc:
+            raise SourceReadError("blocked", "requested_issuer_conflict") from exc
+        if historical is not None:
+            return historical
+
+    result = resolver.identify(request.security_id or request.entity, market=request.market)
+
     def issuer_key(candidate):
         cik = candidate.identifiers.get("cik")
         if candidate.market == "US" and isinstance(cik, str) and re.fullmatch(r"[0-9]+", cik):
@@ -46,9 +56,7 @@ def source_issuer_identity(catalog, request, cache_dir):
             identity = candidates[0]
     if identity is None or not identity.verified or not identity.active:
         raise SourceReadError("blocked", "verified_issuer_unavailable")
-    entity_result = SecurityIdentityResolver(master).identify(
-        request.entity, market=request.market
-    )
+    entity_result = resolver.identify(request.entity, market=request.market)
     if entity_result.resolved is not None:
         entity_candidates = (entity_result.resolved,)
     else:
@@ -60,6 +68,7 @@ def source_issuer_identity(catalog, request, cache_dir):
 
 
 SOURCE_SCOPE_METHOD = "sec-primary-dei/1"
+SOURCE_COVER_SCOPE_METHOD = "sec-primary-cover/1"
 
 
 def sec_original(ref, market, document_kind):
@@ -119,6 +128,16 @@ class SourceScopeQualification:
     expected: dict[str, Any]
     document_kind: str
     primary: dict[str, Any] | None
+    registered_archive_cik: str | None = None
+
+    @property
+    def requires_fiscal_scope(self) -> bool:
+        form = self.expected.get("form_type")
+        return (
+            self.document_kind == "annual_report"
+            or any(self.expected.get(key) is not None for key in ("fiscal_year", "fiscal_period", "period_end"))
+            or (isinstance(form, str) and form.removesuffix("/A") in SEC_FISCAL_FORMS - {"40-F"})
+        )
 
     @property
     def needs_original(self) -> bool:
@@ -133,7 +152,13 @@ class SourceScopeQualification:
             if primary is None:
                 if data is None:
                     raise SourceReadError("unavailable", "scope_buffer_missing")
-                primary = (extractor or dayu_fiscal_metadata.extract_sec_scope)(data)
+                if self.requires_fiscal_scope:
+                    primary = (extractor or dayu_fiscal_metadata.extract_sec_scope)(data)
+                else:
+                    primary = dayu_fiscal_metadata.extract_sec_filing_identity(
+                        data, verified_issuer_name=self.identity.canonical_name,
+                        registered_archive_cik=self.registered_archive_cik,
+                    )
         except dayu_fiscal_metadata.FiscalMetadataError as exc:
             raise SourceReadError("blocked", exc.error_code) from exc
         cik = self.identity.identifiers.get("cik")
@@ -149,13 +174,13 @@ class SourceScopeQualification:
         if (any(value is not None and value != primary.get(key)
                 for key, value in self.expected.items() if key != "period_end")
                 or (self.document_kind == "annual_report"
-                    and primary["form_type"].removesuffix("/A") not in {"10-K", "20-F"})):
+                    and primary["form_type"].removesuffix("/A") not in SEC_ANNUAL_FORMS)):
             raise SourceReadError("blocked", "primary_scope_conflict")
         return primary
 
     def verify(self, data, *, budget=None):
         primary = self.verify_primary_scope(data, budget=budget)
-        if self.primary is None:
+        if self.primary is None and (self.requires_fiscal_scope or self.expected.get("period_end") is not None):
             try:
                 primary = dayu_fiscal_metadata.complete_sec_primary(primary)
             except dayu_fiscal_metadata.FiscalMetadataError as exc:
@@ -177,6 +202,24 @@ def sec_archive_cik(value: object) -> str | None:
         return None
     match = re.fullmatch(r"/Archives/edgar/data/([0-9]+)/.+", parsed.path)
     return str(int(match[1])) if match else None
+
+
+def _primary_archive_cik(metadata) -> str | None:
+    """A cover fallback can use only a specifically named SEC archive document."""
+    ciks = set()
+    for field in ("source_url", "https_url"):
+        url = metadata.get(field)
+        cik = sec_archive_cik(url)
+        if cik is None:
+            continue
+        match = re.fullmatch(
+            r"/Archives/edgar/data/[0-9]+/[0-9]{18}/([A-Za-z0-9_.-]+\.html?)",
+            urlsplit(url).path,
+            re.IGNORECASE,
+        )
+        if match is not None and not match[1].lower().endswith(("-index.htm", "-index.html")):
+            ciks.add(cik)
+    return next(iter(ciks)) if len(ciks) == 1 else None
 
 
 def _registered_sec_cik(metadata):
@@ -279,10 +322,9 @@ def source_scope_qualification(
     if not sec_original(ref, market, kind):
         return None
     form = getattr(request, "form_type", None) or metadata.get("form_type")
-    if kind == "regulatory_filing" and form and form.removesuffix("/A") not in {"10-K", "10-Q", "20-F"}:
-        return None
     expected = {key: getattr(request, key, None) if getattr(request, key, None) is not None else metadata.get(key)
                 for key in ("fiscal_year", "fiscal_period", "form_type")}
+    expected["form_type"] = form
     expected["period_end"] = metadata.get("period_end")
     prior = get_verified_assertion(catalog.reader, ref.source_id, ref.content_sha256, reader="steady")
     try:
@@ -311,11 +353,12 @@ def source_scope_qualification(
                            or str(int(cik)) != registered_cik):
         raise SourceReadError("blocked", "primary_issuer_conflict")
     primary = _reusable_sec_scope(ref, identity, patch, proof)
-    return SourceScopeQualification(ref, identity, expected, kind, primary)
+    return SourceScopeQualification(ref, identity, expected, kind, primary, _primary_archive_cik(metadata))
 
 
 __all__ = [
     "SOURCE_SCOPE_METHOD",
+    "SOURCE_COVER_SCOPE_METHOD",
     "SourceScopeQualification",
     "observed_sec_scope_fields",
     "proved_sec_identity",
