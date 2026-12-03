@@ -90,7 +90,7 @@
         "dispatch_wave_2": {"optional_existing_harness": ["IQS-G05:registered_lenses"], "dispatched": ["RF-G04", "RFA-G05", "DASH-G04", "FF-G02", "SW-G12:quality_flags", "SQA-G13:locale"], "optional_status": "accepted_and_pushed"},
         "original_releases_at_previous_checkpoint": 7,
         "remaining_gate_ids_not_fully_covered": 106,
-        "dispatch_wave_3": {"state":"ready_to_distribute","cards":["g8-et-intent.md","g8-rf-history.md","g8-sid-discovery.md","g8-ir-report-inputs.md","g8-dashboard-saved-views.md"],"owner_gate_ids":11},
+        "dispatch_wave_3": {"state":"dispatched_by_user_20261203","cards":["g8-et-intent.md","g8-rf-history.md","g8-sid-discovery.md","g8-ir-report-inputs.md","g8-dashboard-saved-views.md"],"owner_gate_ids":11},
         "in_exact_release_validation": {
           "cwp_G12_http_charset": {"source":"cba1a9bcf4fe8b30d5f7c2b67ec55807c8e3a559","pr":47,"state":"merged_base_charset_all_readers_candidate_under_review"},
           "iqs_G07_setup": {"source":"88df0de6b23d7a2237b9827ea6dd9171a38442f2","pr":32,"state":"full_reopen_atomic_empty_file_and_slow_upload_under_review"},
