@@ -1,11 +1,14 @@
 """W03 responsibilities: immutable official import and honest bounded discovery."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
 import tempfile
 import socket
+import sqlite3
+from threading import Event
 from support import narrative_batch_fixtures as batch_fixtures
 
 # Capture before the hermetic autouse fixture. Windows asyncio uses a local
@@ -13,7 +16,11 @@ from support import narrative_batch_fixtures as batch_fixtures
 import pytest
 from company_wiki.source_catalog.models import CatalogConfig, RootSpec
 from company_wiki.source_catalog.service import SourceCatalog
-from company_wiki.source_catalog.source_reader import SourceVersionReader
+from company_wiki.source_catalog.source_reader import SourceRef, SourceVersionReader
+from company_wiki.source_catalog.canonical_writer import CanonicalSourceWriter
+from company_wiki.source_catalog.official_source_flow import (
+    OfficialSourceError, import_official_source, list_retained_official_captures, recover_official_source,
+)
 
 
 _SOCKET_CONNECT = socket.socket.connect
@@ -1468,3 +1475,119 @@ def test_public_cli_keeps_completed_capture_http_diagnostics_on_import_refusal(m
         assert out["acquisition_usage"]["response_bytes"] == len(body)
         assert not list((root / "companies").rglob("*.html"))
         assert "secret-header-never-project" not in encoded_error and str(root) not in encoded_error
+
+
+
+def test_official_import_cannot_reattribute_same_sha_after_racing_discovery(monkeypatch):
+    data = b"<html><h1>Business update</h1><p>Added a distribution center.</p></html>"
+    reached, resume = Event(), Event()
+    register = CanonicalSourceWriter.import_original_staged
+
+    def stagger(writer, *, request, **options):
+        if request.entity == "Rival":
+            reached.set()
+            if not resume.wait(timeout=8):
+                raise AssertionError("fixture did not resume the rival import")
+        return register(writer, request=request, **options)
+
+    with owned_lake() as (root, catalog):
+        def rival():
+            competing_catalog = SourceCatalog(catalog.config)
+            try:
+                return _import(competing_catalog, data, entity="Rival")
+            finally:
+                competing_catalog.close()
+
+        monkeypatch.setattr(CanonicalSourceWriter, "import_original_staged", stagger)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(rival)
+            try:
+                assert reached.wait(timeout=8)
+                accepted = _import(catalog, data, entity="Acme")
+            finally:
+                resume.set()
+            with pytest.raises(OfficialSourceError, match="source_identity_conflict") as refused:
+                future.result(timeout=8)
+        assert any(row["capture_id"] == refused.value.capture_id for row in list_retained_official_captures(catalog))
+        ref = SourceRef(**accepted["source_ref"])
+        reader = SourceVersionReader(catalog)
+        assert reader.describe_version(ref)["display_name"] == "Acme"
+        assert reader.open_version(ref, purpose="source_export").data == data
+        again = _import(catalog, data, entity="Acme")
+        assert again["status"] == "deduplicated" and again["source_ref"] == accepted["source_ref"]
+        assert len(list((root / "companies").rglob("*.html"))) == 1
+
+
+def test_official_facts_failure_rolls_back_registration_and_same_capture_resumes():
+    data = b"<html><h1>Acme business update</h1><p>Added a distribution center.</p></html>"
+    with owned_lake() as (root, catalog):
+        with catalog.store.transaction() as connection:
+            connection.execute("""
+                CREATE TRIGGER probe_official_facts_failure
+                BEFORE INSERT ON source_metadata_assertions
+                BEGIN SELECT RAISE(ABORT, 'probe official fact failure'); END
+            """)
+        with pytest.raises(sqlite3.IntegrityError, match="probe official fact failure") as refused:
+            _import(catalog, data)
+        assert catalog.reader.fetchone("SELECT COUNT(*) FROM documents")[0] == 0
+        assert catalog.reader.fetchone("SELECT COUNT(*) FROM source_metadata_assertions")[0] == 0
+        capture_id = refused.value.capture_id
+        assert any(row["capture_id"] == capture_id for row in list_retained_official_captures(catalog))
+        originals = list((root / "companies").rglob("*.html"))
+        assert len(originals) == 1 and originals[0].read_bytes() == data
+
+        with catalog.store.transaction() as connection:
+            connection.execute("DROP TRIGGER probe_official_facts_failure")
+        result = recover_official_source(catalog, capture_id=capture_id)
+        ref = SourceRef(**result["source_ref"])
+        reader = SourceVersionReader(catalog)
+        assert result["download_events"] == 0
+        assert reader.describe_version(ref)["display_name"] == "Acme"
+        assert reader.open_version(ref, purpose="source_export").data == data
+        assert not list_retained_official_captures(catalog)
+        assert list((root / "companies").rglob("*.html")) == originals
+
+
+
+def test_official_capture_rechecks_withdrawal_when_its_facts_are_committed(monkeypatch):
+    from company_wiki.source_catalog.store import retire_document
+
+    data = b"<html><h1>Acme business update</h1><p>Opened a new laboratory.</p></html>"
+    with owned_lake() as (_, catalog):
+        first = _import(catalog, data)
+        facts_query = "SELECT COUNT(*) FROM source_metadata_assertions"
+        count = catalog.reader.fetchone(facts_query)[0]
+        find_original = CanonicalSourceWriter._existing_original
+
+        def concurrent_withdrawal(writer, sha):
+            path = find_original(writer, sha)
+            assert path is not None
+            retire_document(
+                catalog.store, document_id=first["source_ref"]["document_id"],
+                reason="issuer withdrew original", created_by="source-publisher",
+            )
+            return path
+
+        competing = request(data)
+        competing["source"]["title"] = "Acme business update, new capture title"
+        monkeypatch.setattr(CanonicalSourceWriter, "_existing_original", concurrent_withdrawal)
+        with pytest.raises(OfficialSourceError, match="retirement_not_metadata_only"):
+            import_official_source(catalog, original=data, request=competing)
+        assert catalog.reader.fetchone(facts_query)[0] == count
+        version = catalog.reader.exact_source_version(first["source_ref"]["document_id"])
+        assert version["source_status"] == "retired"
+
+
+def test_explicit_source_correction_can_still_repair_a_wrong_issuer():
+    data = b"<html><h1>Business update</h1><p>Acme opened a new laboratory.</p></html>"
+    with owned_lake() as (root, catalog):
+        captured = _import(catalog, data, entity="Rival")
+        ref = SourceRef(**captured["source_ref"])
+        files_before = {path: path.read_bytes() for path in (root / "companies").rglob("*") if path.is_file()}
+        corrected = catalog.record_source_facts(
+            ref=ref, facts={"entity": "Acme"},
+            evidence={"entity": {"locator": "html:/p[1]", "value": "Acme"}},
+        )
+        assert corrected["status"] == "recorded"
+        assert SourceVersionReader(catalog).describe_version(ref)["display_name"] == "Acme"
+        assert {path: path.read_bytes() for path in files_before} == files_before

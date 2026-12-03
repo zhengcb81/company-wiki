@@ -76,9 +76,20 @@ def record_source_facts(catalog: Any, *, ref: Any, facts: dict[str, Any],
                 "assertion_id": assertion_id, "document_id": ref.document_id, "source_id": ref.source_id}
 
 
-def prepare_source_fact_write(catalog, ref, current, facts, evidence, *, assertion_store=None, capture_evidence=None):
+def require_capture_entity(known: object, declared: str) -> None:
+    """Keep a new capture from assigning an existing original to another issuer."""
+    if known not in (None, declared):
+        raise SourceReadError("blocked", "source_identity_conflict")
+
+
+def prepare_source_fact_write(
+    catalog, ref, current, facts, evidence, *, assertion_store=None, capture_evidence=None,
+    capture_entity: str | None = None,
+):
     """One semantic correction builder shared by active updates and atomic restoration."""
     prior = get_verified_assertion(assertion_store or catalog.reader, ref.source_id, ref.content_sha256, reader="steady")
+    if capture_entity is not None and prior is not None:
+        require_capture_entity(prior["entity"], capture_entity)
     previous_evidence = evidence_payload(prior["evidence_json"], prior["assertion_id"]) if prior else {}
     patch = dict(previous_evidence.get("source_fact_patch") or {})
     field_evidence = dict(previous_evidence.get("source_fact_evidence") or {})
@@ -126,7 +137,7 @@ def write_source_fact_projection(writer: FactWriteTransaction, ref, assertion, p
 
 
 def restore_document_facts(catalog, *, ref, facts=None, evidence=None, retirement_observation,
-                           budget=None, fact_replay=None):
+                           budget=None, fact_replay=None, capture_entity: str | None = None):
     """Verify inactive bytes, supersede facts and restore only verified locations atomically.
 
     The observation is an optimistic concurrency pin; it does not authorize an
@@ -183,7 +194,11 @@ def restore_document_facts(catalog, *, ref, facts=None, evidence=None, retiremen
         current.update(document_kind=row["document_kind"],
                        published_date=current.get("published_date",row["published_date"]),
                        display_name=current.get("display_name") or current.get("company_name"))
-        assertion, projection, assertion_id = prepare_source_fact_write(catalog,ref,current,facts,evidence)
+        if capture_entity is not None:
+            require_capture_entity(current.get("display_name"), capture_entity)
+        assertion, projection, assertion_id = prepare_source_fact_write(
+            catalog, ref, current, facts, evidence, capture_entity=capture_entity,
+        )
         audit_id = f"restore-{uuid.uuid4().hex}" if status == "retired" else None
         with catalog.store.fact_write_transaction() as writer:
             if observe_document(catalog, ref.document_id, budget=budget) != observed:

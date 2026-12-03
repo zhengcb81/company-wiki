@@ -1,5 +1,6 @@
 """Validate and project asserted source facts without the assertion writer."""
 
+from collections.abc import Mapping
 from datetime import date
 import json
 import re
@@ -54,6 +55,20 @@ def source_fact_identifier_matches(field: str, value: Any) -> bool:
     )
 
 
+def official_capture_facts(
+    metadata: Mapping[str, Any], content_sha256: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Bind the single-subject official declaration to the exact original."""
+    facts = {key: metadata[key] for key in SOURCE_FACT_FIELDS if key in metadata}
+    facts["provider"] = "official"
+    evidence = {
+        key: {"locator": "official-import-declaration:/" + key, "value": value,
+              "content_sha256": content_sha256}
+        for key, value in facts.items()
+    }
+    return facts, evidence
+
+
 def validate_source_facts(facts: dict[str, Any], evidence: dict[str, Any]) -> None:
     if not isinstance(facts, dict) or not facts or not set(facts) <= SOURCE_FACT_FIELDS:
         raise ValueError("source facts must be a nonempty object of known fields")
@@ -106,4 +121,11 @@ def source_fact_projection(row: Any, *, document_id: str) -> dict[str, Any]:
     return projection
 
 
-__all__ = ["SOURCE_FACT_FIELDS", "evidence_payload", "source_fact_identifier_matches", "source_fact_projection", "validate_source_facts"]
+__all__ = [
+    "SOURCE_FACT_FIELDS",
+    "evidence_payload",
+    "official_capture_facts",
+    "source_fact_identifier_matches",
+    "source_fact_projection",
+    "validate_source_facts",
+]
