@@ -32,7 +32,7 @@ from .narrative_source_context import (
 )
 
 
-SOURCE_PASSAGE_POLICY_VERSION = 'source-passage/12'
+SOURCE_PASSAGE_POLICY_VERSION = 'source-passage/13'
 # Scope construction and quote fallback are separate work. Syntax/argument
 # owners already charge their detailed passes on the same account.
 _STATEMENT_SCOPE_SCAN_PASSES = 6
@@ -311,6 +311,7 @@ def _declarative(text: str, *, grammar_observations: list[StatementObservation] 
                  semantic_results: dict[str, SourceClauseContext] | None = None,
                  clause_contexts: dict[str, SourceClauseContext] | None = None,
                  bound_causal_description: bool = False,
+                 require_bound_content: bool = False,
                  grammar_work_budget=None) -> bool:
     """Observe a source statement, not its economic truth or event eligibility."""
     if not any(character.isalpha() for character in text):
@@ -346,6 +347,7 @@ def _declarative(text: str, *, grammar_observations: list[StatementObservation] 
         if context is None:
             assert prepared is not None
             context = (statement_complement_context(text, source_role, observation, prepared=prepared,
+                                                    require_bound_content=require_bound_content,
                                                     work_budget=grammar_work_budget)
                        if prepared.status == 'candidate' else prepared)
             if semantic_results is not None:
@@ -360,13 +362,13 @@ def _declarative(text: str, *, grammar_observations: list[StatementObservation] 
 
 
 def _readable_causal_tail(text: str, *, work_budget: WorkBudget | None) -> bool:
-    """Observe exact clause quotation in the same grammar as standalone prose."""
+    """Use the quote grammar while requiring an independently bound argument."""
     roles = prepare_source_assertions(text, work_budget=work_budget)
     for clause in roles.clauses:
         if clause.rule_purpose or clause.independent_payload is False:
             continue
         if clause.independent_payload is True or _declarative(
-            clause.text, source_role=clause, grammar_work_budget=work_budget,
+            clause.text, source_role=clause, require_bound_content=True, grammar_work_budget=work_budget,
         ):
             return True
     return False

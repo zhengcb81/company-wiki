@@ -11,12 +11,14 @@ from collections.abc import Callable
 import re
 
 from company_wiki.document_understanding.operating_states.assertion_roles import (
-    AssertionRole, abstract_source_argument, generic_source_predicate, source_argument_payload, source_argument_purpose,
+    AssertionRole, STATE_HEAD_PATTERN, abstract_source_argument, generic_source_predicate,
+    source_argument_payload, source_argument_purpose,
 )
 from company_wiki.document_understanding import observe_source_discourse
 from company_wiki.resource_budget import WorkBudget
 from company_wiki.document_understanding.statement_grammar import StatementObservation
 
+from .narrative_business_meaning import BUSINESS_OBJECT_PATTERN
 from .narrative_reporting_rules import arithmetic_presentation
 
 
@@ -28,6 +30,9 @@ SOURCE_CONTEXT_SCAN_PASSES = 12
 # Existing prepared argument strings may overlap. Charge their actual total
 # length, not merely one full-clause pass, before relevance scans consume them.
 SOURCE_TARGET_SCAN_PASSES = 8
+# For a specific action's otherwise unknown argument, charge the separate
+# purpose scan and the existing operating head observations.
+_SOURCE_ACTION_ARGUMENT_SCAN_PASSES = 6
 
 
 @dataclass(frozen=True)
@@ -101,6 +106,7 @@ def statement_complement_context(value: str, role: AssertionRole,
                                  observation: StatementObservation, *,
                                  prepared: SourceClauseContext,
                                  quantified_argument: Callable[[str], bool] | None = None,
+                                 require_bound_content: bool = False,
                                  work_budget: WorkBudget | None = None) -> SourceClauseContext:
     """Consume one charged syntax observation; never run the tagger again."""
     if prepared.complement_observed:
@@ -122,17 +128,20 @@ def statement_complement_context(value: str, role: AssertionRole,
     arguments = observation.argument_scopes
     generic_function = any(scope.attachment != 'application' and generic_source_predicate(scope.predicate)
                            for scope in arguments)
-    if prepared.objective_operator or role.operating or generic_function:
+    if prepared.objective_operator or role.operating or generic_function or require_bound_content:
         payloads: dict[str, bool | None] = {}
-        direct_arguments = set()
+        specific_actions = set()
         for scope in arguments:
+            direct = scope.attachment == 'complement'
+            if require_bound_content and not direct:
+                continue
             argument = ' '.join((*scope.argument_modifiers, *scope.argument_nominals))
             if argument and argument not in payloads:
                 if work_budget is not None:
                     work_budget.charge(SOURCE_TARGET_SCAN_PASSES * len(argument))
                 payloads[argument] = source_argument_payload(argument)
-            if argument and scope.attachment == 'complement':
-                direct_arguments.add(argument)
+            if argument and direct and not generic_source_predicate(scope.predicate):
+                specific_actions.add(argument)
         if any(payload is True for payload in payloads.values()):
             return prepared
         if quantified_argument is not None and any(scope.argument_quantifiers
@@ -140,14 +149,17 @@ def statement_complement_context(value: str, role: AssertionRole,
             return replace(prepared, status='unresolved', reason='source_goal_quantity_unresolved', relevant=True)
         if payloads and all(payload is False for payload in payloads.values()):
             return replace(prepared, status='context', reason='source_abstract_objective')
-        # A known source operating role plus a locally bound, specific direct
-        # complement supports the quote even when its industry/object type is
-        # unknown. A beneficiary PP, objective, or accounting object cannot
-        # supply that argument. Event/issuer/measurement proof stays separate.
-        if not prepared.objective_operator and role.operating and any(
-            payloads[argument] is None and source_argument_purpose(argument) == 'unknown'
-            for argument in direct_arguments
-        ):
-            return prepared
+        # A generic subject or function supplies no relevance to an unknown
+        # object. A finite action may retain a named domain argument, but the
+        # operating head must belong to that same complement.
+        if not prepared.objective_operator and role.operating:
+            unknown_actions = [argument for argument in payloads
+                               if argument in specific_actions and payloads[argument] is None]
+            if work_budget is not None:
+                work_budget.charge(_SOURCE_ACTION_ARGUMENT_SCAN_PASSES * sum(map(len, unknown_actions)))
+            if any(source_argument_purpose(argument) == 'unknown'
+                   and (BUSINESS_OBJECT_PATTERN.search(argument) or STATE_HEAD_PATTERN.search(argument))
+                   for argument in unknown_actions):
+                return prepared
         return replace(prepared, status='unresolved', reason='source_payload_unresolved')
     return prepared
