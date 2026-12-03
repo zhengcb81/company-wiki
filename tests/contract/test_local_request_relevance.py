@@ -348,7 +348,11 @@ def test_nonperiodic_sec_form_does_not_require_periodic_scope_proof(tmp_path, mo
 
     cat = lake(tmp_path)
     try:
-        original = b'<html><body><ix:nonNumeric name="dei:DocumentType">8-K</ix:nonNumeric><p>Company update</p></body></html>'
+        original = (
+            b'<html><body><ix:nonNumeric name="dei:DocumentType">8-K</ix:nonNumeric>'
+            b'<ix:nonNumeric name="dei:EntityCentralIndexKey">12345</ix:nonNumeric>'
+            b'<p>Company update</p></body></html>'
+        )
         ref, path = imported(cat, original, published="2026-07-30", document_kind="regulatory_filing")
         facts = {"form_type": "8-K"}
         cat.record_source_facts(ref=ref, facts=facts, evidence=evidence(ref, facts))

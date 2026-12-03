@@ -46,7 +46,7 @@ from .source_location import (
 )
 from .policy import root_is_reusable_for_filing
 from .qualification import SourceQualification, qualify_source
-from .filing_scope_qualification import source_scope_qualification
+from .filing_scope_qualification import source_issuer_identity, source_scope_qualification
 from .assertion_values import SOURCE_FACT_FIELDS
 from .runtime_policy import resolver_visibility_projection
 from .catalog_read_port import CatalogReadAccess
@@ -1490,12 +1490,7 @@ class SourceResolver:
         }
         # The identity projection supplies a candidate superset. Current
         # metadata, period, publication and byte qualification remain here.
-        identity_tokens = self.issuer_identity_tokens(
-            request.entity,
-            market=request.market,
-            security_id=request.security_id,
-            issuer_link_id=request.issuer_link_id,
-        )
+        identity_tokens = self.filing_identity_tokens(request)
         candidates = iter_identity_filing_candidates(
             self.catalog, document_kind=request.document_kind,
             identity_tokens=identity_tokens,
@@ -1960,6 +1955,27 @@ class SourceResolver:
         return self._issuer_link_ids.get(
             (market.strip().upper(), security_listing_key(security_id, market))
         )
+
+    def filing_identity_tokens(
+        self, request: SourceRequest, *, identity_cache_dir: Path | None = None,
+    ) -> tuple[str, ...]:
+        """Share the filing candidate scope between query, reuse and preparation."""
+        tokens = self.issuer_identity_tokens(
+            request.entity, market=request.market, security_id=request.security_id,
+            issuer_link_id=request.issuer_link_id,
+        )
+        if (tokens or request.issuer_link_id is not None or request.market != "US"
+                or request.document_kind not in {"annual_report", "regulatory_filing"}):
+            return tokens
+        # Current listing aliases may omit an archived SEC issuer after a
+        # ticker was reassigned. This is a discovery hint; the original
+        # must provide independent CIK proof before reuse.
+        try:
+            issuer = source_issuer_identity(self.catalog, request, identity_cache_dir)
+        except (ValueError, OSError, SourceReadError):
+            return ()
+        name = normalize_identity_text(issuer.canonical_name)
+        return (name,) if name else ()
 
     def issuer_identity_tokens(
         self, entity: str, *, market: str | None = None, security_id: str | None = None,
