@@ -41,6 +41,19 @@ SOURCE_FACT_FIELDS = frozenset({
 })
 
 
+_LISTING_FACT_IDENTIFIERS = {
+    "market": re.compile(r"(?:[A-Z]{2}|[A-Z0-9]{4})"),
+    "security_id": re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,63}"),
+}
+
+
+def source_fact_identifier_matches(field: str, value: Any) -> bool:
+    """Check identifier shape without granting provider coverage or identity."""
+    return value is None or (
+        isinstance(value, str) and _LISTING_FACT_IDENTIFIERS[field].fullmatch(value) is not None
+    )
+
+
 def validate_source_facts(facts: dict[str, Any], evidence: dict[str, Any]) -> None:
     if not isinstance(facts, dict) or not facts or not set(facts) <= SOURCE_FACT_FIELDS:
         raise ValueError("source facts must be a nonempty object of known fields")
@@ -57,9 +70,9 @@ def validate_source_facts(facts: dict[str, Any], evidence: dict[str, Any]) -> No
                 raise ValueError(f"{key} must be an ISO date")
         if key == "document_kind" and value not in SOURCE_FACT_KINDS:
             raise ValueError("unknown document kind")
-        if key == "market" and value not in {None, "CN", "HK", "US"}:
+        if key == "market" and not source_fact_identifier_matches(key, value):
             raise ValueError("unknown market")
-        if key == "security_id" and value is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,19}", value):
+        if key == "security_id" and not source_fact_identifier_matches(key, value):
             raise ValueError("security_id must be a code, not a display name or path")
         if key == "source_url" and value is not None:
             parsed = urlsplit(value)
@@ -93,4 +106,4 @@ def source_fact_projection(row: Any, *, document_id: str) -> dict[str, Any]:
     return projection
 
 
-__all__ = ["SOURCE_FACT_FIELDS", "evidence_payload", "source_fact_projection", "validate_source_facts"]
+__all__ = ["SOURCE_FACT_FIELDS", "evidence_payload", "source_fact_identifier_matches", "source_fact_projection", "validate_source_facts"]
