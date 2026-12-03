@@ -86,6 +86,7 @@ class ValidatedTranscriptPayload:
     as_of_cutoff_verified: bool = True
     selected_record: FmpRecordBinding | None = None
     exchange: str | None = None
+    json_content_verified: bool = False
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -377,8 +378,11 @@ def parse_transcript_tool_result(
         payload, original, max_bytes=max_bytes
     )
     _validate_provider_format(candidate.provider, mime_type, extraction)
-    selected_record = (validate_fmp_original(payload, original, request, candidate)
-                       if candidate.provider == "fmp" else None)
+    selected_record = None
+    json_content_verified = False
+    if candidate.provider == "fmp":
+        selected_record = validate_fmp_original(payload, original, request, candidate)
+        json_content_verified = True
     return ValidatedTranscriptPayload(
         original=original,
         mime_type=mime_type,
@@ -399,4 +403,5 @@ def parse_transcript_tool_result(
         as_of_cutoff_verified=cutoff_verified,
         selected_record=selected_record,
         exchange=payload["exchange"] if candidate.provider == "fmp" else None,
+        json_content_verified=json_content_verified,
     )

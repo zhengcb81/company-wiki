@@ -20,3 +20,9 @@ Windows 隔离原生测试 5 项已通过，包括单一父源、同日版本、
 选中电话会视图及挂牌范围证明经 PR #43 并入 `master`，合并提交为 `a904b3b7f04b3218badbbc9e29f11ef11ac4b2d2`，验收源码为 `7bdf1782359255d51b5fbaeeb981e0045ecd2bac`。正式防绕过 2 项、正常推送冒烟 23 项、远端 CI 27/27 和来源组合 1/1 通过。 [PR #43](https://github.com/zhengcb81/company-wiki/pull/43) [CI](https://github.com/zhengcb81/company-wiki/actions/runs/47035963060) [来源组合](https://github.com/zhengcb81/company-wiki/actions/runs/47035963115)
 
 FF `3275543c35033af7b8c6eedd2244d0b75a9e7bff` 与 ET `569528fa0b34bcfd5bb82e07a4b58b4873533b3d` 在 GitHub 生成的组合提交 `38d91a9c1801ec65227286df5b87159ab460483f` 完成 2 项公开离线端到端。实际合并的 `src` 树 `90eeb06eae7d6102dcd6447924ceefb9800f7195` 和 `pyproject.toml` 对象 `94f070a73e49c3a64d19c0df681f0e0b8db457e4` 与已验组合一致。G10 随后更新了共有的读预算和来源版本读取，进一步在当前 `3fb806908e03b9a52e852d26ce8f181f5189314c` 重跑，2 项仍通过。现有配置继续使用原来的默认流程；FF 显式入口单独发布，RF 叙述采用安排在后续节点。
+
+### ET HTML 公开导入与冷读
+
+真实 ET/FF 输入在 CWP /3 的原件 SHA、来源、主体、期次和预算通过后，原先因两个衍生摘要不相同而退回。修复后从独立 CLI 导入，同一原件再次登记复用同一 SourceRef。另开目录连接按精确 SourceRef 读回收据，CWP 保留 ET 的 `provider_reported` 与自己逐行复演的摘要。8 项公开反例和冷读对照通过，覆盖供应方错误 SHA/长度、底层 FMP JSON 中真实错主体/年份/正文、非 FMP JSON 类型和原 FMP 的未知发表日。按错误派生摘要显式回放时投影被拒，原件仍可重新验证。
+
+公开原件中文字 `利润 &amp; cash < 5 and margin &gt; 2` 另在共用 HTML 定位处复现失败。解析器把字面小于号作为正文事件后，按该真实跨度保留，所有原始切片可拼回同一段字节。原件改为 `< 6` 后旧引用复验失败。完整导入、FMP、原件、投影及字节定位契约在独立短目录 95/95 通过。
