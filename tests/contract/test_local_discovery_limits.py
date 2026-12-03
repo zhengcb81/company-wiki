@@ -87,3 +87,34 @@ def test_discovery_entry_cap_is_not_false_absence(tmp_path):
         assert result["reason"] == "local_discovery_entry_limit"
     finally:
         close(cat)
+
+
+@pytest.mark.parametrize("explicit_limit", [None, 16])
+def test_explicit_local_registration_uses_bytes_and_time_without_default_document_gate(tmp_path, explicit_limit):
+    from company_wiki.source_catalog.source_group_scope import SourceRegistrationScope
+
+    cat = lake(tmp_path)
+    try:
+        root = cat.config.roots[0].path
+        directory = root / "Separate company" / "raw"
+        directory.mkdir(parents=True)
+        relatives = set()
+        for index in range(40):
+            path = directory / f"investor-update-{index:02}.html"
+            path.write_text(
+                f"<html><body><p>Separate company investor update {index}</p></body></html>",
+                encoding="utf-8",
+            )
+            relatives.add(path.relative_to(root).as_posix())
+        scope = SourceRegistrationScope(cat.config.roots[0].root_id, frozenset(relatives))
+        if explicit_limit is not None:
+            with pytest.raises(ValueError, match="registration scope exceeds local limit"):
+                prepare_local_source(cat, request(), registrations=(scope,),
+                                     limits=LocalPrepareLimits(max_candidates=explicit_limit))
+            assert all(cat.reader.location_registration(scope.root_id, rel) is None for rel in relatives)
+        else:
+            result = prepare_local_source(cat, request(), registrations=(scope,))
+            assert result["download_events"] == 0
+            assert all(cat.reader.location_registration(scope.root_id, rel) is not None for rel in relatives)
+    finally:
+        close(cat)

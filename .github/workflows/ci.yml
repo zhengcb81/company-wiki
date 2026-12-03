@@ -34,7 +34,8 @@ env:
   GIT_CONFIG_KEY_0: core.longpaths
   GIT_CONFIG_VALUE_0: "true"
   CWP_CI_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
-  CWP_CI_RF_REVISION: 5a28c0c88df1a8e8fb9b167dbd884eebef7d7894
+  CWP_CI_FF_REVISION: 6f58bde31fa246c6944046507de73e8b89683f9c
+  CWP_CI_RF_REVISION: afd19f083a8227623af2a5cd6312722e3613ab21
   PYTHONUTF8: "1"
   PYTHONDONTWRITEBYTECODE: "1"
   PYTHON_DOTENV_DISABLED: "1"
@@ -204,7 +205,7 @@ jobs:
         if: matrix.suite == 'public'
         with:
           repository: zhengcb81/filing-fetch
-          ref: 82c749464b494cf8dc9ec9e694c433adb02717e5
+          ref: ${{ env.CWP_CI_FF_REVISION }}
           path: deps/ff
           persist-credentials: false
       - uses: actions/checkout@v4

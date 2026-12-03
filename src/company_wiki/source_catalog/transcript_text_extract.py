@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Any
 
-from company_wiki.source_contract import source_id_for_sha256
+from company_wiki.source_contract import VerifiedContent, source_id_for_sha256
 from .transcript_json_extract import (
     JsonTranscriptError,
     json_transcript_rows,
@@ -207,12 +207,13 @@ def _text_lines(
 
 
 def _material(
-    original: bytes, mime_type: str, rows: list[tuple[str, int, int]], *, max_lines: int
+    original: bytes, mime_type: str, rows: list[tuple[str, int, int]], *,
+    max_lines: int, original_sha256: str | None = None,
 ) -> TranscriptMaterial:
     if not rows or len(rows) > max_lines:
         raise TranscriptMaterialError("transcript has no text or exceeds line limit")
     text_utf8 = "\n".join(text for text, _, _ in rows) + "\n"
-    original_sha = _sha(original)
+    original_sha = _sha(original) if original_sha256 is None else original_sha256
     body = text_utf8.encode("utf-8")
     material = TranscriptMaterial(
         schema_version=TRANSCRIPT_MATERIAL_SCHEMA,
@@ -227,7 +228,9 @@ def _material(
         lines=_text_lines(rows),
         text_utf8=text_utf8,
     )
-    material.verify(original)
+    _verify_identity(material)
+    _encoded_text(material, original)
+    _verify_lines(material, original)
     return material
 
 
@@ -333,6 +336,16 @@ def extract_transcript_material(
         parser.close()
         return _material(original, mime_type, parser.rows, max_lines=limit)
     raise TranscriptMaterialError("unsupported original MIME type")
+
+def extract_verified_json_view(content: VerifiedContent, *, selected_index: int) -> TranscriptMaterial:
+    """Derive one record from the already SHA-verified original and keep exact locators."""
+    try:
+        rows = json_transcript_rows(content.data.decode("utf-8", errors="strict"),
+                                    max_lines=content.byte_size, selected_index=selected_index)
+    except (JsonTranscriptError, UnicodeDecodeError) as exc:
+        raise TranscriptMaterialError("could not replay selected transcript record") from exc
+    return _material(content.data, "application/json", rows, max_lines=content.byte_size,
+                     original_sha256=content.content_sha256)
 
 __all__ = [
     'TRANSCRIPT_JSON_EXTRACTOR',

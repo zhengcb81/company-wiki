@@ -11,6 +11,7 @@ from .acquisition_contracts import ACQUISITION_SCHEMA_VERSION
 from .acquisition_service import SOURCE_ENSURE_SCHEMA_VERSION
 from .close_gap import CLOSE_GAP_SCHEMA_VERSION
 from .gap_plan import GAP_PLAN_SCHEMA_VERSION
+from .local_prepare_limits import LocalPrepareLimits
 from .resolver import SOURCE_RESOLVER_SCHEMA_VERSION
 
 
@@ -246,18 +247,10 @@ def _local_read_budget(value: object) -> dict[str, Any] | None:
         "max_discovery_groups", "max_discovery_entries",
     }:
         raise SourceOperationProjectionError("invalid local read budget limits")
-    integer_limits = {
-        "max_candidates": (1, 256), "max_bytes": (1, 1073741824),
-        "max_discovery_groups": (1, 4096), "max_discovery_entries": (1, 65536),
-    }
-    for name, (minimum, maximum) in integer_limits.items():
-        number = limits[name]
-        if type(number) is not int or not minimum <= number <= maximum:
-            raise SourceOperationProjectionError("invalid local read budget limits")
-    timeout = limits["timeout_seconds"]
-    if (type(timeout) not in (int, float) or not math.isfinite(timeout)
-            or not 0 < timeout <= 600):
-        raise SourceOperationProjectionError("invalid local read budget timeout")
+    try:
+        LocalPrepareLimits(**limits)
+    except (TypeError, ValueError) as exc:
+        raise SourceOperationProjectionError("invalid local read budget limits") from exc
 
     consumed = _object(observation["consumed"], "local_read_budget.consumed")
     if set(consumed) != {
