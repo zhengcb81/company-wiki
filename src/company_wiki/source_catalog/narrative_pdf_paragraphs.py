@@ -84,8 +84,8 @@ def _box(value: Any, width: Any, height: Any) -> tuple[float, ...] | None:
 def triage_paragraph_gaps(parsed: DocumentStructure, *, work_budget: WorkBudget,
                           max_pages: int = 3) -> GapTriage:
     """Rank unresolved physical fractures, never duplicate business selection."""
-    if type(max_pages) is not int or not 0 <= max_pages <= 16:
-        raise ValueError("paragraph page limit must be between 0 and 16")
+    if type(max_pages) is not int or max_pages < 0:
+        raise ValueError("paragraph page limit must be a nonnegative integer")
     work_budget.charge(1 + len(parsed.units))
     from company_wiki.document_understanding.observation_adapter import build_observation
     from company_wiki.document_understanding.narrative_continuity import build_native_continuity
@@ -150,8 +150,6 @@ def triage_paragraph_gaps(parsed: DocumentStructure, *, work_budget: WorkBudget,
 def align_paragraphs(parsed: DocumentStructure, proposals: Sequence[ParagraphProposal], *,
                      work_budget: WorkBudget) -> ParagraphAlignment:
     """Strict complete members in native order; overlapping proposals all lose."""
-    if len(proposals) > 2048 or len(parsed.units) > 50_000:
-        raise ValueError("paragraph alignment input bound exceeded")
     work_budget.charge(1 + len(parsed.units) + len(proposals))
     pages: dict[int | None, list[tuple[int, NarrativeUnit]]] = {}
     for i, unit in enumerate(parsed.units):
@@ -165,7 +163,7 @@ def align_paragraphs(parsed: DocumentStructure, proposals: Sequence[ParagraphPro
                 or proposal.source_sha256 != parsed.source_sha256 or proposal.coordinate_frame not in _FRAMES
                 or type(proposal.page) is not int or proposal.page < 1
                 or type(proposal.rotation) is not int or proposal.rotation not in {0, 90, 180, 270}
-                or not 0 < len(proposal.text) <= 16_384):
+                or not proposal.text):
             continue
         members = []
         invalid = False

@@ -35,7 +35,7 @@ def test_no_gap_no_process_and_deadline_or_bytes_falls_back_without_process():
     assert enhancer.enhance(data, parsed, work_budget=WorkBudget(10000), deadline=None).layout_diagnostics[-1]["status"] == "source_byte_limit"
 
 
-@pytest.mark.parametrize("failure", ["timeout", "wrong_sha", "oversized_items", "response_list", "items_scalar", "provenance_scalar", "bbox_scalar"])
+@pytest.mark.parametrize("failure", ["timeout", "wrong_sha", "output_bound", "response_list", "items_scalar", "provenance_scalar", "bbox_scalar"])
 def test_runtime_failure_keeps_originals_and_explicit_diagnostic(failure):
     data, parsed = source()
     def runner(*args, **kwargs):
@@ -53,8 +53,8 @@ def test_runtime_failure_keeps_originals_and_explicit_diagnostic(failure):
             return {"stdout": b"[]"}
         if failure == "wrong_sha":
             response["source_sha256"] = "c" * 64
-        elif failure == "oversized_items":
-            response["items"] = [{}] * 2049
+        elif failure == "output_bound":
+            return {"stdout": json.dumps(response).encode() + b" " * config().max_output_bytes}
         elif failure == "items_scalar":
             response["items"] = [1]
         elif failure == "provenance_scalar":

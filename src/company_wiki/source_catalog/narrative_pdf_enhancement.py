@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 import base64
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -52,8 +53,8 @@ class ParagraphRuntimeConfig:
     def __post_init__(self) -> None:
         if self.environment_algorithm not in {LEGACY_ENVIRONMENT_ALGORITHM, ENVIRONMENT_ALGORITHM}:
             raise ValueError("unsupported PDF runtime environment algorithm")
-        if (type(self.max_seconds) not in (int, float) or not 1 <= self.max_seconds <= page_checkpoints.MAX_SECONDS
-                or type(self.max_pages) is not int or not 1 <= self.max_pages <= page_checkpoints.MAX_PAGES):
+        if (type(self.max_seconds) not in (int, float) or not math.isfinite(self.max_seconds)
+                or self.max_seconds <= 0 or type(self.max_pages) is not int or self.max_pages <= 0):
             raise ValueError("invalid paragraph runtime time/page bound")
         for key in ("max_input_bytes", "max_output_bytes", "max_memory_bytes", "cpu_threads"):
             value = getattr(self, key)
@@ -67,10 +68,8 @@ class ParagraphRuntimeConfig:
                 raise ValueError("paragraph runtime requires existing model and config byte SHA")
         if not all(isinstance(s, str) and s.strip() for s in (self.python, self.artifacts, self.docling_version)):
             raise ValueError("paragraph runtime deployment is incomplete")
-        required = {"python", "docling-core", "docling-ibm-models", "torch", "pymupdf", "pypdfium2"}
-        if (not isinstance(self.runtime_versions, Mapping) or set(self.runtime_versions) != required
-                or not all(isinstance(v, str) and 0 < len(v) <= 128 for v in self.runtime_versions.values())):
-            raise ValueError("paragraph runtime requires exact dependency versions")
+        if not page_checkpoints.has_runtime_inventory(self.runtime_versions):
+            raise ValueError("paragraph runtime requires bound dependency versions")
         object.__setattr__(self, "runtime_versions", MappingProxyType(dict(self.runtime_versions)))
 
     def recipe(self) -> dict[str, Any]:
@@ -169,9 +168,10 @@ def child_environment(cpu_threads: int) -> dict[str, str]:
 def proposals_from_items(parsed: DocumentStructure, items: list[dict[str, Any]],
                          pages: tuple[int, ...]) -> tuple[ParagraphProposal, ...]:
     frames: dict[int | None, dict[str, Any]] = {}
+    requested_pages = frozenset(pages)
     for unit in parsed.units:
         layout = unit.metadata.get("reading_layout", {}).get("layout", {})
-        if unit.coordinates.page_number in pages and layout:
+        if unit.coordinates.page_number in requested_pages and layout:
             frames.setdefault(unit.coordinates.page_number, layout)
     proposals = []
     for item in items:
@@ -191,7 +191,7 @@ def proposals_from_items(parsed: DocumentStructure, items: list[dict[str, Any]],
         frame, box = frames.get(page, {}), row.get("bbox", {})
         if not isinstance(box, Mapping):
             raise ValueError("paragraph box is not an object")
-        if (page not in pages or frame.get("rotation") != 0 or box.get("coord_origin") != "BOTTOMLEFT"
+        if (page not in requested_pages or frame.get("rotation") != 0 or box.get("coord_origin") != "BOTTOMLEFT"
                 or not all(type(box.get(k)) in (float, int) for k in ("l", "t", "r", "b"))):
             continue
         height, width = frame.get("page_height"), frame.get("page_width")
@@ -290,7 +290,7 @@ class ParagraphEnhancement:
                                 or type(response.get("converter_instances")) is not int or response["converter_instances"] != 1
                                 or ("source_id" in response and response["source_id"] != parsed.source_id)
                                 or ("request_sha256" in response and response["request_sha256"] != request["request_sha256"])
-                                or not isinstance(response.get("items"), list) or len(response["items"]) > 2048):
+                                or not isinstance(response.get("items"), list)):
                             raise ValueError("paragraph runtime response binding mismatch")
                         observed_peak = response.get("peak_job_commit_bytes")
                         if observed_peak is not None and (type(observed_peak) is not int
