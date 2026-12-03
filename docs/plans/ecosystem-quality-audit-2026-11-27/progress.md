@@ -2,6 +2,18 @@
 
 ## 2026-12-03　两批外包 11/11 已并线，业务门禁继续清理
 
+### 正式发布与在验收版本
+
+- CWP-G04 已付发布恢复切片通过 [正式 CI 27/27](https://github.com/zhengcb81/company-wiki/actions/runs/47013930592) 与 [来源集成](https://github.com/zhengcb81/company-wiki/actions/runs/47013930710)，[PR #37](https://github.com/zhengcb81/company-wiki/pull/37) 并入 `a75d3e539`。恢复原作业采用当初已生成且可验真的产物，移除与之无关的当前提示文件检查。实际离线组合第一次生成一次，已有结果恢复新增请求和费用均为零。仍保留在途工作与未知结算的真实配置和恢复条件。
+- CWP-G09 的官网索引已通过 [正式 CI 27/27](https://github.com/zhengcb81/company-wiki/actions/runs/47013133984) 和 [来源集成](https://github.com/zhengcb81/company-wiki/actions/runs/47013133995)，[PR #39](https://github.com/zhengcb81/company-wiki/pull/39) 并入 `0e448c601`。两条原则在同一发现入口生效：有效预算由请求所有者统一计量，一个免费 URL 的失败不能中止其他 URL。
+- RFA-G01 的读回继承调用方真实超时，`72b9ecfc` 已独审 30 项并并入本地 `16b271f6`。RFA-G03 已移除公司池状态与描述等展示尺寸对原子写入的限制，超过 300 KiB 的 50 公司状态及旧作业冷读通过。`05266d5c` 独立 60 项加 3 子例，组合 90 项加 3 子例，已并入 Audit 本地 `bd819a0c`。Audit 未配置远端。
+- RFA-G02 的完整摘要产物已并入 Audit 本地 `b86e3e75`。源 `bbea2ebe` 经 ROOT 独立复验实际 CLI 两项，组合 171 项加 12 子例。5,000 片段和 5,000 结论的对照保留末尾引用和未知状态，产物超过 35 MB，显式总输入预算单点执行。
+- IQS-G10 的只读外围扩展 [PR #23](https://github.com/zhengcb81/invest-quick-scan/pull/23) 经 [正式 CI 6/6](https://github.com/zhengcb81/invest-quick-scan/actions/runs/47015600506) 合入 `a63f2fbd`，本仓 PWF `18f52e23`。嵌套业务字段冲突、原始输入 SHA 和身份按所属模块校验。IQS-G17 与 IQS-G16 分别在 [#24](https://github.com/zhengcb81/invest-quick-scan/pull/24) 和 [#25](https://github.com/zhengcb81/invest-quick-scan/pull/25) 做同版正式 CI。
+- CWP-G12/G16 在 [PR #40](https://github.com/zhengcb81/company-wiki/pull/40) 冻结 `fde349c0`，通过 132 项组合测试、23 项推送自测；简体页面语言提示给出额外的字符集证据，保留西文识别。DOCX/OCR 用真实文档与原件数据流正反例验证指定预算。HTTP 只在响应头声明编码的原文仍需一个能冷读的来源观测；[主 CI](https://github.com/zhengcb81/company-wiki/actions/runs/47017652064) 在跑，[来源集成](https://github.com/zhengcb81/company-wiki/actions/runs/47017652018) 已绿。
+- CWP-G10 本地原件数量及占位子项冻结 `607655b80`，136 项测试与正常钩子通过。独审找到了同目录同范围两份不同原件的假 `ready`，已补 RED/GREEN 并复验真实 `ambiguous`。签入这一子项后继续查验实际 Windows 目录接点；整条 G10 未销账。
+- CWP-G08 多记录按本仓边界推进。ET 首个冻结版本 `fa298320` 的 CLI 传输由 ROOT 独立复验 11 项；复查发现它会把一条可明确排除的其他证券或期次记录升级为整批失败，ET 修订中。CWP 消费者从完整原数组确认记录位置、身份、展开时间和内容 SHA，首轮 42 项通过。存储记录视图、冷读和 ET→CWP 公开组合验收仍打开。
+
+
 - 九张历史交付逐一核对。八个远端发布分支均包含原合并，后续仅有验收和 PWF 提交。Audit 的 main 已包含原指针改造及下列后续修复。九个作者工作树均无交接后的新增生产源码。
 - SW-G12 品质标记子项从作者 2e161709 接收。补上空白、非文本、重复等协议形状回归，兼容新的非空品质标记并保留顺序和原文定位。源码 9160cba3，本仓测试及独审各 35 项通过。合入本地 master 4a1a3bc2 并更新本仓 PWF。该仓无远端。在途工作树原内容已逐项核对。
 - IQS-G05 透镜子项从原交接接收，首轮 CI 发现缺少离线清单登记。修正后 25 项本地验证和双平台 6/6 通过。另从实际 CLI 复验六种情况、已冻结题包 56 文件不变、wheel 从空目录运行、零付费。行为 2780fae3，合入 master 37eaaedb，本仓 PWF 20e92482 已推送。[PR #20](https://github.com/zhengcb81/invest-quick-scan/pull/20) · [正式 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/47000864396)。
