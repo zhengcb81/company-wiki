@@ -88,15 +88,17 @@
         "coordinator_owned": ["CWP-G13", "P3-00", "cross_owner_acceptance"],
         "dispatch_wave_2": {"optional_existing_harness": ["IQS-G05:registered_lenses"], "dispatched": ["RF-G04", "RFA-G05", "DASH-G04", "FF-G02", "SW-G12:quality_flags", "SQA-G13:locale"], "optional_status": "accepted_and_pushed"},
         "original_releases_at_previous_checkpoint": 7,
-        "remaining_gate_ids_not_fully_covered": 113,
+        "remaining_gate_ids_not_fully_covered": 112,
         "in_exact_release_validation": {
-          "rf_cross_owner_local_observation": {"source":"414ca7332daedb73917fa3ab4a4d3e8d444c1493","pr":9,"ci":47028925259,"local_tests":69,"independent_tests":61,"combined_open_entry":2},
-          "cwp_G08_selected_view": {"source":"d0a5aa589a25063e5859943d36edc6153437c0be","pr":43,"ci":47028906783,"source_ci":47028906787,"affected_tests":194,"state":"explicit_cwp_owner_only_adoption_open"},
-          "cwp_G14_scanner": {"source":"9288f41158abc79168728ec3fc9e0e0d1fd74c11","independent_tests":122,"state":"publication_freshness_follow_up_before_ci"},
-          "cwp_G12_G16": {"source":"9de2dd02150457e04ddb6c462085a16069582a17","pr":40,"ci":47028474983,"source_ci":47028474986,"first_red_ci":47017652064,"second_red_ci":47020888570,"local_architecture_imports":160,"g16_independent_tests":183},
-          "cwp_G10_local_slice": {"published_candidate":"7d56e5fc1376c2c7ac9a69da2d34f3f19c34e07a","corrected_local":"2a0bf0e4406da70f4e36d6886503e8b51123d688","native_follow_up_tests":147,"exact_combined_native":2,"pr":41,"initial_ci":47020884295,"state":"waiting_rf_release_before_push"}
+          "cwp_G08_selected_view": {"source":"7bdf1782359255d51b5fbaeeb981e0045ecd2bac","filing_fetch_candidate":"3275543c35033af7b8c6eedd2244d0b75a9e7bff","pr":43,"ci":47035963060,"source_ci":47035963115,"native_cross_owner":2,"independent_adversarial_checks":10,"state":"cwp_hosted_validation_before_explicit_ff_adoption"},
+          "cwp_G14_scanner": {"source":"74a87fa27dcf51a993775378a4c59de0d3701567","author_b0":"7eab0b91ae93df793bf8907ebddb91e2d45be584","prior_composed_tests":95,"independent_boundary_tests":6,"state":"b0_combine_short_transaction_and_ownership_and_independent_b1_design"},
+          "cwp_G10_local_slice": {"source":"c025e1d7dfe42306b96c6088273ed8edd68fdb30","first_combined_failure_ci":47032228850,"old_deferred_import_ci":47033966761,"ci":47035943442,"source_ci":47035943441,"native_follow_up_tests":147,"rerun_architecture_and_budget":11,"exact_combined_native":2,"pr":41,"state":"exact_ci_queued"}
         },
         "verified_releases": {
+          "cwp_G14_short_transaction": {"source":"9316a0367796409f4683e52c28a0795a2d61bd5d","release":"951641bfe186cc1a2dc4c8a1f600cc0b80a47a17","pr":44,"ci":47031119350,"source_ci":47031119403,"ci_jobs_passed":27,"independent_tests":122},
+          "iqs_G16_historical_replay": {"source":"005ef755c62196719c0762895718af67f116f67a","release":"9e77ef1ee308046c7fe06e796e371c05cdc7f220","owner_pwf":"0c18d64edf17822fa19d790af38e81f3011b0be7","pr":27,"ci":47031549427,"ci_jobs_passed":6,"local_tests":183,"local_subtests":61,"independent_tests":10,"remaining":"provisional_issuer_attribution"},
+          "cwp_G12_G16": {"source":"9de2dd02150457e04ddb6c462085a16069582a17","release":"35805394d1b7e2f52cbbb22bce261037340b521b","pr":40,"ci":47028474983,"source_ci":47028474986,"ci_jobs_passed":27,"first_red_ci":47017652064,"second_red_ci":47020888570,"local_architecture_imports":160,"g16_independent_tests":183,"g12_remaining":"http_header_only_charset_provenance"},
+          "rf_cross_owner_local_observation": {"source":"cdb750a096d0f891be2d0180478cb978c46683a4","release":"afd19f083a8227623af2a5cd6312722e3613ab21","owner_pwf":"e293cbc4","pr":9,"ci":47031156759,"first_red_ci":47028925259,"ci_jobs_passed":2,"local_tests":101,"independent_tests":61,"combined_open_entry":2},
           "cwp_G15": {"source":"b015f0689f8a3eef63b42e0b300f64a0ce71d9e0","release":"f38a309027d343a85b538e65c880fef8df481651","pr":42,"ci":47025305296,"source_ci":47025305379,"ci_jobs_passed":27,"independent_tests":46,"independent_geometry_controls":3},
           "ff_cross_owner_local_observation": {"source":"6f3e8fa172070a0ca571821c0f55bf479459ea23","release":"6f58bde31fa246c6944046507de73e8b89683f9c","owner_pwf":"9045c76","pr":25,"ci":47024240241,"ci_jobs_passed":7,"independent_tests":87},
           "iqs_G07_full_original_observation": {"source":"27de277be5f416c17cddafaf9f47809bddc0fbba","release":"04b9330a5e1e47c3448b2eb665c9ec6b15909057","owner_pwf":"77ec5f47ecbb36f14e78c104b5a333c1957c5856","pr":26,"ci":47024734815,"ci_jobs_passed":6,"independent_tests":10},

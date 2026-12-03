@@ -46,6 +46,7 @@ from .errors import (
     NormalizationLimitError,
     UnsupportedFormatError,
 )
+from .html_encoding import decode_html_bytes
 from .limits import NormalizationLimits
 from .text import normalize_text
 from .units import (
@@ -81,19 +82,6 @@ _HIDDEN_STYLE_RE = re.compile(
     r"display\s*:\s*none|visibility\s*:\s*hidden", re.IGNORECASE
 )
 _HIDDEN_CLASSES = frozenset({"hidden", "ix-hidden", "ix_hidden"})
-_META_CHARSET_RE = re.compile(
-    rb"""<meta[^>]+charset\s*=\s*["']?\s*([A-Za-z0-9_.:-]+)""",
-    re.IGNORECASE,
-)
-_BOMS = (
-    (b"\xef\xbb\xbf", "utf-8-sig"),
-    (b"\xff\xfe\x00\x00", "utf-32-le"),
-    (b"\x00\x00\xfe\xff", "utf-32-be"),
-    (b"\xff\xfe", "utf-16-le"),
-    (b"\xfe\xff", "utf-16-be"),
-)
-_FALLBACK_ENCODING = "windows-1252"
-
 _FINANCIAL_TERMS = re.compile(
     r"revenue|net\s+income|operating\s+income|gross\s+margin|earnings|eps\b"
     r"|fiscal\s+year|in\s+millions|in\s+thousands|\$|€|£"
@@ -108,42 +96,6 @@ _UNIT_KINDS = {
     "table_cell": "html_table_cell",
     "footnote": "html_footnote",
 }
-
-def decode_html_bytes(data: bytes) -> tuple[str, str, str, bool]:
-    """Decode HTML bytes with a deterministic, fully offline strategy.
-
-    Returns ``(text, encoding_used, strategy, encoding_repaired)``.
-    """
-    if not isinstance(data, bytes):
-        raise TypeError("HTML data must be bytes")
-    if not data:
-        return "", "utf-8", "empty_input", False
-    for bom, encoding in _BOMS:
-        if data.startswith(bom):
-            try:
-                return data.decode(encoding), encoding, "bom", False
-            except UnicodeDecodeError:  # pragma: no cover - BOM implies validity
-                break
-    declared = None
-    match = _META_CHARSET_RE.search(data[:4096])
-    if match:
-        candidate = match.group(1).decode("ascii", "replace").strip().lower()
-        if candidate:
-            declared = candidate
-    if declared:
-        try:
-            return data.decode(declared), declared, "meta_charset", False
-        except (UnicodeDecodeError, LookupError):
-            pass
-    try:
-        return data.decode("utf-8"), "utf-8", "utf8_strict", False
-    except UnicodeDecodeError:
-        return (
-            data.decode(_FALLBACK_ENCODING, "replace"),
-            _FALLBACK_ENCODING,
-            "fallback_repair",
-            True,
-        )
 
 
 def _element_children(tag: Tag) -> Iterator[Tag]:

@@ -36,7 +36,6 @@ SUPPORTED_MIME_TYPES = frozenset(
 )
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
-MAX_XML_PART_BYTES = 16 * 1024 * 1024
 MAX_XML_DEPTH = 128
 MAX_XML_ELEMENTS = 200000
 MAX_STYLE_INHERITANCE = 128
@@ -90,21 +89,20 @@ def _inventory(data, limits):
 
 
 def _xml(package, info, limits):
-    if info.file_size > MAX_XML_PART_BYTES:
-        raise NormalizationLimitError("max_xml_part_bytes", MAX_XML_PART_BYTES)
+    limits.require_within("max_xml_part_bytes", info.file_size)
     chunks = []
     actual = 0
     try:
         with package.open(info) as stream:
             while True:
                 limits.check_deadline("docx:xml_read")
-                chunk = stream.read(min(65536, MAX_XML_PART_BYTES - actual + 1))
+                chunk = stream.read(min(65536, limits.max_xml_part_bytes - actual + 1))
                 if not chunk:
                     break
                 actual += len(chunk)
-                if actual > MAX_XML_PART_BYTES or actual > info.file_size:
+                if actual > limits.max_xml_part_bytes or actual > info.file_size:
                     raise NormalizationLimitError(
-                        "max_xml_part_bytes", min(MAX_XML_PART_BYTES, info.file_size)
+                        "max_xml_part_bytes", min(limits.max_xml_part_bytes, info.file_size)
                     )
                 chunks.append(chunk)
         return read_native_office_xml(

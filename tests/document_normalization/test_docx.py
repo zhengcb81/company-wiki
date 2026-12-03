@@ -342,3 +342,16 @@ def test_unparsed_cell_wrapper_is_explicit_partial_coverage():
     assert doc.units
     assert "docx_unsupported_table_element" in doc.structure.errors
     assert not doc.structure.coverage_complete
+
+
+def test_large_legal_docx_member_uses_owner_budget_and_replays_the_same_original():
+    metadata = "<!--" + "x" * (1024 * 1024) + "-->"
+    data = package(metadata * 20 + para("Business scope expanded"))
+    digest = hashlib.sha256(data).hexdigest()
+    document = norm(data)
+    assert document.units[0].raw_text == "Business scope expanded"
+    limits = NormalizationLimits(max_xml_part_bytes=24 * 1024 * 1024)
+    assert replay_units(data, source_sha256=digest, units=document.units, limits=limits) == ("Business scope expanded",)
+    with pytest.raises(NormalizationLimitError, match="max_xml_part_bytes"):
+        norm(data, limits=NormalizationLimits(max_xml_part_bytes=18 * 1024 * 1024))
+    assert hashlib.sha256(data).hexdigest() == digest
