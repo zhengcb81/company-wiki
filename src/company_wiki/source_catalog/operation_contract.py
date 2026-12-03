@@ -11,6 +11,7 @@ from .acquisition_contracts import ACQUISITION_SCHEMA_VERSION
 from .acquisition_service import SOURCE_ENSURE_SCHEMA_VERSION
 from .close_gap import CLOSE_GAP_SCHEMA_VERSION
 from .gap_plan import GAP_PLAN_SCHEMA_VERSION
+from .local_prepare_limits import LocalPrepareLimits
 from .resolver import SOURCE_RESOLVER_SCHEMA_VERSION
 
 
@@ -246,8 +247,6 @@ def _local_read_budget(value: object) -> dict[str, Any] | None:
         "max_discovery_groups", "max_discovery_entries",
     }:
         raise SourceOperationProjectionError("invalid local read budget limits")
-    from .local_prepare_limits import LocalPrepareLimits
-
     try:
         LocalPrepareLimits(**limits)
     except (TypeError, ValueError) as exc:
