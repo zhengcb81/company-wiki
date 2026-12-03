@@ -15,7 +15,10 @@ from .official_source_flow import (
     import_official_source, OfficialSourceError, capture_official_source,
     recover_official_source, list_retained_official_captures,
 )
-from .official_discovery import discover_official_documents, fetch_official_indexes
+from .official_discovery import (
+    DEFAULT_INDEX_MAX_BYTES, DEFAULT_INDEX_MAX_ITEMS, DEFAULT_INDEX_MAX_SECONDS,
+    discover_official_documents, fetch_official_indexes,
+)
 from .official_json_import import import_official_json_source
 from .official_json_projection import (
     ProjectionError,
@@ -187,24 +190,21 @@ def execute(argv=None):
                     raise ValueError("invalid_discovery_dates")
             pages = []
             local_truncated = False
+            max_bytes = request.get("max_bytes", DEFAULT_INDEX_MAX_BYTES)
+            max_items = request.get("max_items", DEFAULT_INDEX_MAX_ITEMS)
             if ("urls" in request) == ("pages" in request):
                 raise ValueError("exactly_one_discovery_input_required")
             if "urls" in request:
                 pages, fetch_receipts = fetch_official_indexes(
                     request["urls"],
-                    max_bytes=request.get("max_bytes", 8388608),
-                    max_seconds=request.get("max_seconds", 120),
+                    max_bytes=max_bytes,
+                    max_seconds=request.get("max_seconds", DEFAULT_INDEX_MAX_SECONDS),
                 )
             else:
                 fetch_receipts = []
                 local_pages = request.get("pages", [])
-                cap = request.get("max_bytes", 8388608)
-                if (
-                    not isinstance(local_pages, list)
-                    or not 1 <= len(local_pages) <= 6
-                    or type(cap) is not int
-                    or not 0 < cap <= 8388608
-                ):
+                if (not isinstance(local_pages, list) or not local_pages
+                        or type(max_bytes) is not int or max_bytes <= 0):
                     raise ValueError("invalid_local_index_limits")
                 for row in local_pages:
                     if not isinstance(row, dict) or not all(
@@ -212,13 +212,14 @@ def execute(argv=None):
                         for key in ("input_file", "url", "mime_type", "capture_id")
                     ):
                         raise ValueError("invalid_local_index_page")
-                remaining = cap
+                remaining = max_bytes
                 for index, row in enumerate(local_pages):
                     path = Path(row["input_file"])
                     if not path.is_absolute():
                         raise ValueError("absolute_index_input_required")
                     with path.open("rb") as handle:
                         original = handle.read(remaining + 1)
+                    read_past_limit = len(original) > remaining
                     remaining = max(0, remaining - len(original))
                     pages.append(
                         {
@@ -230,7 +231,7 @@ def execute(argv=None):
                     )
                     if remaining == 0:
                         local_truncated = (
-                            index + 1 < len(local_pages) or len(original) > cap
+                            index + 1 < len(local_pages) or read_past_limit
                         )
                         break
             result = discover_official_documents(
@@ -238,8 +239,8 @@ def execute(argv=None):
                 entity=entity,
                 as_of_date=request["as_of_date"],
                 start_date=request["start_date"],
-                max_items=request.get("max_items", 30),
-                max_bytes=request.get("max_bytes", 8388608),
+                max_items=max_items,
+                max_bytes=max_bytes,
             )
             result["fetch_receipts"] = fetch_receipts
             if local_truncated:
