@@ -130,3 +130,61 @@ def test_failed_selected_view_write_never_reports_publication_and_parent_can_ret
     assert retry["canonical_status"] == "reused_existing"
     assert retry["selected_view"]["record"]["index"] == 1
     assert _stored_files(root) == stored
+
+
+def test_selected_scope_is_attested_and_lookup_distinguishes_already_present(tmp_path):
+    root = _scratch_root(tmp_path, "selected-scope")
+    _, _, wires = _selected_wires()
+    wire = wires[1]
+    record_key = wire["transcript_result"]["selected_record"]["key"]
+    lookup = {
+        "schema_version": "company-wiki-transcript-view-lookup-request/1",
+        "source_request": {**wire["source_request"], "allow_download": False},
+        "exchange": "NASDAQ", "record_key": record_key,
+    }
+    def query(value):
+        result = _run_bytes(root, _bytes(value), "--lookup-view")
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+
+    assert query(lookup)["status"] == "not_found"
+    result = _run_bytes(root, _bytes(wire), "--selected-view")
+    assert result.returncode == 0, result.stderr
+    view = json.loads(result.stdout)["selected_view"]
+    assert view["schema_version"] == "fmp-transcript-view/2"
+    assert view["listing"] == {
+        "entity": wire["source_request"]["entity"], "security_id": "MSFT",
+        "market": "US", "exchange": "NASDAQ", "provider": "fmp",
+    }
+    assert query(lookup)["projection_id"] == view["projection_id"]
+    assert query({**lookup, "record_key": wires[0]["transcript_result"]["selected_record"]["key"]})["status"] == "scope_present"
+    assert query({**lookup, "exchange": "NYSE"})["status"] == "not_found"
+    cold = _run_bytes(root, b"", "--read-view", view["projection_id"], "--reference-only")
+    assert cold.returncode == 0, cold.stderr
+    assert json.loads(cold.stdout)["views"] == [{"view": view}]
+
+
+def test_failed_selected_view_scope_remains_pending_until_exact_replay(tmp_path, monkeypatch):
+    root = _scratch_root(tmp_path, "selected-scope-pending")
+    _, _, wires = _selected_wires()
+    wire = wires[1]
+    lookup = {
+        "schema_version": "company-wiki-transcript-view-lookup-request/1",
+        "source_request": {**wire["source_request"], "allow_download": False},
+        "exchange": "NASDAQ", "record_key": wire["transcript_result"]["selected_record"]["key"],
+    }
+
+    def fail(*args, **kwargs):
+        raise OSError("view publication interrupted")
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(transcript_projection, "_save", fail)
+        with pytest.raises(OSError, match="publication interrupted"):
+            transcript_import_command.run_import(root, io.BytesIO(_bytes(wire)), selected_view=True)
+    pending = transcript_import_command.run_lookup_view(root, io.BytesIO(_bytes(lookup)))
+    assert pending["status"] == "pending" and pending["projection_id"] is None
+    exact = transcript_import_command.run_import(root, io.BytesIO(_bytes(wire)), selected_view=True)
+    found = transcript_import_command.run_lookup_view(root, io.BytesIO(_bytes(lookup)))
+    assert found["projection_id"] == exact["selected_view"]["projection_id"]
+    assert exact["canonical_status"] == "reused_existing"
+    assert len(_stored_files(root)) == 1

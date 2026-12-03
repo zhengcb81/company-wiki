@@ -85,6 +85,7 @@ class ValidatedTranscriptPayload:
     publication_date: str | None = None
     as_of_cutoff_verified: bool = True
     selected_record: FmpRecordBinding | None = None
+    exchange: str | None = None
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -397,4 +398,5 @@ def parse_transcript_tool_result(
         publication_date=publication_date,
         as_of_cutoff_verified=cutoff_verified,
         selected_record=selected_record,
+        exchange=payload["exchange"] if candidate.provider == "fmp" else None,
     )

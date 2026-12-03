@@ -23,6 +23,7 @@ from .transcript_material import (
     TranscriptMaterialError,
     extract_transcript_material,
 )
+from .transcript_projection_scope import TranscriptScopeIndex
 from .transcript_projection import ReadTranscriptView, publish_selected_transcript_view
 from .transcript_tool_contract import (
     MAX_PROVIDER_PAYLOAD_BYTES,
@@ -222,8 +223,10 @@ def import_selected_transcript_tool_result(
     """Adopt the verified capture and selected view entirely inside CWP."""
     payload = _validated_payload(raw_result, request, candidate, writer, now, max_original_bytes)
     selected = payload.selected_record
-    if selected is None:
-        raise TranscriptImportError("selected FMP transcript record is required")
+    if selected is None or payload.exchange is None:
+        raise TranscriptImportError("selected FMP transcript record and its listing are required")
+    scope = TranscriptScopeIndex(writer.catalog, request=request, exchange=payload.exchange)
+    scope.mark_pending(record_key=selected.key, parent_sha=payload.provider_payload_sha256)
 
     status = "reused_existing"
     try:
@@ -262,8 +265,9 @@ def import_selected_transcript_tool_result(
 
     view = publish_selected_transcript_view(
         writer.catalog, source_ref, request=request, selected=selected,
-        budget=ReadBudget(max_bytes=max_original_bytes),
+        budget=ReadBudget(max_bytes=max_original_bytes), listing=scope.listing,
     )
+    scope.publish(view.view)
     return SelectedTranscriptImport(source_ref, status, view)
 
 
