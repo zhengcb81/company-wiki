@@ -277,6 +277,10 @@ class _HTMLTextLines(HTMLParser):
         line, col = self.getpos()
         start = self._char_offset(line, col)
         end = self.source.find("<", start)
+        # HTMLParser also emits a literal less-than sign as a data event.
+        # Use its actual source span when this event begins at the delimiter.
+        if end == start and self.source.startswith(data, start):
+            end = start + len(data)
         if end < 0:
             end = len(self.source)
         raw = self.source[start:end]

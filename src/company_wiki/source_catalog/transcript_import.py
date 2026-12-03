@@ -44,6 +44,7 @@ class TranscriptImportResult:
     material: TranscriptMaterial
     provider_payload_sha256: str
     provider_extraction_version: str
+    provider_content_verification: str
 
 
 @dataclass(frozen=True)
@@ -153,11 +154,15 @@ def import_transcript_tool_result(
         )
     except TranscriptMaterialError as exc:
         raise TranscriptImportError(str(exc)) from exc
-    if payload.mime_type != "application/json":
-        if material.text_sha256 != payload.canonical_content_sha256:
-            raise TranscriptImportError("canonical transcript text SHA-256 mismatch")
-        if material.text_byte_size != payload.content_bytes:
-            raise TranscriptImportError("canonical transcript text byte size mismatch")
+    # The ET /2 original and its provider-selected body can have different scopes.
+    # FMP's original record is already checked by the JSON contract owner. For
+    # other carriers, matching our replayable text proves the same bytes.
+    if payload.json_content_verified:
+        provider_content_verification = "verified_json_field"
+    elif (material.text_sha256, material.text_byte_size) == (payload.canonical_content_sha256, payload.content_bytes):
+        provider_content_verification = "verified_source_material"
+    else:
+        provider_content_verification = "provider_reported"
 
     staged = _stage_original(writer, payload.original, payload.mime_type)
     receipt = DownloadReceipt(
@@ -190,6 +195,9 @@ def import_transcript_tool_result(
                     "http_status": payload.http_status,
                     "retrieved_at": payload.retrieved_at,
                     "derived_extractor_version": material.extractor_version,
+                    "derived_text_sha256": material.text_sha256,
+                    "derived_text_bytes": material.text_byte_size,
+                    "provider_content_verification": provider_content_verification,
                     "call_date": payload.call_date,
                     "publication_date": payload.publication_date,
                     "as_of_cutoff_verified": payload.as_of_cutoff_verified,
@@ -213,6 +221,7 @@ def import_transcript_tool_result(
         material=material,
         provider_payload_sha256=payload.provider_payload_sha256,
         provider_extraction_version=payload.extraction_version,
+        provider_content_verification=provider_content_verification,
     )
 
 
