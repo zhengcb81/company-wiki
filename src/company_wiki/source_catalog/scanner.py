@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from functools import partial
 import hashlib
 import json
 import mimetypes
 import os
 from pathlib import Path
 import re
+import sqlite3
 import unicodedata
 import uuid
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from company_wiki.source_contract import SourceManifest, SourceReadError, SourceType
 
@@ -49,17 +52,94 @@ _DATE_RE = re.compile(r"(?<!\d)(20\d{2})[-_.年](0[1-9]|1[0-2]|[1-9])[-_.月](0[
 
 
 @dataclass(frozen=True)
+class _FileObservation:
+    path: Path
+    device: int
+    inode: int
+    size: int
+    mtime_ns: int
+    ctime_ns: int
+
+    @classmethod
+    def read(cls, path: Path) -> _FileObservation:
+        resolved = path.resolve(strict=True)
+        stat = resolved.stat()
+        return cls(resolved, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+@dataclass(frozen=True)
 class _ObservedFile:
     candidate: _Candidate
     source_id: str | None
     content_sha256: str | None
-    size: int
-    mtime_ns: int
+    physical: _FileObservation
     mime_type: str
     manifest_json: str | None
     reused: bool
     error: str | None
     known_error: bool = False
+
+
+@dataclass(frozen=True)
+class _ObservedGroup:
+    root: RootSpec
+    key: str
+    document_id: str
+    primary: _ObservedFile | None
+    files: tuple[_ObservedFile, ...]
+    obsolete_document_ids: tuple[str, ...]
+    title: str
+    source_type: str
+    document_kind: str
+    published: str | None
+    source_status: str
+    document_metadata: dict[str, Any]
+    entity: tuple[str, str, str, float, str]
+
+
+_SCAN_WRITE_BATCH_SIZE = 250
+
+
+class _ScanPublication:
+    """Bound prepared groups in memory and hold SQLite only while publishing."""
+
+    def __init__(self, store: CatalogStore, *, budget=None) -> None:
+        self._store = store
+        self._budget = budget
+        self._writes: list[Callable[[sqlite3.Connection], None]] = []
+        self._files: list[_ObservedFile] = []
+
+    def add(
+        self,
+        write: Callable[[sqlite3.Connection], None],
+        files: tuple[_ObservedFile, ...] = (),
+    ) -> None:
+        self._writes.append(write)
+        self._files.extend(files)
+        # Preserve the original bounded catalog batch size.
+        if len(self._writes) == _SCAN_WRITE_BATCH_SIZE:
+            with self.publish():
+                pass
+
+    @contextmanager
+    def publish(self) -> Iterator[CatalogStore]:
+        # The catalog operation owner still excludes competing scans and source
+        # publication. Check external file changes before acquiring the writer.
+        for item in self._files:
+            if self._budget is not None:
+                self._budget.check()
+            if _FileObservation.read(item.candidate.path) != item.physical:
+                raise OSError("source file changed during catalog scan")
+        if self._budget is not None:
+            self._budget.check()
+        with self._store.coalesced_transactions():
+            with self._store.transaction() as connection:
+                for write in self._writes:
+                    write(connection)
+            yield self._store
+        self._writes.clear()
+        self._files.clear()
+
 
 def _utc_now() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
@@ -655,14 +735,14 @@ def _observe_file(
     entity_id: str,
     budget=None,
 ) -> _ObservedFile:
-    stat = candidate.path.stat()
+    physical = _FileObservation.read(candidate.path)
     if (
         budget is None
         and existing is not None
         and existing["source_id"]
         and existing["manifest_json"]
-        and existing["observed_size"] == stat.st_size
-        and existing["observed_mtime_ns"] == stat.st_mtime_ns
+        and existing["observed_size"] == physical.size
+        and existing["observed_mtime_ns"] == physical.mtime_ns
     ):
         # F-B10R2-MISSINGFILE family, site 4 (scanner, owner instruction 2026-09-18): the
         # size+mtime shortcut used to parse the stored manifest UNGUARDED, so ONE damaged
@@ -686,8 +766,7 @@ def _observe_file(
                     candidate,
                     manifest.source_id,
                     manifest.content_sha256,
-                    stat.st_size,
-                    stat.st_mtime_ns,
+                    physical,
                     manifest.mime_type,
                     manifest.canonical_json(),
                     True,
@@ -767,16 +846,15 @@ def _observe_file(
         known_error = bool(
             existing is not None
             and existing["location_status"] == "quarantined"
-            and existing["observed_size"] == stat.st_size
-            and existing["observed_mtime_ns"] == stat.st_mtime_ns
+            and existing["observed_size"] == physical.size
+            and existing["observed_mtime_ns"] == physical.mtime_ns
             and existing["error"] == error
         )
         return _ObservedFile(
             candidate,
             None,
             None,
-            stat.st_size,
-            stat.st_mtime_ns,
+            physical,
             mime_type,
             None,
             False,
@@ -787,8 +865,7 @@ def _observe_file(
         candidate,
         manifest.source_id,
         manifest.content_sha256,
-        stat.st_size,
-        stat.st_mtime_ns,
+        physical,
         manifest.mime_type,
         manifest.canonical_json(),
         False,
@@ -834,6 +911,175 @@ def _interrupt_scan_run(store: CatalogStore, run_id: str) -> None:
         )
 
 
+def _publish_group(
+    connection: sqlite3.Connection, group: _ObservedGroup, *, run_id: str, scan_time: str,
+) -> None:
+    root = group.root
+    group_key = group.key
+    document_id = group.document_id
+    primary = group.primary
+    source_status = group.source_status
+    entity_id, entity_label, entity_kind, confidence, method = group.entity
+    for item in group.files:
+        if item.source_id:
+            connection.execute(
+                "INSERT OR IGNORE INTO sources(source_id,content_sha256,byte_size,mime_type,first_seen_at) VALUES(?,?,?,?,?)",
+                (item.source_id, item.content_sha256, item.physical.size, item.mime_type, scan_time),
+            )
+    existing_document = connection.execute(
+        "SELECT metadata_priority, source_status, metadata_json, title, source_type,"
+        " document_kind, published_date, primary_source_id"
+        " FROM documents WHERE document_id=?", (document_id,)
+    ).fetchone()
+    _merge_document_row(
+        connection,
+        document_id=document_id,
+        existing_document=existing_document,
+        primary=primary,
+        title=group.title,
+        source_type=group.source_type,
+        document_kind=group.document_kind,
+        published=group.published,
+        source_status=source_status,
+        priority=root.priority,
+        document_metadata=group.document_metadata,
+        scan_time=scan_time,
+        verified_projection=source_fact_projection(
+            current_fact_record(connection, document_id=document_id,
+                                source_id=primary.source_id if primary else None),
+            document_id=document_id,
+        ),
+    )
+    connection.execute(
+        "INSERT OR IGNORE INTO entities(entity_id,name,entity_kind) VALUES(?,?,?)",
+        (entity_id, entity_label, entity_kind),
+    )
+    connection.execute(
+        """INSERT INTO document_entities(document_id,entity_id,confidence,method) VALUES(?,?,?,?)
+        ON CONFLICT(document_id,entity_id) DO UPDATE SET confidence=MAX(confidence,excluded.confidence),method=excluded.method""",
+        (document_id, entity_id, confidence, method),
+    )
+    retired_group = (
+        existing_document is not None
+        and existing_document["source_status"] == "retired"
+    )
+    for item in group.files:
+        candidate = item.candidate
+        location_status = (
+            "retired"
+            if retired_group
+            else ("active" if item.source_id else "quarantined")
+        )
+        connection.execute(
+            """INSERT INTO locations(location_id,root_id,relative_path,absolute_path,source_id,document_id,
+            role,location_status,observed_size,observed_mtime_ns,last_seen_run,manifest_json,metadata_json,error)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(root_id,relative_path) DO UPDATE SET
+            absolute_path=excluded.absolute_path,source_id=excluded.source_id,document_id=excluded.document_id,
+            role=excluded.role,
+            location_status=CASE WHEN locations.location_status='retired'
+                                 THEN locations.location_status
+                                 ELSE excluded.location_status END,
+            observed_size=excluded.observed_size,
+            observed_mtime_ns=excluded.observed_mtime_ns,last_seen_run=excluded.last_seen_run,
+            manifest_json=excluded.manifest_json,metadata_json=excluded.metadata_json,error=excluded.error""",
+            (
+                _location_id(root.root_id, candidate.relative_path),
+                root.root_id,
+                candidate.relative_path,
+                str(item.physical.path),
+                item.source_id,
+                document_id,
+                candidate.role,
+                location_status,
+                item.physical.size,
+                item.physical.mtime_ns,
+                run_id,
+                item.manifest_json,
+                canonical_json({"group_key": group_key, "source_status": source_status}),
+                item.error,
+            ),
+        )
+    for obsolete_document_id in group.obsolete_document_ids:
+        if not obsolete_document_id.startswith(
+            "urn:company-wiki:document-logical:sha256:"
+        ):
+            continue
+        removable = connection.execute(
+            """SELECT 1 FROM documents d
+            WHERE d.document_id=?
+            AND d.primary_source_id IS NULL
+            AND d.source_status IN ('quarantined','incomplete')
+            AND NOT EXISTS (
+                SELECT 1 FROM locations l WHERE l.document_id=d.document_id
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM artifacts a WHERE a.document_id=d.document_id
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM llm_summary_failures f
+                WHERE f.document_id=d.document_id
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM evidence_spans e
+                WHERE e.document_id=d.document_id
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM document_fingerprint_state s
+                WHERE s.document_id=d.document_id
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM source_metadata_assertions a
+                WHERE a.document_id=d.document_id
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM document_retire_audit a
+                WHERE a.document_id=d.document_id
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM document_restore_audit a
+                WHERE a.document_id=d.document_id
+            )""",
+            (obsolete_document_id,),
+        ).fetchone()
+        if removable is None:
+            continue
+        connection.execute(
+            "DELETE FROM document_entities WHERE document_id=?",
+            (obsolete_document_id,),
+        )
+        connection.execute(
+            "DELETE FROM documents WHERE document_id=?",
+            (obsolete_document_id,),
+        )
+
+
+def _publish_root(
+    connection: sqlite3.Connection,
+    *,
+    root: RootSpec,
+    path: str,
+    full_scan: bool,
+    run_id: str,
+    scan_time: str,
+) -> None:
+    connection.execute(
+        """INSERT INTO roots(root_id,path,kind,priority,last_scan_run,last_scanned_at)
+        VALUES(?,?,?,?,?,?) ON CONFLICT(root_id) DO UPDATE SET
+        path=excluded.path,kind=excluded.kind,priority=excluded.priority,
+        last_scan_run=excluded.last_scan_run,last_scanned_at=excluded.last_scanned_at
+        WHERE ?""",
+        (root.root_id, path, root.kind, root.priority,
+         run_id if full_scan else None, scan_time if full_scan else None, full_scan),
+    )
+
+
+def _mark_missing(connection: sqlite3.Connection, *, root_id: str, run_id: str) -> None:
+    connection.execute(
+        "UPDATE locations SET location_status='missing' WHERE root_id=? AND last_seen_run<>? AND location_status<>'missing'",
+        (root_id, run_id),
+    )
+
+
 def _scan_catalog_impl(
     config: CatalogConfig,
     store: CatalogStore | None,
@@ -846,8 +1092,8 @@ def _scan_catalog_impl(
     run_id: str | None = None,
     scan_time: str | None = None,
     selected_roots: tuple[RootSpec, ...] | None = None,
-    scan_run_started: bool = False,
     budget=None,
+    on_registered: Callable[[CatalogStore], None] | None = None,
 ) -> ScanReport:
     run_id = run_id or "scan-" + uuid.uuid4().hex
     scan_time = scan_time or _utc_now()
@@ -858,16 +1104,7 @@ def _scan_catalog_impl(
     error_details: list[dict[str, Any]] = []
     if selected_roots is None:
         selected_roots = _select_roots(config, root_ids)
-    def _catalog_store() -> CatalogStore:
-        if store is None:
-            raise TypeError("store is required for a non-dry-run scan")
-        return store
-
-    if not dry_run:
-        if store is None:
-            raise TypeError("store is required for a non-dry-run scan")
-        if not scan_run_started:
-            _begin_scan_run(store, run_id, scan_time)
+    publication = _ScanPublication(store, budget=budget) if store is not None and not dry_run else None
 
     master_identity = _load_security_master_identity(config.catalog_dir)
     portfolio_urls = {} if relative_paths is not None else _load_dayu_portfolio_urls(config)
@@ -933,23 +1170,22 @@ def _scan_catalog_impl(
         files_seen += len(candidates)
         files_excluded += excluded
         policy_excluded += policy_count
-        if dry_run:
+        if publication is None:
             continue
-        with _catalog_store().transaction() as connection:
-            connection.execute(
-                """INSERT INTO roots(root_id,path,kind,priority,last_scan_run,last_scanned_at)
-                VALUES(?,?,?,?,?,?) ON CONFLICT(root_id) DO UPDATE SET
-                path=excluded.path,kind=excluded.kind,priority=excluded.priority,
-                last_scan_run=excluded.last_scan_run,last_scanned_at=excluded.last_scanned_at
-                WHERE ?""",
-                (root.root_id, str(root.path.resolve()), root.kind, root.priority,
-                 run_id if relative_paths is None else None,
-                 scan_time if relative_paths is None else None, relative_paths is None),
-            )
+        assert store is not None
+        full_root_scan = relative_paths is None
+        publication.add(partial(
+            _publish_root,
+            root=root,
+            path=str(root.path.resolve()),
+            full_scan=full_root_scan,
+            run_id=run_id,
+            scan_time=scan_time,
+        ))
         groups: dict[str, list[_Candidate]] = defaultdict(list)
         for candidate in candidates:
             groups[candidate.group_key].append(candidate)
-        existing_locations = _catalog_store().existing_group_locations(
+        existing_locations = store.existing_group_locations(
             root.root_id,
             {item.relative_path for item in candidates} if relative_paths is not None else None,
         )
@@ -1089,144 +1325,18 @@ def _scan_catalog_impl(
                     else None
                 ),
             }
-            with _catalog_store().transaction() as connection:
-                for item in observed:
-                    if item.source_id:
-                        connection.execute(
-                            "INSERT OR IGNORE INTO sources(source_id,content_sha256,byte_size,mime_type,first_seen_at) VALUES(?,?,?,?,?)",
-                            (item.source_id, item.content_sha256, item.size, item.mime_type, scan_time),
-                        )
-                existing_document = connection.execute(
-                    "SELECT metadata_priority, source_status, metadata_json, title, source_type,"
-                    " document_kind, published_date, primary_source_id"
-                    " FROM documents WHERE document_id=?", (document_id,)
-                ).fetchone()
-                _merge_document_row(
-                    connection,
-                    document_id=document_id,
-                    existing_document=existing_document,
-                    primary=primary,
-                    title=title,
-                    source_type=source_type.value,
-                    document_kind=document_kind,
-                    published=published,
-                    source_status=source_status,
-                    priority=root.priority,
-                    document_metadata=document_metadata,
-                    scan_time=scan_time,
-                    verified_projection=source_fact_projection(
-                        current_fact_record(connection, document_id=document_id,
-                                            source_id=primary.source_id if primary else None),
-                        document_id=document_id,
-                    ),
-                )
-                connection.execute(
-                    "INSERT OR IGNORE INTO entities(entity_id,name,entity_kind) VALUES(?,?,?)",
-                    (entity_id, entity_label, entity_kind),
-                )
-                connection.execute(
-                    """INSERT INTO document_entities(document_id,entity_id,confidence,method) VALUES(?,?,?,?)
-                    ON CONFLICT(document_id,entity_id) DO UPDATE SET confidence=MAX(confidence,excluded.confidence),method=excluded.method""",
-                    (document_id, entity_id, confidence, method),
-                )
-                retired_group = (
-                    existing_document is not None
-                    and existing_document["source_status"] == "retired"
-                )
-                for item in observed:
-                    candidate = item.candidate
-                    location_status = (
-                        "retired"
-                        if retired_group
-                        else ("active" if item.source_id else "quarantined")
-                    )
-                    connection.execute(
-                        """INSERT INTO locations(location_id,root_id,relative_path,absolute_path,source_id,document_id,
-                        role,location_status,observed_size,observed_mtime_ns,last_seen_run,manifest_json,metadata_json,error)
-                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(root_id,relative_path) DO UPDATE SET
-                        absolute_path=excluded.absolute_path,source_id=excluded.source_id,document_id=excluded.document_id,
-                        role=excluded.role,
-                        location_status=CASE WHEN locations.location_status='retired'
-                                             THEN locations.location_status
-                                             ELSE excluded.location_status END,
-                        observed_size=excluded.observed_size,
-                        observed_mtime_ns=excluded.observed_mtime_ns,last_seen_run=excluded.last_seen_run,
-                        manifest_json=excluded.manifest_json,metadata_json=excluded.metadata_json,error=excluded.error""",
-                        (
-                            _location_id(root.root_id, candidate.relative_path),
-                            root.root_id,
-                            candidate.relative_path,
-                            str(candidate.path.resolve()),
-                            item.source_id,
-                            document_id,
-                            candidate.role,
-                            location_status,
-                            item.size,
-                            item.mtime_ns,
-                            run_id,
-                            item.manifest_json,
-                            canonical_json({"group_key": group_key, "source_status": source_status}),
-                            item.error,
-                        ),
-                    )
-                for obsolete_document_id in sorted(obsolete_document_ids):
-                    if not obsolete_document_id.startswith(
-                        "urn:company-wiki:document-logical:sha256:"
-                    ):
-                        continue
-                    removable = connection.execute(
-                        """SELECT 1 FROM documents d
-                        WHERE d.document_id=?
-                        AND d.primary_source_id IS NULL
-                        AND d.source_status IN ('quarantined','incomplete')
-                        AND NOT EXISTS (
-                            SELECT 1 FROM locations l WHERE l.document_id=d.document_id
-                        )
-                        AND NOT EXISTS (
-                            SELECT 1 FROM artifacts a WHERE a.document_id=d.document_id
-                        )
-                        AND NOT EXISTS (
-                            SELECT 1 FROM llm_summary_failures f
-                            WHERE f.document_id=d.document_id
-                        )
-                        AND NOT EXISTS (
-                            SELECT 1 FROM evidence_spans e
-                            WHERE e.document_id=d.document_id
-                        )
-                        AND NOT EXISTS (
-                            SELECT 1 FROM document_fingerprint_state s
-                            WHERE s.document_id=d.document_id
-                        )
-                        AND NOT EXISTS (
-                            SELECT 1 FROM source_metadata_assertions a
-                            WHERE a.document_id=d.document_id
-                        )
-                        AND NOT EXISTS (
-                            SELECT 1 FROM document_retire_audit a
-                            WHERE a.document_id=d.document_id
-                        )
-                        AND NOT EXISTS (
-                            SELECT 1 FROM document_restore_audit a
-                            WHERE a.document_id=d.document_id
-                        )""",
-                        (obsolete_document_id,),
-                    ).fetchone()
-                    if removable is None:
-                        continue
-                    connection.execute(
-                        "DELETE FROM document_entities WHERE document_id=?",
-                        (obsolete_document_id,),
-                    )
-                    connection.execute(
-                        "DELETE FROM documents WHERE document_id=?",
-                        (obsolete_document_id,),
-                    )
-        if relative_paths is None:
-            with _catalog_store().transaction() as connection:
-                connection.execute(
-                    "UPDATE locations SET location_status='missing' WHERE root_id=? AND last_seen_run<>? AND location_status<>'missing'",
-                    (root.root_id, run_id),
-                )
+            observed_group = _ObservedGroup(
+                root, group_key, document_id, primary, tuple(observed),
+                tuple(sorted(obsolete_document_ids)), title, source_type.value,
+                document_kind, published, source_status, document_metadata,
+                (entity_id, entity_label, entity_kind, confidence, method),
+            )
+            publication.add(
+                partial(_publish_group, group=observed_group, run_id=run_id, scan_time=scan_time),
+                observed_group.files,
+            )
+        if full_root_scan:
+            publication.add(partial(_mark_missing, root_id=root.root_id, run_id=run_id))
 
     if dry_run:
         return ScanReport(
@@ -1241,31 +1351,35 @@ def _scan_catalog_impl(
             error_details=tuple(error_details),
             strategy=tuple(strategies),
         )
-    active_row = _catalog_store().fetchone("SELECT COUNT(*) AS count FROM locations WHERE location_status='active'")
-    missing_row = _catalog_store().fetchone("SELECT COUNT(*) AS count FROM locations WHERE location_status='missing'")
-    active = int(active_row["count"]) if active_row is not None else 0
-    missing = int(missing_row["count"]) if missing_row is not None else 0
-    report = ScanReport(
-        run_id=run_id,
-        files_seen=files_seen,
-        files_hashed=files_hashed,
-        files_reused=files_reused,
-        files_excluded=files_excluded,
-        policy_excluded=policy_excluded,
-        locations_active=int(active),
-        locations_missing=int(missing),
-        errors=errors,
-        new_errors=new_errors,
-        known_quarantined=known_quarantined,
-        error_details=tuple(error_details),
-        strategy=tuple(strategies),
-    )
-    with _catalog_store().transaction() as connection:
-        completed_at = _utc_now()
-        connection.execute(
-            "UPDATE scan_runs SET completed_at=?,status=?,report_json=? WHERE run_id=?",
-            (completed_at, "completed_with_errors" if errors else "completed", canonical_json(report.to_dict()), run_id),
+    assert publication is not None
+    with publication.publish() as publisher:
+        active_row = publisher.fetchone("SELECT COUNT(*) AS count FROM locations WHERE location_status='active'")
+        missing_row = publisher.fetchone("SELECT COUNT(*) AS count FROM locations WHERE location_status='missing'")
+        active = int(active_row["count"]) if active_row is not None else 0
+        missing = int(missing_row["count"]) if missing_row is not None else 0
+        report = ScanReport(
+            run_id=run_id,
+            files_seen=files_seen,
+            files_hashed=files_hashed,
+            files_reused=files_reused,
+            files_excluded=files_excluded,
+            policy_excluded=policy_excluded,
+            locations_active=int(active),
+            locations_missing=int(missing),
+            errors=errors,
+            new_errors=new_errors,
+            known_quarantined=known_quarantined,
+            error_details=tuple(error_details),
+            strategy=tuple(strategies),
         )
+        with publisher.transaction() as connection:
+            completed_at = _utc_now()
+            connection.execute(
+                "UPDATE scan_runs SET completed_at=?,status=?,report_json=? WHERE run_id=?",
+                (completed_at, "completed_with_errors" if errors else "completed", canonical_json(report.to_dict()), run_id),
+            )
+        if on_registered is not None:
+            on_registered(publisher)
     return report
 
 
@@ -2108,24 +2222,19 @@ def scan_catalog(
     scan_time = _utc_now()
     _begin_scan_run(store, run_id, scan_time)
     try:
-        with store.coalesced_transactions(max_operations=250):
-            report = _scan_catalog_impl(
-                config,
-                store,
-                dry_run=False,
-                root_ids=root_ids,
-                relative_paths=relative_paths,
-                progress=progress,
-                v2_scan_shadow=v2_scan_shadow,
-                run_id=run_id,
-                scan_time=scan_time,
-                selected_roots=selected_roots,
-                scan_run_started=True,
-                budget=budget,
-            )
-            if on_registered is not None:
-                on_registered(store)
-            return report
+        return _scan_catalog_impl(
+            config,
+            store,
+            root_ids=root_ids,
+            relative_paths=relative_paths,
+            progress=progress,
+            v2_scan_shadow=v2_scan_shadow,
+            run_id=run_id,
+            scan_time=scan_time,
+            selected_roots=selected_roots,
+            budget=budget,
+            on_registered=on_registered,
+        )
     except Exception:
         _interrupt_scan_run(store, run_id)
         raise
