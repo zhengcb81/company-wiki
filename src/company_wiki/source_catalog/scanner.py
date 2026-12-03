@@ -909,12 +909,14 @@ def _begin_scan_run(store: CatalogStore, run_id: str, scan_time: str) -> None:
         )
 
 
-def _interrupt_scan_run(store: CatalogStore, run_id: str) -> None:
+def _interrupt_scan_run(store: CatalogStore, run_id: str, scan_time: str) -> None:
     with store.transaction() as connection:
         connection.execute(
-            """UPDATE scan_runs SET completed_at=?,status='interrupted'
-            WHERE run_id=? AND status='running'""",
-            (_utc_now(), run_id),
+            """INSERT INTO scan_runs(run_id,started_at,completed_at,status)
+            VALUES(?,?,?,'interrupted') ON CONFLICT(run_id) DO UPDATE SET
+            completed_at=excluded.completed_at,status=excluded.status
+            WHERE scan_runs.status='running'""",
+            (run_id, scan_time, _utc_now()),
         )
 
 
@@ -1080,10 +1082,14 @@ def _publish_root(
     )
 
 
-def _mark_missing(connection: sqlite3.Connection, *, root_id: str, run_id: str) -> None:
-    connection.execute(
-        "UPDATE locations SET location_status='missing' WHERE root_id=? AND last_seen_run<>? AND location_status<>'missing'",
-        (root_id, run_id),
+def _mark_missing(
+    connection: sqlite3.Connection, *, root_id: str, locations: dict[str, tuple[str, str]],
+) -> None:
+    """Reconcile only unseen locations whose registered observation is unchanged."""
+    connection.executemany(
+        """UPDATE locations SET location_status='missing'
+        WHERE root_id=? AND relative_path=? AND last_seen_run=? AND location_status=?""",
+        ((root_id, path, run, status) for path, (run, status) in locations.items()),
     )
 
 
@@ -1132,6 +1138,18 @@ def _scan_catalog_impl(
                     }
                 )
             continue
+        full_root_scan = relative_paths is None
+        existing_locations = (
+            store.existing_group_locations(root.root_id, None)
+            if full_root_scan and publication is not None and store is not None else {}
+        )
+        # Observe the registered versions before discovery. Another operation
+        # can publish a new or re-observed location while files are enumerated.
+        missing_locations = {
+            path: (row["last_seen_run"], row["location_status"])
+            for path, row in existing_locations.items()
+            if row["location_status"] != "missing"
+        }
         # F-BAR-10 fix (owner instruction 2026-09-18): a root that DECLARES an adapter is
         # scanned THROUGH it, snapshot or not.  The declaration is the instruction - "a future
         # root joins by CONFIG ONLY: kind directory + registered sidecar adapter" - and the
@@ -1180,7 +1198,6 @@ def _scan_catalog_impl(
         if publication is None:
             continue
         assert store is not None
-        full_root_scan = relative_paths is None
         publication.add(partial(
             _publish_root,
             root=root,
@@ -1192,10 +1209,10 @@ def _scan_catalog_impl(
         groups: dict[str, list[_Candidate]] = defaultdict(list)
         for candidate in candidates:
             groups[candidate.group_key].append(candidate)
-        existing_locations = store.existing_group_locations(
-            root.root_id,
-            {item.relative_path for item in candidates} if relative_paths is not None else None,
-        )
+        if not full_root_scan:
+            existing_locations = store.existing_group_locations(
+                root.root_id, {item.relative_path for item in candidates},
+            )
         group_items = sorted(
             groups.items(),
             key=lambda item: (
@@ -1268,6 +1285,7 @@ def _scan_catalog_impl(
                         )
                     continue
                 observed.append(item)
+                missing_locations.pop(candidate.relative_path, None)
                 if item.reused:
                     files_reused += 1
                 elif item.source_id:
@@ -1342,8 +1360,8 @@ def _scan_catalog_impl(
                 partial(_publish_group, group=observed_group, run_id=run_id, scan_time=scan_time),
                 observed_group.files,
             )
-        if full_root_scan:
-            publication.add(partial(_mark_missing, root_id=root.root_id, run_id=run_id))
+        if missing_locations:
+            publication.add(partial(_mark_missing, root_id=root.root_id, locations=missing_locations))
 
     if dry_run:
         return ScanReport(
@@ -1380,10 +1398,12 @@ def _scan_catalog_impl(
             strategy=tuple(strategies),
         )
         with publisher.transaction() as connection:
-            completed_at = _utc_now()
             connection.execute(
-                "UPDATE scan_runs SET completed_at=?,status=?,report_json=? WHERE run_id=?",
-                (completed_at, "completed_with_errors" if errors else "completed", canonical_json(report.to_dict()), run_id),
+                """INSERT INTO scan_runs(run_id,started_at,completed_at,status,report_json)
+                VALUES(?,?,?,?,?) ON CONFLICT(run_id) DO UPDATE SET
+                completed_at=excluded.completed_at,status=excluded.status,report_json=excluded.report_json""",
+                (run_id, scan_time, _utc_now(), "completed_with_errors" if errors else "completed",
+                 canonical_json(report.to_dict())),
             )
         if on_registered is not None:
             on_registered(publisher)
@@ -2225,9 +2245,13 @@ def scan_catalog(
     if store is None:
         raise TypeError("store is required for a non-dry-run scan")
     selected_roots = _select_roots(config, root_ids)
-    run_id = "scan-" + uuid.uuid4().hex
+    full_scan = relative_paths is None
+    run_id = ("scan-" if full_scan else "register-") + uuid.uuid4().hex
     scan_time = _utc_now()
-    _begin_scan_run(store, run_id, scan_time)
+    # Only the exclusive full scan rolls forward an interrupted scan. Directed
+    # registration records its own completion or failure without adopting it.
+    if full_scan:
+        _begin_scan_run(store, run_id, scan_time)
     try:
         return _scan_catalog_impl(
             config,
@@ -2243,7 +2267,7 @@ def scan_catalog(
             on_registered=on_registered,
         )
     except Exception:
-        _interrupt_scan_run(store, run_id)
+        _interrupt_scan_run(store, run_id, scan_time)
         raise
 
 

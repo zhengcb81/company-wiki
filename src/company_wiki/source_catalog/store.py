@@ -750,7 +750,8 @@ class CatalogStore(CatalogDatabase):
         self, root_id: str, relative_paths: set[str] | None,
     ) -> dict[str, sqlite3.Row]:
         """Find that root's registered locations without widening an explicit group."""
-        columns = "relative_path,source_id,document_id,observed_size,observed_mtime_ns,manifest_json,location_status,error"
+        columns = ("relative_path,source_id,document_id,observed_size,observed_mtime_ns,"
+                   "manifest_json,location_status,error,last_seen_run")
         if relative_paths is None:
             rows = self.fetchall(f"SELECT {columns} FROM locations WHERE root_id=?", (root_id,))
         else:
