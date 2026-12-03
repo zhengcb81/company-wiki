@@ -15,6 +15,7 @@ import uuid
 from urllib.parse import urlsplit
 from typing import Any
 
+from company_wiki.document_normalization.html_encoding import decode_html_bytes
 from company_wiki.parser_adapters import NativePdfError, validate_native_pdf
 
 from .assertion_values import SOURCE_FACT_FIELDS, source_fact_identifier_matches
@@ -136,7 +137,6 @@ def _validate_bytes(data, mime):
         _validate_docx(data)
     elif mime in {"text/html", "application/xhtml+xml"}:
         from bs4 import BeautifulSoup
-        from company_wiki.document_normalization.html_parser import decode_html_bytes
 
         text, _, _, encoding_repaired = decode_html_bytes(data)
         soup = BeautifulSoup(text, "html.parser")
