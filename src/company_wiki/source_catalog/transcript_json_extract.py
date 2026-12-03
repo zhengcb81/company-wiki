@@ -40,13 +40,18 @@ def replay_json_transcript_fragment(encoded: str) -> str:
     return ' '.join(text.split())
 
 
-def _record_content(source: str) -> str:
+def _record_content(source: str, selected_index: int | None) -> str:
     try:
         payload = json.loads(source, object_pairs_hook=_unique_object,
                              parse_constant=_reject_constant)
     except (ValueError, RecursionError) as exc:
         raise JsonTranscriptError('invalid provider JSON') from exc
-    if isinstance(payload, list) and len(payload) == 1:
+    if selected_index is not None:
+        if (not isinstance(payload, list) or type(selected_index) is not int
+                or not 0 <= selected_index < len(payload)):
+            raise JsonTranscriptError('invalid transcript record location')
+        payload = payload[selected_index]
+    elif isinstance(payload, list) and len(payload) == 1:
         payload = payload[0]
     if not isinstance(payload, dict) or not isinstance(payload.get('content'), str):
         raise JsonTranscriptError('expected exactly one transcript record')
@@ -60,16 +65,20 @@ def _next_json_token(source: str, index: int) -> int:
     return index
 
 
-def _content_span(source: str) -> tuple[int, int]:
-    content = _record_content(source)
+def _content_span(source: str, selected_index: int | None) -> tuple[int, int]:
+    content = _record_content(source, selected_index)
     # The whole document and the unique record were validated above. Walk only
     # that object's direct fields; similarly named nested metadata is not a
     # candidate transcript and cannot change the original-byte offset.
+    decoder = json.JSONDecoder()
     opening = _next_json_token(source, 0)
     if source[opening] == '[':
         opening = _next_json_token(source, opening + 1)
+        for _ in range(selected_index or 0):
+            _, end = decoder.raw_decode(source, opening)
+            comma = _next_json_token(source, end)
+            opening = _next_json_token(source, comma + 1)
     field = _next_json_token(source, opening + 1)
-    decoder = json.JSONDecoder()
     while source[field] != '}':
         key, key_end = decoder.raw_decode(source, field)
         colon = _next_json_token(source, key_end)
@@ -100,9 +109,11 @@ def _line_spans(source: str, start: int, end: int) -> Iterator[tuple[int, int]]:
     yield prior, end
 
 
-def json_transcript_rows(source: str, *, max_lines: int) -> list[tuple[str, int, int]]:
+def json_transcript_rows(
+    source: str, *, max_lines: int, selected_index: int | None = None,
+) -> list[tuple[str, int, int]]:
     """Return untranslated lines with offsets into the exact UTF-8 JSON bytes."""
-    start, end = _content_span(source)
+    start, end = _content_span(source, selected_index)
     rows: list[tuple[str, int, int]] = []
     cursor_char = 0
     cursor_byte = 0
