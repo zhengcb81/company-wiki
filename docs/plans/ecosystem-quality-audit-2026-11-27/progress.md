@@ -4,6 +4,8 @@
 
 ### 正式发布与在验收版本
 
+- MeetingConverter [#8](https://github.com/zhengcb81/MeetingConverter/pull/8) 已并入正式 master 05ab0d6a，本仓 PWF 2aeaae6c。源码 5a80fc1e 的[正式双平台 CI](https://github.com/zhengcb81/MeetingConverter/actions/runs/47184355030)通过，Windows 455 项、Linux 451 项，另各自 26 项工具自检。独审使用未知后缀的 307,451 字节双声道媒体，核对实际 MP3、PCM、按用户段长生成文本，以及原件 SHA、时间戳和零付费。旧 PyAV 17 与托管 PyAV 19 均已验证。按原台账结清 MC-G02、G03、G04，剩 106 项。
+
 - 12 月 3 日恢复实施。CWP [#45](https://github.com/zhengcb81/company-wiki/pull/45) 冻结源码 `cfe8bfb7` 已合并主线 `523d9d4e`。[主 CI 27/27](https://github.com/zhengcb81/company-wiki/actions/runs/47050200476)及[来源集成 1/1](https://github.com/zhengcb81/company-wiki/actions/runs/47050200542)全绿。把 G11 历史 SEC 与 G14 合并后，Windows 公开原件归属、错误主体、可恢复失败、并行扫描和历史发行人等 14 项通过，耗时 8.23 秒。正式合并与本地所测的源码、脚本、测试及 workflow 无差异。G14 剩余跨进程发布锁与强停接续继续开放。
 - 复核发现两组同根误拒。IQS 设置 owner 能保存 2,200 条设置，旧 HTTP 入口的 2,185,812 字节请求被拒，启动器和快照读取器重复限制同一文件。MC 本地保存的 Wave64 和 WavPack 原件可由解码器处理，两个转录适配器仍被格式名表挡住。两仓均在独立目录复现并开始修复。五张[新卡](priority-and-dispatch-20261202.md#12-月-3-日可独立开工的五仓)涉及 11 个冻结 ID，当前计为可分发。
 

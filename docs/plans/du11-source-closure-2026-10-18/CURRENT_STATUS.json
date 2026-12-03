@@ -89,13 +89,16 @@
         "coordinator_owned": ["CWP-G13", "P3-00", "cross_owner_acceptance"],
         "dispatch_wave_2": {"optional_existing_harness": ["IQS-G05:registered_lenses"], "dispatched": ["RF-G04", "RFA-G05", "DASH-G04", "FF-G02", "SW-G12:quality_flags", "SQA-G13:locale"], "optional_status": "accepted_and_pushed"},
         "original_releases_at_previous_checkpoint": 7,
-        "remaining_gate_ids_not_fully_covered": 109,
+        "remaining_gate_ids_not_fully_covered": 106,
         "dispatch_wave_3": {"state":"ready_to_distribute","cards":["g8-et-intent.md","g8-rf-history.md","g8-sid-discovery.md","g8-ir-report-inputs.md","g8-dashboard-saved-views.md"],"owner_gate_ids":11},
         "in_exact_release_validation": {
-          "cwp_G12_http_charset": {"source":"254289a196e314856408bd9a4d1a643d86c05cb5","native_tests":139,"state":"capture_and_generation_replay_locally_verified_waiting_for_current_base"},
-          "mc_G02_G04_media": {"branch":"codex/s6-mc-g01-owner-acceptance","final_targeted_tests":14,"state":"isolated_uncommitted_candidate_pending_exact_matrix"}
+          "cwp_G12_http_charset": {"source":"cba1a9bcf4fe8b30d5f7c2b67ec55807c8e3a559","pr":47,"state":"merged_base_charset_all_readers_candidate_under_review"},
+          "iqs_G07_setup": {"source":"88df0de6b23d7a2237b9827ea6dd9171a38442f2","pr":32,"state":"full_reopen_atomic_empty_file_and_slow_upload_under_review"},
+          "ff_G03": {"pr":27,"state":"local_genuine_grants_and_provider_routing_verified_formal_validation_pending"},
+          "cwp_et_html_original": {"state":"producer_golden_public_import_rejects_different_text_scopes_owner_fix_in_progress"}
         },
         "verified_releases": {
+          "mc_G02_G03_G04": {"source":"5a80fc1e22b311ddeced7a8a8804015a221dddd2","release":"05ab0d6aed9523b6a1033d94511597db4917ce1b","owner_pwf":"2aeaae6cbdf4d37ae3043bef9ad9e0b03cbe2102","pr":8,"ci":47184355030,"windows_passed":455,"linux_passed":451,"state":"closed"},
           "cwp_G14_scanner": {"source":"cfe8bfb7cbf47ccb63d6a647aaba2803ec9a7eef","release":"523d9d4eb64fd5764dde7150629d891f20c6b3b2","pr":45,"ci":47050200476,"source_ci":47050200542,"formal_jobs_passed":[27,1],"native_tests":115,"g11_combination_passed":14,"state":"atomic_attribution_and_scan_released_cross_process_lock_open"},
           "cwp_G11_sec": {"source":"40c5bb952843b14b7ad71ddea1599bcae226279a","release":"b2fa1b4ce2da23d64599f8561b6cc2b9da2333f2","pr":46,"ci":47049726562,"source_ci":47049726886,"ci_jobs_passed":27,"native_tests":103,"state":"primary_scope_released_older_captures_pending"},
           "rf_G08_draft": {"source":"a8193312d59a010c517b164668fdde5979ac0ae9","release":"1cafff4a354aa4c4a72c81a042b79fcfdc56bfb9","owner_pwf":"01a710d0","pr":10,"ci":47052283404,"first_red_ci":47050840285,"ci_jobs_passed":2,"native_tests":104,"independent_tests":36,"state":"closed"},
