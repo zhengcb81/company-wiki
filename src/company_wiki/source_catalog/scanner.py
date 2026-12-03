@@ -1209,6 +1209,9 @@ def _scan_catalog_impl(
         groups: dict[str, list[_Candidate]] = defaultdict(list)
         for candidate in candidates:
             groups[candidate.group_key].append(candidate)
+            # Presence comes from enumeration. A failed open is reported
+            # separately and cannot establish that an original disappeared.
+            missing_locations.pop(candidate.relative_path, None)
         if not full_root_scan:
             existing_locations = store.existing_group_locations(
                 root.root_id, {item.relative_path for item in candidates},
@@ -1285,7 +1288,6 @@ def _scan_catalog_impl(
                         )
                     continue
                 observed.append(item)
-                missing_locations.pop(candidate.relative_path, None)
                 if item.reused:
                     files_reused += 1
                 elif item.source_id:

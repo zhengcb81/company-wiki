@@ -219,3 +219,34 @@ def test_failed_directed_registration_records_only_its_own_interruption(tmp_path
     result = scan_catalog(config, store, root_ids={"company_raw"}, relative_paths={relative})
     assert result.errors == 0 and result.locations_active > 0
     assert store.fetchone("SELECT status FROM scan_runs WHERE run_id=?", (result.run_id,))["status"] == "completed"
+
+
+def test_full_scan_reports_failed_open_without_marking_seen_original_missing(tmp_path, monkeypatch):
+    from company_wiki.source_catalog import scanner
+
+    original = canonical_source(tmp_path, company="ReadableIndex")
+    absent = canonical_source(tmp_path, company="Removed")
+    config = _config(tmp_path)
+    store = CatalogStore(config.database_path)
+    assert scan_catalog(config, store).errors == 0
+    expected = original.read_bytes()
+    absent.unlink()
+    absent.with_name(absent.name + ".source.json").unlink()
+    native_observe = scanner._observe_file
+
+    def fail_only_one_open(candidate, **kwargs):
+        if candidate.path == original:
+            raise PermissionError("isolated fixture cannot open the original")
+        return native_observe(candidate, **kwargs)
+
+    monkeypatch.setattr(scanner, "_observe_file", fail_only_one_open)
+    report = scan_catalog(config, store)
+    locations = {
+        row["relative_path"]: row["location_status"]
+        for row in store.fetchall("SELECT relative_path,location_status FROM locations")
+    }
+    root = config.roots[0].path
+    assert report.errors > 0
+    assert locations[original.relative_to(root).as_posix()] == "active"
+    assert locations[absent.relative_to(root).as_posix()] == "missing"
+    assert original.read_bytes() == expected
