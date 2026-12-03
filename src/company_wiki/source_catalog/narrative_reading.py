@@ -141,7 +141,9 @@ def _qualified_table(package: Mapping[str, Any], units: Mapping[str, Any]):
 
     prepared = package.get('table_purpose')
     if prepared is not None:
-        return TablePurpose(prepared['status'], prepared['reason'], tuple(prepared['eligible_row_indices']))
+        return TablePurpose(prepared['status'], prepared['reason'],
+                            tuple(prepared['eligible_row_indices']),
+                            prepared.get('table_role', 'general_table'))
     # Compatibility for callers that supply a package without the shared pipeline.
     return qualify_package_table(package, {uid: {'text': unit.raw_text, 'kind': unit.unit_kind}
         for uid, unit in units.items() if uid in package['member_unit_ids']})

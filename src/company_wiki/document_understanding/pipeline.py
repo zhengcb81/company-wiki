@@ -249,7 +249,8 @@ def understand_units(
                 budget.charge(sum(1 + len(original_units[uid]['text']) // 64
                                   for uid in members if uid in original_units))
                 purpose = qualify_package_table(package, original_units)
-                package = {**package, 'table_purpose': asdict(purpose)}
+                package = {**package, 'table_purpose': asdict(purpose),
+                           'table_role': purpose.table_role, 'purpose_hint': purpose.reason}
                 body = [uid for uid in members if uid not in package.get('required_context_unit_ids', ())]
                 if purpose.eligible and not package.get('truncated'):
                     eligible_ids.update(body[index] for index in purpose.eligible_row_indices)

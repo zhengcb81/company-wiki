@@ -189,6 +189,8 @@ class ObservationUnit:
         "has_hints",
         "layout_inconsistent",
         "native_row_headers",
+        "native_column_header",
+        "native_table_context",
     )
 
     def __init__(self, payload: Mapping[str, Any], position: int) -> None:
@@ -235,6 +237,8 @@ class ObservationUnit:
             raw_bbox is not None and self.bbox is None
         ) or self._column_conflicts_with_box()
         self.native_row_headers: tuple[str, ...] = ()
+        self.native_column_header = False
+        self.native_table_context = False
 
     def _column_conflicts_with_box(self) -> bool:
         """A lane index that disagrees with the box's own half of the page."""
