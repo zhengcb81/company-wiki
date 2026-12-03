@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from company_wiki.document_model.narrative import NarrativeEvidencePackage, NarrativeParseResult
+from company_wiki.document_normalization import html_content_type
 from company_wiki.document_normalization.replay import verify_parsed_evidence_spans
 from company_wiki.document_normalization.units import PARSER_NAME as NORMALIZATION_PARSER_NAME
 from company_wiki.implementation_identity import code_sha256
@@ -85,15 +86,16 @@ class RawNarrativeSelector:
         self, data: bytes | VerifiedContent, source_ref: SourceRefValue, source_metadata: SourceMetadataValue,
         checkpoint: Callable[[], None],
     ) -> RawNarrativeSelection:
+        mime_type = html_content_type(source_ref.mime_type, source_metadata.html_transport_charset)
         try:
             normalize_verified = getattr(self._normalization, "normalize_verified", None)
             if isinstance(data, VerifiedContent) and callable(normalize_verified):
-                document = normalize_verified(data, mime_type=source_ref.mime_type)
+                document = normalize_verified(data, mime_type=mime_type)
             else:
                 document = self._normalization.normalize(
                     data.data if isinstance(data, VerifiedContent) else data,
                     source_id=source_ref.source_id, source_sha256=source_ref.content_sha256,
-                    mime_type=source_ref.mime_type, document_id=source_ref.document_id,
+                    mime_type=mime_type, document_id=source_ref.document_id,
                 )
         except (RuntimeError, ValueError) as exc:
             raise NarrativeMaterialError(

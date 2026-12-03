@@ -1,12 +1,13 @@
 # CWP-G12 HTTP HTML 字符集
 
-基线 cf6a0bcca，工区 C:/Temp/s6a/cwg16，分支 codex/s6-cwp-http-charset。本次负责有界 HTTP 捕获、原件所有者和 processed-document 公开读取。
+A 冻结于 401639925eb48ac39e0d4b09f566e7f21789e50b。B 使用原 cwg16 分支合入 #45 候选 cfe8bfb7cbf47ccb63d6a647aaba2803ec9a7eef。均使用 company-wiki 所属采集、版本描述、解析和 AUTO 接口。
 
-1. 用实际 capture、不可变入库和新目录对象复现只有 Content-Type 声明的中文正文解码失败。
-2. 仅成功响应产生正规化的文本 codec 值；通过已有留存捕获和 canonical provenance 传递。在描述精确 SourceRef 时由原件 owner 投影，processed-document 不访问旁车/目录。
-3. 用独立夹具验证 HTML 字符集、BOM 优先、未知/缺省提示、本地导入元数据隔离、失败留存恢复和原文无新下载复用。原件字节、哈希、MIME、期次不改。
-4. 总控独审并线。AUTO 摘要的 parser components 与旧生成回放另列后续，具体见 findings。
+| 大节点 | 状态 |
+| --- | --- |
+| 有界 HTTP 捕获、原件存储、保留捕获恢复、公开 processed-document 冷读与原件复用 | 已实现并通过离线回归 |
+| AUTO 实际语言采样、原文选择、证据回放与生成缓存使用同一 codec | 已实现并通过两个独立进程验收 |
+| 独审、组合发布 | 交总控按 #45 之后的发布顺序接收 |
 
 ## 下一步
 
-将当前读取切片随 B0 主线顺序交总控独审，按实际发布状态记账。在摘要闭环收口时通过现有批处理 recipe 绑定扩展。
+按精确 A+B 候选验收一次。保持原始字节和 SourceRef 不变。本文涵盖经共享规范化读取的 HTML 披露件，旧 HTML 电话会采用独立的逐字节定位器，非 UTF-8 支持需要该所有者另行实现。

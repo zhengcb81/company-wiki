@@ -7,11 +7,12 @@ import time
 from typing import Any, Protocol, TYPE_CHECKING, cast
 
 from company_wiki.document_model import narrative_language_family
+from company_wiki.document_normalization import HTML_MIME_TYPES, html_content_type
 from company_wiki.narrative_subject import NarrativeSubjectRef
 from company_wiki.source_catalog.narrative_carriers import source_class_for
 from company_wiki.source_catalog.narrative_contracts import SourceRevisionEventPayload
 from company_wiki.source_catalog.narrative_language import detect_narrative_language
-from company_wiki.source_contract import SourceRef
+from company_wiki.source_contract import SourceReadError, SourceRef
 
 from .models import Event, canonical_json, canonical_json_hash
 from .narrative_source_guard import (
@@ -123,6 +124,17 @@ def prepare_batch_sources(
         metadata = reader.describe_version(current)
         check_preparation_deadline(deadline)
         kind = cast(str | None, metadata["document_kind"]) or "unknown"
+        source_class = source_class_for(current.mime_type, kind)
+        html_charset = None
+        describe_parser_input = getattr(reader, "describe_processing_version", None)
+        if source_class == "filing" and current.mime_type in HTML_MIME_TYPES and callable(describe_parser_input):
+            try:
+                html_charset = describe_parser_input(current).html_transport_charset
+            except SourceReadError as exc:
+                if exc.reason != "source_manifest_unavailable":
+                    raise
+                # Older catalogs can still open the exact source without
+                # optional parser metadata. Keep their byte-only recipe.
         language = cast(str | None, metadata.get("language"))
         declared_language = language
         if language is None or language == "unknown":
@@ -143,7 +155,7 @@ def prepare_batch_sources(
                     raise ValueError("SOURCE_LANGUAGE_SOURCE_MISMATCH") from exc
                 raise
             language = detect_narrative_language(
-                opened.data, current.mime_type, normalization=normalization
+                opened.data, html_content_type(current.mime_type, html_charset), normalization=normalization,
             )
             check_preparation_deadline(deadline)
         else:
@@ -155,7 +167,8 @@ def prepare_batch_sources(
                     "source_ref": ref.to_dict(),
                     "expected_read_policy_sha256": policy,
                     "source_metadata": {
-                        "source_class": source_class_for(current.mime_type, kind),
+                        "source_class": source_class,
+                        **({"html_transport_charset": html_charset} if html_charset is not None else {}),
                         "title": metadata["title"],
                         "document_kind": kind,
                         "language": language,

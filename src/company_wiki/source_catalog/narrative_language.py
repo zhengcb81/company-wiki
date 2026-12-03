@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from company_wiki.document_normalization import html_transport_charset
 from company_wiki.document_model import (
     NarrativeLanguageError as NarrativeLanguageError,
     detect_narrative_text_language as detect_narrative_text_language,
@@ -34,8 +35,10 @@ def _decode_sample(data: bytes) -> str:
 
 
 def _text_for_mime(data: bytes, mime_type: str, *, normalization=None) -> str:
-    if mime_type in {"application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}:
+    if html_transport_charset(mime_type) is not None or mime_type in {
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }:
         # Classification needs a reliable body sample, not complete document
         # coverage. The normalization owner preserves missing-header/image
         # diagnostics separately; duplicating its parser/error policy here

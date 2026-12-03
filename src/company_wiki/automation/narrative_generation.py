@@ -10,6 +10,7 @@ from typing import Any, Literal, TypeVar
 from urllib.parse import urlsplit
 
 from company_wiki.narrative_subject import NarrativeSubject
+from company_wiki.document_normalization import html_content_type, normalization_identity
 from .models import canonical_json_hash
 from .narrative_generation_binding import generation_sha256
 from .narrative_contracts import (
@@ -122,6 +123,10 @@ def generation_manifest(
     )
     pdf = (payload.source_ref.mime_type == "application/pdf"
            and payload.source_metadata.source_class == "filing")
+    if normalized and parser_components is None and payload.source_metadata.html_transport_charset is not None:
+        parser_components = normalization_identity(html_content_type(
+            payload.source_ref.mime_type, payload.source_metadata.html_transport_charset,
+        ))
     if pdf and parser_components is None:
         from company_wiki.source_catalog.narrative_pdf_reading import PdfReading
         parser_components = PdfReading().describe_recipe()

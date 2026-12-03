@@ -24,6 +24,8 @@ from .narrative_contracts import (
     NarrativeSelectResult,
     TranscriptByteBinding,
 )
+from company_wiki.document_normalization import html_content_type
+
 from .narrative_formats import NORMALIZED_MIME_TYPES, parser_component
 
 if TYPE_CHECKING:
@@ -135,7 +137,7 @@ def _replay_normalized(original: bytes | VerifiedContent, selected, normalizatio
     if any(span.parser_version != version for span in selected.evidence_spans):
         raise NarrativeReplayError("selected span parser differs from bound generation")
     options = {
-        "mime_type": source.mime_type,
+        "mime_type": html_content_type(source.mime_type, getattr(selected.source_metadata, "html_transport_charset", None)),
         "evidence_spans": selected.evidence_spans,
         "parser_version": version,
         "language": selected.source_metadata.language,

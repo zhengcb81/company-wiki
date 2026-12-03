@@ -23,6 +23,14 @@ _BOMS = (
     (b"\xfe\xff", "utf-16-be"),
 )
 _FALLBACK_ENCODING = "windows-1252"
+HTML_MIME_TYPES = frozenset({"text/html", "application/xhtml+xml"})
+
+
+def html_content_type(mime_type: str, charset: str | None) -> str:
+    """Supply the captured codec only to responsible HTML parser inputs."""
+    if charset is not None and mime_type in HTML_MIME_TYPES:
+        return f"{mime_type}; charset={charset}"
+    return mime_type
 
 def html_transport_charset(content_type: str | None) -> str | None:
     """Canonicalize a usable HTTP media charset without inventing a default."""
@@ -30,7 +38,7 @@ def html_transport_charset(content_type: str | None) -> str | None:
         return None
     mime = Message()
     mime["Content-Type"] = content_type
-    if mime.get_content_type() not in {"text/html", "application/xhtml+xml"}:
+    if mime.get_content_type() not in HTML_MIME_TYPES:
         return None
     charset = mime.get_content_charset()
     if not charset:
