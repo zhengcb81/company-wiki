@@ -88,17 +88,21 @@
         "coordinator_owned": ["CWP-G13", "P3-00", "cross_owner_acceptance"],
         "dispatch_wave_2": {"optional_existing_harness": ["IQS-G05:registered_lenses"], "dispatched": ["RF-G04", "RFA-G05", "DASH-G04", "FF-G02", "SW-G12:quality_flags", "SQA-G13:locale"], "optional_status": "accepted_and_pushed"},
         "original_releases_at_previous_checkpoint": 7,
-        "remaining_gate_ids_not_fully_covered": 124,
+        "remaining_gate_ids_not_fully_covered": 120,
         "in_exact_release_validation": {
-          "cwp_G02": {"state":"rework_after_hosted_regression","source":"06e2bf6f4276cbb2cc4e53b2d6438cdaafe757c0","pr":35,"ci":47008024074,"source_ci":47008024077},
-          "cwp_G04_publication": {"source":"c3a80182b11c005cb4e75a23103fc963a7fdf9b9","pr":37,"ci":47009995591,"source_ci":47009995579,"local_tests":32,"same_run_new_requests":0},
-          "cwp_G08_transcript_receipt": {"source":"bba8b14ebca25744e1845c95dd37e6e14a0bab1c","pr":38,"ci":47011854699,"source_ci":47011854634,"local_tests":93,"independent_tests":48},
-          "cwp_G09": {"source":"327d90c8f839fe5f4774413caba0551290406abd","local_tests":146,"state":"pending_independent_review"}
+          "cwp_G02": {"state":"revalidated_after_hosted_regression","source":"a81be201aaff3cd08647e2bfc9c09c421b7d9a36","pr":35,"ci":47013718388,"source_ci":47013718394,"first_red_ci":47008024074,"owner_tests":1333,"independent_tests":158},
+          "cwp_G04_publication": {"source":"923bc855da61c2bb301d1dd9085f8103ba142641","pr":37,"ci":47013930592,"source_ci":47013930710,"first_red_ci":47009995591,"local_tests":37,"same_run_new_requests":0},
+          "cwp_G09": {"source":"327d90c8f839fe5f4774413caba0551290406abd","local_tests":146,"independent_tests":3,"pr":39,"ci":47013133984,"source_ci":47013133995},
+          "cwp_G12_G16": {"candidate":"fea6d605053abe851d8517abd1e1161f14812f31","g12_exact":"006cf619e","g12_tests":108,"g16_exact":"e45001bd1e6f7541d6267c42608498dcbf97b388","g16_independent":183,"state":"refreshing_combination_after_html_lang_review"}
         },
         "verified_releases": {
           "cwp_G06": {"source":"3a17c156be04fd26560ac6843e4ca19d772596b4","release":"def5fba64ab7e1c2f1c0d8eb5971a2813ce0ef0b","pr":36,"ci":47009372337,"source_ci":47009372371,"first_failed_ci":47006854931,"ci_jobs_passed":27},
           "iqs_G08": {"source":"e41f1b831472aa496ac35bdeb6e02e91901034d1","release":"b286519df6b68341dc9fe3d02d2eebd1ebd28605","owner_pwf":"74e4507c07ea718670a1cf96d4544cc964db1daf","pr":22,"ci":47009889905},
+          "rfa_G10": {"source":"a4d4cba699709853497d023cdff8b1383115a9de","local_main":"5443f86d876e9873c1c652a48b1918ff99821551","independent_tests":83,"independent_subtests":15},
+          "rfa_G07": {"source":"a5739e5483aff9b253dbf44e77d38a1f2c423f2c","local_main":"3ed79e55cd45eaa7e1ddf5be337c6ceb63421aff","independent_tests":7,"combined_tests":185,"combined_subtests":74},
           "rfa_G09": {"source":"a33430d147c6e3edf7e18090145c91ba554d6cd0","local_main":"a09c2a60e4ef46bf0656744a4969a0c77213715c","remote":false,"independent_tests":9},
+          "cwp_G08_transcript_receipt": {"source":"bba8b14ebca25744e1845c95dd37e6e14a0bab1c","release":"28a4167f9da11b4f89d39fd2b162151df2807e8d","pr":38,"ci":47011854699,"source_ci":47011854634,"local_tests":93,"independent_tests":48,"multi_record":"owner_implementation_pending"},
+          "rfa_G06_G08": {"source":"f2c48d41353627870602aaea3c35d5fbede6b0bc","local_main":"92477764fe338afffc3c9f33e5367d136b3a74ae","independent_tests":10,"combined_tests":104,"combined_subtests":16},
           "cwp_G05_existing": {"checked_release":"f2a6b05b927a1869db53ba817a32259edbf80a18","registration_calls":2,"registered_originals":1},
           "cwp_G17_existing": {"checked_release":"f2a6b05b927a1869db53ba817a32259edbf80a18","focused_native_tests":11},
           "iqs_G06_G07_read_only": {"source":"e031c51ea854d49675f28fd5fccc42c7be433888","release":"76710c7efcea8469695ed19ff78cd4f60f729324","owner_pwf":"e7a182f837241c9728b77ec88e7df198c6acd38f","ci":47005073072,"rows":19900},
