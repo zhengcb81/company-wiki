@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 import hashlib
 import sqlite3
 from threading import Event
@@ -12,6 +12,7 @@ import pytest
 from company_wiki.source_catalog import CatalogConfig, RootSpec, SourceCatalog, scanner
 from company_wiki.source_catalog.registration_scope import register_catalog_sources
 from company_wiki.source_catalog.source_group_scope import SourceRegistrationScope
+from company_wiki.source_catalog.store import CatalogStore
 from helpers.source_factory import canonical_source
 
 
@@ -149,3 +150,59 @@ def test_prepared_batches_preserve_full_scan_missing_semantics(lake, monkeypatch
     assert catalog.reader.fetchone(
         "SELECT status FROM scan_runs WHERE run_id=?", (report.run_id,),
     )[0] == "completed"
+
+
+
+def test_scan_rechecks_observation_after_waiting_for_sqlite_writer(lake, monkeypatch):
+    catalog, path, relative = lake
+    prepared, start_sql, attempted = Event(), Event(), Event()
+    original_transaction = CatalogStore.coalesced_transactions
+    original_connect = CatalogStore._connect
+
+    @contextmanager
+    def prepare_then_wait(store, *args, **kwargs):
+        prepared.set()
+        if not start_sql.wait(timeout=8):
+            raise AssertionError("test did not start the write attempt")
+        with original_transaction(store, *args, **kwargs):
+            yield
+
+    def traced_connection(store):
+        connection = original_connect(store)
+        if prepared.is_set():
+            def trace(statement):
+                if statement == "BEGIN IMMEDIATE":
+                    attempted.set()
+
+            connection.set_trace_callback(trace)
+        return connection
+
+    def register():
+        scanner_catalog = SourceCatalog(catalog.config)
+        try:
+            return scanner_catalog.register_sources(root_id="raw", relative_paths={relative})
+        finally:
+            scanner_catalog.close()
+
+    monkeypatch.setattr(CatalogStore, "coalesced_transactions", prepare_then_wait)
+    monkeypatch.setattr(CatalogStore, "_connect", traced_connection)
+    replacement = path.read_bytes() + b" changed while SQLite writer was occupied"
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(register)
+        try:
+            assert prepared.wait(timeout=8)
+            with closing(sqlite3.connect(catalog.config.database_path)) as competing_writer:
+                competing_writer.execute("BEGIN IMMEDIATE")
+                start_sql.set()
+                try:
+                    assert attempted.wait(timeout=8)
+                    path.write_bytes(replacement)
+                finally:
+                    competing_writer.rollback()
+        finally:
+            start_sql.set()
+        with pytest.raises(OSError, match="changed during catalog scan"):
+            future.result(timeout=8)
+    assert catalog.reader.location_registration("raw", relative) is None
+    assert catalog.reader.fetchone("SELECT status FROM scan_runs")[0] == "interrupted"
+    assert path.read_bytes() == replacement

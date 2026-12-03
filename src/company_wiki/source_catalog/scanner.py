@@ -63,8 +63,14 @@ class _FileObservation:
     @classmethod
     def read(cls, path: Path) -> _FileObservation:
         resolved = path.resolve(strict=True)
-        stat = resolved.stat()
+        return cls._from_stat(resolved, resolved.stat())
+
+    @classmethod
+    def _from_stat(cls, resolved: Path, stat: os.stat_result) -> _FileObservation:
         return cls(resolved, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+    def matches(self, path: Path) -> bool:
+        return self == self._from_stat(self.path, path.stat())
 
 
 @dataclass(frozen=True)
@@ -123,16 +129,17 @@ class _ScanPublication:
 
     @contextmanager
     def publish(self) -> Iterator[CatalogStore]:
-        # The catalog operation owner still excludes competing scans and source
-        # publication. Check external file changes before acquiring the writer.
-        for item in self._files:
-            if self._budget is not None:
-                self._budget.check()
-            if _FileObservation.read(item.candidate.path) != item.physical:
-                raise OSError("source file changed during catalog scan")
         if self._budget is not None:
             self._budget.check()
         with self._store.coalesced_transactions():
+            # A competing SQLite writer can delay BEGIN after preparation.
+            # Compare only file identity here; paths, content and metadata were
+            # already observed without the write lock.
+            for item in self._files:
+                if self._budget is not None:
+                    self._budget.check()
+                if not item.physical.matches(item.candidate.path):
+                    raise OSError("source file changed during catalog scan")
             with self._store.transaction() as connection:
                 for write in self._writes:
                     write(connection)
