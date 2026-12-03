@@ -933,6 +933,7 @@ __all__ = [
     "generic_source_predicate",
     "prepare_source_assertions",
     "source_argument_payload",
+    "source_argument_purpose",
     "source_nominal_members",
     "source_reporting_purpose",
 ]
