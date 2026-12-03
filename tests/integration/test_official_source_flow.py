@@ -124,7 +124,7 @@ def test_official_import_is_pathless_byte_verified_and_idempotent():
 
 
 
-@pytest.mark.parametrize("variation", ["encoding", "locale", "long_id", "extra_metadata"])
+@pytest.mark.parametrize("variation", ["encoding", "encoding_from_lang", "western_fallback", "locale", "long_id", "extra_metadata"])
 def test_official_source_import_reads_compatible_originals_through_one_owner(variation):
     from company_wiki.document_normalization.html_parser import decode_html_bytes
     from company_wiki.source_catalog.official_source_flow import import_official_source
@@ -134,6 +134,12 @@ def test_official_source_import_reads_compatible_originals_through_one_owner(var
     if variation == "encoding":
         text = '<html><head><meta charset="gb18030"></head><body><p>海外业务扩大</p></body></html>'
         data = text.encode("gb18030")
+    elif variation == "encoding_from_lang":
+        text = '<html lang="zh-Hans"><body><p>海外业务扩大</p></body></html>'
+        data = text.encode("gb18030")
+    elif variation == "western_fallback":
+        text = '<html lang="en"><body><p>Orders in Québec</p></body></html>'
+        data = text.encode("windows-1252")
     value = request(data, entity="Neutral Instruments")
     source = value["source"]
     if variation == "locale":
