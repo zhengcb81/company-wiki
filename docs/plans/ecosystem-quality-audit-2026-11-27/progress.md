@@ -2,6 +2,12 @@
 
 ## 2026-12-04 GR-01 恢复
 
+StockQA 正式批次已通过，Ubuntu 4,295 项、Windows 4,299 项，各另有 34 个子用例通过。独审通过后已合入 `master@e74c889080dc3e2fa5a4cf4a18cd54856f1f8bc9`。合并树与通过的 `af919270` 树 `8a678aede5135e59b922a8040894386f857bc0f0` 完全一致，沿用正式回执。 [StockQA PR #25](https://github.com/zhengcb81/StockQAbyLLM/pull/25) · [双平台验收](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47431173327)
+
+IQS 独审发现两处需同批修复。公开能力仍宣传已经移除的交互审批。交付、收件定位和导出仍读取当前登记，在同名任务重新绑定配置时可能偏离原作业。IQS 用既有冻结作业定位统一处理并复验，正式切换后再验 Dashboard。
+
+[耗时复盘](findings.md#2026-12-04-gr-01-耗时复盘)
+
 用户要求依照新流程恢复 GR-01。两个 401 失败和一个已付共享恢复失败在 StockQA 同批修复。区分供应商原始拒绝和下一次实际派发的费用判断。共享恢复只使用原作业及已验证输入。
 
 StockQA 定向复验 37 项通过，包含真实历史原作业的共享恢复，102 行账目逐行一致，外部调用为零。独立源码审查通过。原提交钩子保留全项，Windows 钩子通过现有宿主适配保留 Git 空配置值后检查成功。冻结提交 `cc84502b97a3a13cad09ff69e2e796e2bdba8478` 已正常推送，正式双平台只手动触发一次。 [PR #25](https://github.com/zhengcb81/StockQAbyLLM/pull/25) · [定向 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47425551588) · [正式全量](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47426817850)
