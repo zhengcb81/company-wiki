@@ -1,5 +1,36 @@
 # 全 12 模块深度审查发现报告（2026-11-27 实时源码基线）
 
+## 2026-12-04 五张 G8 施工卡合并耗时复盘
+
+### 计量口径
+
+从 GitHub PR 事件及实际作业日志取时间，四舍五入到秒。正式 CI 时间从首个执行作业的第一条日志到最后执行作业的末条日志，包含作业间依赖等待。排队起点、外包作者施工及总控接收前的等待没有一致记录。runner 分钟是各作业耗时相加，可跨平台并行。旧对照选择同仓 12 月 2–3 日的小卡，另用发生重试的 CWP-G03 和前次 GR-01 对照。各卡变更规模不同。
+
+### 本批与同仓旧卡
+
+| 模块 | 旧卡 PR 开启至合并 / 正式 CI | 本批 PR 开启至合并 / 最终正式 CI | 本批正式绿后至合并 |
+| --- | --- | --- | --- |
+| ET | 5:00 / 2:39 [旧 CI](https://github.com/zhengcb81/earnings-transcripts/actions/runs/47019915865) | 沿用前一日的作者 PR / 2:39 [本批 CI](https://github.com/zhengcb81/earnings-transcripts/actions/runs/47444466479) | 1:39 |
+| RF | 5:00 / 3:43 [旧 CI](https://github.com/zhengcb81/revenue-forecast/actions/runs/46987809684) | 沿用前一日的作者 PR / 0 次重跑，复用原 2:56 双平台结果 [复用 CI](https://github.com/zhengcb81/revenue-forecast/actions/runs/47224059539) | 原回执早于接收 |
+| SID | 14:12 / 4:26 [旧 CI](https://github.com/zhengcb81/StockInfoDownloader/actions/runs/46984644621) | 27:01 / 3:28 [本批 CI](https://github.com/zhengcb81/StockInfoDownloader/actions/runs/47447151030) | 0:23 |
+| IR | 3:43 / 2:38 [旧 CI](https://github.com/zhengcb81/industry-research/actions/runs/46983070539) | 12:02 / 3:03 [本批 CI](https://github.com/zhengcb81/industry-research/actions/runs/47444633152) | 0:50 |
+| Dashboard | 9:11 / 8:43 [旧 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/46986530242) | 14:26 / 8:03 [本批 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/47443301440) | 0:22 |
+
+首张卡 22:53:14 UTC 合并，末张 23:33:28 合并，跨度 40:14。总控 PWF 23:35:39 合并。PWF PR 自创建到合并仅 40 秒，只执行计划选择器。三张同仓新开 PR 的样本中，PR 到合并的中位数由旧卡 9:11 升至本批 14:26。正式绿后四仓在 22–99 秒合并，旧对照为 20–70 秒。末轮正式检查整体仍在旧卡量级。RF 回执复用和并行接收有实测收益，本批数据尚不足以证明整体吞吐提高。 [总控 PWF](https://github.com/zhengcb81/company-wiki/pull/56)
+
+旧流程重试案例 CWP-G03 开 PR 至合并 45:44，末轮正式作业 17:57，首轮在开 PR 14:11 后才暴露第一组公开契约问题。GR-01 最终正式批次按相同日志口径为 17:12，普通 PR 在 Windows 的 pytest 仍跑到 27:04 才暴露编码差异。这两例说明大型或有返修的卡要分开看。 [CWP-G03 PR](https://github.com/zhengcb81/company-wiki/pull/33) · [CWP 首轮](https://github.com/zhengcb81/company-wiki/actions/runs/46987759143) · [CWP 末轮](https://github.com/zhengcb81/company-wiki/actions/runs/46992018213) · [GR-01 耗时复盘](#2026-12-04-gr-01-耗时复盘)
+
+### 时间花在哪里
+
+- 接收期间新增正式运行 8 次，依次为 ET 2、IR 2、SID 3、Dashboard 1。四个最终版本通过，四次早期运行失败，这四次失败运行的所有作业共约 26 runner 分钟。ET 的普通检查也捕获了同一个缺配置原异常问题。IR 的初轮正式运行暴露了等价测试使用实际生成时钟产生的跨秒波动。SID 初轮揭示旧组合夹具的 as-of 预期错位，随后才把错误总数、空页和共享预算归到同一个分页状态决策。中间版在独审收敛前就触发，随后又在原预算用例报错。SID 自首轮正式起跑至合并 28:02，其中三轮正式作业累计约 12:00，轮次间空档约 15:40，涵盖定位、修复、独审、复验和提交。 [ET 首轮](https://github.com/zhengcb81/earnings-transcripts/actions/runs/47443533535) · [IR 首轮](https://github.com/zhengcb81/industry-research/actions/runs/47443592767) · [SID 首轮](https://github.com/zhengcb81/StockInfoDownloader/actions/runs/47443811092) · [SID 中间批次](https://github.com/zhengcb81/StockInfoDownloader/actions/runs/47445229647)
+- 四个发布版各自仍启动普通 PR，总共占约 23.6 runner 分钟，包含少量可能独有的检查。这是可进一步查重的上界。单测执行步骤约占其中 19 runner 分钟。最终四仓的 run 规划或回执查询作业约 3–5 秒，重复执行测试才是优化重点。最终 ET 每平台普通 791 项、正式 968 项，IR 为 290/388。Dashboard 两轮普通均跑 1,403 个 Python 用例，最终 Windows 正式跑 1,943 个。SID 合并时同版普通运行尚有约 30 秒才结束。用例数量比例可衡量选择器宽度，精确去重仍须核对执行项。现行选择器连续提交通常仍与 PR 目标基线比较整个差异。回执又按分支或事件查找，普通和正式的成功结果无法自然彼此复用。 [ET 普通 CI](https://github.com/zhengcb81/earnings-transcripts/actions/runs/47444415054) · [IR 普通 CI](https://github.com/zhengcb81/industry-research/actions/runs/47444358135) · [Dashboard 普通 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/47443459525) · [SID 普通 CI](https://github.com/zhengcb81/StockInfoDownloader/actions/runs/47447157943)
+
+### 下一批可验证的优化
+
+1. 先用已有的公开入口回归查全受影响状态，再用一个最终候选发布。SID 按分页状态表一次覆盖有无有效行、矛盾头、明确后页、期次和真实预算。ET 与 IR 等改动沿用同样的原则检查真实 CLI 错误和固定时间的公开 DTO。开发和独审继续在普通候选分支。独审收口后才推专用发布分支。正式失败先把各平台的失败归并，在本地或普通 CI 定向复验，再更新候选。
+2. 后续提交从最近实际通过的候选算增量，把依赖、夹具、公开契约与上轮失败组并入。若基线无法对应、相关对端版本变动或动态加载范围尚未覆盖，跑实际受影响的更大范围。取消重复选中整份旧 PR 的默认行为。
+3. 冻结候选在本仓使用一个发布验证入口。以实际受测树、平台、锁定依赖、工具链、直接对端版本和已执行检查范围复用成功回执。执行内容已覆盖时共用同一结果。正式入口仍应执行其中独有的静态、安装或浏览器检查，普通入口的独有步骤可以在同一批补齐。优先在 ET 或 SID 试一次，用现有 GitHub 运行号比较普通/正式的重叠、首次正式通过率和最后一张的关键耗时。指标仅供诊断，不增加签收或放行条件。
+
 ## 2026-12-04 GR-01 耗时复盘
 
 普通 PR 与正式全量重复执行了大半整仓测试。对 `cc84502`，[普通 PR](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47425551588) Ubuntu 实跑 3,434 项，14 分 24 秒，约占 [同版全量](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47426817850) 的 80%。Windows 普通 PR 随新候选在 30 分 55 秒后取消。同版正式批次耗时 17 分 27 秒，两条工作流在 Ubuntu 均命中同一个公开 429 CLI 失败。旧流程在 [8d1e3b15](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47223000066) 和 [34c1d518](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47230996724) 各全跑一轮，分别耗时 15 分 58 秒和 15 分 07 秒。
