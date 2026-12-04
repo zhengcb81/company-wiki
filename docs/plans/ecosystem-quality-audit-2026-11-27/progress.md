@@ -4,6 +4,27 @@
 
 模块 owner 按变更范围测试、修本卡问题并交可合并 PR。批次负责人只在冻结发布候选上跑一次全量，复用同版成功结果。总控仅验跨仓接缝。旧门禁按公开行为保留回归，实际发单 owner 在新增付费处判断预算。原业务发布计数和暂停点见下方记录。[执行规则](priority-and-dispatch-20261202.md#模块提交与批次发布) · [施工卡模板](harness_lanes/CARD_TEMPLATE.md)
 
+### 十二仓流程并线回执
+
+10 个远端仓的最终 PR 均已通过定向 CI 并入正式分支。StockWiki 和 revenue-forecast-audit 均无远端，各通过 4 项流程自测后快进本地主线。
+
+| 仓库 | 正式分支与合并版本 | 验证记录 |
+|---|---|---|
+| investment-dashboard | `main@0a712817` | [PR #11](https://github.com/zhengcb81/investment-dashboard/pull/11) · [定向 CI](https://github.com/zhengcb81/investment-dashboard/actions/runs/47417372275) |
+| company-wiki | `master@021f889e` | [PR #50](https://github.com/zhengcb81/company-wiki/pull/50) · [定向 CI](https://github.com/zhengcb81/company-wiki/actions/runs/47417646538) |
+| filing-fetch | `main@e6d6c839` | [PR #28](https://github.com/zhengcb81/filing-fetch/pull/28) · [定向 CI](https://github.com/zhengcb81/filing-fetch/actions/runs/47418454437) |
+| earnings-transcripts | `main@163c93af` | [PR #10](https://github.com/zhengcb81/earnings-transcripts/pull/10) · [定向 CI](https://github.com/zhengcb81/earnings-transcripts/actions/runs/47418457554) |
+| StockInfoDownloader | `v2-clean-rewrite@974079d8` | [PR #8](https://github.com/zhengcb81/StockInfoDownloader/pull/8) · [定向 CI](https://github.com/zhengcb81/StockInfoDownloader/actions/runs/47418648845) |
+| invest-quick-scan | `master@ecd82fe4` | [PR #34](https://github.com/zhengcb81/invest-quick-scan/pull/34) · [定向 CI](https://github.com/zhengcb81/invest-quick-scan/actions/runs/47418686802) |
+| MeetingConverter | `master@48f0a896` | [PR #9](https://github.com/zhengcb81/MeetingConverter/pull/9) · [定向 CI](https://github.com/zhengcb81/MeetingConverter/actions/runs/47418675954) |
+| industry-research | `main@ccb25f3c` | [PR #7](https://github.com/zhengcb81/industry-research/pull/7) · [定向 CI](https://github.com/zhengcb81/industry-research/actions/runs/47418663564) |
+| StockQAbyLLM | `master@97684b63` | [PR #26](https://github.com/zhengcb81/StockQAbyLLM/pull/26) · [定向 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47418646020) |
+| revenue-forecast | `main@ea2c9e55` | [PR #12](https://github.com/zhengcb81/revenue-forecast/pull/12) · [定向 CI](https://github.com/zhengcb81/revenue-forecast/actions/runs/47418582535) |
+| StockWiki | `master@96ef24ed` | 本地流程自测 4 项通过 |
+| revenue-forecast-audit | `main@5a40d3d7` | 本地流程自测 4 项通过 |
+
+ET 和 FF 的初版 CI 把流程文件名 `receipt` 匹配到了业务测试。收紧匹配范围后，最终候选分别通过 4 项和 6 项相关检查。Dashboard 通过 7 项流程检查。发布结果复用及失败结果失效已用流程夹具验证。本次未启动发布全量、业务联调、监听或付费调用，业务施工继续暂停。
+
 ## 2026-12-03　两批外包 11/11 已并线，业务门禁继续清理
 
 ### 正式发布与在验收版本
