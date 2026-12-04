@@ -1,5 +1,26 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
+## 2026-12-04 十二仓验证规则同步
+
+本轮落实 GR-01 耗时复盘。普通 PR 聚焦模块和原问题，返工按已验候选的增量及失败组，冻结批次一次正式全量，同版充分覆盖的成功回执复用。各模块写明自己的定向入口、公开消费者、正式验收和回执。此批只验证 PWF 文档与差异。普通 PR 自动选择、发布调度和启动环境的代码改造分开推进，现有业务候选仍沿原顺序。 [总控规则](priority-and-dispatch-20261202.md#模块提交与批次发布)
+
+| 模块 | PWF 发布位置 | 计划与说明回执 |
+| --- | --- | --- |
+| company-wiki | `master`，本次说明发布 | [总控及 CWP 本仓入口](priority-and-dispatch-20261202.md#模块提交与批次发布) · [施工卡模板](harness_lanes/CARD_TEMPLATE.md) |
+| filing-fetch | `main@0d3b1ead` | [本仓 PWF](https://github.com/zhengcb81/filing-fetch/blob/0d3b1ead91990828810b0a5b069442542272ddf6/docs/plans/s6-p3-07-filing-usecase/task_plan.md) · [PR #29](https://github.com/zhengcb81/filing-fetch/pull/29) |
+| earnings-transcripts | `main@39098623` | [本仓 PWF](https://github.com/zhengcb81/earnings-transcripts/blob/39098623303eca930be0137638a928ad9f307039/docs/plans/s6-et-p3-08/task_plan.md) · [PR #11](https://github.com/zhengcb81/earnings-transcripts/pull/11) |
+| StockInfoDLSimple | `v2-clean-rewrite@05002f41` | [本仓 PWF](https://github.com/zhengcb81/StockInfoDownloader/blob/05002f41469b73ab3b44a4c7cc25c48e8040066e/docs/plans/s6-p3-09-sid-package/task_plan.md) · [PR #9](https://github.com/zhengcb81/StockInfoDownloader/pull/9) |
+| StockQA | `master@bccbedde` | [本仓 PWF](https://github.com/zhengcb81/StockQAbyLLM/blob/bccbeddeb1889476a2d38c3722ab2ba16caedfc5/docs/plans/s6-p3-01-stockqa/task_plan.md) · [PR #29](https://github.com/zhengcb81/StockQAbyLLM/pull/29) |
+| invest-quick-scan | `master@018347b6` | [本仓 PWF](https://github.com/zhengcb81/invest-quick-scan/blob/018347b6fabf24ab357d095eb9ad578e409023dc/docs/plans/s6-p3-06-iqs/task_plan.md) · [PR #35](https://github.com/zhengcb81/invest-quick-scan/pull/35) |
+| Dashboard | `main@139a0d67` | [本仓 PWF](https://github.com/zhengcb81/investment-dashboard/blob/139a0d67c2d62013783ed5755b238de6b2713b82/docs/plans/s6-p3-05-dashboard/task_plan.md) · [PR #12](https://github.com/zhengcb81/investment-dashboard/pull/12) |
+| revenue-forecast | `main@a438086f` | [本仓 PWF](https://github.com/zhengcb81/revenue-forecast/blob/a438086f2d1a88b9657c30b4ba9ab82eb6da85e3/docs/plans/f4-s3-rf-2026-11-25/task_plan.md) · [PR #13](https://github.com/zhengcb81/revenue-forecast/pull/13) |
+| industry-research | `main@53a1be54` | [本仓 PWF](https://github.com/zhengcb81/industry-research/blob/53a1be54e8989bc56ce5b7b928203311dd5cf64b/.planning/modularity-closeout-20261111/task_plan.md) · [PR #8](https://github.com/zhengcb81/industry-research/pull/8) |
+| MeetingConverter | `master@7c849554` | [本仓 PWF](https://github.com/zhengcb81/MeetingConverter/blob/7c849554906e8dfc3685605297345da44d3b7763/docs/plans/s6-p3-12-mc/task_plan.md) · [PR #10](https://github.com/zhengcb81/MeetingConverter/pull/10) |
+| StockWiki | 本地 `master@7367a3a0` | `docs/plans/s6-p3-stockwiki/task_plan.md`，Git 差异检查通过 |
+| revenue-forecast-audit | 本地 `main@9a0a7ec2` | `docs/plans/company-pool-cycle-2026-10-09/task_plan.md`，Git 差异检查通过 |
+
+StockWiki 与 Audit 已保留既有在途差异。IQS 文档两处与 GR-01 候选 `1b498486` 的三方合并探针均无冲突。
+
 ## 2026-12-04 GR-01 恢复
 
 StockQA 正式批次已通过，Ubuntu 4,295 项、Windows 4,299 项，各另有 34 个子用例通过。独审通过后已合入 `master@e74c889080dc3e2fa5a4cf4a18cd54856f1f8bc9`。合并树与通过的 `af919270` 树 `8a678aede5135e59b922a8040894386f857bc0f0` 完全一致，沿用正式回执。 [StockQA PR #25](https://github.com/zhengcb81/StockQAbyLLM/pull/25) · [双平台验收](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47431173327)
