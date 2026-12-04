@@ -1,31 +1,17 @@
 name: CI
 
 on:
-  workflow_dispatch:
-  push:
-    branches: [master, "codex/architecture-*"]
-    paths-ignore:
-      - "docs/plans/**"
-      - ".planning/**"
-      - "docs/**/*.md"
-      - "*.md"
-      - "integration/**"
-      - "tools/run_source_system_tests.py"
-      - ".github/workflows/source-system.yml"
   pull_request:
     branches: [master]
-    paths-ignore:
-      - "docs/plans/**"
-      - ".planning/**"
-      - "docs/**/*.md"
-      - "*.md"
-      - "integration/**"
-      - "tools/run_source_system_tests.py"
-      - ".github/workflows/source-system.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: cwp-ci-${{ github.event.pull_request.number || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # CI prefers compatible wheels over newer native source archives.
@@ -43,7 +29,68 @@ env:
   COMPANY_WIKI_REAL_LLM: "0"
 
 jobs:
+  module-plan:
+    outputs:
+      run: ${{ steps.select.outputs.run }}
+      targets: ${{ steps.select.outputs.targets }}
+      runners: ${{ steps.select.outputs.runners }}
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      # The event's synthetic merge and its first parent are immutable even
+      # when the PR or its base advances while the runner is starting.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Select affected tests from the PR's actual patch
+        id: select
+        run: python -m tools.ci_batch module HEAD^1
+
+  module-tests:
+    needs: module-plan
+    if: needs.module-plan.outputs.run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.module-plan.outputs.runners) }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install module test dependencies
+        run: python -m pip install -r requirements.txt -r requirements-test.txt -e .
+      - name: Run affected module and contract tests
+        env:
+          CWP_TARGETS: ${{ needs.module-plan.outputs.targets }}
+        run: python -m tools.ci_batch run-module
+
+  release-plan:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.proof.outputs.run }}
+      key: ${{ steps.proof.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: proof
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -m tools.ci_batch release ci.yml
+
   inventory:
+    needs: release-plan
+    if: needs.release-plan.outputs.run == 'true'
     name: Canonical pytest collection (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -304,8 +351,8 @@ jobs:
           if-no-files-found: error
 
   coverage:
-    name: Verify actual offline execution on both platforms
-    needs: [test, fixtures]
+    name: Verified release ${{ needs.release-plan.outputs.key }}
+    needs: [release-plan, test, fixtures]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

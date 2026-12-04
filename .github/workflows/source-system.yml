@@ -2,29 +2,57 @@ name: Source system integration
 
 on:
   workflow_dispatch:
-  push:
-    branches: [master]
-    paths:
-      - "src/**"
-      - "integration/**"
-      - "tools/run_source_system_tests.py"
-      - ".github/workflows/source-system.yml"
-  pull_request:
-    paths:
-      - "src/**"
-      - "integration/**"
-      - "tools/run_source_system_tests.py"
-      - ".github/workflows/source-system.yml"
+    inputs:
+      rf:
+        description: 'RF release commit SHA'
+        required: true
+        type: string
+        default: '01a710d0a79968f81b097a17c4327037d1b7c208'
+      ff:
+        description: 'FF release commit SHA'
+        required: true
+        type: string
+        default: 'd9b4d68dfd80ed74d78043a108809831919c4f38'
+      et:
+        description: 'ET release commit SHA'
+        required: true
+        type: string
+        default: '569528fa0b34bcfd5bb82e07a4b58b4873533b3d'
+
+permissions:
+  contents: read
+  actions: read
 
 concurrency:
-  group: source-system-${{ github.ref }}
-  cancel-in-progress: true
+  group: cwp-source-release
+  cancel-in-progress: false
 
 env:
   PIP_PREFER_BINARY: "1"
 
 jobs:
+  release-plan:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.proof.outputs.run }}
+      key: ${{ steps.proof.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: proof
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RF: ${{ inputs.rf }}
+          FF: ${{ inputs.ff }}
+          ET: ${{ inputs.et }}
+        run: python -m tools.ci_batch release source-system.yml "$RF" "$FF" "$ET"
+
   current-public-chain:
+    name: Verified release ${{ needs.release-plan.outputs.key }}
+    needs: release-plan
+    if: needs.release-plan.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -35,7 +63,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: zhengcb81/revenue-forecast
-          ref: main
+          ref: ${{ inputs.rf }}
           path: modules/revenue-forecast
           persist-credentials: false
           sparse-checkout: |
@@ -51,13 +79,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: zhengcb81/filing-fetch
-          ref: main
+          ref: ${{ inputs.ff }}
           path: modules/filing-fetch
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: zhengcb81/earnings-transcripts
-          ref: main
+          ref: ${{ inputs.et }}
           path: modules/earnings-transcripts
           persist-credentials: false
       - uses: actions/setup-python@v5

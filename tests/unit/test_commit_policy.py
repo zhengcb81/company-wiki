@@ -35,6 +35,7 @@ def test_config_check_only_runs_for_config_and_loader_changes():
 
 def test_type_check_covers_runtime_and_local_dependency_signatures():
     hook = next(hook for hook in _hooks() if hook["id"] == "mypy-contract")
+    assert hook["stages"] == ["manual"]
     trigger = re.compile(hook["files"])
     for filename in ("src/company_wiki/automation/narrative_run_store.py",
                      "src/company_wiki/source_catalog/cli.py",

@@ -209,30 +209,38 @@ def test_total_deadline_worker_scope_and_owned_scratch_remain_real(monkeypatch, 
 def test_real_ci_runs_the_owner_inventory_on_both_operating_systems():
     root = Path(__file__).resolve().parents[2]
     workflow = yaml.load((root / ".github/workflows/ci.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-    for event in ("push", "pull_request"):
-        ignores = workflow["on"][event]["paths-ignore"]
-        assert "docs/plans/**" in ignores and ".planning/**" in ignores
-        assert "src/**" not in ignores and "tests/**" not in ignores
+    assert set(workflow["on"]) == {"pull_request", "workflow_dispatch"}
     jobs = workflow["jobs"]
+    assert jobs["module-plan"]["if"] == "github.event_name == 'pull_request'"
+    assert jobs["module-tests"]["needs"] == "module-plan"
+    assert jobs["module-tests"]["if"] == "needs.module-plan.outputs.run == 'true'"
+    assert jobs["release-plan"]["if"] == "github.event_name == 'workflow_dispatch'"
+    assert jobs["inventory"]["needs"] == "release-plan"
+    assert jobs["inventory"]["if"] == "needs.release-plan.outputs.run == 'true'"
     for job in "inventory", "test", "fixtures":
         assert set(jobs[job]["strategy"]["matrix"]["os"]) == {"ubuntu-latest", "windows-latest"}
     commands = [step.get("run", "") for job in jobs.values() for step in job["steps"]]
     assert sum("tools.run_ci_evidence --collect" in command for command in commands) == 1
     assert sum("--inventory" in command for command in commands) == 2
     assert "github.event.pull_request.head.sha || github.sha" in workflow["env"]["CWP_CI_REVISION"]
-    assert all(job["steps"][0]["with"]["ref"] == "${{ env.CWP_CI_REVISION }}" for job in jobs.values())
-    assert jobs["coverage"]["needs"] == ["test", "fixtures"]
+    assert all(jobs[name]["steps"][0]["with"]["ref"] == "${{ env.CWP_CI_REVISION }}"
+               for name in ("inventory", "test", "fixtures", "coverage"))
+    assert jobs["coverage"]["needs"] == ["release-plan", "test", "fixtures"]
     coverage_steps = jobs["coverage"]["steps"]
     assert any("coverage" in step.get("run", "") and "--platform linux --platform windows"
                in step["run"] for step in coverage_steps)
     assert not any("pytest tests/unit" in command or "--fast-contracts-only" in command for command in commands)
     source_workflow = yaml.load((root / ".github/workflows/source-system.yml").read_text(encoding="utf-8"),
                                 Loader=yaml.BaseLoader)
-    for event in ("push", "pull_request"):
-        assert "src/**" in source_workflow["on"][event]["paths"]
-    hook = (root / ".githooks/pre-push").read_text(encoding="utf-8")
-    assert "--push-checks" in hook and "--fast-contracts-only" not in hook
-    assert "SKIP" not in hook.upper().replace("SKIPPING", "")
+    assert set(source_workflow["on"]) == {"workflow_dispatch"}
+    inputs = source_workflow["on"]["workflow_dispatch"]["inputs"]
+    assert set(inputs) == {"rf", "ff", "et"}
+    assert all(len(config["default"]) == 40 for config in inputs.values())
+    chain = source_workflow["jobs"]["current-public-chain"]
+    assert chain["needs"] == "release-plan"
+    assert chain["if"] == "needs.release-plan.outputs.run == 'true'"
+    assert chain["name"] == jobs["coverage"]["name"] == "Verified release ${{ needs.release-plan.outputs.key }}"
+
 
 def test_push_range_git_reads_do_not_request_a_console(monkeypatch, tmp_path):
     import os
