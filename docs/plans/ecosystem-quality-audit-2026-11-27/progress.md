@@ -1,5 +1,21 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
+## 2026-12-04 五张 G8 施工卡验收
+
+12 月 3 日派出的五张卡均已验收并合入各仓远端正式分支。按各仓新规则核对真实源码、测试输入、独审记录和实际合并版本。验收发现的问题在所属仓直接修复。
+
+| 卡 | 合并后的业务版本 | 验收证据 |
+| --- | --- | --- |
+| ET-G01/G02 | `main@138c394d` | 统一工具和批量入口的供应商配置，显式关闭时零请求；缺配置保留原文件异常。Windows 和 Ubuntu 各 968 项通过。 [PR #9](https://github.com/zhengcb81/earnings-transcripts/pull/9) · [正式双平台](https://github.com/zhengcb81/earnings-transcripts/actions/runs/47444466479) |
+| RF-G09/G10 | `main@3c222548` | 发布原始历史观测与覆盖缺口。沿用原批次双平台完整成功回执，合并只改动发布调度和计划文档，调度由本仓定向 CI 验证。 [PR #11](https://github.com/zhengcb81/revenue-forecast/pull/11) · [正式双平台](https://github.com/zhengcb81/revenue-forecast/actions/runs/47224059539) |
+| SID-G02 至 G05 | `v2-clean-rewrite@e14a7eb1` | 巨潮分页把有效记录、续页和完整性分别判断，保留被错误总数或空页遮住的公告，原预算和期次边界保留。138 项定向及 4 项 CWP 组合通过；Windows 680 项、Ubuntu 674 项，另各 26 项安装验收与 7 子用例通过。 [PR #10](https://github.com/zhengcb81/StockInfoDownloader/pull/10) · [正式双平台](https://github.com/zhengcb81/StockInfoDownloader/actions/runs/47447151030) |
+| IR-G06/G08 | `main@844d36e7` | 可选资料缺失时仍生成报告，未知满分的高分保留原义。等价测试绑定同一生成时间。两平台各 388 项和 118 个子用例通过。 [PR #9](https://github.com/zhengcb81/industry-research/pull/9) · [正式双平台](https://github.com/zhengcb81/industry-research/actions/runs/47444633152) |
+| DASH-G02 | `main@6efeb46c` | 移除保存视图容量限制并读回完整列表；SQLite 读取和存储 JSON 失败走统一的公开错误。Windows 1,943 项、Linux 1,924 项 Python，两平台各 373 项前端通过。 [PR #13](https://github.com/zhengcb81/investment-dashboard/pull/13) · [正式双平台](https://github.com/zhengcb81/investment-dashboard/actions/runs/47443301440) |
+
+SID 有一轮正式流程在最终独审结束前启动。发布以最终冻结版 `62068c36` 的完整成功回执为准。原 CWP 组合同时核对实际访问页数、候选 ID、披露截止日和共享预算。Dashboard 和 SID 使用专用发布分支执行既有正式矩阵，避免默认分支与实际维护线不一致时无法启动。
+
+该登记对应五张卡的实际交付范围。跨仓门禁条目的其它入口、GR-01 的 IQS 与 Dashboard 切换按已有主线记录推进。本批使用离线夹具，真实供应商费用为零。
+
 ## 2026-12-04 十二仓验证规则同步
 
 本轮落实 GR-01 耗时复盘。普通 PR 聚焦模块和原问题，返工按已验候选的增量及失败组，冻结批次一次正式全量，同版充分覆盖的成功回执复用。各模块写明自己的定向入口、公开消费者、正式验收和回执。此批只验证 PWF 文档与差异。普通 PR 自动选择、发布调度和启动环境的代码改造分开推进，现有业务候选仍沿原顺序。 [总控规则](priority-and-dispatch-20261202.md#模块提交与批次发布)

@@ -50,6 +50,7 @@ flowchart TD
 
 - **CWP** 用 `python -m tools.ci_batch module <对比版本>` 查看本仓定向范围，普通 CI 使用相同范围执行。原件复用、来源排序、抽象存储及真实接入改动从公开 Source Catalog/读者接口验身份、SHA、期间和恢复行为。公开来源影响 FF、ET、RF 时加测直接调用者，发布组合使用 `.github/workflows/source-system.yml` 并固定相应对端版本。整仓正式离线清单从 `.github/workflows/ci.yml` 手动发布入口执行，回执引用实际平台、版本与运行号。
 - **Dashboard** 以本仓 `tools/ci_scope.py` 定向选择入口及 `Feedback contracts` 工作流为准。其余采用通用选择器的仓可用 `python .github/scripts/ci_scope.py test --base <对比版本>`。对比版本可指定能够覆盖已有证据的前一候选；动态加载或实际跨模块影响用 `S6-Tests:` 追加明确用例。普通结果只覆盖实际运行范围。
+- **Dashboard 和 StockInfoDLSimple** 的 GitHub 默认分支与实际维护线不同。正式批次可把冻结提交推到 `codex/release/**`，复用本仓原来的 Linux 与 Windows 发布作业。普通 PR 仍走定向入口。
 - **StockWiki** 和 **Audit** 按各自本地发布入口在 Windows 与 Linux 执行。使用同一外部证据目录，两平台都通过后追加 `--verify-both` 核对原收据。StockWiki（Python 3.13）运行 `python -B .github/scripts/local_release.py --evidence-dir <证据目录> --cwp <冻结的CWP工区> --iqs <冻结的IQS工区> --browsers <浏览器缓存>`。Audit（Python 3.12）运行 `python -B .github/scripts/local_release.py --evidence-dir <证据目录>`。
 
 ### 当前整组验收和切换顺序
@@ -99,7 +100,7 @@ flowchart TD
 | [IR-G06/G08](harness_lanes/g8-ir-report-inputs.md) | `C:/Temp/s6a/g8-ir-inputs` | 行业报告与生成问题的可选输入 |
 | [DASH-G02](harness_lanes/g8-dashboard-saved-views.md) | `C:/Temp/s6a/g8-dash-views` | 保存视图与完整分页 |
 
-用户于 12 月 3 日确认五张卡均已发出。五仓从各自正式分支开工，交付前由独立 agent 审查并修复发现的问题。发布状态由总控在本页引用的进度台账记录。总控持有 FF→ET 的兼容切换、真实资源费用、跨进程恢复及公开入口组合。Codex 内同步处理 CWP 最终接收、IQS 设置从写入到重启读取、MC 媒体从发现到解码。各组先查同一业务值在哪些入口被重复决定，再用同一正例贯通实际入口，并用真实资源或错误来源的反例限定行为。冻结台账中一个 ID 可跨多个入口，合并一个入口不会自动结清整行。
+用户于 12 月 3 日确认五张卡均已发出。五仓从各自正式分支开工，交付前由独立 agent 审查并修复发现的问题。交接、修复、测试和合并版本见[五张 G8 施工卡验收](progress.md#2026-12-04-五张-g8-施工卡验收)。总控持有 FF→ET 的兼容切换、真实资源费用、跨进程恢复及公开入口组合。Codex 内同步处理 CWP 最终接收、IQS 设置从写入到重启读取、MC 媒体从发现到解码。各组先查同一业务值在哪些入口被重复决定，再用同一正例贯通实际入口，并用真实资源或错误来源的反例限定行为。冻结台账中一个 ID 可跨多个入口，合并一个入口不会自动结清整行。
 
 ### 哪些可以并行
 
