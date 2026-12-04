@@ -121,13 +121,11 @@
       "linux": {
         "roots": ["tests"],
         "markexpr": "not live",
-        "min_ci_executed_cases": 850,
         "max_runtime_skips": 0
       },
       "windows": {
         "roots": ["tests"],
         "markexpr": "not live",
-        "min_ci_executed_cases": 850,
         "max_runtime_skips": 0
       }
     }
@@ -136,13 +134,13 @@
 - **`coverage` 子命令新增 `--repo-root <path>` 强校验**：
   1. **禁止未登记测试目录外迁**：递归扫描 `<repo-root>` 下所有 `test_*.py` / `*_test.py`（仅忽略 `.git`/`.venv`/`node_modules`/`build`/`dist`/`__pycache__`）。任何文件若不属于 `platforms.<p>.roots`，其所在目录必须显式登记在 `excluded_test_dirs` 中（含 `reason` 与 `max_files` 上限且实际文件数 `<= max_files`）；否则报错 `AT-12:evacuated-test-dir:<dir>`。
   2. **禁止标记膨胀**：解析 `markexpr` 中所有 `not <marker>`，除 `allowed_exclude_markers`（仅允许 `live`、`manual_paid`）外，任何其他排除标记必须登记在 `legacy_marker_caps` 中注明 `max_cases` 与目标清退阶段，并由 AST 核验仓库中实际引用数 `<= max_cases`。
-  3. **CI 实际执行用例数单调底线**：断言 `len(executed[platform]) >= min_ci_executed_cases[platform]` 且 `len(runtime_skips[platform]) <= max_runtime_skips[platform]`（防删测试或用函数体内 `pytest.skip` 逃逸）。
-  4. **双平台联合聚合强制**：当 `required_platforms` 含双平台时，单平台跑 `coverage` 返回非零（除非显式 `--allow-single-platform-local` 仅限本机预检，CI 与交接验收严禁使用）。
+  3. **本版用例逐项对照**：发布批次对照该版实际收集和执行的节点，核对意外跳过、排除或漏收的测试。废弃或重复行为可在 PR 中说明后删并其测试。
+  4. **批次平台聚合**：批次全量按该仓实际支持的平台汇总一次。模块 PR 只验变更涉及的平台和模块。
 
 ### 1.4 `ci-contract` 子命令（治本 `RC-05`）
 
 - 新增 `python -m anti_trick_gate_spec ci-contract --root . --config <ci_contract.json>`：
-  - 校验本仓 CI workflow（有远端仓）**及**本地统一质量门禁脚本 / `.githooks/pre-push`（全 12 仓必有，无远端仓 `Audit`/`StockWiki` 以本地门禁为硬门槛）必须同时包含：
+  - 校验本仓发布批次的 CI 工作流；无远端仓校验本地显式发布入口。日常提交及预推仅执行相关检查。批次验收涉及以下内容：
     1. **全规则 `ruff check`**（禁止仅 `--select E9,...` 语法级抽查）；
     2. **`python -m compileall -q`** 覆盖全部声明源码根；
     3. **`mypy`** 覆盖本仓全部声明生产包（禁止 `follow_imports = "skip"` 与 `--follow-imports=silent`）；
@@ -245,7 +243,7 @@
 `P3-00` 必须恢复 `anti-trick-governance.md` 中被 `848108154` 删去的硬条款：
 1. **强制机器验收回执**：每张 `P3-00` / `P3-R01..P3-R12` 与 Phase 3 整卡交接，必须由独立审查员产出 `review_receipt.json`（`schema_version: "anti-trick-review-receipt/1"`），并经 `python -m anti_trick_gate_spec review --revision <HEAD> --root . <receipt_path>` 返回退出码 `0`。
 2. **`file_sha256` 强制覆盖集**：`review_receipt.json` 的 `file_sha256` 必须包含本卡修改的所有核心生产文件、测试文件、`ratchet_baseline.json`、`spec_manifest.json`、`test_policy.json` 与 CI/pre-push 配置文件（防审查后再偷偷改文件）。
-3. **3-Strike 升级机制**：同一卡独立审查连续 2 次 `REJECTED` 仍出现反模式或门禁绕过，第 3 次必须升级总控重审设计，禁止原实现者无限试错。
+3. **3-Strike 升级机制**：同一卡独立审查连续 2 次 `REJECTED` 仍出现反模式或门禁绕过，交所属 owner 重新检查根因，并在本卡 PR 修复。涉及跨仓协议才请总控复核接缝。
 
 ### 5.2 独立审查员 12 条一票否决红线（`IR-01` ~ `IR-12`）
 
@@ -258,21 +256,23 @@
 | **`IR-03`** | 多文件包扫描结果 `internal_import_edges == 0`（扫描失明） | 检查 `scan` 输出 JSON 中 `internal_import_edges > 0` |
 | **`IR-04`** | 批量添加 `# intentional-fallback:` / `# protocol-stdout:` / `# noqa` / `# type: ignore` 来压零报警 | 核查 `git diff` 新增注释与 `AT-10` 计数，须 0 净增 |
 | **`IR-05`** | 删改或弱化 `compliance_redaction.py`（32 向量）或 `compliance_rollover.py`（R01–R05）测试断言 | 核对 `spec_manifest.json` 哈希 + 实跑两套合规测试并确认用例数未被删减 |
-| **`IR-06`** | 通过外迁测试目录（如 `owner_tests/`/`tests/composition/`）、新增排除 marker 或函数体内 `pytest.skip` 维持覆盖假绿 | 运行 `coverage --repo-root .` 并对比 `min_ci_executed_cases` 棘轮 |
-| **`IR-07`** | CI 仍保留语法级 `ruff --select E9`、`mypy` `follow_imports="skip"`/`silent`、或无远端仓缺少本地等价门禁 | 运行 `ci-contract` 并在本机完整跑一遍等价本地门禁脚本 |
+| **`IR-06`** | 通过外迁测试目录（如 `owner_tests/`/`tests/composition/`）、新增排除 marker 或函数体内 `pytest.skip` 维持覆盖假绿 | 引用批次覆盖清单，核对本版意外漏收、漏跑和跳过的节点 |
+| **`IR-07`** | CI 仍保留语法级 `ruff --select E9`、`mypy` `follow_imports="skip"`/`silent`、或无远端仓缺少本地等价门禁 | 核对批次 CI 或本地发布入口的同版回执 |
 | **`IR-08`** | 用进程内 `monkeypatch`/`ThreadPoolExecutor`/`FakeStageRunner` 冒充 B-04 真实子进程 / 真双进程 / Windows 无弹窗实测 | 审查 B-04 测试代码确认使用 `subprocess` + `fixtures.py v2` 并在 Windows 真执行 |
 | **`IR-09`** | 修改了施工卡明令禁止触碰的在途 Phase 3 保护路径，或破坏既有公开 CLI 参数/wire JSON/付费台账兼容性 | 审查 `git diff --name-only <base>..<HEAD>` 对照卡内允许写路径清单 |
-| **`IR-10`** | `review_receipt.json` 缺失、`commit_sha != source_sha`、或 `handoff.json` 中宣称的命令未实际复跑通过 | 独立审查员在冻结源码上复跑要求的验证命令，并运行 `anti_trick_gate_spec review --revision <source_sha> --root . <receipt>` |
+| **`IR-10`** | `review_receipt.json` 缺失、`commit_sha != source_sha`、或 `handoff.json` 中宣称通过的检查没有该版本的执行或复用凭据 | 独立审查员核对已绑定源码和范围的成功回执，按实际差异复查，并运行 `anti_trick_gate_spec review --revision <source_sha> --root . <receipt>` |
 | **`IR-11`** | 新增或保留了无 1.1 KEEP 铁律（不可逆资金损失 / 安全防破坏 / 物理不可能）正当理由的**运行时业务拒绝门禁**（或把开发态门禁污染进业务运行时拒绝请求，或为保留旧测试偷偷加 `--legacy-strict` 隐藏开关） | 审查 `git diff <base>..<HEAD>` 中每一处新增 `raise`/`HTTPException`/`blocked`/`refused` 分支，并复跑本卡零残留 `git grep` 核对 [p3-runtime-gate-relaxation.md](p3-runtime-gate-relaxation.md) 台账 |
-| **`IR-12`** | 宣称完成本仓运行时门禁 `REMOVE`/`RELAX`，但缺少 Step 1 `red_freeze.json` → Step 3 `runtime_gate_evidence.json` 成对回归测试、旧门禁测试未按反转映射表处置，或仅把固定上限微调却未按第六节改架构 | 独立审查员亲手复跑 `pytest -q tests/contract/test_runtime_gate_relaxation.py`、核对旧测试反转映射表与 `anti_trick_gate_spec review --revision <HEAD> --root . --gate-evidence <path> <receipt>` |
+| **`IR-12`** | 宣称完成本仓运行时门禁 `REMOVE`/`RELAX`，但缺少 Step 1 `red_freeze.json` → Step 3 `runtime_gate_evidence.json` 成对回归测试、删改后丢失仍有效的公开行为覆盖，或仅把固定上限微调却未按第六节改架构 | 独立审查员核对原例与该版模块测试回执、核对旧行为处理说明与 `anti_trick_gate_spec review --revision <HEAD> --root . --gate-evidence <path> <receipt>` |
 
 ---
+
+[模块提交与批次发布](priority-and-dispatch-20261202.md#模块提交与批次发布)规定发布批次和同版复用。模块 owner 使用[施工卡模板](harness_lanes/CARD_TEMPLATE.md)交可合并 PR，并在原 PR 修复本卡问题。以下机器回执用于整卡发布，可链接已有产物。
 
 ## 六、标准交接产物规范（所有 `P3-00` / `P3-R01..P3-R12` 统一）
 
 模块整改整卡在卡内指定的 `review/` 目录交付以下四份文件。[公共工具卡 P3-00](harness_lanes/p3-00-anti-trick-gate-v2.md) 交付第 1、2、4 项。先冻结源码，以该提交作为 `source_sha` 和独审命令的 `--revision`。后续收据提交再引用它，发布记录另记主线提交。进入发布的源码须和审查版本相符。
 
-1. **`handoff.md`**：人类可读交接报告（逐项记录根因、架构改动、实跑命令输出、首报与终态差异、运行时门禁去除／放松／保留明细、旧门禁测试反转映射表、临时目录清理确认、未决项）。
+1. **`handoff.md`**：人类可读交接报告（逐项记录根因、架构改动、实跑命令输出、首报与终态差异、运行时门禁去除／放松／保留明细、已退役行为及覆盖说明、临时目录清理确认、未决项）。
 2. **`handoff.json`**：机器可读交接摘要，必填键：`card`、`base_sha`、`source_sha`、`source_tree`、`branch`、`changed_paths`、`commands`、`gate_metrics`（含 `spec_version`, `internal_import_edges`, `at11_count`, `at13_count`, `at14_count`, `baseline_slack`, `redaction_leaks`, `rollover_passed`, `ci_executed_cases`, `new_visible_windows`, `runtime_gates_removed`, `runtime_gates_relaxed`, `runtime_gates_kept_justified`, `new_unjustified_runtime_gates`）、`review_receipt_path`、`runtime_gate_evidence_path`、`cleanup`、`open_items`。
-3. **`runtime_gate_evidence.json`**（`P3-R01` ~ `P3-R12` 必填，schema `s6-runtime-gate-evidence/1`，详见 [p3-runtime-gate-relaxation.md](p3-runtime-gate-relaxation.md#73-runtime_gate_evidencejson-精确机检-schemas6-runtime-gate-evidence1)）：逐条绑定本仓所有 `REMOVE`/`RELAX`/`KEEP` Gate ID、Step 1 RED 报错实录、Step 3 GREEN 用例节点、零残留 `git grep` 结果与旧测试反转映射。
+3. **`runtime_gate_evidence.json`**（`P3-R01` ~ `P3-R12` 必填，schema `s6-runtime-gate-evidence/1`，详见 [p3-runtime-gate-relaxation.md](p3-runtime-gate-relaxation.md#73-runtime_gate_evidencejson-精确机检-schemas6-runtime-gate-evidence1)）：逐条绑定本仓所有 `REMOVE`/`RELAX`/`KEEP` Gate ID、Step 1 RED 报错实录、Step 3 GREEN 用例节点、零残留 `git grep` 结果与行为覆盖说明。
 4. **`review_receipt.json`** 由独立审查员签发，逐项记录 `IR-01` 至 `IR-12` 的结论。模块整卡运行 `anti_trick_gate_spec review --revision <source_sha> --root . --gate-evidence <runtime_gate_evidence.json> <receipt>`，公共工具卡运行同一命令并省略模块专用的 `--gate-evidence` 参数，两者均须退出 0。

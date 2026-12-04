@@ -28,7 +28,7 @@
    - 将双失败告警责任收回日志写入器内部，彻底撤销生产代码中的 `warn_on_stderr=False` 并清零 `narrative_read_command.py:102`、`runtime_feedback.py:307`、`supervisor.py:265,304,325`、`worker_process.py:150,177` 忽略 `bool` 返回值导致的静默丢日志；
    - 将 `_paragraph_worker.py:84`（同时移除 `sys.path.insert`）、`tools/feedback_loop/codex_cli.py:67-79` 及 3 个 console scripts（`source_contract.cli`、`announcement_cli`、`identity_cli`）统一接入 `app/cli.py` 预导入 `cli_bootstrap`（过 `AT-14`）。
 4. **收紧 `AT-12` 排除标记与补齐 `mypy`/跨仓 CI（`RC-04` / `RC-05`）**：
-   - 审查 CI 当前排除的 **8 个非 `live` 标记**（118 引用 / 43 文件，重点复核翻倍的 `real_data: 35→72` 与新增的 `owner_local_checkout: 0→33`）及 157 行运行期 `pytest.skip`：将所有可离线化测试回归默认 CI，剩余受控项逐一写入 `s6-test-policy/2` `legacy_marker_caps` 并锁死上限与 `min_ci_executed_cases`；
+   - 审查 CI 当前排除的 **8 个非 `live` 标记**（118 引用 / 43 文件，重点复核翻倍的 `real_data: 35→72` 与新增的 `owner_local_checkout: 0→33`）及 157 行运行期 `pytest.skip`：将所有可离线化测试回归默认 CI，剩余受控项逐一写入 `s6-test-policy/2` `legacy_marker_caps` 并核对该版的实际收集与执行节点；
    - 移除 `pyproject.toml` 中全局 `follow_imports = "skip"`，按包层启用真实 `mypy` 校验；
    - 修复 `.github/workflows/source-system.yml`（补 `windows-latest` 矩阵、`sparse-checkout` 补 RF `src/` 与 `pyproject.toml`、`paths:` 补 `tools/feedback_loop/**`）；移除 `ci.yml` 中钉死的过时 `filing-fetch@82c74946`。
 5. **B-04 真子进程升级（`RC-08`）**：
@@ -38,9 +38,9 @@
    - **大幅放松 9 条 `RELAX`**：`CWP-G09`（`official_discovery.py` 30/8MiB/6 URL 硬限与单 URL 超时中止全页）、`CWP-G10`（`local_read_budget.py` `max_candidates=16`、OneDrive 占位符/坏 sidecar 整目录中止与宽泛 `0x400` reparse 拒收）、`CWP-G11`（`filing_scope_qualification.py` 退市主体、`40-F`/`10-KT`/`6-K`/`8-K`、缺 iXBRL 纯 HTML 10-K）、`CWP-G12`（`official_source_flow.py` 开放市场/语言与 `GB18030` 编码探测）、`CWP-G13`（`catalog_command.py:640-654` 补齐 `--max-download-*` 配置默认值）、`CWP-G14`（`lock.py` 全局 `operation.lock` 细化到 `(company_key/source_id)`）、`CWP-G15`（`pdf_extract_v3.py` 自动归一化 `\r\n`/NFC 并放宽 `scan_confidence`）、`CWP-G16`（`docx_parser.py` 16 MiB / `isolated_ocr.py` 32 MiB 移入可配置 limits）、`CWP-G17`（`assert_no_physical_paths` 仅检存储路径键不扫正文文本）。
    - **必须保留（配反例测试）**：`CWP-G18`（花费/字节/时间/工作预算）、`CWP-G19`（ZIP 穿越/炸弹/根越界）、`CWP-G20`（单一 Owner 源 SHA 一致性与真 CIK 跨公司冲突）、`CWP-G21`（显式 `as_of_date` 防未来泄露）。
 
-## 三、分步施工检查点与必跑验收命令
+## 三、模块回归与发布批次命令
 
-> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `CWP-G01..G17` RED + `CWP-G18..G21` KEEP GREEN）→ **Step 2** 按 5.2 链 2 Stage 1 与 6.3 实施架构改造并跑下方零残留 `git grep` → **Step 3** 按 7.1 原地反转旧门禁测试（附映射表）并产出 `runtime_gate_evidence.json` → **Step 4** 独立审查员冷复跑全部命令。
+> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `CWP-G01..G17` RED + `CWP-G18..G21` KEEP GREEN）→ **Step 2** 按 5.2 链 2 Stage 1 与 6.3 实施架构改造并跑下方零残留 `git grep` → **Step 3** 合并或删除失效的旧测试，验证受影响的公开行为 → **Step 4** 按[施工卡模板](CARD_TEMPLATE.md)交可合并 PR。同版证据直接引用。下列整仓命令供发布批次一次使用。
 
 ```powershell
 # A. 运行时门禁回归 + 零残留机检（必须 0 命中）
@@ -64,5 +64,5 @@ python scripts/config_doctor.py
 
 ## 四、独立审查与交接
 
-- 独立审查员在冻结 `HEAD` 上冷复跑命令并核验 `IR-01` ~ `IR-12`（重点确认 `CWP-G01/G02` 分部收入表与收入确认会计政策 100% 保留带非阻塞标注、`triage_diagnostic` 保留自定义异常类、无 `follow_imports="skip"`、`source-system.yml` 已补双平台与 RF `src/`）。
+- 本卡 owner 修复审查及并线发现的本卡问题。独立审查员复用同版证据并核对变化（重点确认 `CWP-G01/G02` 分部收入表与收入确认会计政策 100% 保留带非阻塞标注、`triage_diagnostic` 保留自定义异常类、无 `follow_imports="skip"`、`source-system.yml` 已补双平台与 RF `src/`）。
 - 在 `docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-r02/` 交付 `handoff.md`、`handoff.json`、`runtime_gate_evidence.json`（含 `red_freeze.json`）与经 `review --gate-evidence` 验证为 `0` 的 `review_receipt.json`。

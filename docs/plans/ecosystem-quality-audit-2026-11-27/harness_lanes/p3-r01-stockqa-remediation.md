@@ -33,9 +33,9 @@
    - 清零全仓 **19 处多行静默 `except Exception`**；
    - 将已注册 `[project.scripts]` `security-scan`（`scripts/security_scan.py`）接入统一预导入 `cli_bootstrap`（过 `AT-14`）。
 4. **收回 24 个被迁出 CI 的核心测试文件（`RC-04`）**：
-   - 将迁至 `tests/composition/` 并被剔出 `testpaths`/`test_policy.json` 的 **24 个核心测试文件**（含 `test_owner_continuation_v15.py`、`test_owner_exposure_real_migration.py`、`test_saved_research_publication.py`、`test_ready_checkpoint_freshness.py` 等）重新纳入默认 CI 收集与 `s6-test-policy/2`（仅真正需付费/外网的单项可标 `@pytest.mark.live`，严禁整目录外迁），锁定 `min_ci_executed_cases`。
+   - 将迁至 `tests/composition/` 并被剔出 `testpaths`/`test_policy.json` 的 **24 个核心测试文件**（含 `test_owner_continuation_v15.py`、`test_owner_exposure_real_migration.py`、`test_saved_research_publication.py`、`test_ready_checkpoint_freshness.py` 等）重新纳入默认 CI 收集与 `s6-test-policy/2`（仅真正需付费/外网的单项可标 `@pytest.mark.live`，严禁整目录外迁），核对该版的实际收集与执行节点。
 5. **补全 CI 静态检查链与 B-04 Win32 无弹窗（`RC-05` / `RC-08`）**：
-   - CI 与本地等价脚本/pre-push 新增全规则 `ruff check`、`python -m compileall -q`、扩满 `mypy` 覆盖 `src/` + `main.py` + `main_with_llm.py` + `scripts/`、独立门禁扫描与双平台 `coverage --repo-root .`；
+   - 批次发布 CI 新增全规则 `ruff check`、`python -m compileall -q`、扩满 `mypy` 覆盖 `src/` + `main.py` + `main_with_llm.py` + `scripts/`、独立门禁扫描与双平台 `coverage --repo-root .`；
    - B-04 接入 `fixtures.py v2` 的 `assert_no_new_console_windows`、真双 OS 进程并发轮转（R04）与双只读故障（R05）。
 6. **运行时业务门禁去除与放松（19 条 → `10 REMOVE` / `5 RELAX` / `4 KEEP`，逐行详表见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#m10-stockqabyllmqa-mp97adda57c-双核-originmasterdf1a38148--19-条10-remove--5-relax--4-keep)）**：
    - **先松根因 `SQA-G11`**：解除 `budget_journal.py:190-198` / `uncertain_budget_repo.py` / `quick_scan_external_journal.py:306-332` 中单条未计价/未知尝试引发的**全公司全局预算锁死**与 `BudgetPolicyConflict`（改以单条 `reserved_cost_micros` 保守占位＋单条 `uncertain` 防重派，只要 `spent+reserved+attempt <= max_cost` 放行其余任务并允许上调 `max_cost`）。
@@ -43,9 +43,9 @@
    - **放松其余 4 条 `RELAX`**：`SQA-G12`（`llm_apis.json` 声明 `protocol`/`capabilities` 去硬编码 MiMo/DeepSeek 模型白名单）、`SQA-G13`（删 500 字/30k 静默裁证据与 32k token/30 题硬限）、`SQA-G14`（解耦 `pack_size`/`max_output_tokens`/`batch-file --require-search` 与治理参数，支持直接从 SQLite 恢复已付费答案）、`SQA-G15`（`<think>` 剥入 `reasoning_content`、缺 `x-request-id` 或 `search_verified=False` 保留已付费 200 答案体）。
    - **必须保留（配反例测试）**：`SQA-G16`（原子费用/请求/预付配额上限）、`SQA-G17`（单次发包许可/单条 `uncertain` 防重派/租约栅栏）、`SQA-G18`（凭据入配置/MCP 防泄露与路径穿越）、`SQA-G19`（缺密钥/跨公司 `scope_id`/非有限数）。
 
-## 三、分步施工检查点与必跑验收命令
+## 三、模块回归与发布批次命令
 
-> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `SQA-G01..G15` 误拒 RED + `SQA-G16..G19` 反例 GREEN）→ **Step 2** 先按 6.1 改 `SQA-G11` 再按 5.1 链 1 切除 `SQA-G01..G10`（Stage 1 兼容忽略老参数，Stage 3 彻底删废文件）并跑下方零残留 `git grep` → **Step 3** 按 7.1 原地反转/替换旧门禁单测（附映射表）并产出 `runtime_gate_evidence.json` → **Step 4** 独立审查员冷复跑全部命令。
+> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `SQA-G01..G15` 误拒 RED + `SQA-G16..G19` 反例 GREEN）→ **Step 2** 先按 6.1 改 `SQA-G11` 再按 5.1 链 1 切除 `SQA-G01..G10`（Stage 1 兼容忽略老参数，Stage 3 彻底删废文件）并跑下方零残留 `git grep` → **Step 3** 合并或删除失效的旧测试，验证受影响的公开行为 → **Step 4** 按[施工卡模板](CARD_TEMPLATE.md)交可合并 PR。同版证据直接引用。下列整仓命令供发布批次一次使用。
 
 ```powershell
 # A. 运行时门禁回归 + 零残留机检（Stage 3 收口必须 0 命中）
@@ -69,5 +69,5 @@ python -m anti_trick_gate_spec coverage --revision <HEAD> --repo-root . --platfo
 
 ## 四、独立审查与交接
 
-- 独立审查员在冻结 `HEAD` 上冷复跑全部命令并逐条核验规格书 `IR-01` ~ `IR-12`（重点抽查 `SQA-G11` 预算占位 SQL、零残留 `git grep == 0`、旧门禁单测反转映射表、`tests/composition/` 未缩水、`subprocess.stderr` 真落盘、4 模块日志真进入轮转文件）。
+- 本卡 owner 修复审查及并线发现的本卡问题。独立审查员复用同版证据并核对变化（重点抽查 `SQA-G11` 预算占位 SQL、零残留 `git grep == 0`、已退役行为及回归覆盖、`tests/composition/` 未缩水、`subprocess.stderr` 真落盘、4 模块日志真进入轮转文件）。
 - 在 `docs/plans/s6-p3-01-stockqa/review/p3-r01/` 交付 `handoff.md`、`handoff.json`、`runtime_gate_evidence.json`（含 `red_freeze.json`）与经 `anti_trick_gate_spec review --revision <HEAD> --root . --gate-evidence <path> <receipt>` 验证为 `0` 的 `review_receipt.json`。

@@ -30,16 +30,16 @@
    - 将 `tools/offline_contract_matrix/`（24 文件，清零其中的未脱敏 `{exc}` 与裸 `except Exception: pass`）和 `tools/config_doctor.py` 纳入 `scan` 范围与统一 `cli_bootstrap`（过 `AT-14`）。
 3. **扩全包 `mypy`、移除钉死旧 CWP SHA 与补 B-04 Win 无弹窗（`RC-05` / `RC-08`）**：
    - 将 `mypy` 从仅 2 文件（含 65L shim，40+ 新 `scripts/filing_fetch/` 模块 0%）扩展至 `scripts/filing_fetch/` 与 `src/` 全包覆盖；
-   - 移除 `.github/workflows/quality.yml` 中钉死的过时 CWP SHA `1a62edf1d0`；确保 CI 与本地 `.githooks/pre-push` 通过 `ci-contract`；
+   - 移除 `.github/workflows/quality.yml` 中钉死的过时 CWP SHA `1a62edf1d0`；确保批次 CI 通过 `ci-contract`；
    - B-04 接入 Windows `assert_no_new_console_windows`（新增可见窗口 `== 0`）与真双 OS 进程并发轮转（R04）。
 4. **运行时业务门禁去除与放松（11 条 → `3 REMOVE` / `5 RELAX` / `3 KEEP`，逐行详表见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#m02-filing-fetch3fd1dbd19--11-条3-remove--5-relax--3-keep)）**：
    - **彻底去除 3 条 `REMOVE`（与 `P3-R08` ET / `P3-R02` CWP 同步）**：`FF-G01`（删 `transcript_tool_transport.py` `_verified_open` 额外起 `open` 子进程及 `et_v2_contract.py` 重复 SHA/闭集合/`"fmp"` 硬编码）、`FF-G02`（删 `operations.py`/`ff_source_candidate.py` 5 条诊断候选上限与 6 值枚举）、`FF-G03`（删 `filing_request.py:137-166` 旧 `authorization` 校验块，修复 `ff_et_process.py:187` 强制覆写 `"provider":"fmp"` 导致 `motley_fool` 不可用的缺陷）。
    - **大幅放松 5 条 `RELAX`**：`FF-G04`（允许扩展键、开放 ISO 市场码、消除 `reuse_only` 与 `acquisition_limits` 矛盾、`max_cost_usd` 改 `Decimal`）、`FF-G05`（本地准备上限改可配置放大、`ff-job get` 精确键等值改必需子集校验）、`FF-G06`（精准区分 `provider_timeout` 可重试错误，支持大响应文件指针）、`FF-G07`（损坏旧 `ffjob-*.json` 隔离跳过不瘫痪新提交、只读 `find_submission` 无锁、免费源 `max_cost_usd==0` 允许重试）、`FF-G08`（多匹配本地候选返回 `status="ambiguous"`、`_local_origin` 允许 `https://` 与受信任内网白名单）。
    - **必须保留（配反例测试）**：`FF-G09`（仅限付费源 `max_cost_usd>0` 未知费用防重派与幂等载荷冲突）、`FF-G10`（凭据泄露扫描与剥除 `FMP_API_KEY`）、`FF-G11`（共享截止进程树回收、真跨发行人冲突与必填目标参数）。
 
-## 三、分步施工检查点与必跑验收命令
+## 三、模块回归与发布批次命令
 
-> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `FF-G01..G08` RED + `FF-G09..G11` KEEP GREEN）→ **Step 2** 按 5.2 链 2 Stage 2 拆除 `_verified_open`/5 候选硬限/旧 `authorization` 并修复 `"provider":"fmp"` 强覆，跑零残留 `git grep` → **Step 3** 反转旧门禁测试（附映射表）并产出 `runtime_gate_evidence.json` → **Step 4** 独立审查员冷复跑全部命令。
+> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `FF-G01..G08` RED + `FF-G09..G11` KEEP GREEN）→ **Step 2** 按 5.2 链 2 Stage 2 拆除 `_verified_open`/5 候选硬限/旧 `authorization` 并修复 `"provider":"fmp"` 强覆，跑零残留 `git grep` → **Step 3** 合并或删除失效的旧测试，验证受影响的公开行为 → **Step 4** 按[施工卡模板](CARD_TEMPLATE.md)交可合并 PR。同版证据直接引用。下列整仓命令供发布批次一次使用。
 
 ```powershell
 # A. 运行时门禁回归 + 零残留机检（必须 0 命中）
@@ -62,5 +62,5 @@ python -m anti_trick_gate_spec coverage --revision <HEAD> --repo-root . --platfo
 
 ## 四、独立审查与交接
 
-- 独立审查员在冻结 `HEAD` 上冷复跑全部命令并核验 `IR-01` ~ `IR-12`（重点实测 `R01` 共享读锁下不丢事件、`motley_fool` 透传且 0 次 `open` 子进程、`$0` 免费源允许重试、旧门禁测试反转映射表、`offline_contract_matrix` 零未脱敏 `{exc}`、未触碰 `P3-07C` 范围）。
+- 本卡 owner 修复审查及并线发现的本卡问题。独立审查员复用同版证据并核对变化（重点实测 `R01` 共享读锁下不丢事件、`motley_fool` 透传且 0 次 `open` 子进程、`$0` 免费源允许重试、已退役行为及回归覆盖、`offline_contract_matrix` 零未脱敏 `{exc}`、未触碰 `P3-07C` 范围）。
 - 在 `docs/plans/s6-p3-07-filing-usecase/review/p3-r07/` 交付 `handoff.md`、`handoff.json`、`runtime_gate_evidence.json`（含 `red_freeze.json`）与经 `review --gate-evidence` 验证为 `0` 的 `review_receipt.json`。

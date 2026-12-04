@@ -32,17 +32,17 @@
    - 同步 v2.0.0 与 `spec_manifest.json`；收紧 `ratchet_baseline.json` 消除 **8 个 `AT-11` 松弛槽位**并通过 `--no-slack --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14`；
    - 补齐裸 `Basic <b64>` 与单 token URL userinfo（`https://tok@host`）等脱敏模式，100% 通过 32 向量脱敏套件与 `R01–R05`。
 4. **补全 CI 静态检查链并核查测试排除/删除（`RC-04` / `RC-05` / `RC-08`）**：
-   - 补齐 CI 与本地 `.githooks/pre-push` 缺失的 **全规则 `ruff check`、`python -m compileall -q`、全包 `mypy`** 与独立门禁扫描（过 `ci-contract`）；
-   - 逐一复核 P1/P2 标为 `@pytest.mark.live` 的 **14 处测试** 及提交 `f429a849` 删除的 2 个回归文件（`test_quickscan_history_links.py`、`test_combined_bounds.py`）：可离线化用例全部恢复进默认 CI，确属外部真接口的登记在 `s6-test-policy/2` 并锁定 `min_ci_executed_cases`；
+   - 补齐批次发布 CI 缺失的 **全规则 `ruff check`、`python -m compileall -q`、全包 `mypy`** 与独立门禁扫描（过 `ci-contract`）；
+   - 逐一复核 P1/P2 标为 `@pytest.mark.live` 的 **14 处测试** 及提交 `f429a849` 删除的 2 个回归文件（`test_quickscan_history_links.py`、`test_combined_bounds.py`）：可离线化用例全部恢复进默认 CI，确属外部真接口的登记在 `s6-test-policy/2` 并核对该版的实际收集与执行节点；
    - B-04 接入 Windows `assert_no_new_console_windows` 与真双 OS 进程并发轮转（R04）。
 5. **运行时业务门禁去除与放松（19 条 → `7 REMOVE` / `7 RELAX` / `5 KEEP`，逐行详表见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#m09-investment-dashboardc7a4fafe5--19-条7-remove--7-relax--5-keep)）**：
    - **彻底去除 7 条 `REMOVE`**：`DASH-G01`（`quickscan_projection.py` + `QuickScan.tsx` 去掉仅限 `formal`/需 `release_authority` 隐藏与拒 `aggregate_score`，改为状态徽章全展示）、`DASH-G02`（`storage/views.py` 去 100 视图与 64 KiB 硬限加分页）、`DASH-G03`（`http.py:108` 忽略未知查询参数，适配器去运行时冻结 OpenAPI 闭集合 502）、`DASH-G04`（`capabilities.py:51-57` 去 32 项/512 字拒绝）、`DASH-G05`（`ff_job.py`/`rf_job.py` 透传 `limits_ref` 不预拒）、`DASH-G06`（移除 `cwp.py`/`narrative.py`/`canonical_documents.py` 及前端 `forecastLineage.ts` 重复缓冲重算 SHA 与 NFC 拦截）、`DASH-G07`（`ff_scheduled_refresh.py` 删 5/128/256 字长限，支持 `HH:MM:SS`）。
    - **大幅放松 7 条 `RELAX`**：`DASH-G08`（`cwp.py` 实现 HTTP `206 Range` 分块流式预览，解除 16 MiB PDF 预览与 128 MiB 硬限，支持 20–80 MB 年报分页加载）、`DASH-G09`（放大 `MAX_BODY>=16 MiB`/`stdout>=64 MiB`，删 16K/64K/1.25M/100k节点/200行硬限）、`DASH-G10`（`company.py`/`Company.tsx`/`OwnerOnboarding.tsx` 放开未上市无 `listing_id` 主体进入资料/研究/快扫/预测与加名单）、`DASH-G11`（`Company.tsx:52-54` 停止向发行人接口强注 `analysis_subject_id`，后端遇不支持窄 scope/`information_as_of` 返 200 发行人数据＋`scope_note` 取代 503）、`DASH-G12`（`adapters/filing_fetch.py` 删硬编码 `SSE/SZSE` 与日历季末、修 `UTC+8` 早间误拒、`as_of` 缺省默认最新、展示 Q3 累计标注 `9M_cumulative`）、`DASH-G13`（多叉 `and`/`or` + AST 1024/64、去 2000 股筛选上限支持 5300+ A 股、新增 `document_version_id` 引用直查）、`DASH-G14`（开放语言/来源类枚举、`stale` 照常显示＋待刷新徽章）。
    - **必须保留（配反例测试）**：`DASH-G15`（`HostGuardMiddleware`）、`DASH-G16`（同源＋CSRF）、`DASH-G17`（静态路径穿越/argv 空字节/SSRF/开放重定向）、`DASH-G18`（未知付费作业防重派，保留 reconcile）、`DASH-G19`（跨主体身份冲突）。
 
-## 三、分步施工检查点与必跑验收命令
+## 三、模块回归与发布批次命令
 
-> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py`（含前端单测）冻结 `red_freeze.json`（覆盖 `DASH-G01..G14` RED + `DASH-G15..G19` KEEP GREEN）→ **Step 2** 按 5.1 链 1 Stage 2、6.2 HTTP `206 Range` 契约与 6.4 UTC+14 实施改造并跑零残留 `git grep` → **Step 3** 反转旧门禁测试（附映射表）并产出 `runtime_gate_evidence.json` → **Step 4** 独立审查员冷复跑全部命令。
+> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py`（含前端单测）冻结 `red_freeze.json`（覆盖 `DASH-G01..G14` RED + `DASH-G15..G19` KEEP GREEN）→ **Step 2** 按 5.1 链 1 Stage 2、6.2 HTTP `206 Range` 契约与 6.4 UTC+14 实施改造并跑零残留 `git grep` → **Step 3** 合并或删除失效的旧测试，验证受影响的公开行为 → **Step 4** 按[施工卡模板](CARD_TEMPLATE.md)交可合并 PR。同版证据直接引用。下列整仓命令供发布批次一次使用。
 
 ```powershell
 # A. 运行时门禁回归（后端+前端） + 零残留机检（必须 0 命中）
@@ -65,5 +65,5 @@ python -m anti_trick_gate_spec coverage --revision <HEAD> --repo-root . --platfo
 
 ## 四、独立审查与交接
 
-- 独立审查员在冻结 `HEAD` 上冷复跑全部命令并核验 `IR-01` ~ `IR-12`（重点抽查全部 13 个 adapter 文件 `cause=` 真实串联、`206 Range` 真实分块流式不读整文件进内存、`Company.tsx` 停止自注触发 503、2 个被删测试处置依据、旧门禁单测反转映射表）。
+- 本卡 owner 修复审查及并线发现的本卡问题。独立审查员复用同版证据并核对变化（重点抽查全部 13 个 adapter 文件 `cause=` 真实串联、`206 Range` 真实分块流式不读整文件进内存、`Company.tsx` 停止自注触发 503、2 个被删测试处置依据、已退役行为及回归覆盖）。
 - 在 `docs/plans/s6-p3-05-dashboard/review/p3-r05/` 交付 `handoff.md`、`handoff.json`、`runtime_gate_evidence.json`（含 `red_freeze.json`）与经 `review --gate-evidence` 验证为 `0` 的 `review_receipt.json`。

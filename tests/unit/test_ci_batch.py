@@ -1,0 +1,107 @@
+"""Exercise PR selection and version-bound release reuse without business jobs."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tools import ci_batch
+
+
+def write(root, name, content):
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return name
+
+
+def test_only_changed_module_and_its_consumers_run(tmp_path):
+    product = write(tmp_path, "src/pkg/owner.py", "result = 10\n")
+    unit = write(tmp_path, "tests/unit/test_owner.py", "from pkg.owner import result\n")
+    contract = write(tmp_path, "tests/contract/test_port.py", "from pkg.owner import result\n")
+    write(tmp_path, "tests/unit/test_other.py", "def test_example(): pass\n")
+    assert ci_batch.module_targets(tmp_path, {product}) == sorted([contract, unit])
+    assert ci_batch.module_targets(tmp_path, {unit}) == [unit]
+    (tmp_path / product).unlink()
+    assert ci_batch.module_targets(tmp_path, {product}) == sorted([contract, unit])
+    assert ci_batch.module_targets(tmp_path, {"docs/plans/checkpoint/progress.md"}) == []
+
+
+def test_root_ci_and_contract_changes_select_local_checks(tmp_path):
+    assert "tests/unit/test_pre_push_gate.py" in ci_batch.module_targets(tmp_path, {".github/workflows/ci.yml"})
+    assert ci_batch.module_targets(tmp_path, {"integration/peer/case.json"}) == [
+        "tests/unit/test_source_system_runner_scope.py"]
+    assert not (Path(__file__).resolve().parents[2] / ".githooks/pre-push").exists()
+
+
+def test_native_tests_run_on_windows_as_well(tmp_path):
+    native = write(tmp_path, "tests/unit/test_handles.py", "@pytest.mark.windows_native\ndef test_handle(): pass")
+    assert ci_batch.module_runners(tmp_path, {native}) == ["ubuntu-latest", "windows-latest"]
+    assert ci_batch.module_runners(tmp_path, {"src/company_wiki/parser.py"}) == ["ubuntu-latest"]
+
+
+def test_release_key_binds_runtime_mode_path_lock_workflow_and_peer_shas():
+    base = b"100644 blob 123\tsrc/parser.py\x00"
+    pin = "a" * 40
+    proof = ci_batch.input_key(base, [pin])
+    assert ci_batch.input_key(base + b"100644 blob 124\tdocs/plans/s6/progress.md\x00", [pin]) == proof
+    assert ci_batch.input_key(base + b"100644 blob 124\tdocs/plans/s6/probe.py\x00", [pin]) != proof
+    for row in (b"100755 blob 123\tsrc/parser.py", b"100644 blob 124\tsrc/parser.py",
+                b"100644 blob 123\tsrc/other.py", b"100644 blob 123\tuv.lock",
+                b"100644 blob 123\t.github/workflows/ci.yml"):
+        assert ci_batch.input_key(row + b"\x00", [pin]) != proof
+    assert ci_batch.input_key(base, ["b" * 40]) != proof
+    with pytest.raises(ValueError):
+        ci_batch.input_key(base, ["main"])
+
+
+def test_reuse_binds_success_to_the_same_release_input_job(monkeypatch):
+    repo = "fixture/owner"
+    monkeypatch.setenv("GITHUB_REPOSITORY", repo)
+    runs = [
+        {"id": number, "event": event, "conclusion": state, "html_url": str(number),
+         "head_sha": f"{number:040x}", "head_repository": {"full_name": origin}}
+        for number, event, state, origin in [
+            (1, "pull_request", "success", repo), (2, "workflow_dispatch", "cancelled", repo),
+            (3, "workflow_dispatch", "success", "fork/owner"),
+            (4, "workflow_dispatch", "success", repo), (5, "workflow_dispatch", "success", repo),
+            (6, "workflow_dispatch", "success", repo), (7, "workflow_dispatch", "success", repo)]
+    ]
+    jobs = {4: ("Verified release other", "success"), 5: ("Verified release same", "skipped"),
+            6: ("Verified release same", "failure"), 7: ("Verified release same", "success")}
+    def pages(endpoint, key):
+        if endpoint.startswith("workflows/"):
+            return iter(runs)
+        name, state = jobs[int(endpoint.split("/")[1])]
+        return iter([{"name": name, "conclusion": state}])
+    assert ci_batch.previous_release("ci.yml", "same", [], pages, lambda *_: True) == "7"
+    assert not ci_batch.previous_release("ci.yml", "different", [], pages, lambda *_: True)
+    assert not ci_batch.previous_release("ci.yml", "same", [], pages, lambda *_: False)
+
+
+def test_equivalent_git_tree_from_github_and_old_receipt(monkeypatch):
+    sha = "a" * 40
+    monkeypatch.setenv("GITHUB_SHA", "b" * 40)
+    entries = [{"mode": "100644", "type": "blob", "sha": sha, "path": "src/module.py"},
+               {"mode": "040000", "type": "tree", "sha": sha, "path": "src"}]
+    monkeypatch.setattr(ci_batch, "github_json", lambda _: {"truncated": False, "tree": entries})
+    key = ci_batch.input_key(f"100644 blob {sha}\tsrc/module.py\0".encode(), [sha])
+    assert ci_batch.matches_revision(sha, [sha], key)
+    entries[0]["sha"] = "c" * 40
+    assert not ci_batch.matches_revision(sha, [sha], key)
+
+
+def test_affected_offline_cases_run_and_all_deferred_are_named(tmp_path, monkeypatch, capsys):
+    write(tmp_path, ".github/ci-test-policy.json", json.dumps({
+        "platforms": {name: {"markexpr": "not live"} for name in ("linux", "windows")},
+        "suites": {"public": "public_owner"}}))
+    item = write(tmp_path, "tests/test_small.py",
+                 "import pytest\n@pytest.mark.public_owner\ndef test_peer(): assert False\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CWP_TARGETS", json.dumps([item]))
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    assert ci_batch.run_module() == 0
+    assert "All 1 selected cases belong to a release fixture" in capsys.readouterr().out
+    simple = write(tmp_path, "tests/test_local.py", "def test_local(): assert False\n")
+    monkeypatch.setenv("CWP_TARGETS", json.dumps([simple]))
+    assert ci_batch.run_module() == 1

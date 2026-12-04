@@ -37,9 +37,9 @@
    - **大幅放松 4 条 `RELAX`**：`ET-G03`（删闭集合、128 字符 `request_id` 限与 2 位小数正则；交易所白名单仅作 `motley_fool` URL 提示，永不阻断全球 FMP 股票）、`ET-G04`（`transcript_fmp.py` 解析带时间日期如 `"2025-05-01 17:00:00"`、允许同域 301 重定向、多版本择最新并在诊断附备选）、`ET-G05`（取消 `MIN_CONTENT_CHARS=200` 失败判定改 warning、回退 `<main>`→`<article>`→最大块、年份支持 `19xx`/`2025Q3`）、`ET-G06`（`storage/lock.py` 全局非阻塞锁细化至 `(provider,ticker,period)`＋退避等待）。
    - **必须保留（配反例测试）**：`ET-G07`（HTTPS 主机白名单 SSRF/密钥外泄防护）、`ET-G08`（费用/请求/字节/超时预算）、`ET-G09`（FMP 密钥泄露扫描）、`ET-G10`（不可变原件防覆盖与身份冲突）、`ET-G11`（显式 `as_of_date` 截止）。
 
-## 三、分步施工检查点与必跑验收命令
+## 三、模块回归与发布批次命令
 
-> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `ET-G01..G06` RED + `ET-G07..G11` KEEP GREEN）→ **Step 2** 按 5.2 链 2 Stage 1 拆除 `download_authorized` 强校验与 `motley_fool_enabled = False` 写死锁并跑零残留 `git grep` → **Step 3** 反转旧门禁测试（附映射表）并产出 `runtime_gate_evidence.json` → **Step 4** 独立审查员冷复跑全部命令。
+> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `ET-G01..G06` RED + `ET-G07..G11` KEEP GREEN）→ **Step 2** 按 5.2 链 2 Stage 1 拆除 `download_authorized` 强校验与 `motley_fool_enabled = False` 写死锁并跑零残留 `git grep` → **Step 3** 合并或删除失效的旧测试，验证受影响的公开行为 → **Step 4** 按[施工卡模板](CARD_TEMPLATE.md)交可合并 PR。同版证据直接引用。下列整仓命令供发布批次一次使用。
 
 ```powershell
 # A. 运行时门禁回归 + 零残留机检（必须 0 命中）
@@ -62,5 +62,5 @@ python -m quality.anti_trick_gate_spec coverage --revision <HEAD> --repo-root . 
 
 ## 四、独立审查与交接
 
-- 独立审查员在冻结 `HEAD` 上冷复跑命令并核验 `IR-01` ~ `IR-12`（重点核对 `motley_fool` 默认可用且不传 `download_authorized` 通过、FMP 全球股票/带时间日期/多版本通过、`_BUILTIN_ERRORS` 已清退、`mypy` 无 `--follow-imports=silent`、旧门禁测试反转映射表）。
+- 本卡 owner 修复审查及并线发现的本卡问题。独立审查员复用同版证据并核对变化（重点核对 `motley_fool` 默认可用且不传 `download_authorized` 通过、FMP 全球股票/带时间日期/多版本通过、`_BUILTIN_ERRORS` 已清退、`mypy` 无 `--follow-imports=silent`、已退役行为及回归覆盖）。
 - 在 `docs/plans/s6-p3-08-et/review/p3-r08/` 交付 `handoff.md`、`handoff.json`、`runtime_gate_evidence.json`（含 `red_freeze.json`）与经 `review --gate-evidence` 验证为 `0` 的 `review_receipt.json`。

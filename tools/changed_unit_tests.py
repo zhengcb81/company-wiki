@@ -309,16 +309,23 @@ def select_unit_tests(root: Path, changes: set[str] | None, *, known_only: bool 
     if known_only:
         # Missing/resources/global changes are still uncertain, but do not
         # cancel consumers of the present changed Python modules.
-        relevant = python_changes = python_changes & paths.keys()
+        # Imports of deleted/renamed modules still have owners on the old side
+        # of the Git diff. Retain their module names for the reverse graph.
+        relevant = python_changes = {name for name in python_changes
+                                     if name.startswith(("src/", "scripts/", "tools/", "tests/"))}
         if not relevant:
             return full, "no known Python consumer; remaining scope deferred to CI"
-    if not python_changes <= paths.keys() or (not known_only and any(not (root / name).is_file() for name in resources)):
+    if not known_only and (not python_changes <= paths.keys() or any(not (root / name).is_file() for name in resources)):
         return full, "deleted or unknown dependency"
     # An executable contract/integration/E2E module is itself a test consumer.
     # Test-only edits do not change runtime used by unrelated computed imports;
     # known helper consumers must still follow the same reverse import graph.
     test_modules_only = all(_is_test_module_path(name) for name in relevant)
     modules = {alias: name for name in paths for alias in _aliases(name)}
+    if known_only:
+        for name in sorted(python_changes - paths.keys()):
+            for alias in _aliases(name):
+                modules.setdefault(alias, name)
     benchmark_files: dict[str, set[str]] = {}
     for name in paths:
         if _benchmark(name):
@@ -358,7 +365,7 @@ def select_unit_tests(root: Path, changes: set[str] | None, *, known_only: bool 
     except (OSError, SyntaxError, UnicodeError):
         return full, "dependency graph unavailable"
     if known_only:
-        tests = _known_static_tests(relevant, reverse)
+        tests = [name for name in _known_static_tests(relevant, reverse) if name in paths]
         return (tests or full), "known static affected tests only; dynamic/resource/config remainder deferred to CI"
     # Dynamic execution is exempt only for proven test-side benchmark tools.
     # A runtime caller, shared test entrypoint or import-only test cannot justify it.
