@@ -1,5 +1,26 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
+## 2026-12-04 G8 复盘后的十二仓发布规则
+
+新版规则明确公开入口定向、已验树增量、同因收敛和独审后冻结。发布负责人优先复用本仓实际受测输入与范围匹配的成功回执。普通和正式重复覆盖共用结果，保留必要的独有步骤。自动化改造在 ET、SID 的后续发布批次试验，业务和测试入口按各仓原有合同运行。 [总控规则](priority-and-dispatch-20261202.md#模块提交与批次发布) · [施工卡模板](harness_lanes/CARD_TEMPLATE.md) · [耗时基线](findings.md#2026-12-04-五张-g8-施工卡合并耗时复盘)
+
+| 模块 | 正式分支及文档版本 | 核对证据 |
+| --- | --- | --- |
+| company-wiki | 远端 `master`，本次总控说明 | [本仓规则与入口](priority-and-dispatch-20261202.md#模块提交与批次发布) |
+| filing-fetch | `main@d554d0b0` | [本仓 PWF](https://github.com/zhengcb81/filing-fetch/blob/d554d0b0ed252d63ced4fc633e3819690e3c328c/docs/plans/s6-p3-07-filing-usecase/task_plan.md) · [PR #30](https://github.com/zhengcb81/filing-fetch/pull/30) · [文档检查](https://github.com/zhengcb81/filing-fetch/actions/runs/47450173792) |
+| earnings-transcripts | `main@b6eb665e` | [本仓 PWF](https://github.com/zhengcb81/earnings-transcripts/blob/b6eb665eb72a1e1699ee208e8928519fbd98a0a5/docs/plans/s6-et-p3-08/task_plan.md) · [PR #12](https://github.com/zhengcb81/earnings-transcripts/pull/12) · [文档检查](https://github.com/zhengcb81/earnings-transcripts/actions/runs/47450184054) |
+| StockInfoDLSimple | `v2-clean-rewrite@4f052eb8` | [本仓 PWF](https://github.com/zhengcb81/StockInfoDownloader/blob/4f052eb828ced736f76b94e9eff3cda3c4b52744/docs/plans/s6-p3-09-sid-package/task_plan.md) · [PR #11](https://github.com/zhengcb81/StockInfoDownloader/pull/11) · [文档检查](https://github.com/zhengcb81/StockInfoDownloader/actions/runs/47450175795) |
+| StockQA | `master@e498c5a4` | [本仓 PWF](https://github.com/zhengcb81/StockQAbyLLM/blob/e498c5a426ef26eec3c0425ce2a560aa14448b2e/docs/plans/s6-p3-01-stockqa/task_plan.md) · [PR #30](https://github.com/zhengcb81/StockQAbyLLM/pull/30) · [文档检查](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47450399885) |
+| invest-quick-scan | `master@db8baf0f` | [本仓 PWF](https://github.com/zhengcb81/invest-quick-scan/blob/db8baf0ff1d290d095e6bfccf1a3b5307c932f7f/docs/plans/s6-p3-06-iqs/task_plan.md) · [PR #36](https://github.com/zhengcb81/invest-quick-scan/pull/36) · [文档检查](https://github.com/zhengcb81/invest-quick-scan/actions/runs/47450409668) |
+| Dashboard | `main@d097df42` | [本仓 PWF](https://github.com/zhengcb81/investment-dashboard/blob/d097df4275b3188ca43b5213088b9d2622ecdc5f/docs/plans/s6-p3-05-dashboard/task_plan.md) · [PR #14](https://github.com/zhengcb81/investment-dashboard/pull/14) · [文档检查](https://github.com/zhengcb81/investment-dashboard/actions/runs/47450430187) |
+| revenue-forecast | `main@5e123f32` | [本仓 PWF](https://github.com/zhengcb81/revenue-forecast/blob/5e123f32b28ae137280f1ba96c671b00ea030673/docs/plans/f4-s3-rf-2026-11-25/task_plan.md) · [PR #15](https://github.com/zhengcb81/revenue-forecast/pull/15) · [文档检查](https://github.com/zhengcb81/revenue-forecast/actions/runs/47450289099) |
+| industry-research | `main@be782b6e` | [本仓 PWF](https://github.com/zhengcb81/industry-research/blob/be782b6e7e343fc35d72282d3ab7b6fdf0bf4b7f/.planning/modularity-closeout-20261111/task_plan.md) · [PR #10](https://github.com/zhengcb81/industry-research/pull/10) · [文档检查](https://github.com/zhengcb81/industry-research/actions/runs/47450298391) |
+| MeetingConverter | `master@3bd56ff9` | [本仓 PWF](https://github.com/zhengcb81/MeetingConverter/blob/3bd56ff9aa795d4af1c8040d2dd8cc4fda81099f/docs/plans/s6-p3-12-mc/task_plan.md) · [PR #11](https://github.com/zhengcb81/MeetingConverter/pull/11) · [文档检查](https://github.com/zhengcb81/MeetingConverter/actions/runs/47450306828) |
+| StockWiki | 本地 `master@03a53a8c` | `docs/plans/s6-p3-stockwiki/task_plan.md`，定点提交与差异已验 |
+| revenue-forecast-audit | 本地 `main@2badc4b1` | `docs/plans/company-pool-cycle-2026-10-09/task_plan.md`，定点提交与差异已验 |
+
+九个远端模块 PR 的现有文档检查已通过。StockWiki 和 Audit 当前没有配置远端。两份本地提交仅修改本仓指定 PWF，保留在途工作。IQS 和 Dashboard 的 GR-01 候选已核对规则文档可三方合并，实际切换沿原计划。
+
 ## 2026-12-04 五张 G8 施工卡验收
 
 12 月 3 日派出的五张卡均已验收并合入各仓远端正式分支。按各仓新规则核对真实源码、测试输入、独审记录和实际合并版本。验收发现的问题在所属仓直接修复。
