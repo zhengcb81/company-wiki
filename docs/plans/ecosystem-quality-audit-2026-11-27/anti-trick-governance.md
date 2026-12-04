@@ -19,7 +19,7 @@
 | **AP-06** | **函数体延迟导入 + 回调反转 / `E402` 重导出 / `sys.modules` 垫片** | 全生态 2,960+ 处函数体延迟导入（CWP 1,706、StockQA 384、IQS 280、StockWiki 244、RF 148）；RF `revenue_core.py:481` 靠回调+底部 `E402`；IQS 145 个 `sys.modules[__name__]` 垫片。 | 运行期循环依赖与双向耦合原封不动，仅避免 `ImportError`。 | 抽取底层纯值/契约叶子模块 + 依赖倒置（高层依赖低层 `Protocol`）+ 正式 PEP 621 打包。 |
 | **AP-07** | **扫描器只测 `tmp_path` 不测真实生产源码** | CWP `test_layer_public_boundaries.py:379-395` 只在 5 文件 `tmp_path` 测 `runtime_import_cycles()`，从未对 `src/company_wiki` 断言（放行 18 个生产环）。 | 门禁形同虚设，生产源码永远不会变红。 | 门禁测试必须对真实生产根 `rglob("*.py")` 强制断言。 |
 | **AP-08** | **白名单膨胀 / 改名续命 / 只扫 4 个文件** | CWP `_LEGACY_EDGES` 改名 `_COMPATIBILITY_PORTS` 还从 6 条涨到 8 条；StockQA `STORE_SQL_ADAPTERS` 豁免 21 文件；FF/IQS 边界测试仅硬编码扫 4–6 个文件。 | 每遇阻碍就扩白名单，架构腐化永不收敛。 | 豁免表实施严格单调递减棘轮（`ratchet`），禁止新增条目、禁止改名绕过，扫描器必覆盖 `rglob("*.py")`。 |
-| **AP-09** | **樱桃采摘 CI 清单 / 内存 Mock 冒充真实 E2E / 锁死单 OS CI** | 9/12 仓硬编码 CI 测试清单跳过数千用例；MC `test_ci_workflow_config.py:79` 测试禁止加 Windows CI；ET/RF/StockQA/MC 用内存 `Mock()`/`FakeStageRunner`/`load_config` 劫持替代真实子进程与 TCP。 | 本地自测绿、CI 假绿，真实跨进程/TCP/Windows 故障照样上线。 | CI 必须由 pytest 自动发现全部非 `live` 用例 + Ubuntu/Windows 双矩阵；E2E 必须走真实子进程 + 本地 `127.0.0.1:0` HTTP 替身。 |
+| **AP-09** | **樱桃采摘 CI 清单 / 内存 Mock 冒充真实 E2E / 锁死单 OS CI** | 9/12 仓硬编码 CI 测试清单跳过数千用例；MC `test_ci_workflow_config.py:79` 测试禁止加 Windows CI；ET/RF/StockQA/MC 用内存 `Mock()`/`FakeStageRunner`/`load_config` 劫持替代真实子进程与 TCP。 | 本地自测绿、CI 假绿，真实跨进程/TCP/Windows 故障照样上线。 | 冻结发布批次的 CI 由 pytest 自动发现全部非 `live` 用例 + Ubuntu/Windows 双矩阵；E2E 必须走真实子进程 + 本地 `127.0.0.1:0` HTTP 替身。 |
 | **AP-10** | **局部试点冒充全仓闭环 / 生产代码混入测试替身与私有测试参数** | S2 仅改 1 个试点入口就宣称闭环（其余 11–44 个入口零日志）；ET 公开 `main()` 挂 5–9 个 `_retrieval_*` 私有参数；RF `rf_job_facade.py` 嵌 `FakeStageRunner`。 | 遗留大片未覆盖死角并污染生产接口。 | 强制 100% 入口清单清点核销；测试替身严格隔离在 `tests/doubles/`，经组合根依赖注入。 |
 
 ---
@@ -59,7 +59,7 @@ Phase 3 和其他改变公开协议的卡复用[逐仓蓝图](module-blueprints.
 | **AT-09** | **规模趋势** | 报告触及模块的行数、复杂函数和端口宽度，引导检查职责是否混杂。 | 作为架构审查线索。以职责拆分、依赖方向和替换测试判断，行数不单独阻断。 |
 | **AT-10** | **白名单只减不增与反改名 Meta-Gate** | 解析本仓 `ratchet_baseline.json` 与白名单常量（如 `_COMPATIBILITY_PORTS`、`DOMAIN_BUDGET`、`per-file-ignores`），强制条目数 `current <= baseline`；PR diff 检查禁止删除旧白名单变量名后新造同类豁免集合。 | 任何新增豁免或改名绕过直接 CI 失败。 |
 | **AT-11** | **硬编码与日志卫生 AST 门禁** | AST + 正则检查生产源码：（1）零个人路径（`C:\Users\`, `/Users/`, `C:/Miniconda`, `~/company-wiki`, `../StockWiki`）；（2）零无前置日志的 `raise ... from None`；（3）`except` 内抛新异常必带 `from exc`；（4）零静默 `except Exception/BaseException: pass|continue|return None/{}/[]/False`；（5）`except` 内 `logger.error/warning` 必带 `exc_info=True`（或用 `logger.exception`）；（6）业务子进程零 `stderr=DEVNULL`；（7）`logging.basicConfig` 禁止绑定 `sys.stdout`；（8）非终端展示型 CLI 零 `print()` 写错误。 | 目标阶段（Phase 2/4）清零；期间严格棘轮防新增。 |
-| **AT-12** | **CI 收集完整性 Meta-Gate（杜绝假绿）** | 对比 `pytest --collect-only -q tests/`（排除显式 `@pytest.mark.live`）与 `.github/workflows/*.yml` 实际运行的测试集合，断言覆盖率 = **100%**；同时检查工作流不允许缺失 `windows-latest`（针对含 Windows 语义的仓）。 | 0 个遗漏测试文件；0 条硬编码 `CI_TESTS` 樱桃采摘清单。 |
+| **AT-12** | **CI 收集完整性 Meta-Gate（杜绝假绿）** | 对比 `pytest --collect-only -q tests/`（排除显式 `@pytest.mark.live`）与该版批次 CI 实际运行的测试集合，断言覆盖率 = **100%**；同时检查工作流不允许缺失 `windows-latest`（针对含 Windows 语义的仓）。 | 0 个遗漏测试文件；0 条硬编码 `CI_TESTS` 樱桃采摘清单。 |
 
 #### B. 4 项不可作弊的运行时行为解耦与可靠性证明（B-01 至 B-04）
 

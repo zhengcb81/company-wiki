@@ -32,9 +32,9 @@
    - 新增 `baseline-diff --old <A> --new <B>`：强制逐项计数非增、`cycle_node_count`/`cycle_edge_count` 非增、无改名豁免、无在盘旧文件消失。
 4. **`pytest_probe.py` & `AT-12 v2` 全量资产盘点（`RC-04`）**：
    - `s6-pytest-evidence/3` 新增 `runtime_skips` 记录。
-   - `s6-test-policy/2` + `coverage --repo-root <path>` 强制扫描全仓 `test_*.py`/`*_test.py`，校验未登记外迁测试目录（`AT-12:evacuated-test-dir`）、禁止非白名单标记无上限排除、`executed >= min_ci_executed_cases`、`runtime_skips <= max_runtime_skips` 与双平台联合聚合。
+   - `s6-test-policy/2` + `coverage --repo-root <path>` 强制扫描全仓 `test_*.py`/`*_test.py`，校验未登记外迁测试目录（`AT-12:evacuated-test-dir`）、禁止非白名单标记无上限排除、应运行与实际运行节点的对应关系、`runtime_skips <= max_runtime_skips` 与双平台联合聚合。
 5. **`ci_contract.py` 与 `ci-contract` CLI（`RC-05`）**：
-   - 机械核查 workflow 与本地等价门禁脚本/pre-push：全规则 `ruff`、`compileall`、无 `skip`/`silent` 的 `mypy`、独立 `scan --strict --no-slack --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14`、两套合规套件、双平台聚合与无旧 SHA 钉死。
+   - 机械核查 批次发布 workflow 或无远端仓的本地批次入口：全规则 `ruff`、`compileall`、无 `skip`/`silent` 的 `mypy`、独立 `scan --strict --no-slack --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14`、两套合规套件、双平台聚合与无旧 SHA 钉死。
 6. **`compliance_redaction.py`（32 向量 + 4 正例）与 `compliance_rollover.py`（R01–R05）（`RC-06`）**：
    - 完整实现规格书第二节 32 个合成对抗向量 + 4 个防误伤正例，暴露 `assert_redaction_compliance(redact_fn)`。
    - 完整实现规格书第三节 5 个物理轮转与锁韧性场景，暴露 `assert_rollover_durability(...)`。
@@ -68,6 +68,6 @@ python -m tools.anti_trick_gate_spec verify-manifest --spec-dir tools/anti_trick
 
 ## 四、独立审查与交接
 
-- 交接前由独立审查员在冻结 `HEAD` 上复跑上述全部命令与 4 项跨仓只读回放，逐条对照规格书 `IR-01` ~ `IR-12` 审查。
+- owner 和独立审查员对本次改动执行工具自身的相关回归，并按批次引用同版全量结果。四项真实跨仓只读接缝由总控在所涉接口变化时验。
 - 在 `docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-00-anti-trick-gate-v2/` 交付 `handoff.md`、`handoff.json` 与 `review_receipt.json`，并经 `python -m tools.anti_trick_gate_spec review --revision <HEAD> --root . <receipt>` 退出码 `0` 验证。
-- 完成后停止在作者分支交总控并线，随后释放 `P3-R01` ~ `P3-R12` 并行实施。
+- owner 按[施工卡模板](CARD_TEMPLATE.md)修复本卡问题并交可合并 PR。业务施工仍待用户恢复。

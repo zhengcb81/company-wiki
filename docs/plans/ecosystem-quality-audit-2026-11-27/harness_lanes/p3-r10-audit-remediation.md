@@ -29,7 +29,7 @@
    - 将已列入 `MACHINE_ENTRIES` 的 `tools/audit_adoption_replay.py` 及 `tools/` 下其余活跃入口全部纳入 `cli_bootstrap` 与静态扫描（过 `AT-14`）。
 3. **同步 `P1-00 v2`、收紧 4 槽松弛并终结“幽灵 CI”（`RC-02` / `RC-05`）**：
    - 同步 v2.0.0 与 `spec_manifest.json`；收紧 `ratchet_baseline.json` 清零 **4 个 `AT-11` 松弛槽位**（纳入 Phase 3 新增 120 文件与 `tools/` 15 文件），通过 `--no-slack --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14`；
-   - 彻底替换仅跑 `pytest -q tests/contract -m "not e2e_offline"` 的残缺 `.githooks/pre-push`：新建全等价 `scripts/run_quality_gate.py` 并由 `pre-push` 与 `.github/workflows/ci.yml` 共同调用——涵盖全规则 `ruff check`（废除 `--select E9`）、`python -m compileall -q`、扩满 `mypy`（覆盖 `src/` + `skills/` 159 文件 + `tools/`）、独立 `scan --strict --no-slack`、脱敏+轮转套件、全量单元测试与离线 E2E（过 `ci-contract`）。
+   - 无远端仓在 `scripts/run_quality_gate.py` 设置显式批次发布入口，涵盖全规则 `ruff check`（废除 `--select E9`）、`python -m compileall -q`、扩满 `mypy`（覆盖 `src/` + `skills/` 159 文件 + `tools/`）、独立 `scan --strict --no-slack`、脱敏+轮转套件、全量单元测试与离线 E2E（过 `ci-contract`）。
 4. **补齐 B-04 `ThreadingHTTPServer` 与 Win32 无弹窗（`RC-08`）**：
    - B-04 接入 `fixtures.LocalLoopbackStub`（`127.0.0.1:0`）、真双 OS 进程并发轮转（R04）与 Windows `assert_no_new_console_windows`（新增可见窗口 `== 0`）。
 5. **运行时业务门禁去除与放松（13 条 → `6 REMOVE` / `4 RELAX` / `3 KEEP`，逐行详表见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#m06-revenue-forecast-audit7c37e5f0f--13-条6-remove--4-relax--3-keep)）**：
@@ -37,9 +37,9 @@
    - **大幅放松 4 条 `RELAX`**：`RFA-G07`（`capture/request.py:5-6` stdout/stderr 全量流式落盘免 1 MiB 截断引发 `output_complete=False` 连锁拒收，取消 4 MiB 输入冻结限）、`RFA-G08`（允许模板收紧 cap，未知键与非 pin 配置指纹漂移降诊断告警）、`RFA-G09`（`numeric_audit.py:82-86` 空数值账本返 `NOT_APPLICABLE` 不崩溃）、`RFA-G10`（`observability/packet.py:129-145` 坏可选 `.ready` 告警后直接消费完整包体）。
    - **必须保留（配反例测试）**：`RFA-G11`（凭据入请求/argv 防护）、`RFA-G12`（费用预算放大拦截/显式磁盘预算/根目录 containment）、`RFA-G13`（历史状态禁覆盖与 OS 内核写锁）。
 
-## 三、分步施工检查点与必跑验收命令
+## 三、模块回归与发布批次命令
 
-> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `RFA-G01..G10` RED + `RFA-G11..G13` KEEP GREEN）→ **Step 2** 修 P0 折行脱敏、拆除 `RFA-G01..G06` 全部固定字节/行数/文件数硬限并流式落盘 stdout，跑零残留 `git grep` → **Step 3** 反转旧门禁测试（附映射表）并产出 `runtime_gate_evidence.json` → **Step 4** 独立审查员冷复跑全部命令。
+> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `RFA-G01..G10` RED + `RFA-G11..G13` KEEP GREEN）→ **Step 2** 修 P0 折行脱敏、拆除 `RFA-G01..G06` 全部固定字节/行数/文件数硬限并流式落盘 stdout，跑零残留 `git grep` → **Step 3** 合并或删除失效的旧测试，验证受影响的公开行为 → **Step 4** 按[施工卡模板](CARD_TEMPLATE.md)交可合并 PR。同版证据直接引用。下列整仓命令供发布批次一次使用。
 
 ```powershell
 # A. 运行时门禁回归 + 零残留机检（必须 0 命中）
@@ -62,5 +62,5 @@ python scripts/run_quality_gate.py
 
 ## 四、独立审查与交接
 
-- 独立审查员在冻结本地 `HEAD` 上冷复跑 `scripts/run_quality_gate.py` 与全部命令，核验 `IR-01` ~ `IR-12`（重点确认 `V07`/`V08` 折行凭据彻底脱敏、`<= DEFAULT_LIMITS[...]` 等 6 条硬上限彻底清零、`feedback_owner` 退出 stdout 错误输出、`pre-push` 不再跳过 unit/e2e/ruff/mypy、旧门禁测试反转映射表）。
+- 本卡 owner 修复审查及并线发现的本卡问题。独立审查员复用同版证据并核对变化（重点确认 `V07`/`V08` 折行凭据彻底脱敏、`<= DEFAULT_LIMITS[...]` 等 6 条硬上限彻底清零、`feedback_owner` 退出 stdout 错误输出、`pre-push` 不再跳过 unit/e2e/ruff/mypy、已退役行为及回归覆盖）。
 - 在 `docs/plans/s6-p3-10-audit/review/p3-r10/` 交付 `handoff.md`、`handoff.json`（含 `source_tree`）、`runtime_gate_evidence.json`（含 `red_freeze.json`）与经 `review --gate-evidence` 验证为 `0` 的 `review_receipt.json`。

@@ -36,9 +36,9 @@
    - **大幅放松 5 条 `RELAX`**：`IR-G04`（修复 `cli.py:64-73` 默认 `--mode strict` 裸跑即崩、开放 ISO 市场码、自动生成 `--label`、修复 UTC 对 `UTC+8` 早间日期误拒）、`IR-G05`（`response.py`/`client.py` 兼容 `2.x` 协议、逐行隔离未知枚举、`capabilities()` 按本次请求操作检查）、`IR-G06`（`questions`/`companies` 改可选、`_normalize_score` 兼容 `"8/10"`/`"N/A"`、`_expect_*_list` 自动转字符串/对象）、`IR-G07`（`reporting/sections.py` 新增 `replace_section` 默认刷新已有快扫区块不再静默吞更新）、`IR-G08`（`deepseek_client.py:84-88` CLI 放开 `--data` 为可选）。
    - **必须保留（配反例测试）**：`IR-G09`（禁覆写 StockWiki `owner_root`）、`IR-G10`（feedback symlink/路径穿越防护）、`IR-G11`（缺 `DEEPSEEK_API_KEY`/0 文件合并/SQLite 幂等冲突）。
 
-## 三、分步施工检查点与必跑验收命令
+## 三、模块回归与发布批次命令
 
-> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `IR-G01..G08` RED + `IR-G09..G11` KEEP GREEN）→ **Step 2** 清除 20 处静默 `[:N]` 切片、修 `commercial_stages max_items=6`、修默认 `--mode strict` 与 6.4 UTC+14 时区比较并跑零残留 `git grep` → **Step 3** 反转旧门禁测试（附映射表）并产出 `runtime_gate_evidence.json` → **Step 4** 独立审查员冷复跑全部命令。
+> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `IR-G01..G08` RED + `IR-G09..G11` KEEP GREEN）→ **Step 2** 清除 20 处静默 `[:N]` 切片、修 `commercial_stages max_items=6`、修默认 `--mode strict` 与 6.4 UTC+14 时区比较并跑零残留 `git grep` → **Step 3** 合并或删除失效的旧测试，验证受影响的公开行为 → **Step 4** 按[施工卡模板](CARD_TEMPLATE.md)交可合并 PR。同版证据直接引用。下列整仓命令供发布批次一次使用。
 
 ```powershell
 # A. 运行时门禁回归 + 零残留机检（必须 0 命中）
@@ -61,5 +61,5 @@ python -m anti_trick_gate_spec coverage --revision <HEAD> --repo-root . --platfo
 
 ## 四、独立审查与交接
 
-- 独立审查员在冻结 `HEAD` 上冷复跑命令并核验 `IR-01` ~ `IR-12`（重点确认 20 处静默切片清零、`render-section` 真正更新已有区块、`deepseek_client`/`operations` 零错误污染 `stdout`、全 54 模块 `mypy` 真实执行、旧门禁测试反转映射表、`installer/sync.py` 仅测 `tmp_path` 不写用户目录）。
+- 本卡 owner 修复审查及并线发现的本卡问题。独立审查员复用同版证据并核对变化（重点确认 20 处静默切片清零、`render-section` 真正更新已有区块、`deepseek_client`/`operations` 零错误污染 `stdout`、全 54 模块 `mypy` 真实执行、已退役行为及回归覆盖、`installer/sync.py` 仅测 `tmp_path` 不写用户目录）。
 - 在 `docs/plans/s6-p3-11-ir/review/p3-r11/` 交付 `handoff.md`、`handoff.json`、`runtime_gate_evidence.json`（含 `red_freeze.json`）与经 `review --gate-evidence` 验证为 `0` 的 `review_receipt.json`。

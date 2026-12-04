@@ -31,7 +31,7 @@
      - 确属依赖本机私有大资产的少量测试，必须在 `s6-test-policy/2` 的 `excluded_test_dirs` / `legacy_marker_caps` 中逐项登记不可膨胀上限并留存本机实跑证明，禁止静默移出目录逃避 `AT-12`。
 4. **同步 `P1-00 v2`、清零 69 槽松弛 + 40 处多行静默吞错、补全静态链（`RC-02` / `RC-03` / `RC-05`）**：
    - 同步 v2.0.0 与 `spec_manifest.json`；清零 `ratchet_baseline.json` **69 个 `AT-11` 松弛槽位**与 **40 处多行静默 `except Exception`**，通过 `--no-slack --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14`；
-   - 补齐当前完全空白的 **全规则 `ruff check`、`python -m compileall -q`、全包 `mypy` 与 `.githooks/pre-push`**（过 `ci-contract`）。
+   - 补齐当前完全空白的 **全规则 `ruff check`、`python -m compileall -q`、全包 `mypy` 的发布批次检查**（过 `ci-contract`）。
 5. **修复脱敏 3/19 泄露、`os.fsync` 与真子进程 B-04（`RC-06` / `RC-08`）**：
    - 修复 `process_logs.py:67-109` 裸折行 `Bearer` 与非 HTTP userinfo 泄露（过 32 向量套件）；
    - 给 `runtime_log.py:62` 补齐 `os.fsync()` 并过 `R01–R05`；
@@ -41,9 +41,9 @@
    - **大幅放松 7 条 `RELAX`**：`IQS-G11`（`cancel` 映射协作排空，`retry` 在 `not_sent`/`failed_retryable` 放行）、`IQS-G12`（允许子集 scope、去并发 `<=4` 硬限、加 `--force-abandon` 释放僵尸批次）、`IQS-G13`（放行无挂牌退市主体走实体 scope、缺自定义路由回退 `common`、自动调和缓存微变）、`IQS-G14`（历史路由兼容复跑、允许人工覆盖 `distressed` 并留痕、预算不足按优先级截取不崩溃）、`IQS-G15`（放宽无 MIC 市场与临时 ADR/并表标注 `provisional`）、`IQS-G16`（允许临时实体与 0 项证据事实观测）、`IQS-G17`（`iqs_temporal_vendor/assess.py` 仅真主体/截止冲突判阻塞，其余降 `reuse_with_advisory` 省 LLM 费）。
    - **必须保留（配反例测试）**：`IQS-G18`（花费/请求/并发上限）、`IQS-G19`（禁内联密钥/路径穿越/隐藏通道净化）、`IQS-G20`（`leased`/`uncertain` 未知付费防重派与排空锁）、`IQS-G21`（未来时间/包哈希/幂等冲突/观测防覆盖）。
 
-## 三、分步施工检查点与必跑验收命令
+## 三、模块回归与发布批次命令
 
-> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `IQS-G01..G17` RED + `IQS-G18..G21` KEEP GREEN）→ **Step 2** 按 5.1 链 1 Stage 2 与 6.6 单步准备／永保已付费封存改造并跑零残留 `git grep` → **Step 3** 反转旧门禁测试（附映射表）并产出 `runtime_gate_evidence.json` → **Step 4** 独立审查员冷复跑全部命令。
+> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `IQS-G01..G17` RED + `IQS-G18..G21` KEEP GREEN）→ **Step 2** 按 5.1 链 1 Stage 2 与 6.6 单步准备／永保已付费封存改造并跑零残留 `git grep` → **Step 3** 合并或删除失效的旧测试，验证受影响的公开行为 → **Step 4** 按[施工卡模板](CARD_TEMPLATE.md)交可合并 PR。同版证据直接引用。下列整仓命令供发布批次一次使用。
 
 ```powershell
 # A. 运行时门禁回归 + 零残留机检（必须 0 命中）
@@ -66,5 +66,5 @@ python -m anti_trick_gate_spec coverage --revision <HEAD> --repo-root . --platfo
 
 ## 四、独立审查与交接
 
-- 独立审查员在冻结 `HEAD` 上冷复跑全部命令并核验 `IR-01` ~ `IR-12`（重点抽查已付费响应在无委托/过 TTL 状态下 100% 可封存、无外部委托 CLI 调用、`iqs-query`/`iqs-temporal-assess`/`open_dashboard` 真实落盘脱敏摘要、`owner_tests/` 回归后 CI 执行数净增长、旧门禁单测反转映射表）。
+- 本卡 owner 修复审查及并线发现的本卡问题。独立审查员复用同版证据并核对变化（重点抽查已付费响应在无委托/过 TTL 状态下 100% 可封存、无外部委托 CLI 调用、`iqs-query`/`iqs-temporal-assess`/`open_dashboard` 真实落盘脱敏摘要、`owner_tests/` 回归后 CI 执行数净增长、已退役行为及回归覆盖）。
 - 在 `docs/plans/s6-p3-06-iqs/review/p3-r06/` 交付 `handoff.md`、`handoff.json`、`runtime_gate_evidence.json`（含 `red_freeze.json`）与经 `review --gate-evidence` 验证为 `0` 的 `review_receipt.json`。

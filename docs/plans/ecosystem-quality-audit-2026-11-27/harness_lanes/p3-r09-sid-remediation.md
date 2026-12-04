@@ -38,9 +38,9 @@
    - **大幅放松 6 条 `RELAX`**：`SID-G03`（`cninfo_api.py` 翻页总数漂移/页头失准记诊断不中止、单条坏记录跳过、`max_pages` 改可选且停页返回已取有效结果＋`coverage_partial` 绝不丢弃第 1 页最新年报）、`SID-G04`（窗口期可配置且空窗口正常返回 `()` exit 0 不抛 `bounded_discovery_empty`）、`SID-G05`（跨页同 `announcementId` 确定性去重记诊断不抛 `schema_drift`）、`SID-G06`（`resolve_org_id` 补全北交所 `8/43/83/87/92→bj` 并改查全类别/`topSearch` 解除新股阻塞）、`SID-G07`（`report_metadata.py` 放宽年份正则并补 `"中报"`/`"中期报告"` 识别 `"2024一季报"`/`"2024年中报"`）、`SID-G08`（全类别允许 `latest_as_of`、`YYYYMMDD` 归一化、预算载荷改必需子集校验）。
    - **必须保留（配反例测试）**：`SID-G09`（巨潮主机白名单 SSRF 防护）、`SID-G10`（暂存/子路径穿越防护）、`SID-G11`（响应字节与超时预算）、`SID-G12`（单一 Owner 防 WAF HTML 冒充 PDF）、`SID-G13`（`sec_code` 防串公司与必填目标参数）。
 
-## 三、分步施工检查点与必跑验收命令
+## 三、模块回归与发布批次命令
 
-> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `SID-G01..G08` RED + `SID-G09..G13` KEEP GREEN）→ **Step 2** 实施流式单遍 SHA、巨潮宽容分页、北交所/新股 `orgId` 与标题正则扩展并跑零残留 `git grep` → **Step 3** 反转旧门禁测试（附映射表）并产出 `runtime_gate_evidence.json` → **Step 4** 独立审查员冷复跑全部命令。
+> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `SID-G01..G08` RED + `SID-G09..G13` KEEP GREEN）→ **Step 2** 实施流式单遍 SHA、巨潮宽容分页、北交所/新股 `orgId` 与标题正则扩展并跑零残留 `git grep` → **Step 3** 合并或删除失效的旧测试，验证受影响的公开行为 → **Step 4** 按[施工卡模板](CARD_TEMPLATE.md)交可合并 PR。同版证据直接引用。下列整仓命令供发布批次一次使用。
 
 ```powershell
 # A. 运行时门禁回归 + 零残留机检（必须 0 命中）
@@ -63,5 +63,5 @@ python -m anti_trick_gate_spec coverage --revision <HEAD> --repo-root . --platfo
 
 ## 四、独立审查与交接
 
-- 独立审查员在冻结 `HEAD` 上冷复跑命令并核验 `IR-01` ~ `IR-12`（重点确认单遍流式 SHA 无重开文件、双平台聚合 Job 真实运行、`config_failure` 在载荷畸形时不丢失、旧门禁测试反转映射表）。
+- 本卡 owner 修复审查及并线发现的本卡问题。独立审查员复用同版证据并核对变化（重点确认单遍流式 SHA 无重开文件、双平台聚合 Job 真实运行、`config_failure` 在载荷畸形时不丢失、已退役行为及回归覆盖）。
 - 在 `docs/plans/s6-p3-09-sid/review/p3-r09/` 交付 `handoff.md`、`handoff.json`、`runtime_gate_evidence.json`（含 `red_freeze.json`）与经 `review --gate-evidence` 验证为 `0` 的 `review_receipt.json`。

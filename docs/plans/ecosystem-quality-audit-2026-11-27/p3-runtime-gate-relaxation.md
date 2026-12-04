@@ -16,6 +16,8 @@
 | **`RELAX`（大幅放松）** | 底层检测的信号真实存在，但现行实现一刀切整单拒绝、阈值过小或阻断了合法的降级／部分成功／非标市场／跨时区请求。 | 改为**警告、降级及按本仓协议返回部分结果**、流式／分页处理、自动类型与编码归一化、或允许显式配置与参数覆盖；异常只隔离单条坏记录，绝不拖死整批有效结果。 |
 | **`KEEP`（强理由保留）** | **仅限以下三类**，且必须证明无法再放松：<br>(a) **不可逆资金损失**：已配置花费／token／配额硬上限、结果未知的付费调用防重派（仅针对 `cost > 0` 付费路径）；<br>(b) **安全与防破坏底线**：路径穿越／zip-slip／symlink 逃逸、SSRF 主机白名单、Host/CSRF/同源防护、API 密钥防泄露、生产 `config/source_catalog.yaml` 与不可变原件防覆盖；<br>(c) **物理不可能或用户显式钉死不变量**：缺失必需身份／API Key、非有限数 `NaN/Inf`、已验证跨公司身份冲突写入、用户显式 `as_of_date` 未来泄露防护、配对行对齐防错位。 | 每条保留门禁均须写清对应的 (a)/(b)/(c) 理由，并在测试中配反例证明仅拦截真正危险输入，绝不误伤正常请求。 |
 
+实际新增付费调用由发单 owner 的账本在派发时按用户设置判断预算。有限额时统一占款，无上限时保留记账和同次请求防重。查询、复用、内层转发及已付恢复直接读取原作业。技术资源限制按实际资源分别处理。
+
 ### 1.2 全 12 仓运行时门禁定量总表
 
 | 编号 | 仓库 | 审计精确 SHA | 活跃门禁总数 | **`REMOVE`** | **`RELAX`** | **`KEEP`** | 核实良性（防误报） | 最严重阻塞病灶 |
@@ -348,7 +350,7 @@
 
 按[总控分批规则](priority-and-dispatch-20261202.md#批量整改与统一验收)以共同根因和归属仓组批。同批共享代码、基线、独审和 CI。参数化用例或同一入口测试可覆盖多个 ID，逐条映射实际旧、新观察。交接完整性及单条事实由台账记录，每条无需单独提交或验收。
 
-每仓交接前必须同时满足以下 5 条硬标准，由独立审查员在冻结 `HEAD` 上逐项核销并写入 `review_receipt.json`：
+以下是整仓发布批次的验收范围。模块提交按本次差异取证，整仓复用同版结果；总控按变更核对跨仓接缝。
 
 1. **成对 RED → GREEN 回归证据（`IR-12`）**：台账中该仓每一条 `REMOVE` / `RELAX` 门禁，均须先在旧基线上用卡内列出的真实被误拒场景复现拒绝（记录旧报错码/退出码），改后同一公开入口按本仓协议返回正确业务结果，复验实际退出码或状态码并校对警告、部分结果与原始回执。
 2. **KEEP 反例防线测试**：该仓保留的每一条 `KEEP` 门禁，均有独立反例测试验证真正危险的输入仍被拦截（如路径穿越、SSRF、超配置预算、付费 `uncertain` 重派、覆盖原件、跨公司身份冲突）。
@@ -428,23 +430,18 @@
 
 ## 七、旧门禁测试处置铁律、4 阶段分步检查点与 `runtime_gate_evidence.json` 机检协议
 
-### 7.1 旧门禁测试处置铁律（解决与 `AT-12 v2` / `IR-06` 的冲突）
+### 7.1 旧门禁测试按业务行为处理
 
-实施过程中会遇到大量旧单元测试专门断言“旧门禁必须拒绝”（如 `test_rejects_non_tty`、`test_rejects_over_1mb`、`test_motley_fool_disabled`）。必须严格遵守以下三条铁律：
-1. **禁止静默删测试**（违背 `AT-12 v2` `min_ci_executed_cases` 与 `IR-06`）；
-2. **禁止新增隐藏开关保旧门禁**（如加 `legacy_strict=True` 让旧测试继续绿，违背 `IR-11`）；
-3. **唯一合法做法 — 原地反转或等价替换并登记映射表**：
-   - 保留原模块的单条门禁旧测试：原地改写为**正向放行＋`warnings`/`status` 断言测试**，测试名或 docstring 显式标明对应 Gate ID（如 `SW-G01`）；
-   - 整文件删除的废弃审批模块（如 `quick_scan_refresh_delegation.py`）的旧单测：删除废弃单测文件时，必须补充**不少于原用例数**的端到端正向回归测试（验证无该审批模块时真实公开入口正常完成），确保 `ci_executed_cases >= 原基线`，并在 `handoff.md` 附完整 `旧测试 → 新测试（Gate ID）` 核销表供独立审查员逐行核对。
+可以连同退役的审批逻辑删除旧拒绝用例，或把多个旧用例合成一个公开入口回归。在 PR 中写明被移除的业务决定、现在应返回的结果与可复用的测试。按实际风险保留错主体、损坏原件或重复发单等必要反例。用例数量和历史基线只供观察；验收以行为和本版应执行的测试为准。
 
-### 7.2 每仓 4 阶段分步施工与审查检查点（Step 1 → Step 4，严禁跳步）
+### 7.2 模块验证与批次发布
 
-| 阶段 | 实施者必须动作 | 阶段退出硬门槛（不通过不得进入下一步） |
-|---|---|---|
-| **Step 1<br>RED 冻结** | 在未改源码的 `base_sha` 上，新建 `tests/contract/test_runtime_gate_relaxation.py`，为本仓台账**每一条** `REMOVE`/`RELAX` 编写真实公开入口误拒用例、为**每一条** `KEEP` 编写危险输入反例；运行并冻结结果至本卡 `review/` 目录 `red_freeze.json`。 | 100% `REMOVE`/`RELAX` 用例在 `base_sha` 确实失败/被拒且记录精确旧错误码；100% `KEEP` 反例用例在 `base_sha` 已经通过（绿）。 |
-| **Step 2<br>架构改造与零残留自检** | 按本规范第二节＋第六节做根因级架构改造（同步落实该卡 `P3-Rxx` 其余 Phase 1/2 质量项）；完成后立即跑本卡指定的**零残留 `git grep`** 并自审 `git diff` 全部新增拒绝分支。 | 本卡全部 `REMOVE` 零残留 `git grep` 命中数 `== 0`；`git diff` 中每一处新增 `raise`/`HTTPException`/`blocked`/`refused` 均可映射到 KEEP `(a)/(b)/(c)`（`IR-11` 零违例）。 |
-| **Step 3<br>GREEN 回归与证据生成** | 原地反转/替换旧门禁测试；跑通 `test_runtime_gate_relaxation.py`、全套 `P3-00` 门禁（`verify-manifest`、`ruff`、`compileall`、`mypy`、`scan --strict --no-slack`、`ci-contract`、32 向量脱敏、`R01–R05` 轮转、双平台 `coverage`、`B-04`）；产出 `runtime_gate_evidence.json`、`handoff.md`、`handoff.json`。 | `test_runtime_gate_relaxation.py` 100% GREEN；`ci_executed_cases >= baseline`；`runtime_gate_evidence.json` 覆盖本仓 100% 台账 Gate ID（`removed + relaxed + kept == 台账总数`）。 |
-| **Step 4<br>独立审查员冷复跑** | 独立审查员在冻结 `HEAD` 上**不复用作者日志**，亲手复跑：① 零残留 `git grep`；② `pytest -q tests/contract/test_runtime_gate_relaxation.py`；③ 逐行审查 `git diff` 核验 `IR-01` ~ `IR-12`（重点核 `IR-11` 无新增无理门禁、`IR-12` 非只调大数字敷衍、旧测试映射表真实无缩水）；④ 跑 `anti_trick_gate_spec review --revision <HEAD> --root . --gate-evidence <path> <receipt>`。 | 全部复跑退出码 `0`；`review_receipt.json` `verdict == "ACCEPTED"` 且经 `review` CLI 验签退出码 `0`。 |
+| 时点 | 证据与归属 |
+| --- | --- |
+| 复现 | owner 引用原输入与既有误拒。需要建立新证据时只复现受影响的公开入口。 |
+| 改动 | owner 从所属模块删除重复决定，检查新增拒绝的实际原因。多个入口共用同一行为时可共用参数化测试。 |
+| 交付 PR | owner 运行模块基本测试和原问题回归，触及公开契约时加测直接消费者。本卡缺陷及合并冲突由 owner 修复。 |
+| 批次验收 | 使用冻结版本的整仓结果。同版已有成功回执时直接复用；该版尚未验证时，批次负责人统一运行一次。独立审查使用原回执核对改动，总控只验跨仓接缝。 |
 
 ### 7.3 `runtime_gate_evidence.json` 精确机检 Schema（`s6-runtime-gate-evidence/1`）
 
@@ -472,7 +469,7 @@
       "verdict": "REMOVE",
       "red_observed_error": "exit_code=2 spend_authorization_missing",
       "green_test_nodeid": "tests/contract/test_runtime_gate_relaxation.py::test_sqa_g04_require_search_without_spend_auth_json",
-      "legacy_tests_mapped": ["tests/unit/test_spend_preflight.py::test_blocks_missing_spend_auth -> inverted"],
+      "legacy_tests_mapped": ["废弃审批模块的重复拒绝用例已删除。公开入口回归见 green_test_nodeid。"],
       "status": "PASS"
     },
     {

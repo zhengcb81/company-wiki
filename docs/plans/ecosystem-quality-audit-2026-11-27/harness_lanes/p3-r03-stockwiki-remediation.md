@@ -27,9 +27,9 @@
    - 修复 `stockwiki/remediation.py:98,103,197` 中直接拼入未脱敏 `{exc}` 的问题，统一经脱敏函数处理；
    - 补齐 `research_feedback.py:116` 的非 HTTP URL userinfo 等脱敏规则，100% 通过 32 向量合规套件与 `R01–R05`。
 3. **纳管 28 个游离的 `interop/test_c06_*.py`（`RC-04`）**：
-   - 将位于 `test_policy.json` `roots:["tests"]` 之外的 **28 个 `interop/test_c06_*.py`** 纳入 `s6-test-policy/2`（加入 `roots` 由 CI/本地门禁正式收集运行，或在 `excluded_test_dirs` 登记跨仓依赖原因并给出独立 C06 组合门禁与锁定上限，禁止静默游离），锁定 `min_ci_executed_cases`。
+   - 将位于 `test_policy.json` `roots:["tests"]` 之外的 **28 个 `interop/test_c06_*.py`** 纳入 `s6-test-policy/2`（加入 `roots` 由 CI/本地门禁正式收集运行，或在 `excluded_test_dirs` 登记跨仓依赖原因并给出独立 C06 组合门禁与锁定上限，禁止静默游离），核对该版的实际收集与执行节点。
 4. **终结“无远端幽灵 CI”，落地全量本地等价门禁（`RC-05`）**：
-   - 新建 `.githooks/pre-push` 与 `scripts/run_quality_gate.py`，并与 `.github/workflows/ci.yml` 保持完全一致：全规则 `ruff check`（含 11 个根 `dashboard_*_cli.py`，不再仅 `F/I/W`）、`python -m compileall -q`、全包 `mypy`（清零当前 0% 覆盖）、独立 `scan --strict --no-slack`、脱敏+轮转合规套件、`AT-12 v2` 覆盖聚合。
+   - 在本地批次发布入口 `scripts/run_quality_gate.py` 配置：全规则 `ruff check`（含 11 个根 `dashboard_*_cli.py`，不再仅 `F/I/W`）、`python -m compileall -q`、全包 `mypy`（清零当前 0% 覆盖）、独立 `scan --strict --no-slack`、脱敏+轮转合规套件、`AT-12 v2` 覆盖聚合。
 5. **B-04 替换进程内线程为真双 OS 进程并发（`RC-08`）**：
    - 将当前使用 `ThreadPoolExecutor(2)` 冒充并发轮转的测试替换为 `fixtures.run_multiprocess_rotation_race()`（真实 2 个 OS 进程），并补齐 Windows `assert_no_new_console_windows`（新增可见窗口 `== 0`）。
 6. **运行时业务门禁去除与放松（20 条 → `12 REMOVE` / `5 RELAX` / `3 KEEP`，逐行详表见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#m07-stockwiki3e0c0f37f--20-条12-remove--5-relax--3-keep)）**：
@@ -37,9 +37,9 @@
    - **大幅放松 5 条 `RELAX`**：`SW-G13`（部分评估登记记 `coverage_status="partial"`）、`SW-G14`（允许无 CWP 引用临时主体以 `provisional_binding` 绑定）、`SW-G15`（`quick_scan_import.py` 允许扩展字段与非空 `extensions`）、`SW-G16`（`quick_scan_freshness.py` 路由指纹变动不失效答案、缺发布日回退 `observed_at`、规则支持 `allow_stale=True`）、`SW-G17`（批量刷新分流 `planned`/`skipped_entities` 不因 1 家拖死全批）。
    - **必须保留（配反例测试）**：`SW-G18`（`cost_cap_micros` 费用天花板）、`SW-G19`（载荷哈希防篡改/防自授正式信任/跨公司覆盖绑定）、`SW-G20`（路径穿越与 symlink 逃逸）。
 
-## 三、分步施工检查点与必跑验收命令
+## 三、模块回归与发布批次命令
 
-> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `SW-G01..G17` RED + `SW-G18..G20` KEEP GREEN）→ **Step 2** 按 5.1 链 1（Stage 1 除 `isatty`/默认禁发布，Stage 3 删废弃委托链）与 6.5 OS 内核锁改造并跑零残留 `git grep` → **Step 3** 按 7.1 反转/替换旧单测（附映射表）并产出 `runtime_gate_evidence.json` → **Step 4** 独立审查员冷复跑全部命令。
+> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `SW-G01..G17` RED + `SW-G18..G20` KEEP GREEN）→ **Step 2** 按 5.1 链 1（Stage 1 除 `isatty`/默认禁发布，Stage 3 删废弃委托链）与 6.5 OS 内核锁改造并跑零残留 `git grep` → **Step 3** 合并或删除失效的旧测试，验证受影响的公开行为 → **Step 4** 按[施工卡模板](CARD_TEMPLATE.md)交可合并 PR。同版证据直接引用。下列整仓命令供发布批次一次使用。
 
 ```powershell
 # A. 运行时门禁回归 + 零残留机检（Stage 3 收口必须 0 命中）
@@ -62,5 +62,5 @@ python scripts/run_quality_gate.py
 
 ## 四、独立审查与交接
 
-- 独立审查员在冻结本地 `HEAD` 上冷复跑 `scripts/run_quality_gate.py` 与全部命令，逐条核验 `IR-01` ~ `IR-12`（重点确认 3 处 `isatty()` 与 `O_CREAT|O_EXCL` 崩溃死锁彻底清零、旧单测反转映射表真实、非线程冒充双进程、25/28 CLI 双失败告警恢复、`remediation.py` 零明文 `{exc}`）。
+- 本卡 owner 修复审查及并线发现的本卡问题。独立审查员复用同版证据并核对变化（重点确认 3 处 `isatty()` 与 `O_CREAT|O_EXCL` 崩溃死锁彻底清零、已退役行为及回归覆盖、非线程冒充双进程、25/28 CLI 双失败告警恢复、`remediation.py` 零明文 `{exc}`）。
 - 在 `docs/plans/s6-p3-03-stockwiki/review/p3-r03/` 交付 `handoff.md`、`handoff.json`（含 `source_tree`）、`runtime_gate_evidence.json`（含 `red_freeze.json`）与经 `review --gate-evidence` 验证为 `0` 的 `review_receipt.json`。

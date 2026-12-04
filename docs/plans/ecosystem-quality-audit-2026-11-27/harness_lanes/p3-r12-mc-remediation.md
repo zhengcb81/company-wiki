@@ -30,7 +30,7 @@
    - 隔离库模式（library mode）调用上下文：使用显式 per-call context/run_id（消除全局共享 `_PROCESS_RUN_ID`），复用受控轮转日志句柄（消除每次调用新建 `_Journal` 导致的 stderr 刷屏）。
 3. **同步 `P1-00 v2`、激活全静态质量链并恢复 4 条 CI 护栏（`RC-02` / `RC-05` / `RC-08`）**：
    - 同步 v2.0.0 与 `spec_manifest.json`；升级 `ratchet_baseline.json` 为 `s6-static-baseline/2` 并通过 `--no-slack --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14`；
-   - 在 `.github/workflows/*.yml` 与 `.githooks/pre-push` 中启用已在 `pyproject.toml` 配置却从未运行的 **全规则 `ruff check`**，并补齐 **`python -m compileall -q`** 与 **全包 `mypy`**（过 `ci-contract`）；
+   - 在批次工作流 `.github/workflows/*.yml` 中启用已在 `pyproject.toml` 配置却从未运行的 **全规则 `ruff check`**，并补齐 **`python -m compileall -q`** 与 **全包 `mypy`**（过 `ci-contract`）；
    - 在 `tests/test_ci_workflow_config.py` 中恢复 P1 重写时丢弃的 **4 条原有 CI 护栏**（含全分支 push 触发检查、双 OS 矩阵检查等）；
    - B-04 接入 Windows `assert_no_new_console_windows`（新增可见窗口 `== 0`）与真双 OS 进程并发轮转（R04）。
 4. **运行时业务门禁去除与放松（10 条 → `1 REMOVE` / `6 RELAX` / `3 KEEP`，逐行详表见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#m12-meetingconverter0cb9861f3--10-条1-remove--6-relax--3-keep)）**：
@@ -38,9 +38,9 @@
    - **大幅放松 6 条 `RELAX`**：`MC-G02`（`pipeline/batch.py:16-44` 扩充 `.mp4`/`.mkv`/`.mov`/`.amr`/`.3gp` 容器、显式单文件直交底层探测、目录改大小写不敏感扫描）、`MC-G03`（`engines/mimo.py:111-115` 非 wav/mp3 自动经 `ffmpeg` 转临时 `.mp3` 送 MiMo 并在 `finally` 清理）、`MC-G04`（`core/config.py:58-77` 按模式拆分 `validate_for(engine, translate)` 解除 Whisper-only 与 DeepSeek 占位 key 耦合、`paragraph_max_chars>=1`）、`MC-G05`（`pipeline/pipeline.py:158-165` 原文已存但缺译文时跳过 STT 直接补跑翻译免重付费）、`MC-G06`（`mimo.py:117` 先判体积使 `ffprobe` 尽力而为、`audio_utils.py` 静音检测失败回退均匀切分、`-c copy` 空块回退重编码）、`MC-G07`（`translator.py` `translate_max_tokens` 可配置默认 8192，逐段保留已付费译文、失败段插 `[翻译失败 — 保留原文]` 占位与原段数对齐）。
    - **必须保留（配反例测试）**：`MC-G08`（原文/译文段数对齐防错位）、`MC-G09`（收到可计费 200 头后禁盲目重试）、`MC-G10`（强制付费引擎缺密钥与 SQLite 动作幂等冲突）。
 
-## 三、分步施工检查点与必跑验收命令
+## 三、模块回归与发布批次命令
 
-> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `MC-G01..G07` RED + `MC-G08..G10` KEEP GREEN）→ **Step 2** 重写脱敏、删 Whisper 硬编码 `choices=`、扩容器与 MiMo 自动转码、拆配置校验与按段保译文，跑零残留 `git grep` → **Step 3** 反转旧门禁测试（附映射表）并产出 `runtime_gate_evidence.json` → **Step 4** 独立审查员冷复跑全部命令。
+> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `MC-G01..G07` RED + `MC-G08..G10` KEEP GREEN）→ **Step 2** 重写脱敏、删 Whisper 硬编码 `choices=`、扩容器与 MiMo 自动转码、拆配置校验与按段保译文，跑零残留 `git grep` → **Step 3** 合并或删除失效的旧测试，验证受影响的公开行为 → **Step 4** 按[施工卡模板](CARD_TEMPLATE.md)交可合并 PR。同版证据直接引用。下列整仓命令供发布批次一次使用。
 
 ```powershell
 # A. 运行时门禁回归 + 零残留机检（必须 0 命中）
@@ -63,5 +63,5 @@ python -m anti_trick_gate_spec coverage --revision <HEAD> --repo-root . --platfo
 
 ## 四、独立审查与交接
 
-- 独立审查员在冻结 `HEAD` 上冷复跑命令并核验 `IR-01` ~ `IR-12`（重点实测 `api_key=/password=/secret=` 脱敏、`company_manager` 失败返回非零、`feedback_runtime` 保留脱敏异常消息与边界尾栈、库模式并发不共享 `_PROCESS_RUN_ID`、单段翻译失败不丢前 86 段已付费译文、旧门禁测试反转映射表）。
+- 本卡 owner 修复审查及并线发现的本卡问题。独立审查员复用同版证据并核对变化（重点实测 `api_key=/password=/secret=` 脱敏、`company_manager` 失败返回非零、`feedback_runtime` 保留脱敏异常消息与边界尾栈、库模式并发不共享 `_PROCESS_RUN_ID`、单段翻译失败不丢前 86 段已付费译文、已退役行为及回归覆盖）。
 - 在 `docs/plans/s6-p3-12-mc/review/p3-r12/` 交付 `handoff.md`、`handoff.json`、`runtime_gate_evidence.json`（含 `red_freeze.json`）与经 `review --gate-evidence` 验证为 `0` 的 `review_receipt.json`。
