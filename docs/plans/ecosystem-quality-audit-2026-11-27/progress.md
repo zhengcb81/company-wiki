@@ -1,5 +1,13 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
+## 2026-12-04 GR-01 恢复
+
+用户要求依照新流程恢复 GR-01。两个 401 失败和一个已付共享恢复失败在 StockQA 同批修复。区分供应商原始拒绝和下一次实际派发的费用判断。共享恢复只使用原作业及已验证输入。
+
+StockQA 定向复验 37 项通过，包含真实历史原作业的共享恢复，102 行账目逐行一致，外部调用为零。独立源码审查通过。原提交钩子保留全项，Windows 钩子通过现有宿主适配保留 Git 空配置值后检查成功。冻结提交 `cc84502b97a3a13cad09ff69e2e796e2bdba8478` 已正常推送，正式双平台只手动触发一次。 [PR #25](https://github.com/zhengcb81/StockQAbyLLM/pull/25) · [定向 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47425551588) · [正式全量](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47426817850)
+
+IQS 切换需保留完整题库中的精确选题、主体和原工作定位。只按裸 manifest 进入会扩大选题，StockQA 所属接口与 IQS 绑定分别在本仓处理。切换次序仍为 StockQA、IQS、Dashboard，随后核对旧审批入口确实无消费者。
+
 ## 2026-12-04　流程调整，业务施工暂停
 
 模块 owner 按变更范围测试、修本卡问题并交可合并 PR。批次负责人只在冻结发布候选上跑一次全量，复用同版成功结果。总控仅验跨仓接缝。旧门禁按公开行为保留回归，实际发单 owner 在新增付费处判断预算。原业务发布计数和暂停点见下方记录。[执行规则](priority-and-dispatch-20261202.md#模块提交与批次发布) · [施工卡模板](harness_lanes/CARD_TEMPLATE.md)
