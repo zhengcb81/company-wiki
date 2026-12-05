@@ -79,6 +79,8 @@ _PATH_KEYS = frozenset(
 _LANGUAGES = frozenset({"zh", "en", "mixed"})
 _LANGUAGE_RE = re.compile(r"^(?:mixed|[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*)\Z")
 _SOURCE_CLASSES = frozenset({"filing", "transcript"})
+# CWP-G07: producer-owned envelopes tolerate additive fields (required keys still enforced).
+_TOLERANT_READERS = frozenset({"source_metadata", "source revision event", "narrative select result"})
 _SOURCE_CLASS_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}\Z")
 _SELECTION_STATUSES = frozenset(
     {"selected", "partial", "skipped_no_narrative", "needs_review", "blocked"}
@@ -122,7 +124,13 @@ def _object(value: object, name: str) -> Mapping[str, Any]:
 
 def _exact(value: object, keys: set[str], name: str) -> Mapping[str, Any]:
     item = _object(value, name)
-    missing = keys - set(item)
+    supplied = set(item)
+    unknown = supplied - keys
+    missing = keys - supplied
+    if unknown and name in _TOLERANT_READERS:
+        unknown = set()
+    if unknown:
+        raise NarrativeContractError(f"{name} unknown fields: {sorted(unknown)}")
     if missing:
         raise NarrativeContractError(f"{name} missing fields: {sorted(missing)}")
     return item
@@ -824,13 +832,21 @@ def _selection_diagnostic(value: object) -> Mapping[str, Any]:
     )
     item = _object(value, "selection_diagnostic")
     required = {"code", "count"}
+    allowed = required | {
+        "phase", "external_model_cost", "dimension", "used", "requested", "limit", "detail",
+        "targets", "targets_limited", "max_closure_size",
+        "known_unit_ids", "known_unit_count", "known_unit_ids_limited",
+    }
+    unknown = set(item) - allowed
     missing = required - set(item)
+    if unknown:
+        raise NarrativeContractError(f"selection_diagnostic unknown fields: {sorted(unknown)}")
     if missing:
         raise NarrativeContractError(f"selection_diagnostic missing fields: {sorted(missing)}")
     code = _text(item["code"], "selection_diagnostic.code")
     _integer(item["count"], "selection_diagnostic.count", positive=True)
 
-    if not any(key in item for key in ("phase", "dimension", "external_model_cost", "used", "requested", "limit")):
+    if set(item) == required:
         if code != "DECISION_DEPENDENCIES_UNAVAILABLE":
             raise NarrativeContractError("selection_diagnostic without dimension is unsupported")
         return item
@@ -1389,6 +1405,12 @@ class NarrativeSelectResult:
             raise NarrativeContractError(
                 "selection diagnostics cannot be split between top-level and reading_context"
             )
+        if projected and isinstance(value, Mapping):
+            forged = {"source_ref", "transcript_lineage", "transcript_byte_bindings"} & set(value)
+            if forged:
+                raise NarrativeContractError(
+                    f"narrative select result unknown fields: {sorted(forged)}"
+                )
         item = _exact(value, keys, "narrative select result")
         if item["schema_version"] not in SUPPORTED_SELECT_RESULT_SCHEMAS:
             raise NarrativeContractError("unsupported narrative select schema")
