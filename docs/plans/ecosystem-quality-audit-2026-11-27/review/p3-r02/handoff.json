@@ -3,7 +3,7 @@
   "repo": "company-wiki",
   "branch": "codex/p3-r02-cwp-20261205",
   "base_sha": "4da34cdbf9c26b639b5a7f6e3882656931142f60",
-  "source_sha": "26d3bdf8c5666c50dd99ce1f584dd8ac285644b9",
+  "source_sha": "662ea9303df91387a543f645bf23a531cb601e90",
   "spec_version": "2.0.0",
   "spec_manifest_sha256": "97a3f0ffdef28c00dbe31bf72bd962e4eda151197dd83c2aa25fa476bdfbbbd6",
   "metrics": {
