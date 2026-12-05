@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from dataclasses import asdict
 import hashlib
+import logging
 from typing import Any
+
 from urllib.parse import urlsplit
 from unicodedata import category
 
@@ -33,6 +35,8 @@ from .official_json_subject import (
 )
 from .official_capture_contract import OfficialSourceError, attach_capture_http_observation
 from .official_capture_store import journal_capture, persist_capture, persist_completed_capture
+
+_logger = logging.getLogger(__name__)
 
 IMPORT_RESULT_V2_SCHEMA = "official-source-import-result/2"
 _LAYOUT_STATUS_PARSED = "parsed"
@@ -82,6 +86,7 @@ def import_official_json_source(catalog, *, original: bytes, request: dict[str, 
             journal_capture(catalog, state, outcome="failed", reason=reason,
                      error_type=error_type, canonical_path=str(staged.resolve()))
         except Exception as journal_error:  # pragma: no cover - best effort
+            _logger.debug("official json refusal capture journal failed", exc_info=True)
             error.add_note("capture journal failed: " + type(journal_error).__name__)
         return error
 
@@ -115,6 +120,7 @@ def import_official_json_source(catalog, *, original: bytes, request: dict[str, 
                      error_type=type(primary).__name__,
                      canonical_path=str(staged.resolve()))
         except Exception as journal_error:  # pragma: no cover
+            _logger.debug("official json error capture journal failed", exc_info=True)
             primary.add_note("capture journal failed: " + type(journal_error).__name__)
         raise
     writer = CanonicalSourceWriter(catalog)

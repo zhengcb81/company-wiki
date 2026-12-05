@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from decimal import Decimal
 import json
+import logging
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -18,6 +19,8 @@ from .download_budget import AcquisitionBudget
 from .acquisition_failure import validated_usage
 from .source_request import SourceRequest
 from .store import canonical_json
+
+_logger = logging.getLogger(__name__)
 
 
 class AdapterProcessError(RuntimeError):
@@ -95,6 +98,7 @@ def _scratch_directory(parent: Path | None = None):
         try:
             directory.cleanup()
         except Exception as cleanup_error:
+            _logger.debug("adapter scratch cleanup failed", exc_info=True)
             primary.add_note(f"adapter scratch cleanup failed: {type(cleanup_error).__name__}")
         raise
     else:

@@ -538,11 +538,13 @@ def discover_official_documents(
                 block = _item_container(anchor, allow_div=False)
                 time = block.find("time") if block is not None else None
                 published = time.get("datetime") if time is not None else None
-            if published:
+            if isinstance(published, str) and published:
                 try:
                     published = date.fromisoformat(published[:10]).isoformat()
                 except (ValueError, TypeError):
                     published = None
+            else:
+                published = None
             if published and not start_date <= published <= as_of_date:
                 excluded.append(
                     {

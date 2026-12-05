@@ -6,10 +6,13 @@ quality.py — 质量快照与 SLO 监控
 
 import hashlib
 import json
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
+
+_logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -337,7 +340,8 @@ def verify_disaster_recovery(wiki_root: Path, snapshot: QualitySnapshot) -> tupl
                         if raw_file.is_file():
                             try:
                                 raw_file.read_bytes()
-                            except Exception as e:
+                            except (OSError, UnicodeError) as e:
+                                _logger.debug("quality check failed reading raw file %s", raw_file, exc_info=True)
                                 issues.append(f"无法读取 raw 文件: {raw_file}: {e}")
 
     # 检查 wiki 页面
@@ -346,7 +350,8 @@ def verify_disaster_recovery(wiki_root: Path, snapshot: QualitySnapshot) -> tupl
             for page in wiki_dir.glob("*.md"):
                 try:
                     page.read_text(encoding="utf-8")
-                except Exception as e:
+                except (OSError, UnicodeError) as e:
+                    _logger.debug("quality check failed reading wiki page %s", page, exc_info=True)
                     issues.append(f"无法读取 wiki 页面: {page}: {e}")
 
     # 检查 index
@@ -356,7 +361,8 @@ def verify_disaster_recovery(wiki_root: Path, snapshot: QualitySnapshot) -> tupl
             index_content = index_path.read_text(encoding="utf-8")
             if not index_content.strip():
                 issues.append("index.md 为空")
-        except Exception as e:
+        except (OSError, UnicodeError) as e:
+            _logger.debug("quality check failed reading index.md", exc_info=True)
             issues.append(f"无法读取 index.md: {e}")
 
     return len(issues) == 0, issues

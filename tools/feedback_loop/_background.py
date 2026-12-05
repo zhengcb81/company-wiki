@@ -5,6 +5,8 @@ import sys
 
 from company_wiki import runtime_feedback
 
+from .diagnostics import run_background
+
 
 def _run() -> None:
     sys.argv = sys.argv[1:]
@@ -12,13 +14,6 @@ def _run() -> None:
 
 
 def main() -> int:
-    # Bind bootstrap failures before the host's regular diagnostic scope is available.
-    try:
-        from .diagnostics import run_background
-    except Exception as exc:
-        runtime_feedback.record("feedback-background", "failed", error=exc, publish_issue=False)
-        raise
-
     run_background(_run, detached=True)
     return 0
 

@@ -64,6 +64,7 @@ def _load(operation: str, target: _Target[_T]) -> _T:
 
 __all__ = [
     "canonical_browser",
+    "collect_announcement",
     "company_sources",
     "dispatch_transport_request",
     "document_browser",
@@ -79,7 +80,9 @@ __all__ = [
     "scheduled_reading",
     "source_catalog",
     "source_citation",
+    "source_export",
     "source_export_v2",
+    "source_identity",
     "source_query",
     "source_read",
     "source_readiness",
@@ -97,6 +100,15 @@ _INCREMENTAL_COMMANDS = {
 # cannot supply or change the module and callable names.
 _SOURCE_CATALOG: _Target[_Command] = _Target(
     "company_wiki.source_catalog.catalog_command:execute"
+)
+_SOURCE_EXPORT: _Target[_Command] = _Target(
+    "company_wiki.source_contract.export_command:execute"
+)
+_COLLECT_ANNOUNCEMENT: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.announcement_command:execute"
+)
+_SOURCE_IDENTITY: _Target[_Command] = _Target(
+    "company_wiki.source_catalog.identity_command:execute"
 )
 _SOURCE_QUERY: _Target[_Command] = _Target(
     "company_wiki.source_catalog.source_query_command:execute"
@@ -177,6 +189,21 @@ def source_catalog(argv: Sequence[str] | None = None) -> int:
     if len(effective_argv) > command_index and effective_argv[command_index] in _INCREMENTAL_COMMANDS:
         return scheduled_reading([*effective_argv[:command_index], *effective_argv[command_index + 1:]])
     return _load("source-catalog", _SOURCE_CATALOG)(argv)
+
+
+@runtime_feedback.command("source-export")
+def source_export(argv: Sequence[str] | None = None) -> int:
+    return _load("source-export", _SOURCE_EXPORT)(argv)
+
+
+@runtime_feedback.command("collect-announcement")
+def collect_announcement(argv: Sequence[str] | None = None) -> int:
+    return _load("collect-announcement", _COLLECT_ANNOUNCEMENT)(argv)
+
+
+@runtime_feedback.command("source-identity", machine_stderr=True)
+def source_identity(argv: Sequence[str] | None = None) -> int:
+    return _load("source-identity", _SOURCE_IDENTITY)(argv)
 
 
 @runtime_feedback.command("source-query")

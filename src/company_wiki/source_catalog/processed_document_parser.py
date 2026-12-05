@@ -370,10 +370,12 @@ class _TempFileParseSession:
         try:
             self.discard_candidate()
         except Exception as exc:
+            _LOGGER.debug("parser candidate discard failed", exc_info=True)
             failure = exc
         try:
             self._temporary.cleanup()
         except Exception as exc:
+            _LOGGER.debug("parser temporary directory cleanup failed", exc_info=True)
             if failure is None:
                 failure = exc
         if failure is not None:

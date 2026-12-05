@@ -156,6 +156,7 @@ class NarrativeEffectDispatcher:
                 actual_after_hash=version.content_sha256,
             )
         except Exception as exc:
+            _logger.debug("narrative projection verification failed; checking stored effect", exc_info=True)
             current = self._automation.get_effect(effect.effect_id)
             if (
                 current is not None

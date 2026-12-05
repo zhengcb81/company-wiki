@@ -103,7 +103,7 @@ def _summary_contract_rule(error: NarrativeContractError) -> str:
     """Return only a fixed rule label; never retain a provider key or value."""
     try:
         message = str(error)
-    except Exception:
+    except (AttributeError, LookupError, OSError, RecursionError, RuntimeError, TypeError, ValueError):
         return "CONTRACT_INVALID"
     exact = {
         "summary draft status is invalid": "DRAFT_STATUS",
@@ -157,7 +157,7 @@ def _model_response_rule(error: ModelResponseError) -> str:
         return "FINAL_UTF8"
     try:
         message = str(error)
-    except Exception:
+    except (AttributeError, LookupError, OSError, RecursionError, RuntimeError, TypeError, ValueError):
         return "MODEL_RESPONSE_CONTRACT"
     return {
         "model response is not strict UTF-8 JSON": "FINAL_JSON",

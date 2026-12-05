@@ -12,6 +12,7 @@ import argparse
 from collections.abc import Iterator
 from contextlib import contextmanager
 import json
+import logging
 from pathlib import Path
 import sqlite3
 import sys
@@ -94,12 +95,15 @@ def _refusal(status: str, reason: str) -> int:
     return 2
 
 
+_logger = logging.getLogger(__name__)
+
+
 @contextmanager
 def _quiet_transport_operation() -> Iterator[None]:
     """Reserve the CLI protocol streams, including writes by native parsers."""
     def persist(channel: str, text: str) -> None:
-        if text.strip():
-            runtime_feedback.retain_local_text(f"narrative transport {channel}\n{text}")
+        if text.strip() and not runtime_feedback.retain_local_text(f"narrative transport {channel}\n{text}"):
+            _logger.warning("narrative transport %s diagnostic could not be retained", channel)
 
     with capture_diagnostic_streams(persist):
         yield

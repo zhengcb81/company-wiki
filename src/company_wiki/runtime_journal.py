@@ -2,22 +2,25 @@
 from __future__ import annotations
 
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
 from functools import lru_cache
 from hashlib import sha256
 import json
+import logging
 import os
 from pathlib import Path
 import re
 from typing import Any
 
 from . import __version__
-from .diagnostic_logging import append_diagnostic
+from .diagnostic_logging import append_diagnostic_routes
 from .diagnostic_redaction import redact_text
 from .file_mutex import win32_filesystem_path
 from .runtime_feedback_values import OWNER, logical_observation_ref, observation_stem
 from .wire_json import parse_json
+
+_logger = logging.getLogger(__name__)
 
 __all__ = [
     "default_state_root", "delivery_overrides", "diagnostic_paths", "implementation_digest", "input_reference",
@@ -64,11 +67,18 @@ def default_state_root(root: Path | None = None) -> Path:
 
 def diagnostic_paths(filename: str, root: Path | None = None) -> tuple[Path, ...]:
     """Select the configured owner paths in write and cold-read order."""
-    roots = [path.parent for path in delivery_overrides(root) if path is not None]
+    sidecar, inbox = delivery_overrides(root)
+    roots: list[Path] = []
+    if sidecar is not None:
+        roots.append(sidecar.parent)
+    if inbox is not None:
+        roots.append(inbox if inbox.is_file() else inbox.parent)
     try:
-        roots.append(default_state_root(root))
+        default_root: Path | None = default_state_root(root)
     except (OSError, RuntimeError, ValueError):
-        pass
+        default_root = None
+    if default_root is not None:
+        roots.append(default_root)
     return tuple(dict.fromkeys(win32_filesystem_path(root / "logs" / filename) for root in roots))
 
 
@@ -103,6 +113,7 @@ def write_event(
     observation_attempt_id: str | None = None,
     observation_step_id: str | None = None,
     exit_code: int | None = None,
+    on_loss: Callable[[], None] | None = None,
 ) -> bool:
     """Append a safe owner event without projecting normal work into the F4 inbox."""
     event: dict[str, Any] = {
@@ -123,13 +134,7 @@ def write_event(
     if exit_code is not None:
         event["exit_code"] = exit_code
     text = _PREFIX + json.dumps(event, sort_keys=True, ensure_ascii=True)
-    for path in _trace_paths(diagnostic_root):
-        try:
-            if append_diagnostic(path, text, warn_on_stderr=False):
-                return True
-        except (OSError, ValueError):
-            continue
-    return False
+    return append_diagnostic_routes(_trace_paths(diagnostic_root), text, on_loss=on_loss)
 
 
 def _diagnostic_value(value: Any) -> Any:
@@ -181,9 +186,11 @@ def _observation_folders() -> tuple[Path, ...]:
     sidecar, inbox = delivery_overrides()
     paths = [path for path in (sidecar.parent if sidecar else None, inbox) if path is not None]
     try:
-        paths.append(default_state_root() / "observations")
+        default_dir: Path | None = default_state_root() / "observations"
     except (OSError, RuntimeError, ValueError):
-        pass
+        default_dir = None
+    if default_dir is not None:
+        paths.append(default_dir)
     return tuple(dict.fromkeys(win32_filesystem_path(path) for path in paths))
 
 
@@ -355,8 +362,8 @@ def _details(
                 for line in stream:
                     if line.endswith(b"\n"):
                         _recover_observation(_record_object(line), sidecar.parent, run_id, attempt_id, known)
-        except OSError:
-            pass
+        except OSError as exc:
+            _logger.debug("runtime_journal sidecar unreadable during trace recovery: %s", type(exc).__name__)
     for folder in folders:
         try:
             for path in folder.glob("feedback-*.ready"):

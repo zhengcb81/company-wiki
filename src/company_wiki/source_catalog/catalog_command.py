@@ -6,6 +6,7 @@ from company_wiki import runtime_feedback
 
 import argparse
 import json
+import logging
 from pathlib import Path
 import sys
 import time
@@ -83,6 +84,8 @@ from .source_reader import SourceRef
 from .source_reader import SourceVersionReader
 from .store import restore_document
 from .store import retire_document
+
+_logger = logging.getLogger(__name__)
 
 
 def _retry_on_catalog_lock(
@@ -784,7 +787,8 @@ def _report_error(
             "acquisition_failure": diagnostic.get("acquisition_failure"),
             "acquisition_observation": observation,
         }
-        print(json.dumps(failure_result, ensure_ascii=False, sort_keys=True))
+        sys.stdout.write(json.dumps(failure_result, ensure_ascii=False, sort_keys=True) + "\n")
+        sys.stdout.flush()
     return 1
 
 
@@ -1292,6 +1296,7 @@ def execute(argv: Sequence[str] | None = None) -> int:
         else:  # pragma: no cover - argparse requires a registered command
             raise RuntimeError(f"unsupported source-catalog command: {args.command}")
     except Exception as exc:
+        _logger.debug("source-catalog command %s failed", args.command, exc_info=True)
         if hasattr(args, "_acquisition_budget"):
             if published_acquisition_failure(exc) is None:
                 attach_acquisition_failure(exc, budget=args._acquisition_budget, code="acquisition_validation_failed")
@@ -1306,6 +1311,7 @@ def execute(argv: Sequence[str] | None = None) -> int:
                 reader=SourceVersionReader(get_catalog()),
             )
         except Exception as exc:
+            _logger.debug("source-catalog v2 projection for %s failed", args.command, exc_info=True)
             if diagnostic is not None:
                 setattr(exc, "acquisition_failure", diagnostic)
             elif hasattr(args, "_acquisition_budget"):
@@ -1314,7 +1320,8 @@ def execute(argv: Sequence[str] | None = None) -> int:
     if args.command == "ensure" and args.binding_file is not None and not args.allow_download:
         print("--binding-file describes download targets and was ignored for this read-only ensure.",
               file=sys.stderr)
-    print(json.dumps(_plain(result), ensure_ascii=False, sort_keys=True))
+    sys.stdout.write(json.dumps(_plain(result), ensure_ascii=False, sort_keys=True) + "\n")
+    sys.stdout.flush()
     return 0
 
 

@@ -6,6 +6,7 @@ already committed observations without starting or retrying a job.
 
 import argparse
 from collections.abc import Sequence
+import logging
 from pathlib import Path
 import sqlite3
 from typing import Any
@@ -13,6 +14,8 @@ from typing import Any
 from company_wiki import runtime_feedback
 
 from .models import Event, canonical_json
+
+_logger = logging.getLogger(__name__)
 
 
 SCHEMA_VERSION = 1
@@ -99,6 +102,7 @@ def _plan(db_path: Path, event_id: str | None) -> dict[str, Any]:
                 ],
             })
         except Exception as exc:
+            _logger.debug("automation plan failed for event_id=%s", evt.event_id, exc_info=True)
             dags.append({
                 "event_id": evt.event_id,
                 "event_type": evt.event_type,

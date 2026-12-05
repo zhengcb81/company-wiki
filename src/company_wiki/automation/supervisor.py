@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import multiprocessing
 import os
 import time
@@ -20,6 +21,9 @@ from .models import JobStatus
 from .store import AutomationStore
 from .worker import reap_worker_attempts
 from .worker_process import WorkerProcessSpec, run_worker_process
+
+
+_logger = logging.getLogger(__name__)
 
 
 class StopEvent(Protocol):
@@ -262,10 +266,11 @@ class AutomationSupervisor:
 
     def _spawn(self, slot: WorkerSlot) -> None:
         attempt_id = f"{slot.worker_id}.{uuid4().hex}"
-        runtime_journal.write_event(
+        if not runtime_journal.write_event(
             "worker-process", self._run_id, attempt_id, "spawn", "started", source_file=__file__,
             input_ref=runtime_journal.input_reference(self._config.db_path),
-        )
+        ):
+            _logger.warning("supervisor could not record worker spawn event for %s", slot.worker_id)
         allowed = (
             self._config.model_job_types
             if slot.role == "model"
@@ -301,8 +306,9 @@ class AutomationSupervisor:
         except Exception as exc:
             runtime_feedback.record("worker-process", "failed", reason="worker_not_started",
                                     error=exc, run=self._run_id, attempt=attempt_id)
-            runtime_journal.write_event("worker-process", self._run_id, attempt_id, "exit", "not_started",
-                                      source_file=__file__)
+            if not runtime_journal.write_event("worker-process", self._run_id, attempt_id, "exit", "not_started",
+                                               source_file=__file__):
+                _logger.warning("supervisor could not record worker start-failure exit event for %s", slot.worker_id, exc_info=True)
             raise
         self._children[slot.worker_id] = _Child(slot, process, stop_event, self._run_id, attempt_id)
 
@@ -322,10 +328,11 @@ class AutomationSupervisor:
                     "worker-process", status, reason="worker_terminated" if child.interrupted else "worker_process_exit",
                     run=child.run_id, attempt=child.attempt_id,
                 )
-        runtime_journal.write_event(
+        if not runtime_journal.write_event(
             "worker-process", child.run_id, child.attempt_id, "exit", status,
             source_file=__file__, exit_code=exit_code,
-        )
+        ):
+            _logger.warning("supervisor could not record worker exit event for %s", child.slot.worker_id)
 
 
 def _now() -> str:

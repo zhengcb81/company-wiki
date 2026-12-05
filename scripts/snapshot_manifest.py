@@ -13,11 +13,14 @@ snapshot_manifest.py — 生成项目快照 manifest
 import argparse
 import hashlib
 import json
+import logging
 import subprocess
 from datetime import datetime
 from pathlib import Path
 
 from common import WIKI_ROOT
+
+_logger = logging.getLogger(__name__)
 
 
 def sha256_file(path: Path) -> str:
@@ -43,6 +46,7 @@ def git_info() -> dict:
             ["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=WIKI_ROOT, text=True
         ).strip()
     except Exception:
+        _logger.debug("snapshot_manifest git_info failed", exc_info=True)
         info["head"] = "UNKNOWN"
         info["branch"] = "UNKNOWN"
     return info

@@ -6,7 +6,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import os
+
+_logger = logging.getLogger(__name__)
 import sqlite3
 import time
 from pathlib import Path
@@ -229,6 +232,7 @@ class RecoveryBaselineVerifier:
                 processed += 1
                 processed_bytes += source_stat.st_size
             except Exception as exc:  # Persist the exact file failure and continue.
+                _logger.debug("recovery_baseline verification failed for %s", relative, exc_info=True)
                 with self._connection:
                     self._connection.execute(
                         "UPDATE files SET status = 'error', error = ? WHERE path = ?",

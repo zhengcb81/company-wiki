@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 from hashlib import sha256
+import importlib.util
 from importlib.metadata import version, distributions, distribution
 from io import BytesIO
 import json
@@ -14,14 +15,24 @@ import time
 from typing import Any, cast
 
 
+def _ensure_package_importable() -> None:
+    if importlib.util.find_spec("company_wiki") is None:
+        root = str(Path(__file__).resolve().parents[2])
+        if root not in sys.path:
+            sys.path.append(root)
+
+
+_ensure_package_importable()
+
+from company_wiki import runtime_feedback  # noqa: E402
+
+
 def stage(name):
     print("CWP_PARAGRAPH_STAGE=" + name, file=sys.stderr, flush=True)
 
 
 def _environment_module():
-    root = str(Path(__file__).resolve().parents[2])
-    if root not in sys.path:
-        sys.path.insert(0, root)
+    _ensure_package_importable()
     from company_wiki.source_catalog import narrative_pdf_environment
     return narrative_pdf_environment
 
@@ -110,7 +121,7 @@ def main():
     # this entire process tree, including descendants, via bounded_process.
     memory_job = None
     if os.name == "nt":
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        _ensure_package_importable()
         import ctypes
         from company_wiki.process_tree import WindowsJob
         kernel = cast(Any, ctypes).WinDLL("kernel32", use_last_error=True)
@@ -175,15 +186,22 @@ def main():
     _ = memory_job
 
 
-if __name__ == "__main__":
+@runtime_feedback.entry("paragraph-worker", local_only=True, quiet_success=True)
+def _cli_main() -> int:
     if sys.argv[1:] == ["--describe-environment"]:
-        print(json.dumps({"schema_version": "pdf-paragraph-environment/1", "environment_sha256": environment_sha256()}))
-    elif len(sys.argv) == 4 and sys.argv[1:3] == ["--describe-environment", "--runtime-config"]:
+        print(json.dumps({"schema_version": "pdf-paragraph-environment/1", "environment_sha256": environment_sha256()}))  # protocol-stdout: environment descriptor
+        return 0
+    if len(sys.argv) == 4 and sys.argv[1:3] == ["--describe-environment", "--runtime-config"]:
         config = json.loads(Path(sys.argv[3]).read_text(encoding="utf-8-sig"))
         module = _environment_module()
         if (config.get("schema_version") != "pdf-paragraph-runtime/2"
                 or config.get("environment_algorithm") != module.ENVIRONMENT_ALGORITHM):
             raise ValueError("describe-environment requires an explicit v2 runtime config")
-        print(json.dumps(module.describe_environment(module.configured_runtime_roots(config["runtime_versions"]))))
-    else:
-        main()
+        print(json.dumps(module.describe_environment(module.configured_runtime_roots(config["runtime_versions"]))))  # protocol-stdout: v2 environment descriptor
+        return 0
+    main()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(runtime_feedback.run_cli(_cli_main))

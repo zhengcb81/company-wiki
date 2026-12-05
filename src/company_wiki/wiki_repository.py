@@ -6,9 +6,11 @@ wiki_repository.py — 唯一 Wiki 写入器
 """
 
 import hashlib
+import logging
 import os
 import re
 import tempfile
+
 from datetime import datetime
 from pathlib import Path
 
@@ -16,6 +18,8 @@ from company_wiki import runtime_feedback
 from typing import Optional
 
 from .domain import Claim, ClaimType
+
+_logger = logging.getLogger(__name__)
 
 
 # ── WikiRepository ──────────────────────────────
@@ -240,7 +244,7 @@ class WikiRepository:
             try:
                 os.unlink(tmp_path)
             except OSError:
-                pass
+                _logger.debug("failed to unlink temp wiki file %s", tmp_path, exc_info=True)
             raise
 
     def _hash_file(self, path: Path) -> str:

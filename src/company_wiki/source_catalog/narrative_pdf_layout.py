@@ -11,7 +11,9 @@ from bisect import bisect_right
 from dataclasses import replace
 import hashlib
 import json
+import logging
 from math import isfinite
+
 from time import monotonic
 from typing import Any, Mapping, Sequence
 import unicodedata
@@ -19,6 +21,8 @@ import unicodedata
 from company_wiki.document_normalization.layout_snapshots import project_layout_snapshot
 from company_wiki.document_normalization.layout_snapshots.identity import resolve_limits
 from company_wiki.resource_budget import WorkBudget, WorkBudgetExceeded
+
+_logger = logging.getLogger(__name__)
 
 PDF_READING_LAYOUT_FEATURE_VERSION = "pdf-reading-layout/3"
 PDF_LAYOUT_CAPTURE_SCHEMA = "pdf-layout-capture/1"
@@ -173,6 +177,7 @@ class PdfLayoutCollector:
             self._capture(page, page_number, snapshot, words)
             self.captured_page_ids.add(page_number)
         except Exception:
+            _logger.debug("PDF native layout capture failed on page %s", page_number, exc_info=True)
             self.pages.pop(page_number, None)
             self._diag("NATIVE_LAYOUT_CAPTURE_FAILED", page=page_number)
         return snapshot
@@ -224,6 +229,7 @@ class PdfLayoutCollector:
             self._capture(page, number, snapshot, words)
             self.captured_page_ids.add(number)
         except Exception:
+            _logger.debug("PDF pending native layout capture failed on page %s", number, exc_info=True)
             self.pages.pop(number, None)
             self._diag("NATIVE_LAYOUT_CAPTURE_FAILED", page=number)
 
@@ -564,6 +570,7 @@ class PdfLayoutCollector:
         try:
             return self._project_page(page, units)
         except Exception:
+            _logger.debug("PDF layout projection failed on page %s", page, exc_info=True)
             self.pages.pop(page, None)
             self._diag("LAYOUT_PROJECTION_FAILED", page=page)
             return tuple(units)

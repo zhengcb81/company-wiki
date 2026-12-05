@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 import hashlib
 import json
+import logging
 from pathlib import Path
 import shutil
 from typing import Any, Protocol, TYPE_CHECKING, cast, runtime_checkable
@@ -35,6 +36,8 @@ from .service import SourceCatalog
 
 if TYPE_CHECKING:
     from .source_reader import FilingReuseObservation
+
+_logger = logging.getLogger(__name__)
 
 
 class AcquisitionError(RuntimeError):
@@ -672,6 +675,7 @@ class AcquisitionCoordinator:
         except AcquisitionBudgetExceeded:
             raise
         except Exception as exc:  # offline / rate-limit / adapter failure
+            _logger.debug("acquisition discovery adapter failed", exc_info=True)
             provider_error = f"{type(exc).__name__}: {exc}"
             from .acquisition_failure import attach_acquisition_failure, published_acquisition_failure
             attach_acquisition_failure(exc, budget=budget, code="acquisition_validation_failed")

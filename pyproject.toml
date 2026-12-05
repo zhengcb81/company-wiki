@@ -108,12 +108,48 @@ select = ["E4", "E7", "E9", "F", "B904", "B018", "B009", "UP034", "UP041"]
 [tool.mypy]
 mypy_path = "src"
 python_version = "3.11"
-# Contract modules are checked strictly on their own bodies; heavy
-# compute modules (resolver/scanner/worker/store...) are dependency
-# surfaces, not the strict-check target (FC-1204-c scope, F1 fix).
-follow_imports = "skip"
 check_untyped_defs = true
 
 [[tool.mypy.overrides]]
-module = ["yaml", "fitz", "pymupdf", "openpyxl", "xlrd", "lxml", "dayu", "dayu.*", "dayu.fins.*", "rapidocr", "onnxruntime", "nltk", "nltk.*", "jieba", "jieba.*"]
+module = [
+    "yaml",
+    "fitz",
+    "pymupdf",
+    "openpyxl",
+    "openpyxl.*",
+    "xlrd",
+    "lxml",
+    "lxml.*",
+    "dayu",
+    "dayu.*",
+    "dayu.fins.*",
+    "rapidocr",
+    "onnxruntime",
+    "nltk",
+    "nltk.*",
+    "jieba",
+    "jieba.*",
+    "docx",
+    "docx.*",
+    "pptx",
+    "pptx.*",
+    "bs4",
+    "bs4.*",
+    "markdownify",
+    "opencc",
+    "py3langid",
+    "requests",
+    "requests.*",
+    "PIL",
+    "PIL.*",
+    "packaging",
+    "packaging.*",
+]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Optional external ML SDKs (not installed in ordinary CI); avoid crawling
+# third-party torch/pydantic trees when installed locally.
+module = ["docling", "docling.*", "docling_core", "docling_core.*"]
+ignore_missing_imports = true
+follow_imports = "skip"

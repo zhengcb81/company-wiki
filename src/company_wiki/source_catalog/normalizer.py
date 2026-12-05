@@ -10,7 +10,9 @@ from email.parser import BytesParser
 import hashlib
 import html
 import json
+import logging
 import math
+
 import multiprocessing
 from multiprocessing.process import BaseProcess
 import os
@@ -48,6 +50,8 @@ from company_wiki.source_contract.source_manifest import SourceManifestMismatchE
 
 from .models import CatalogConfig, ProcessingReport
 from .fingerprint_storage_port import FingerprintLocationReadError, FingerprintStoragePort
+
+_logger = logging.getLogger(__name__)
 
 
 _SENTENCE_BREAK_RE = re.compile(r"\n\s*\n+")
@@ -399,6 +403,7 @@ def _parser_process_entry(
             ),
         }
     except BaseException as exc:  # noqa: BLE001 - error is returned to the parent
+        _logger.debug("isolated parser child caught %s", type(exc).__name__, exc_info=True)
         envelope = {
             "schema_version": "1.0",
             "ok": False,
@@ -829,6 +834,7 @@ def _pymupdf_page_snapshots(document: Iterable[Any]) -> tuple[dict[str, Any], ..
             try:
                 found_tables = tuple(getattr(find_tables(), "tables", ()))
             except Exception:
+                _logger.debug("PDF table finder failed on page %s", page_number, exc_info=True)
                 found_tables = ()
                 layout_ambiguous = True
             for table in found_tables:
@@ -856,6 +862,7 @@ def _pymupdf_page_snapshots(document: Iterable[Any]) -> tuple[dict[str, Any], ..
                     )
                     table_bboxes.append(table_bbox)
                 except Exception:
+                    _logger.debug("PDF table extraction failed on page %s", page_number, exc_info=True)
                     layout_ambiguous = True
         try:
             blocks = page.get_text("blocks", sort=True)
@@ -881,6 +888,7 @@ def _pymupdf_page_snapshots(document: Iterable[Any]) -> tuple[dict[str, Any], ..
             page_text = "\n\n".join(narrative)
             error = None
         except Exception as exc:
+            _logger.debug("PDF page block extraction failed on page %s", page_number, exc_info=True)
             page_text = ""
             tables = []
             error = f"{type(exc).__name__}: {str(exc)[:500]}"
@@ -1107,7 +1115,7 @@ def _mht_markdown(path: Path, source_id: str) -> _Normalized:
 def _docx_markdown(path: Path, source_id: str) -> _Normalized:
     from docx import Document
 
-    document = Document(path)
+    document = Document(str(path))
     body: list[str] = []
     raw: list[str] = []
     for paragraph in document.paragraphs:
@@ -1257,7 +1265,7 @@ def _pptx_markdown(path: Path, source_id: str) -> _Normalized:
     from pptx import Presentation
     import pptx
 
-    deck = Presentation(path)
+    deck = Presentation(str(path))
     parts: list[str] = []
     results: list[ParserResult] = []
     for slide_index, slide in enumerate(deck.slides):
@@ -1682,6 +1690,7 @@ def backfill_text_fingerprints(
             )
             continue
         except Exception as exc:
+            _logger.debug("normalizer attempt failed with %s", type(exc).__name__, exc_info=True)
             next_attempt = attempt_count + 1
             error_code = (
                 DOCUMENT_PARSE_TIMEOUT_CODE

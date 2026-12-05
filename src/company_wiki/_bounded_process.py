@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from collections import deque
 import os
@@ -17,6 +18,8 @@ from ._process_tree import (
     kill_owned_group,
     pid_is_alive as pid_is_alive,
 )
+
+_logger = logging.getLogger(__name__)
 
 MAX_JSON_OUTPUT_BYTES = 32 * 1024 * 1024
 _DEFAULT_STDOUT_CAP = MAX_JSON_OUTPUT_BYTES
@@ -108,6 +111,7 @@ def _spawn(command, input_bytes, cwd, env):
             proc.wait(timeout=_CLEANUP_GRACE_SECONDS)
             _close_pipes(proc)
         except Exception as cleanup_error:
+            _logger.debug("bounded process bootstrap cleanup failed", exc_info=True)
             error.add_note(f"bootstrap cleanup failed: {type(cleanup_error).__name__}")
         raise error from original_error
     return proc, job
@@ -155,6 +159,7 @@ class _IOState:
                     except Exception:
                         # An optional observer cannot alter the child lifetime
                         # or turn its real outcome into a retry.
+                        _logger.debug("bounded process stderr observer failed", exc_info=True)
                         self.stderr_observation_complete = False
                 self.chunks[kind].append(piece)
                 self.counts[kind] += len(piece)
@@ -360,11 +365,13 @@ def run_bounded(
         state.start(proc, input_bytes, stdout_cap_bytes, stderr_cap_bytes)
         stopped = _await_lifetime(proc, job, state, deadline, stop_when)
     except Exception as error:
+        _logger.debug("bounded process execution raised %s", type(error).__name__, exc_info=True)
         failure = error
     finally:
         try:
             _cleanup(proc, job, state)
         except Exception as cleanup_error:
+            _logger.debug("owned process cleanup failed", exc_info=True)
             if failure is None:
                 failure = TransportError("owned process cleanup failed")
             failure.add_note(f"owned process cleanup failed: {type(cleanup_error).__name__}")
