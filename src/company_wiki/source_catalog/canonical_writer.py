@@ -403,7 +403,12 @@ class CanonicalSourceWriter:
     def _commit_staged(self, request, candidate, receipt, staged, *,
                        provenance_extensions=None, budget=None, reactivate_retired=True, cleanup_staged=True):
         """One immutable commit algorithm shared by provider and local originals."""
-        scope_key = f"company:{request.market or ''}:{request.security_id or request.entity}"
+        entity = getattr(request, "entity", None)
+        if entity is None:
+            scope_key = "shared:" + str(getattr(request, "storage_group", "_shared"))
+        else:
+            market = getattr(request, "market", None) or ""
+            scope_key = f"company:{market}:{getattr(request, 'security_id', None) or entity}"
         with CatalogOperationLock(
             self.catalog.config.catalog_dir,
             operation="canonical_import",
