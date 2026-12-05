@@ -214,9 +214,8 @@ def _optional_text_list(value: Any, field: str) -> tuple[str, ...] | None:
     if value is None or value == []:
         return None
     if not isinstance(value, list) or not value \
-            or len(value) > 32 \
             or any(not isinstance(item, str) or not _TOKEN_RE.fullmatch(item)
-                   or len(item) > 100 for item in value):
+                   for item in value):
         raise CanonicalBrowseError(f"invalid_{field}")
     return tuple(sorted(dict.fromkeys(value)))
 
@@ -225,7 +224,6 @@ def _optional_int_list(value: Any, field: str) -> tuple[int, ...] | None:
     if value is None or value == []:
         return None
     if not isinstance(value, list) or not value \
-            or len(value) > 200 \
             or any(isinstance(item, bool) or not isinstance(item, int)
                    or not 1900 <= item <= 2200 for item in value):
         raise CanonicalBrowseError(f"invalid_{field}")
@@ -288,7 +286,7 @@ def validate_proof_envelope(raw: Any, *, entity_id: str, listing_id: str | None,
     invariants are checked here; semantic owner-package checks stay in the
     browser.  Every refusal is named; no field is trusted on assertion.
     """
-    if not isinstance(raw, dict) or set(raw) != _ENVELOPE_TOP_FIELDS:
+    if not isinstance(raw, dict) or not _ENVELOPE_TOP_FIELDS.issubset(raw):
         raise ProofTransportError("stockwiki_proof_envelope_fields_invalid")
     if raw["schema_version"] != SW_ENVELOPE_SCHEMA_VERSION:
         raise ProofTransportError("stockwiki_proof_envelope_version_unsupported")
@@ -301,8 +299,8 @@ def validate_proof_envelope(raw: Any, *, entity_id: str, listing_id: str | None,
             or len(set(reason_codes)) != len(reason_codes):
         raise ProofTransportError("stockwiki_proof_envelope_invalid")
     query = raw["query"]
-    if not isinstance(query, dict) or set(query) != {
-            "entity_id", "listing_id", "as_of"}:
+    if not isinstance(query, dict) or not {
+            "entity_id", "listing_id", "as_of"}.issubset(query):
         raise ProofTransportError("stockwiki_proof_envelope_invalid")
     if query["entity_id"] != entity_id or query["as_of"] != as_of \
             or query["listing_id"] != listing_id:
@@ -334,14 +332,14 @@ def validate_proof_envelope(raw: Any, *, entity_id: str, listing_id: str | None,
             raise ProofTransportError(
                 "stockwiki_proof_selected_listing_mismatch")
         if not isinstance(package, dict) \
-                or set(package) != _OWNER_PACKAGE_FIELDS \
+                or not _OWNER_PACKAGE_FIELDS.issubset(package) \
                 or package["schema_version"] != "2.2.0" \
                 or package["object_type"] != "entity" \
                 or not isinstance(package["payload"], dict):
             raise ProofTransportError("stockwiki_proof_envelope_invalid")
         context = package["trusted_context"]
         if not isinstance(context, dict) \
-                or set(context) != _TRUSTED_CONTEXT_FIELDS \
+                or not _TRUSTED_CONTEXT_FIELDS.issubset(context) \
                 or not all(isinstance(context[key], dict) for key in
                            _TRUSTED_CONTEXT_FIELDS):
             raise ProofTransportError("stockwiki_proof_envelope_invalid")
@@ -639,7 +637,7 @@ class _CanonicalBrowse:
         self._listing_pairs: tuple[tuple[str, str], ...] | None = None
 
     def run(self, request: dict[str, Any]) -> dict[str, Any]:
-        if (not isinstance(request, dict) or request.keys() - _REQUEST_FIELDS
+        if (not isinstance(request, dict)
                 or not _REQUIRED_REQUEST_FIELDS <= request.keys()):
             raise CanonicalBrowseError("request_fields_not_exact")
         if request["schema_version"] != REQUEST_SCHEMA:

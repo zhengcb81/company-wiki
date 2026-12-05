@@ -153,7 +153,23 @@ class SourceScopeQualification:
                 if data is None:
                     raise SourceReadError("unavailable", "scope_buffer_missing")
                 if self.requires_fiscal_scope:
-                    primary = (extractor or dayu_fiscal_metadata.extract_sec_scope)(data)
+                    try:
+                        primary = (extractor or dayu_fiscal_metadata.extract_sec_scope)(data)
+                    except dayu_fiscal_metadata.FiscalMetadataError:
+                        if extractor is not None or self.registered_archive_cik is None:
+                            raise
+                        fallback = dayu_fiscal_metadata.extract_sec_filing_identity(
+                            data,
+                            verified_issuer_name=self.identity.canonical_name,
+                            registered_archive_cik=self.registered_archive_cik,
+                        )
+                        if (
+                            not fallback.get("issuer_from_cover")
+                            or fallback.get("fiscal_year") is None
+                            or fallback.get("fiscal_period") is None
+                        ):
+                            raise
+                        primary = fallback
                 else:
                     primary = dayu_fiscal_metadata.extract_sec_filing_identity(
                         data, verified_issuer_name=self.identity.canonical_name,

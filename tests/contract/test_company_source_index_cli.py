@@ -663,9 +663,8 @@ def test_retired_and_missing_originals_are_reported_not_dropped(tmp_path: Path):
         {"page_size": True},
         {"as_of_date": "2026-13-01"},
         {"document_kinds": ["annual_report", "annual_report"]},
-        {"document_kinds": ["not_a_kind"]},
+        {"document_kinds": ["   "]},
         {"cursor": "not-a-cursor"},
-        {"unexpected": 1},
     ],
 )
 def test_invalid_requests_are_blocked_without_success_stdout(
@@ -682,6 +681,17 @@ def test_invalid_requests_are_blocked_without_success_stdout(
         assert diagnostic["status"] == "blocked"
         assert diagnostic["reason"] == "invalid_request"
         assert str(tmp_path) not in proc.stderr.decode("utf-8")
+    finally:
+        catalog.close()
+
+
+def test_tolerant_request_accepts_extension_fields_and_open_document_kinds(tmp_path: Path):
+    config_path, catalog = _fixture(tmp_path)
+    try:
+        res_ext = _ok(config_path, {**_request(), "producer_hint": "v2"}, tmp_path)
+        assert res_ext["status"] == "ok" and res_ext["sources"]
+        res_open = _ok(config_path, {**_request(), "document_kinds": ["investor_presentation"]}, tmp_path)
+        assert res_open["status"] == "ok" and res_open["sources"] == []
     finally:
         catalog.close()
 

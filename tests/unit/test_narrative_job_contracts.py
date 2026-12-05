@@ -207,27 +207,31 @@ def _bundle(*, quality_status: str = "verified", evidence: list[dict] | None = N
     }
 
 
-def test_source_revision_event_is_exact_and_hashes_canonical_payload() -> None:
+def test_source_revision_event_is_tolerant_and_hashes_canonical_payload() -> None:
     raw = _event_payload()
     payload = SourceRevisionEventPayload.from_dict(raw)
 
     assert payload.to_dict() == raw
     assert payload.input_hash == canonical_json_hash(raw)
-    with pytest.raises(NarrativeContractError, match="unknown fields"):
-        SourceRevisionEventPayload.from_dict({**raw, "unexpected": "must fail"})
+    extended = SourceRevisionEventPayload.from_dict({**raw, "producer_hint": "v2"})
+    assert extended.to_dict() == raw
     missing = dict(raw)
     missing.pop("source_ref")
     with pytest.raises(NarrativeContractError, match="missing fields"):
         SourceRevisionEventPayload.from_dict(missing)
 
 
-def test_source_revision_event_has_no_provider_policy_field() -> None:
+def test_source_revision_event_accepts_open_bcp47_language_and_source_class() -> None:
     filing = _event_payload()
     transcript = _event_payload(transcript=True)
     parsed = SourceRevisionEventPayload.from_dict(transcript)
     assert parsed.source_metadata.source_class == "transcript"
-    with pytest.raises(NarrativeContractError, match="unknown fields"):
-        SourceRevisionEventPayload.from_dict({**transcript, "transcript_policy": {}})
+    extended = SourceRevisionEventPayload.from_dict({**transcript, "transcript_policy": {}})
+    assert extended.source_metadata.source_class == "transcript"
+    open_meta = {**filing["source_metadata"], "language": "ja", "source_class": "presentation"}
+    parsed_open = SourceRevisionEventPayload.from_dict({**filing, "source_metadata": open_meta})
+    assert parsed_open.source_metadata.language == "ja"
+    assert parsed_open.source_metadata.source_class == "presentation"
     bad_metadata = {**filing["source_metadata"], "language": "unknown"}
     with pytest.raises(NarrativeContractError, match="language"):
         SourceRevisionEventPayload.from_dict({**filing, "source_metadata": bad_metadata})
@@ -254,8 +258,8 @@ def test_select_result_roundtrips_without_duplicate_summary_or_full_line_map() -
     assert result.to_dict() == raw
     assert result.encoded_size <= SELECT_RESULT_MAX_BYTES
     assert "summary_input" not in result.to_dict()
-    with pytest.raises(NarrativeContractError, match="unknown fields"):
-        NarrativeSelectResult.from_dict({**raw, "summary_input": {"text": "duplicate"}})
+    tolerant = NarrativeSelectResult.from_dict({**raw, "summary_input": {"text": "duplicate"}})
+    assert "summary_input" not in tolerant.to_dict()
 
 
 def test_select_result_rejects_incomplete_skip_and_unknown_transcript_binding() -> None:

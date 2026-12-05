@@ -107,12 +107,12 @@ class CompanySourceIndexRequest:
 
     @classmethod
     def from_dict(cls, payload: object) -> "CompanySourceIndexRequest":
-        if not isinstance(payload, dict) or set(payload) != _REQUEST_FIELDS:
+        if not isinstance(payload, dict) or not _REQUEST_FIELDS.issubset(payload):
             raise CompanySourceIndexError("blocked", "invalid_request")
         if payload["schema_version"] != REQUEST_SCHEMA_VERSION:
             raise CompanySourceIndexError("blocked", "invalid_request")
         company = payload["company"]
-        if not isinstance(company, dict) or set(company) != _COMPANY_FIELDS:
+        if not isinstance(company, dict) or not _COMPANY_FIELDS.issubset(company):
             raise CompanySourceIndexError("blocked", "invalid_request")
         return cls(
             company=CompanyIdentity(
@@ -159,12 +159,13 @@ def _as_of_date(value: object) -> str:
 
 
 def _document_kinds(value: object) -> tuple[str, ...]:
-    if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+    if not isinstance(value, list) or any(
+        not isinstance(item, str) or not item.strip() or item != item.strip()
+        for item in value
+    ):
         raise CompanySourceIndexError("blocked", "invalid_request")
     kinds = tuple(value)
-    if len(set(kinds)) != len(kinds) or any(
-        kind not in _KNOWN_DOCUMENT_KINDS for kind in kinds
-    ):
+    if len(set(kinds)) != len(kinds):
         raise CompanySourceIndexError("blocked", "invalid_request")
     return kinds
 
@@ -203,7 +204,7 @@ def _decode_cursor(value: str) -> tuple[str, str, str]:
         raise CompanySourceIndexError("blocked", "invalid_request") from original_error
     if (
         not isinstance(payload, dict)
-        or set(payload) != {"p", "d", "s"}
+        or not {"p", "d", "s"}.issubset(payload)
         or not isinstance(payload["p"], str)
         or not isinstance(payload["d"], str)
         or not payload["d"]

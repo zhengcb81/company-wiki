@@ -1486,7 +1486,7 @@ def test_omitted_optional_browse_fields_are_equal_to_null(workspace):
     (_request(fiscal_years=["2025"]), "invalid_fiscal_years"),
     (_request(proof_snapshot_id="../etc/passwd"), "invalid_proof_snapshot_id"),
     (_request(cursor="../../../../etc/passwd"), "invalid_cursor"),
-    (dict(_request(), source_url="https://example.invalid/x"),
+    ({k: v for k, v in _request().items() if k != "canonical_entity_id"},
      "request_fields_not_exact"),
 ])
 def test_malformed_requests_are_blocked(workspace, payload, reason):
@@ -1497,6 +1497,15 @@ def test_malformed_requests_are_blocked(workspace, payload, reason):
     assert error["state"] == "blocked"
     assert error["reason"] == reason
     assert error["schema_version"] == RESPONSE_SCHEMA
+
+
+def test_tolerant_request_ignores_unknown_extension_fields(workspace):
+    tmp_path, _catalog, config_path = workspace
+    payload = dict(_request(), producer_hint="v2", document_kinds=[f"kind_{i}" for i in range(40)])
+    completed = _run_cli(tmp_path, config_path, None, payload)
+    assert completed.returncode == 0
+    result = _stdout_json(completed)
+    assert result["schema_version"] == RESPONSE_SCHEMA
 
 
 @pytest.mark.parametrize("field", ["cursor", "proof_snapshot_id"])

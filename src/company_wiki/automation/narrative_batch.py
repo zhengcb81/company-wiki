@@ -209,17 +209,19 @@ def _thaw_generations(frozen):
         raise BatchResumeError(str(exc)) from exc
 
 
-def _validate_normalization_binding(manifests, snapshot):
+def _validate_normalization_binding(manifests, snapshot, *, allow_recipe_drift: bool = False):
     """Require the recorded recipe before executing work with current software.
 
-    This is an execution admission check, not a historical identity decoder.
-    Completed reads prove the recorded generation against its publication and
-    let the public reading owner verify current source bytes and locators.
+    When ``allow_recipe_drift=True`` (batch resume after a software/parser
+    upgrade without an explicit generation pin), structural source/manifest
+    integrity is still verified while parser/recipe version drift is reported
+    instead of blocking batch resume.
     """
     from company_wiki.source_catalog.narrative_formats import NORMALIZED_MIME_TYPES
 
+    drifted: list[str] = []
     try:
-        for manifest in manifests.values():
+        for key, manifest in manifests.items():
             if manifest.get("schema_version") == "narrative-generation/2":
                 continue
             mime = manifest["source_ref"]["mime_type"]
@@ -228,7 +230,12 @@ def _validate_normalization_binding(manifests, snapshot):
                 from company_wiki.source_catalog.narrative_pdf_reading import PdfReading
                 recipe = manifest.get("parser_components")
                 if recipe is not None:
-                    PdfReading().validate_frozen_recipe(recipe)
+                    try:
+                        PdfReading().validate_frozen_recipe(recipe)
+                    except (KeyError, TypeError, ValueError):
+                        if not allow_recipe_drift:
+                            raise
+                        drifted.append(key)
                 continue
             if (
                 mime not in NORMALIZED_MIME_TYPES
@@ -247,34 +254,81 @@ def _validate_normalization_binding(manifests, snapshot):
                 "name": actual["parser_name"],
                 "version": actual["parser_version"],
             }:
-                raise BatchResumeError("BATCH_FROZEN_BINDING_INVALID")
+                if not allow_recipe_drift:
+                    raise BatchResumeError("BATCH_FROZEN_BINDING_INVALID")
+                drifted.append(key)
+    except BatchResumeError:
+        raise
     except (KeyError, TypeError, ValueError) as exc:
         raise BatchResumeError("BATCH_FROZEN_BINDING_INVALID") from exc
+    return drifted
 
 
-def _validate_published_generation(manifest, version):
-    """Bind a recipe-bearing history to the exact recorded publication.
+def _without_parser_recipe(manifest: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: value
+        for key, value in manifest.items()
+        if key not in {"parser_component", "parser_components"}
+    }
 
-    Neither today's SDK nor a self-consistent rehash of a changed run binding
-    proves what produced an old artifact. Its existing publication carries the
-    complete immutable generation, including every recipe field. Pre-recipe
-    legacy publications retain their existing public-reader checks.
+
+def _validate_published_generation(
+    manifest,
+    version,
+    *,
+    allow_recipe_drift: bool = True,
+    pin_generation_sha256: str | None = None,
+) -> bool:
+    """Verify publication integrity; decouple source/content identity from parser recipe drift.
+
+    Returns ``True`` when a verified publication matched source/request identity
+    with parser/recipe drift (``recipe_version_drift``), ``False`` for an exact
+    match or genuine pre-generation legacy publication. Corrupted digests,
+    stripped recipes, identity/model mismatches, and explicit generation-pin
+    mismatches always raise ``BATCH_FROZEN_BINDING_INVALID``.
     """
     if manifest is None:
-        return
+        return False
     try:
+        selector_drift = False
         if (manifest.get("execution_versions", {}).get("selector") == "0.9.0"
                 and "selection_generation" not in manifest):
             from .narrative_generation import reading_candidate_manifest
-            manifest = reading_candidate_manifest(version, manifest)
+            resolved = reading_candidate_manifest(
+                version,
+                manifest,
+                allow_recipe_drift=allow_recipe_drift and pin_generation_sha256 is None,
+            )
+            selector_drift = (
+                resolved.get("parser_components") != manifest.get("parser_components")
+                or resolved.get("parser_component") != manifest.get("parser_component")
+            )
+            manifest = resolved
         metadata = json.loads(version.metadata_json)
         if (isinstance(metadata, dict) and "generation_manifest" not in metadata
                 and "parser_components" not in manifest):
-            return  # A genuinely pre-generation legacy publication.
-        if (not isinstance(metadata, dict)
-                or metadata.get("generation_manifest") != manifest
-                or metadata.get("generation_sha256") != generation_sha256(manifest)):
+            return False  # A genuinely pre-generation legacy publication.
+        if not isinstance(metadata, dict) or not isinstance(metadata.get("generation_manifest"), dict):
             raise BatchResumeError("BATCH_FROZEN_BINDING_INVALID")
+        stored = metadata["generation_manifest"]
+        stored_sha = metadata.get("generation_sha256")
+        if stored_sha != generation_sha256(stored):
+            raise BatchResumeError("BATCH_FROZEN_BINDING_INVALID")
+        if pin_generation_sha256 is not None and stored_sha != pin_generation_sha256:
+            raise BatchResumeError("BATCH_FROZEN_BINDING_INVALID")
+        if stored == manifest:
+            return selector_drift
+        if (
+            allow_recipe_drift
+            and pin_generation_sha256 is None
+            and "parser_components" in stored
+            and "parser_components" in manifest
+            and _without_parser_recipe(stored) == _without_parser_recipe(manifest)
+        ):
+            return True
+        raise BatchResumeError("BATCH_FROZEN_BINDING_INVALID")
+    except BatchResumeError:
+        raise
     except (TypeError, ValueError) as exc:
         raise BatchResumeError("BATCH_FROZEN_BINDING_INVALID") from exc
 
@@ -1412,7 +1466,9 @@ def _run_prepared(
         # run with an outstanding publication only reconciles its immutable
         # effect under the existing publication lock; it won't run a parser.
         _validate_normalization_binding(
-            binding.generation_manifests, binding.normalization_config
+            binding.generation_manifests,
+            binding.normalization_config,
+            allow_recipe_drift=not bool(getattr(request, "pin_generation_sha256", None)),
         )
         _effective_execution_versions(request, versions, require_available=True)
     if previous is not None and store.has_running_jobs_outside_scope(previous.job_ids):
@@ -1886,7 +1942,13 @@ def _final_documents(
                     expected_sha256=pin["content_sha256"],
                     expected_size=pin["byte_size"],
                 )
-                _validate_published_generation(manifest, version)
+                drifted = _validate_published_generation(
+                    manifest,
+                    version,
+                    pin_generation_sha256=getattr(request, "pin_generation_sha256", None),
+                )
+            else:
+                drifted = False
             already_verified = (
                 manifest is not None
                 and manifest.get("execution_versions", {}).get("selector") == "0.9.0"
@@ -1926,6 +1988,7 @@ def _final_documents(
                         "artifact_ref": pin,
                         "errors": [],
                         "generation_status": "reused",
+                        **({"recipe_version_drift": True} if drifted else {}),
                     },
                 )
             )
@@ -1943,7 +2006,11 @@ def _final_documents(
         if verify.status is JobStatus.SUCCEEDED and effect_ids:
             try:
                 version = artifacts.visible_version_for_effect(effect_ids[0])
-                _validate_published_generation(manifest, version)
+                _validate_published_generation(
+                    manifest,
+                    version,
+                    pin_generation_sha256=getattr(request, "pin_generation_sha256", None),
+                )
                 if projected:
                     if manifest is None:
                         raise BatchResumeError("BATCH_FROZEN_BINDING_INVALID")

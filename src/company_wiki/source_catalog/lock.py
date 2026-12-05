@@ -6,6 +6,7 @@ from contextlib import AbstractContextManager, contextmanager
 import ctypes
 from ctypes import wintypes
 from datetime import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -296,10 +297,17 @@ def _remove_if_unchanged(path: Path, expected_text: str) -> bool:
         return False
 
 
-def operation_lock_status(catalog_dir: Path) -> dict[str, object]:
+def _lock_path(catalog_dir: Path, scope_key: str | None = None) -> Path:
+    if scope_key is None:
+        return win32_filesystem_path(catalog_dir / "operation.lock")
+    digest = hashlib.sha256(scope_key.encode("utf-8")).hexdigest()[:24]
+    return win32_filesystem_path(catalog_dir / "locks" / f"scope-{digest}.lock")
+
+
+def operation_lock_status(catalog_dir: Path, *, scope_key: str | None = None) -> dict[str, object]:
     """Describe the operation lock without changing or exposing its token."""
 
-    path = win32_filesystem_path(catalog_dir / "operation.lock")
+    path = _lock_path(catalog_dir, scope_key)
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -327,10 +335,20 @@ def operation_lock_status(catalog_dir: Path) -> dict[str, object]:
 
 
 class CatalogOperationLock(AbstractContextManager["CatalogOperationLock"]):
-    def __init__(self, catalog_dir: Path, *, operation: str, budget: AcquisitionBudget | None = None):
+    def __init__(
+        self,
+        catalog_dir: Path,
+        *,
+        operation: str,
+        budget: AcquisitionBudget | None = None,
+        scope_key: str | None = None,
+    ):
         if budget is not None and not isinstance(budget, AcquisitionBudget):
             raise TypeError("budget must be AcquisitionBudget")
-        self.path = win32_filesystem_path(catalog_dir / "operation.lock")
+        self.catalog_dir = catalog_dir
+        self.scope_key = scope_key.strip() if isinstance(scope_key, str) and scope_key.strip() else None
+        self.path = _lock_path(catalog_dir, self.scope_key)
+        self.global_path = _lock_path(catalog_dir, None)
         self.operation = operation
         self.budget = budget
         self.token = uuid.uuid4().hex
@@ -344,6 +362,8 @@ class CatalogOperationLock(AbstractContextManager["CatalogOperationLock"]):
             "operation": self.operation,
             "token": self.token,
         }
+        if self.scope_key is not None:
+            payload["scope_key"] = self.scope_key
         if identity.get("creation_time") is not None:
             payload["process_creation_time"] = identity["creation_time"]
         if identity.get("executable"):
@@ -359,7 +379,21 @@ class CatalogOperationLock(AbstractContextManager["CatalogOperationLock"]):
                 self.budget.ensure_open()
                 time.sleep(min(0.05, self.budget.remaining_seconds))
 
+    def _check_global_lock_clear(self) -> None:
+        if self.scope_key is None or not self.global_path.exists():
+            return
+        try:
+            existing = json.loads(self.global_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            existing = {}
+        owner = _owner_status(self.global_path, existing)
+        if owner["state"] == "live":
+            raise CatalogOperationLockedError(
+                f"catalog operation already running: pid={owner['pid']}"
+            )
+
     def _acquire_once(self, payload):
+        self._check_global_lock_clear()
         timeout = 10.0 if self.budget is None else self.budget.remaining_seconds
         with acquisition_mutex(self.path, timeout_seconds=timeout):
             for attempt in range(3):
