@@ -69,13 +69,13 @@ def _warn_once(
 
 
 def _rotate_files(path: Path, *, backup_count: int) -> OSError | None:
-    """Shift active log to .1 (and older archives to .2..N) using os.replace."""
+    """Shift active log to .1 (and older archives to .2..N) using Path.replace."""
     if backup_count <= 0:
         return None
     first_backup = path.with_name(path.name + ".1")
     if backup_count == 1 or not first_backup.exists():
         try:
-            os.replace(path, first_backup)
+            path.replace(first_backup)
         except OSError as exc:
             return exc
         return None
@@ -83,7 +83,7 @@ def _rotate_files(path: Path, *, backup_count: int) -> OSError | None:
     # shifts or disturbs existing rotated archives.
     staging = path.with_name(path.name + ".rotating")
     try:
-        os.replace(path, staging)
+        path.replace(staging)
     except OSError as exc:
         return exc
     try:
@@ -91,12 +91,12 @@ def _rotate_files(path: Path, *, backup_count: int) -> OSError | None:
             src = path.with_name(f"{path.name}.{idx}")
             dst = path.with_name(f"{path.name}.{idx + 1}")
             if src.exists():
-                os.replace(src, dst)
-        os.replace(staging, first_backup)
+                src.replace(dst)
+        staging.replace(first_backup)
     except OSError as exc:
         try:
             if staging.exists() and not path.exists():
-                os.replace(staging, path)
+                staging.replace(path)
         except OSError:
             return exc
         return exc
