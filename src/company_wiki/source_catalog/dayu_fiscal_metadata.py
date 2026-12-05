@@ -115,8 +115,8 @@ def _sec_raw_observations(data: bytes):
               "documentperiodenddate", "entitycentralindexkey", "documenttype")
     observed: dict[str, set[str]] = {key: set() for key in fields}
     dates = []
-    for tag in soup.find_all(attrs={"name": True}):
-        if not str(tag.name).lower().startswith("ix:"):
+    for tag in soup.find_all(True):
+        if not str(tag.name).lower().startswith("ix:") or not tag.has_attr("name"):
             continue
         field = str(tag.get("name", "")).split(":")[-1].lower()
         if field not in observed:

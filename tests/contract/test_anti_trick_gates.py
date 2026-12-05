@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 import json
 from pathlib import Path
@@ -94,6 +95,7 @@ BOOTSTRAP_FNS = (
 ZERO_RULES = ("AT-11", "AT-13", "AT-14")
 
 
+@functools.lru_cache(maxsize=1)
 def _run_primary_scan():
     return scan_v2(
         ROOT,

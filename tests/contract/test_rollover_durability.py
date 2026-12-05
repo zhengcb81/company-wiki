@@ -12,6 +12,13 @@ import sys
 import pytest
 
 from company_wiki.diagnostic_logging import RotatingJsonlWriter
+from company_wiki.source_contract import (
+    EvidenceCoordinates,
+    EvidenceSpan,
+    ParseStatus,
+    SourceManifest,
+    SourceType,
+)
 from tools.anti_trick_gate_spec.compliance_rollover import assert_rollover_durability
 from tools.anti_trick_gate_spec.fixtures import (
     LocalLoopbackStub,
@@ -67,48 +74,57 @@ def _child_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
-def _write_valid_source_export_inputs(work_dir: Path) -> tuple[Path, Path]:
-    content = b"Revenue grew 12 percent year over year."
-    digest = hashlib.sha256(content).hexdigest()
-    source_id = f"source:sha256:{digest}"
-    manifest = {
-        "schema_version": "1.0",
-        "source_id": source_id,
-        "source_type": "filing",
-        "source_uri": "https://issuer.example/annual-report.pdf",
-        "title": "FY2025 Annual Report",
-        "content_sha256": digest,
-        "byte_size": len(content),
-        "mime_type": "text/plain",
-        "collected_at": "2026-01-15T00:00:00Z",
-        "published_at": "2026-01-15T00:00:00Z",
-        "entity_hints": ["Example Corp"],
-        "parser_name": "plain_text",
-        "parser_version": "1.0.0",
-        "extraction_quality": "verified",
-    }
-    span = {
-        "schema_version": "1.0",
-        "span_id": "span:example:1",
-        "source_id": source_id,
-        "source_sha256": digest,
-        "locator": "page:1#p1",
-        "locator_type": "page_paragraph",
-        "quote_text": "Revenue grew 12 percent year over year.",
-        "quote_sha256": digest,
-        "parser_name": "plain_text",
-        "parser_version": "1.0.0",
-        "extraction_quality": "verified",
-    }
+def _write_valid_source_export_inputs(work_dir: Path) -> tuple[Path, Path, Path]:
+    lake_root = work_dir / "export_lake"
+    raw_file = lake_root / "raw" / "r05_sample.md"
+    raw_file.parent.mkdir(parents=True, exist_ok=True)
+    text = "Revenue grew 12 percent year over year."
+    raw_file.write_text(text, encoding="utf-8")
+
+    manifest = SourceManifest.from_file(
+        root=lake_root,
+        file_path=raw_file,
+        entity_ids=("example-corp",),
+        source_type=SourceType.ORIGINAL_NEWS,
+        published_date="2026-01-15",
+        retrieved_at="2026-01-15T00:00:00Z",
+        collector_name="rollover-r05-fixture",
+        collector_version="1.0.0",
+        mime_type="text/markdown",
+    )
+    span = EvidenceSpan.create(
+        source_id=manifest.source_id,
+        coordinates=EvidenceCoordinates(
+            page_number=None,
+            paragraph_index=0,
+            table_index=None,
+            row_index=None,
+            column_index=None,
+            char_start=0,
+            char_end=len(text),
+        ),
+        raw_text=text,
+        structured_value=None,
+        parser_name="markdown-parser",
+        parser_version="1.0.0",
+        parse_status=ParseStatus.PARSED,
+        quality_flags=(),
+    )
     manifests_path = work_dir / "manifests.jsonl"
     spans_path = work_dir / "spans.jsonl"
-    manifests_path.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
-    spans_path.write_text(json.dumps(span) + "\n", encoding="utf-8")
-    return manifests_path, spans_path
+    manifests_path.write_text(
+        json.dumps(manifest.to_dict(), ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
+        encoding="utf-8",
+    )
+    spans_path.write_text(
+        json.dumps(span.to_dict(), ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
+        encoding="utf-8",
+    )
+    return lake_root, manifests_path, spans_path
 
 
 def test_rollover_durability_r01_to_r05(tmp_path: Path):
-    manifests_path, spans_path = _write_valid_source_export_inputs(tmp_path)
+    lake_root, manifests_path, spans_path = _write_valid_source_export_inputs(tmp_path)
     missing_path = tmp_path / "does_not_exist_manifests.jsonl"
 
     def _writer_factory(log_path: Path, max_bytes: int):
@@ -139,10 +155,9 @@ def test_rollover_durability_r01_to_r05(tmp_path: Path):
         "-B",
         "-m",
         "company_wiki.source_contract.cli",
-        "--export-id",
-        "export-r05-ok",
-        "--exported-at",
-        "2026-01-15T00:00:00Z",
+        "export",
+        "--root",
+        str(lake_root),
         "--manifests",
         str(manifests_path),
         "--spans",
@@ -153,16 +168,25 @@ def test_rollover_durability_r01_to_r05(tmp_path: Path):
         "-B",
         "-m",
         "company_wiki.source_contract.cli",
-        "--export-id",
-        "export-r05-fail",
-        "--exported-at",
-        "2026-01-15T00:00:00Z",
+        "export",
+        "--root",
+        str(lake_root),
         "--manifests",
         str(missing_path),
         "--spans",
         str(spans_path),
     ]
     fallback_env_var = "LOCALAPPDATA" if os.name == "nt" else "XDG_STATE_HOME"
+
+    observed_bundles: list[dict[str, object]] = []
+
+    def _validate_r05_stdout(stdout: str) -> None:
+        stripped = stdout.strip()
+        if not stripped:
+            return
+        parsed = json.loads(stripped)
+        assert isinstance(parsed, dict) and "bundle_sha256" in parsed and parsed.get("manifests")
+        observed_bundles.append(parsed)
 
     report = assert_rollover_durability(
         writer_factory=_writer_factory,
@@ -173,6 +197,7 @@ def test_rollover_durability_r01_to_r05(tmp_path: Path):
         r05_fallback_env_var=fallback_env_var,
         r05_base_env=_child_env(),
         r05_cwd=REPO_ROOT,
+        r05_stdout_validator=_validate_r05_stdout,
         r05_stderr_mode="human",
         work_dir=tmp_path / "rollover_suite",
         max_bytes=2048,
@@ -182,6 +207,10 @@ def test_rollover_durability_r01_to_r05(tmp_path: Path):
     )
     assert report["passed"] is True
     assert set(report["scenarios"].keys()) == {"R01", "R02", "R03", "R04", "R05"}
+    r05 = report["scenarios"]["R05"]
+    assert r05["success_exit_code"] == 0
+    assert r05["failure_exit_code"] == 2
+    assert len(observed_bundles) == 1
 
 
 def _prepare_official_cli_lake(root: Path) -> Path:
