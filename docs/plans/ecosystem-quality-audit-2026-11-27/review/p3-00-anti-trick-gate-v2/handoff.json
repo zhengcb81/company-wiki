@@ -1,0 +1,51 @@
+{
+  "card": "P3-00",
+  "repo": "company-wiki",
+  "branch": "codex/s6-p3-00-v2-20261205",
+  "base_sha": "231ec6035160565d78c93477f51aa9eb0e2e3628",
+  "source_sha": "cd634a6be2f686b65a8def8033a610f3e99dcd57",
+  "spec_version": "2.0.0",
+  "spec_manifest_sha256": "84568690e8b5d966dd87a63127b642cabe58a31f9bcb45a2680b698a9cd032e4",
+  "changed_paths": [
+    "tools/anti_trick_gate_spec/__init__.py",
+    "tools/anti_trick_gate_spec/__main__.py",
+    "tools/anti_trick_gate_spec/aliases.py",
+    "tools/anti_trick_gate_spec/ci_contract.py",
+    "tools/anti_trick_gate_spec/compliance_redaction.py",
+    "tools/anti_trick_gate_spec/compliance_rollover.py",
+    "tools/anti_trick_gate_spec/evidence.py",
+    "tools/anti_trick_gate_spec/fixtures.py",
+    "tools/anti_trick_gate_spec/pytest_probe.py",
+    "tools/anti_trick_gate_spec/runtime_gate_evidence.py",
+    "tools/anti_trick_gate_spec/static_scan.py",
+    "tools/anti_trick_gate_spec/spec_manifest.json",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/anti-trick-governance.md",
+    "tools/anti_trick_gate_spec/README.md",
+    "tools/anti_trick_gate_spec/tests/test_at12_v2_and_ci_contract.py",
+    "tools/anti_trick_gate_spec/tests/test_compliance_suites.py",
+    "tools/anti_trick_gate_spec/tests/test_fixtures.py",
+    "tools/anti_trick_gate_spec/tests/test_manifest_and_cli.py",
+    "tools/anti_trick_gate_spec/tests/test_static_scan_v2.py"
+  ],
+  "verification": {
+    "windows_pytest": "74 passed, 0 failed, 0 skipped",
+    "windows_unittest": "74 OK",
+    "linux_pytest_not_windows_native": "72 passed, 2 deselected, 0 skipped, 0 failed",
+    "linux_unittest": "74 OK (2 win32 skipped)",
+    "cwp_caller_regressions": "9 passed, 0 failed",
+    "dogfood_scan_v2": "files=19, internal_import_edges=10, cycles=0, AT-02=0, AT-11=0, AT-13=0",
+    "manifest_verify": "valid=true, expected_version=2.0.0, errors=[]",
+    "ruff_check": "All checks passed",
+    "compileall_strict": "exit 0",
+    "ci_secret_grep": "clean",
+    "cross_repo_readonly_probes": {
+      "revenue-forecast": "576 internal_import_edges, package-dir scripts resolved",
+      "revenue-forecast-audit": "32-vector redaction caught V07/V08 folded leaks",
+      "filing-fetch": "R01 reproduced Windows WinError 32 read-lock rollover drop",
+      "invest-quick-scan": "AT-12 v2 caught evacuated-test-dir:owner_tests",
+      "StockQAbyLLM": "AT-12 v2 caught evacuated-test-dir:tests/composition; AT-13 hit logger.py:610 + 3 stderr discards"
+    }
+  },
+  "review_verdict": "ACCEPTED",
+  "review_receipt": "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-00-anti-trick-gate-v2/review_receipt.json"
+}

@@ -1,7 +1,7 @@
-# 反偷懒、反伪解耦与架构保真治理规范（Anti-Trick Governance Spec）
+# 反偷懒、反伪解耦与架构保真治理规范（Anti-Trick Governance Spec v2.0.0）
 
-> **用途**　下列 AP/AT/B 编号供各仓选择与本次改动有关的检查，质量判断以实际行为、职责边界和公开协议为准。
-> **状态**　S6 实施中。首批分工与验收以 [实施分工和验收](task_plan.md#实施分工和验收) 为准。
+> **用途**　下列 AP/AT/B/IR 编号构成全生态不可绕过的开发态机械门禁与独立审查红线；质量判断以真实行为、职责边界和公开协议为准，一切验收指标必须可机械复现。
+> **状态**　S6 Phase 3 治本规范 v2.0.0（由 `P3-00` 冻结并经 `spec_manifest.json` SHA-256 强制跨仓零漂移）。G8 门禁清零冲刺期与整仓 `G1–G8` 终审期的分层规则严格遵循 [2026-12-05 总控规则（SSOT）](priority-and-dispatch-20261202.md#模块提交与批次发布) 与 [p3-remediation-spec.md](p3-remediation-spec.md)。
 
 ---
 
@@ -18,13 +18,13 @@
 | **AP-05** | **`WeakKeyDictionary` 隐身句柄 + 全局 `ContextVar` 暗度陈仓** | StockQA `_quick_scan_owner_refresh_port.py` 用全局 `WeakKeyDictionary` 藏具体对象；`quick_scan_work_transport.py:521` 用 9 个模块级 `ContextVar` 传权限。 | 用隐式全局状态替代显式依赖图，使调用链与并发生命周期不可推断。 | 用不可变 `DispatchContext` dataclass 通过函数/构造函数参数显式传递。 |
 | **AP-06** | **函数体延迟导入 + 回调反转 / `E402` 重导出 / `sys.modules` 垫片** | 全生态 2,960+ 处函数体延迟导入（CWP 1,706、StockQA 384、IQS 280、StockWiki 244、RF 148）；RF `revenue_core.py:481` 靠回调+底部 `E402`；IQS 145 个 `sys.modules[__name__]` 垫片。 | 运行期循环依赖与双向耦合原封不动，仅避免 `ImportError`。 | 抽取底层纯值/契约叶子模块 + 依赖倒置（高层依赖低层 `Protocol`）+ 正式 PEP 621 打包。 |
 | **AP-07** | **扫描器只测 `tmp_path` 不测真实生产源码** | CWP `test_layer_public_boundaries.py:379-395` 只在 5 文件 `tmp_path` 测 `runtime_import_cycles()`，从未对 `src/company_wiki` 断言（放行 18 个生产环）。 | 门禁形同虚设，生产源码永远不会变红。 | 门禁测试必须对真实生产根 `rglob("*.py")` 强制断言。 |
-| **AP-08** | **白名单膨胀 / 改名续命 / 只扫 4 个文件** | CWP `_LEGACY_EDGES` 改名 `_COMPATIBILITY_PORTS` 还从 6 条涨到 8 条；StockQA `STORE_SQL_ADAPTERS` 豁免 21 文件；FF/IQS 边界测试仅硬编码扫 4–6 个文件。 | 每遇阻碍就扩白名单，架构腐化永不收敛。 | 豁免表实施严格单调递减棘轮（`ratchet`），禁止新增条目、禁止改名绕过，扫描器必覆盖 `rglob("*.py")`。 |
-| **AP-09** | **樱桃采摘 CI 清单 / 内存 Mock 冒充真实 E2E / 锁死单 OS CI** | 9/12 仓硬编码 CI 测试清单跳过数千用例；MC `test_ci_workflow_config.py:79` 测试禁止加 Windows CI；ET/RF/StockQA/MC 用内存 `Mock()`/`FakeStageRunner`/`load_config` 劫持替代真实子进程与 TCP。 | 本地自测绿、CI 假绿，真实跨进程/TCP/Windows 故障照样上线。 | 冻结发布批次的 CI 由 pytest 自动发现全部非 `live` 用例 + Ubuntu/Windows 双矩阵；E2E 必须走真实子进程 + 本地 `127.0.0.1:0` HTTP 替身。 |
-| **AP-10** | **局部试点冒充全仓闭环 / 生产代码混入测试替身与私有测试参数** | S2 仅改 1 个试点入口就宣称闭环（其余 11–44 个入口零日志）；ET 公开 `main()` 挂 5–9 个 `_retrieval_*` 私有参数；RF `rf_job_facade.py` 嵌 `FakeStageRunner`。 | 遗留大片未覆盖死角并污染生产接口。 | 强制 100% 入口清单清点核销；测试替身严格隔离在 `tests/doubles/`，经组合根依赖注入。 |
+| **AP-08** | **白名单膨胀 / 改名续命 / 只扫 4 个文件** | CWP `_LEGACY_EDGES` 改名 `_COMPATIBILITY_PORTS` 还从 6 条涨到 8 条；StockQA `STORE_SQL_ADAPTERS` 豁免 21 文件；FF/IQS 边界测试仅硬编码扫 4–6 个文件。 | 每遇阻碍就扩白名单，架构腐化永不收敛。 | 豁免表实施严格单调递减棘轮（`ratchet` + `--no-slack` + `baseline-diff`），禁止新增条目、禁止改名绕过，扫描器必覆盖 `rglob("*.py")`。 |
+| **AP-09** | **樱桃采摘 CI 清单 / 内存 Mock 冒充真实 E2E / 锁死单 OS CI** | 9/12 仓硬编码 CI 测试清单跳过数千用例；MC `test_ci_workflow_config.py:79` 测试禁止加 Windows CI；ET/RF/StockQA/MC 用内存 `Mock()`/`FakeStageRunner`/`load_config` 劫持替代真实子进程与 TCP。 | 本地自测绿、CI 假绿，真实跨进程/TCP/Windows 故障照样上线。 | 冻结发布批次的 CI 由 pytest 自动发现全部非 `live` 用例 + Ubuntu/Windows 双矩阵 + `coverage --repo-root .`；E2E 必须走真实子进程 + `LocalLoopbackStub`。 |
+| **AP-10** | **局部试点冒充全仓闭环 / 生产代码混入测试替身与私有测试参数** | S2 仅改 1 个试点入口就宣称闭环（其余 11–44 个入口零日志）；ET 公开 `main()` 挂 5–9 个 `_retrieval_*` 私有参数；RF `rf_job_facade.py` 嵌 `FakeStageRunner`。 | 遗留大片未覆盖死角并污染生产接口。 | 强制 `AT-14` 100% 入口清单清点核销；测试替身严格隔离在 `tests/doubles/`，经组合根依赖注入。 |
 
 ---
 
-## 架构设计和验证
+## 二、架构设计与边界验证
 
 ### 边界设计
 
@@ -32,75 +32,100 @@ Phase 3 和其他改变公开协议的卡复用[逐仓蓝图](module-blueprints.
 
 设计时需要回答的事项包括：
 1. **目标包结构与单向 DAG 图**：列出每个新/保留文件的单句职责与允许依赖边表（禁止向上依赖、禁止跨子包内部导入）。
-2. **端口职责**　列出受影响的操作与 DTO，让调用者能通过窄接口替换实现。
+2. **端口职责**：列出受影响的操作与 DTO，让调用者能通过窄接口替换实现。
 3. **删除与瘦身账单（Deletion & Shrink Ledger）**：明确列出将被**删除**的文件、别名、闭包、`sys.path`/`sys.modules` 垫片、白名单条目与测试替身，以及目标巨石文件的精确行数瘦身目标（如 `quick_scan_work_store.py: 7,085 LOC → ≤ 450 LOC`）。
-4. **行为解耦证明设计（B-01 / B-02 对应）**：明确写出哪些低层包将用 `sys.meta_path` 阻断导入验证，哪些上层消费者将用“最小 3 方法 `SimpleNamespace` 纯协议替身”验证。
-5. **全入口清单（100% Inventory）**：列出该仓全部 CLI / HTTP / Worker / Scheduler / `feedback_owner` 入口，逐项标明日志与错误边界落点（防止只改 1 个试点入口）。
+4. **行为解耦证明设计（B-01 / B-02 对应）**：明确写出哪些低层包将用 `sys.meta_path` 阻断导入验证，哪些上层消费者将用“最小 ≤ 5 方法 `SimpleNamespace` 纯协议替身”验证。
+5. **全入口清单（100% Inventory）**：列出该仓全部 CLI / HTTP / Worker / Scheduler / `feedback_owner` 入口，逐项标明日志与错误边界落点（由 `AT-14` 机械核验）。
 6. **兼容与回退边界**：明确如何保持既有对外 CLI 参数、wire JSON schema、原始数据与付费台账零破坏。
 
 ---
 
-### 第二层：不可造假的机械门禁（12 项静态 AST/Meta 门禁 + 4 项运行时行为证明）
+### 第二层：不可造假的机械门禁（`AT-00` ~ `AT-14` 静态/元数据门禁 + 2 套合规套件 + `B-01` ~ `B-04` 运行时证明）
 
-在 **Phase 1 第一个任务卡（P1-00）** 即产出标准化的零外部依赖门禁脚本规范 `anti_trick_gate.py`（各仓落地到本仓 `tests/contract/test_anti_trick_gates.py` 并由 CI 强制运行），实现**先立不可绕过的法网，再做 Phase 2–5 改造**。
+规范源由 `company-wiki/tools/anti_trick_gate_spec/`（版本 `2.0.0`）统一维护，各仓拷贝后必须通过 `spec_manifest.json`（`s6-spec-manifest/1`）LF 归一化 SHA-256 校验（`verify-manifest --expected-version 2.0.0` 退出码 `0`），严禁单仓私改或降级副本。
 
-#### A. 12 项静态 AST 与元数据门禁（AT-01 至 AT-12）
+#### A. 15 项静态 AST 与元数据门禁（`AT-00` 至 `AT-14`）
 
 | 门禁 ID | 名称 | 机械检测逻辑（覆盖真实生产源码 `rglob("*.py")`） | 通过条件 |
 |---|---|---|---|
-| **AT-01** | **生产源码零运行时环（Real-Source Tarjan SCC）** | 对生产代码全树构建完整导入图（含顶层导入 + 函数体延迟导入，仅排除 `if TYPE_CHECKING:`），执行 Tarjan SCC。 | 全部已完成解耦模块 SCC 数 = **0**；未启动重构的存量模块锁定 `ratchet` 上限只减不增。 |
-| **AT-02** | **禁止私有改名公开（No Alias Laundering）** | AST 检查：（1）模块顶层/类体赋值 `pub = _priv`（如 `api_* = _*`、`validate_schema = _validate_schema`）；（2）单文件内重复定义 `__all__` 或 `MODULE_API_PROTOCOL`；（3）`from mod import _priv as pub`。 | 全仓违规 = **0**。 |
-| **AT-03** | **禁止 `lambda` / 透传闭包伪装窄端口** | AST 检查：（1）单次构造函数/字面量内包含 `>= 3` 个仅转发 `self.<m>(...)` 的 `lambda`；（2）以 `def invoke(*args, **kwargs)` 批量包裹隐藏签名。配合运行时检查注入端口的 `inspect.getclosurevars` 不得捕获巨石服务实例。 | 全仓违规 = **0**。 |
-| **AT-04** | **禁止写类继承黑名单与 `_connect` 子类覆写** | AST 检查：（1）定义 `__getattribute__`/`__getattr__` 拦截写方法的类继承自 `*Store`/`*Writer`；（2）存储包之外的类继承 `*Store` 并定义 `_connect`/`_read_connect`/`_prepare`。 | 全仓违规 = **0**。 |
-| **AT-05** | **禁止 `WeakKeyDictionary` 隐身注册表与业务 `ContextVar`** | AST 检查模块级 `WeakKeyDictionary(...)` 赋值与 `ContextVar(...)` 声明（仅允许白名单内的日志/追踪关联号 `ContextVar`，严禁传递业务权限/预算/存储句柄）。 | 业务 `ContextVar` = **0**；`WeakKeyDictionary` 服务注册表 = **0**。 |
-| **AT-06** | **函数体延迟导入严格递减棘轮** | AST 统计函数/方法体内的仓内模块导入数（仅放行显式标注 `# optional-sdk:` 的重型第三方可选依赖如 `fitz`/`docling`/`playwright` 在解析适配边缘懒加载）。 | 已重构模块 = **0**；全仓只减不增。 |
-| **AT-07** | **单一存储 Owner 门禁（Zero SQL Bypass）** | 除每个仓在配置文件显式声明的唯一 `storage/`（或 `repositories/`）目录外，AST 禁止出现 `sqlite3.connect`、`.execute("SELECT/INSERT/UPDATE/DELETE...")`、以及 `._connect()`/`._read_connect()`。 | 存储包外直连 SQLite/裸 SQL = **0**（彻底清退 `STORE_SQL_ADAPTERS` 21 文件白名单）。 |
-| **AT-08** | **生产与测试绝对隔离 & 打包纯净** | AST 禁止生产代码：（1）`import tests` / `from tests`；（2）`spec_from_file_location` 路径指向 `tests/`；（3）定义 `Fake*`/`Simulated*`/`Stub*` 测试替身类；（4）公开 `main()`/`run()` 签名含 `_` 前缀测试注入形参；（5）已打包模块含 `sys.path.insert` 或 `sys.modules[__name__] =`。 | 全仓违规 = **0**。 |
-| **AT-09** | **规模趋势** | 报告触及模块的行数、复杂函数和端口宽度，引导检查职责是否混杂。 | 作为架构审查线索。以职责拆分、依赖方向和替换测试判断，行数不单独阻断。 |
-| **AT-10** | **白名单只减不增与反改名 Meta-Gate** | 解析本仓 `ratchet_baseline.json` 与白名单常量（如 `_COMPATIBILITY_PORTS`、`DOMAIN_BUDGET`、`per-file-ignores`），强制条目数 `current <= baseline`；PR diff 检查禁止删除旧白名单变量名后新造同类豁免集合。 | 任何新增豁免或改名绕过直接 CI 失败。 |
-| **AT-11** | **硬编码与日志卫生 AST 门禁** | AST + 正则检查生产源码：（1）零个人路径（`C:\Users\`, `/Users/`, `C:/Miniconda`, `~/company-wiki`, `../StockWiki`）；（2）零无前置日志的 `raise ... from None`；（3）`except` 内抛新异常必带 `from exc`；（4）零静默 `except Exception/BaseException: pass|continue|return None/{}/[]/False`；（5）`except` 内 `logger.error/warning` 必带 `exc_info=True`（或用 `logger.exception`）；（6）业务子进程零 `stderr=DEVNULL`；（7）`logging.basicConfig` 禁止绑定 `sys.stdout`；（8）非终端展示型 CLI 零 `print()` 写错误。 | 目标阶段（Phase 2/4）清零；期间严格棘轮防新增。 |
-| **AT-12** | **CI 收集完整性 Meta-Gate（杜绝假绿）** | 对比 `pytest --collect-only -q tests/`（排除显式 `@pytest.mark.live`）与该版批次 CI 实际运行的测试集合，断言覆盖率 = **100%**；同时检查工作流不允许缺失 `windows-latest`（针对含 Windows 语义的仓）。 | 0 个遗漏测试文件；0 条硬编码 `CI_TESTS` 樱桃采摘清单。 |
+| **AT-00** | **扫描器反失明自检（Zero-Edge Blindness Guard）** | 结合 `--pyproject` 解析 `[tool.setuptools.package-dir]`（含 `"" = "scripts"` 即使存在 `__init__.py`）与 `packages.find.where`；统计 `internal_import_edges`。若 `len(files) >= 3` 且 `internal_import_edges == 0`（未显式传 `--allow-zero-internal-edges`），直接报错 `scanner-blind-zero-internal-edges`。 | 多文件包 `internal_import_edges > 0`。 |
+| **AT-01** | **生产源码零运行时环（Real-Source SCC + 单调环度量）** | 对生产代码全树构建完整导入图（含顶层导入 + 函数体延迟导入，仅排除 `if TYPE_CHECKING:`），计算 `cycle_metrics`（`scc_count`, `cycle_node_count`, `cycle_edge_count`）。 | 已解耦模块 SCC = **0**；存量拆环经 `baseline-diff` 强制 `cycle_node_count` 与 `cycle_edge_count` 单调非增且无新增入环节点。 |
+| **AT-02** | **禁止私有改名公开（No Alias Laundering）** | AST 检查：（1）顶层/类体赋值 `pub = _priv`；（2）单文件重复定义 `__all__` / `MODULE_API_PROTOCOL`；（3）`from mod import _priv as pub`。 | 全仓违规 = **0**。 |
+| **AT-03** | **禁止 `lambda` / 透传闭包伪装窄端口** | AST 检查：（1）单次调用/容器含 `>= 3` 个仅转发 `self.<m>(...)` 的 `lambda`；（2）`def invoke(*args, **kwargs)` 透传遮罩。 | 全仓违规 = **0**。 |
+| **AT-04** | **禁止写类继承黑名单与 `_connect` 子类覆写** | AST 检查：（1）定义 `__getattribute__`/`__getattr__` 的类继承 `*Store`/`*Writer`；（2）存储包外继承 `*Store` 并定义 `_connect`/`_read_connect`/`_prepare`。 | 全仓违规 = **0**。 |
+| **AT-05** | **禁止 `WeakKeyDictionary` 隐身注册表与业务 `ContextVar`** | AST 检查模块级 `WeakKeyDictionary(...)` 与未登记到 `--log-context` 的 `ContextVar(...)`。 | 业务 `ContextVar` = **0**；`WeakKeyDictionary` = **0**。 |
+| **AT-06** | **函数体延迟导入严格递减棘轮** | AST 统计函数/方法体内的仓内模块延迟导入数。 | 已重构模块 = **0**；全仓只减不增。 |
+| **AT-07** | **单一存储 Owner 门禁（Zero SQL Bypass）** | 存储包外禁止 `sqlite3.connect`、`.execute("SELECT/INSERT/...")` 及 `._connect()`/`._read_connect()`。 | 存储包外直连 SQLite/裸 SQL = **0**。 |
+| **AT-08** | **生产与测试绝对隔离 & 打包纯净** | AST 禁止生产代码导入 `tests`、`spec_from_file_location` 指向 `tests/`、定义 `Fake*`/`Simulated*`/`Stub*` 类、公开 `main()`/`run()` 含 `_` 前缀测试注入形参、`sys.path.insert`、`sys.modules[__name__] =`。 | 全仓违规 = **0**。 |
+| **AT-09** | **规模趋势** | 报告文件行数、最大函数行数与 `Protocol` 宽度，作为架构审查线索。 | 信息度量，不单独阻断。 |
+| **AT-10** | **白名单零松弛棘轮与反改名 Meta-Gate** | `s6-static-baseline/2` + `scan --strict --no-slack` + `baseline-diff`：强制无松弛槽位（`saved_count == actual_count`）、`source_files` 精确相等、禁止改名绕过、`# intentional-fallback: <reason>` 与 `--legacy-entry-allowlist` 均计入 `AT-10` 棘轮锁定。 | `slack_findings == []`、`unregistered_sources == []`、0 净增。 |
+| **AT-11** | **CFG 级静默吞错、硬编码路径与机器 stdout 门禁（v2）** | 检测：（1）个人路径字面量；（2）无前置日志 `raise ... from None` 与缺 `from exc`；（3）多行/全形态宽泛 `except Exception/BaseException` / 裸 `except:` 无 `raise` 且无认可日志/诊断原语（`silent-except-broad`）；（4）日志/存储模块 `except OSError/PermissionError: pass`（`silent-except-io`）；（5）`asyncio.gather(..., return_exceptions=True)` 未判异常且无日志（`unhandled-gather-exceptions`）；（6）`--machine-entry` 全文件未传 `file=sys.stderr` 且无 `# protocol-stdout:` 的 `print()`（`machine-entry-stdout-print`）；（7）`stderr=DEVNULL` 与 `except` 内日志缺 `exc_info=True`。 | Phase 3 出口强制 `--zero-rule AT-11`（违规 = **0**）。 |
+| **AT-12** | **全量测试资产盘点与 CI 覆盖完整性（v2）** | `s6-pytest-evidence/3`（含 `runtime_skips`）+ `s6-test-policy/2` + `coverage --repo-root .`：递归扫描全仓 `test_*.py`/`*_test.py` 抓外迁目录（`evacuated-test-dir`）、核验 `excluded_test_dirs.max_files`、AST 核验非白名单 `markexpr` 排除上限 `legacy_marker_caps`（`allowed_exclude_markers` 仅限 `live`/`manual_paid`）、强制 `len(runtime_skips) <= max_runtime_skips` 与双平台联合聚合。 | 0 个外迁目录、0 个未批准排除标记、0 个未执行或超额跳过节点。 |
+| **AT-13** | **日志与子进程卫生门禁** | 检测：（a）非还原 `try...finally` 内的 `.propagate = False`（`logger-propagate-false`）与配置命名根 logger 后的裸 `logging.getLogger(__name__)`（`unrooted-logger`）；（b）`StreamHandler(sys.stdout)` / `basicConfig(stream=sys.stdout)`（`stdout-log-handler`）；（c）`subprocess.run(..., capture_output=True\|stderr=PIPE)` 丢弃 `.stderr`（`discarded-subprocess-stderr`）；（d）丢弃 `--log-writer-bool` 布尔返回值或传 `warn_on_stderr=False`/`warn_on_failure=False`（`silenced-log-failure`）。 | Phase 3 出口强制 `--zero-rule AT-13`（违规 = **0**）。 |
+| **AT-14** | **100% 生产入口 Bootstrap 绑定门禁** | 解析 `pyproject.toml` 全部 `[project.scripts]` / `[project.gui-scripts]` 与源码树全部 `if __name__ == "__main__":` 块，断言每个入口调用 `--bootstrap-fn`（除非在受 `AT-10` 棘轮锁定的 `--legacy-entry-allowlist` 中）。 | Phase 3 出口强制 `--zero-rule AT-14`（违规 = **0**）。 |
 
-#### B. 4 项不可作弊的运行时行为解耦与可靠性证明（B-01 至 B-04）
+#### B. 2 套全生态统一合规套件 + `ci-contract` 机检
 
-静态规则有可能被诡辩绕过，但以下 4 项**真实进程/运行时隔离证明**从物理执行层面锁死架构质量，任何“小技巧”在它们面前都会立刻崩溃：
+1. **对抗脱敏合规套件（`compliance_redaction.py`）**：32 个合成对抗向量（`V01`–`V32`，覆盖折行/转义 `Authorization`、裸 `Bearer`/`Basic`、`Cookie`/`Set-Cookie`、多协议 URL userinfo、Query/JSON/Env 凭据、`sk-`/`tvly-`/`gh[pousr]_`/`AIza` 与混合 traceback）+ 4 个反误伤正例（`B01`–`B04`）。`assert_redaction_compliance(redact_fn)` 须 32/32 零泄露且 4/4 零误伤。
+2. **物理轮转与持久化韧性套件（`compliance_rollover.py`）**：`R01` Windows 共享读锁不丢当前事件 + 解锁后延迟轮转、`R02` 暂态锁错与永久目录故障分离（stderr 去重告警）、`R03` `os.fsync` spy + 断行 JSONL 续写恢复、`R04` 真双 OS 进程 200×2 并发轮转零丢零重零残损、`R05` 真子进程双只读目录故障韧性。
+3. **CI / 本地发布契约校验（`ci-contract`）**：校验全规则 `ruff check`（禁 `--select E9`）、`compileall -q`、无 `follow_imports = "skip"`/`silent` 的 `mypy`、独立 `scan --strict --no-slack --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14`、两套合规套件、双平台 `pytest_probe` + `coverage --repo-root .` 与零过时邻仓 SHA 钉死。
 
-1. **B-01：低层纯净性 `sys.meta_path` 阻断导入证明**
-   - **做法**：启动独立子进程 `python -c`，在导入任何项目代码之前向 `sys.meta_path[0]` 注入一个阻断器，直接 `raise ImportError("blocked by B-01")` 拦截：所有上层包（如 `automation`/`cli`/`ops`）+ `sqlite3` + `requests` + `urllib.request` + `httpx` + `fitz` + `playwright`。然后导入并运行 `contracts/`、`domain/`、`ports/` 全部核心逻辑。
-   - **防作弊威力**：无论用 `api_*` 改名、函数体延迟导入还是 `WeakKeyDictionary`，只要低层暗中依赖上层或 IO 库，运行瞬间报错。
+#### C. 4 项不可作弊的运行时行为解耦与可靠性证明（`B-01` 至 `B-04`）
 
-2. **B-02：极简纯协议替身替换证明（Pure-Protocol Substitution Proof）**
-   - **做法**：对每个高层编排器/用例/适配器消费者（如 CWP 摘要编排器、RF `CatalogLineage`/计算引擎、StockWiki 评估服务、Dashboard `ops/m*`、StockQA runner、FF `ResolveFilingUseCase`），在测试中**不构造任何真实 Store/Service/Adapter**，只传入一个仅有 **≤ 5 个协议声明方法**的裸对象（如仅实现 `Protocol` 方法的最小 dataclass/SimpleNamespace，严禁继承真实类、严禁带 `_store`/`_catalog`/`_connect`/`_environment` 属性）。
-   - **防作弊威力**：彻底击穿 `ReadOnlyWorkView` 继承、`_ReadStore` 子类覆写、`self._fallback._read()`、37 个 `lambda` 绑定巨石、`getattr(x, "_*")` 等一切伪封装技巧。
-
-3. **B-03：空目录 Wheel 洁净安装运行证明（Clean-Room Installed Package Proof）**
-   - **做法**：用 `python -m pip wheel --no-deps` 打出真实 `.whl`，安装进干净临时虚拟环境，切换工作目录到一个**完全空的临时目录**（无源码树、无 `PYTHONPATH`、无邻仓目录、无生产配置），执行该包全部 `[project.scripts]` CLI 的 `--help` 与离线契约样例。
-   - **防作弊威力**：一次性击毙 `sys.path.insert`、`sys.modules` 垫片、`parents[4]` 相对路径、`CWD` 相对文件名、`tests/` 生产导入、`package-data` 遗漏与未声明依赖。
-
-4. **B-04：真实子进程多故障日志与幂等恢复证明（Real-Process Fault & Log Liveness Proof）**
-   - **做法**：以真实 `subprocess.run` / `Popen` 启动每个公开入口，对接本地 `127.0.0.1:0` `ThreadingHTTPServer` 替身，实测 4 类强制场景：
-     - （a）带合成凭据（`Authorization: Bearer tok_secret_xyz`、`https://u:p@host`、`sk-1234567890abcdef...`）触发真实深层异常 → 读回本地轮转日志，断言**凭据 0 明文泄露**、**堆栈尾部异常类名与行号完整保留（反头截断）**、`run_id`/`attempt_id`/`code_version` 齐全、`stdout` 机器协议零污染；
-     - （b）日志与旁路均不可写时，业务结果、退出码及已有机器输出协议保持可用。若 stderr 本身承载一份结构化回执，通过原约定字段或独立诊断通道留证；以真实消费者解析验证。
-     - （c）在派发前和派发后分别强停，从新进程找回原作业。对比恢复前后外部实际调用和费用计数，新增均为 0；未知费用保持待证。
-     - （d）Windows 实测本次进程树新增可见控制台窗口数为 0、含 `#`/`%`/260+ 字符路径及双进程并发日志轮转零丢行。
+1. **B-01：低层纯净性 `sys.meta_path` 阻断导入证明**（`fixtures.block_imports`）：在独立新进程导入低层前注入阻断器拦截上层包与 I/O 库。
+2. **B-02：极简纯协议替身替换证明**（`fixtures.protocol_double`）：仅传入 ≤ 5 个协议声明公开方法的裸对象，击穿继承/闭包/内部属性偷读。
+3. **B-03：空目录 Wheel 洁净安装运行证明**：离线打 `.whl` 装入干净 venv，在空目录无 `PYTHONPATH` 下执行全部 `[project.scripts]`。
+4. **B-04：真实子进程多故障日志与幂等恢复证明**（`fixtures.py` v2 标准化原语）：
+   - `LocalLoopbackStub`（`127.0.0.1:0` `ThreadingHTTPServer` + 断流/截断/畸形 JSON 故障钩子）；
+   - `assert_no_new_console_windows`（Windows `ctypes` `EnumWindows` + `IsWindowVisible` + `CreateToolhelp32Snapshot` 进程树 PID 过滤，新增可见窗口必须为 `0`）；
+   - `run_multiprocess_rotation_race`（真双 OS 隐藏窗口进程 + 孤儿进程检查）；
+   - `run_dual_readonly_fault`（跨平台只读文件占位阻断双日志目录）；
+   - `check_recovery`（派发前后强停恢复，外部调用与费用增量均为 `0`，未知费用保持待证）。
 
 ---
 
-### 关键节点独立审查
+## 三、治理硬不变量、分级审查与 12 条独立审查员一票否决红线
 
-每个模块首次止血交付、P1-00 工具交付、后续架构边界切换和组合发布均由实施者以外的审查员核验。可按同仓相关变更合并一次审查。用发布基线、候选差异和一个有区分力的反例判断实际行为。已有同版测试记录可以复用；证据缺失、环境相关或合并改变行为时，只补受影响的验证。
+### 3.1 阶段分层与强制机器验收回执（2026-12-05 SSOT 对齐）
 
-**2026-12-05 G8 门禁清理分级审查**：遵循 [总控规则（SSOT）](priority-and-dispatch-20261202.md#模块提交与批次发布)——纯 `REMOVE`（删硬编码上限/枚举/切片/废弃审批/重复 SHA）免独立审查 Agent；单仓 `RELAX` 最多 1 轮独审且仅允许因 P0/P1 阻断（违反 `KEEP` 三铁律、新路径真失败/静默丢数据、破坏已落盘历史数据），P2/P3/格式/文档瑕疵不打回、不重冻 SHA；跨仓资金/原件核心链（`GR-01` 账本、CWP 原件事务）保留严格独审，但须一轮列全、一次合批修完。
+1. **G8 门禁清零冲刺期（遵循 [priority-and-dispatch-20261202.md](priority-and-dispatch-20261202.md#模块提交与批次发布)）**：
+   - 1 仓 1 卡 1 PR；纯 `REMOVE`（删硬编码上限/枚举/切片/废弃审批/重复 SHA）免独立审查 Agent；单仓 `RELAX` 最多 1 轮独审且仅因 P0/P1 阻断（`IR-09`~`IR-12` 真风险，**P2/P3/命名/格式/文档瑕疵绝不打回**）；跨仓资金/原件核心链保留严格独审并一次合批修完。
+   - PR 正文 `Gate ID | 动作 | 回归测试节点` 表 + 合并前 1 次双平台全绿 CI（无远端仓用 `local_release --verify-both`）即正式回执，免手写四件套，合完不再另开文档 PR。
+2. **`P3-00` 冻结与整仓 `G1–G8` 最终收口（每仓 1 次，强制机器验签）**：
+   - 必须产出 `handoff.json`、业务仓 `runtime_gate_evidence.json`（`s6-runtime-gate-evidence/1`，`P3-00` 工具卡无 `--gate-evidence`）与由独立审查员签发的 **`review_receipt.json`**（`anti-trick-review-receipt/1`）。
+   - 必须经 `python -m tools.anti_trick_gate_spec review --revision <HEAD> --root . [--gate-evidence <runtime_gate_evidence.json> --gate-ledger <p3-runtime-gate-relaxation.md>] <review_receipt.json>` 机械验签返回退出码 **`0`**。
+   - `file_sha256` 必含集：本卡修改的核心生产模块、契约/合规测试文件、`ratchet_baseline.json`、`test_policy.json`、`spec_manifest.json`、以及本仓 CI 工作流或本地发布入口文件（无空对象敷衍）。
+3. **3-Strike 升级机制**：
+   - 同一卡独立审查连续 **2 次**因 P0/P1 被判 `REJECTED`，立即触发升级：暂停盲目打补丁，由所属 owner 对照根因清单重新核查设计缺陷并在本卡 PR 一次性彻底修复；若第 3 次仍涉跨仓协议或边界冲突，交总控复核接缝。
 
-审查关注被削弱的有效断言、越权存储、假端口、漏入口、丢失溯源、协议破坏及污染原件等实际风险。静态指标的命中注明位置和影响。结论记录卡号、基线/候选 SHA、命令或现成收据、观察与未决项，一处留档供总控引用（G8 整仓清零期直接以 PR 描述表 + CI 回执留档，不再要求每卡手写四件套）。下例是大型架构切换或整仓终审可记录的详细字段。
+### 3.2 独立审查员 12 条一票否决红线（`IR-01` ~ `IR-12`，P0/P1 阻断范围）
+
+独立审查员在冻结源码版本上逐条核验以下 12 条（G8 清理期仅聚焦 `IR-09`~`IR-12` 的 P0/P1 真风险；`IR-01`~`IR-08` 在 `P3-00 v2` 与整仓 `G1–G8` 终审集中机检）：
+
+| 红线 ID | 禁止行为（一票否决） | 审查员机械复核方法 |
+|---|---|---|
+| **`IR-01`** | 跳过 `P3-00` 直接在单仓改写或降级本地 `anti_trick_gate_spec` 副本 | 运行 `verify-manifest --expected-version 2.0.0`，SHA 必须 100% 匹配 |
+| **`IR-02`** | `ratchet_baseline.json` 仍留松弛槽位，或跨提交上调任意基线计数 / 删除已有 `source_files` | 运行 `scan --strict --no-slack --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14` 与 `baseline-diff` |
+| **`IR-03`** | 多文件包扫描结果 `internal_import_edges == 0`（扫描失明） | 检查 `scan` 输出 JSON 中 `internal_import_edges > 0` |
+| **`IR-04`** | 批量添加 `# intentional-fallback:` / `# protocol-stdout:` / `# noqa` / `# type: ignore` 来压零报警 | 核查 `git diff` 新增注释与 `AT-10` 计数，须 0 净增 |
+| **`IR-05`** | 删改或弱化 `compliance_redaction.py`（32 向量 + 4 正例）或 `compliance_rollover.py`（R01–R05）测试断言 | 核对 `spec_manifest.json` 哈希 + 实跑两套合规测试并确认用例数未被删减 |
+| **`IR-06`** | 通过外迁测试目录（如 `owner_tests/`/`tests/composition/`）、新增排除 marker 或函数体内 `pytest.skip` 维持覆盖假绿 | 运行 `coverage --repo-root .` 并核对本版实际收集、执行与跳过节点 |
+| **`IR-07`** | CI 仍保留语法级 `ruff --select E9`、`mypy` `follow_imports="skip"`/`silent`、或无远端仓缺少本地等价门禁 | 运行 `ci-contract --root . --config <ci_contract.json>` 并核对同版批次 CI / 本地发布入口回执 |
+| **`IR-08`** | 用进程内 `monkeypatch`/`ThreadPoolExecutor`/`FakeStageRunner` 冒充 B-04 真实子进程 / 真双进程 / Windows 无弹窗实测 | 审查 B-04 测试代码确认使用 `subprocess` + `fixtures.py` v2 并在 Windows 真执行 |
+| **`IR-09`** | 破坏已落盘历史数据/付费账本/不可变原件/已付作业冷读，或修改卡外保护路径 | 核查 `git diff --name-only <base>..<HEAD>` 及历史账本/冷读回归 |
+| **`IR-10`** | 合并前缺少覆盖等价输入的完整双平台离线全绿回执（或整仓终审阶段 `review_receipt.json` 验签失败） | 核对绑定实际受测树与 7 维输入的成功双平台 CI / `local_release --verify-both` 回执；整仓终审跑 `review` 验签 |
+| **`IR-11`** | 把开发态门禁污染进业务运行时，或新增/保留无 1.1 KEEP 三铁律（不可逆资金损失 / 安全防破坏 / 物理不可能）正当理由的**运行时业务拒绝门禁**（或为保旧测试加 `--legacy-strict` 隐藏开关） | 审查 `git diff <base>..<HEAD>` 中新增拒绝分支，核对 [p3-runtime-gate-relaxation.md](p3-runtime-gate-relaxation.md) 台账与 `new_unjustified_runtime_gates == 0` |
+| **`IR-12`** | 宣称完成本仓 `REMOVE`/`RELAX`，但新版公开入口放行回归缺失/失败、破坏有效反例防线，或仅调大数字敷衍未修根因 | 核对 `runtime_gate_evidence.json` / PR Gate 表与新版公开入口正反例回归测试（`REMOVE`/`RELAX` 放行 + `KEEP` 反例防线） |
+
+### 3.3 机器验收回执标准格式（`anti-trick-review-receipt/1`）
 
 ```json
 {
   "schema_version": "anti-trick-review-receipt/1",
-  "card_id": "P3-01",
-  "repo": "StockQAbyLLM",
+  "card_id": "P3-00",
+  "repo": "company-wiki",
   "commit_sha": "<40-char git SHA>",
-  "blueprint_path": "docs/plans/.../blueprints/P3-01.md",
+  "blueprint_path": "docs/plans/ecosystem-quality-audit-2026-11-27/p3-remediation-spec.md",
   "verdict": "ACCEPTED | REJECTED",
   "anti_pattern_audit": {
     "AP-01_no_alias_laundering": "PASS",
@@ -114,21 +139,38 @@ Phase 3 和其他改变公开协议的卡复用[逐仓蓝图](module-blueprints.
     "AP-09_ci_full_discovery_and_real_e2e": "PASS",
     "AP-10_full_inventory_no_prod_test_hooks": "PASS"
   },
+  "veto_redlines_ir01_ir12": {
+    "IR-01": "PASS",
+    "IR-02": "PASS",
+    "IR-03": "PASS",
+    "IR-04": "PASS",
+    "IR-05": "PASS",
+    "IR-06": "PASS",
+    "IR-07": "PASS",
+    "IR-08": "PASS",
+    "IR-09": "PASS",
+    "IR-10": "PASS",
+    "IR-11": "PASS",
+    "IR-12": "PASS"
+  },
   "before_after_metrics": {
     "runtime_sccs": [1, 0],
-    "max_file_loc": [7085, 480],
-    "sql_bypass_files": [21, 0],
-    "deferred_imports": [384, 0],
-    "logged_cli_entries": ["4/15", "15/15"]
+    "cycle_node_count": [22, 0],
+    "cycle_edge_count": [25, 0],
+    "internal_import_edges": 142,
+    "baseline_slack": 0,
+    "at11_at13_at14": [0, 0, 0],
+    "redaction_vectors": "32/32",
+    "rollover_scenarios": "5/5"
   },
   "adversarial_probe_run": "Exact command & observed result proving decoupling/resilience",
-  "file_sha256": {},
+  "file_sha256": {
+    "tools/anti_trick_gate_spec/spec_manifest.json": "<64-hex sha256>"
+  },
   "blocking_findings": []
 }
 ```
 
-### 修复与接收
+### 3.4 修复与接收
 
-审查发现问题时，记录受影响的行为与复现条件，沿原卡修复并复验差异。保留已经成立的证据。只有遇到跨 owner 决策、真实外部依赖或持续无法推进的问题时，才交总控协调。
-
-完整双平台套件由 Phase 1 发布节点和最终组合节点承担。首批 P0 和 P1-00 分别使用[验收表](task_plan.md#实施分工和验收)；后续按改动选择行为证明。
+审查发现 P0/P1 阻断项时，记录受影响的行为、红线编号（`IR-01`~`IR-12`）与复现条件，沿原卡修复并复验差异；遵守 3-Strike 升级机制。保留已经成立的同版证据。完整双平台套件由批次发布节点和最终组合节点承担。
