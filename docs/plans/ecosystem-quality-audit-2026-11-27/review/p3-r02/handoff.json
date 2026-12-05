@@ -1,0 +1,25 @@
+{
+  "card": "P3-R02",
+  "repo": "company-wiki",
+  "branch": "codex/p3-r02-cwp-20261205",
+  "base_sha": "4da34cdbf9c26b639b5a7f6e3882656931142f60",
+  "source_sha": "26d3bdf8c5666c50dd99ce1f584dd8ac285644b9",
+  "spec_version": "2.0.0",
+  "spec_manifest_sha256": "97a3f0ffdef28c00dbe31bf72bd962e4eda151197dd83c2aa25fa476bdfbbbd6",
+  "metrics": {
+    "scanned_files": 644,
+    "internal_import_edges": 2363,
+    "cycle_node_count": 0,
+    "baseline_slack": 0,
+    "at11_count": 0,
+    "at13_count": 0,
+    "at14_count": 0,
+    "mypy_files": 625,
+    "machine_entries": 27,
+    "frozen_legacy_scripts_cap": 101,
+    "redaction_vectors": "32/32 + 4/4 benign (both CWP + feedback_loop)",
+    "rollover_scenarios": "R01-R05 (real source_contract.cli export rc=0/2) + B-04 loopback + Win32 0 visible console windows"
+  },
+  "review_verdict": "ACCEPTED",
+  "review_receipt": "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-r02/review_receipt.json"
+}

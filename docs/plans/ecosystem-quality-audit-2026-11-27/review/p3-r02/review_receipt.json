@@ -1,0 +1,28 @@
+{
+  "schema_version": "anti-trick-review-receipt/1",
+  "card_id": "P3-R02",
+  "repo": "company-wiki",
+  "commit_sha": "26d3bdf8c5666c50dd99ce1f584dd8ac285644b9",
+  "verdict": "ACCEPTED",
+  "blocking_findings": [],
+  "adversarial_probe_run": "Independent read-only adversarial audit of company-wiki@26d3bdf8c5666c50dd99ce1f584dd8ac285644b9 (base 4da34cdbf, delta 57b69199c..26d3bdf8c): verify-manifest(v2.0.0)=0; scan(--strict --no-slack --zero-rule AT-11/13/14)=0 (edges=2363, cycle_nodes=0, scc=0); baseline_diff=(); ci-contract=0; repo_coverage_findings=(); ruff=0; config_doctor(--structure-only)=0; venv mypy src (py3.12, numpy 2.5.4, bs4 4.15.0)=0 (625 files, 0 issues); pytest redaction(32/32+4/4) + rollover(R01-R05 real source_contract.cli export rc=0/2 + B-04 loopback/win32 no-console-windows) + anti_trick_gates + dayu_fiscal_metadata + source_scope_qualification = 76 passed; protected paths untouched.",
+  "file_sha256": {
+    "tools/anti_trick_gate_spec/spec_manifest.json": "97a3f0ffdef28c00dbe31bf72bd962e4eda151197dd83c2aa25fa476bdfbbbd6",
+    "src/company_wiki/diagnostic_redaction.py": "d23cfd0aafb961cbe01b071b137998f7a69668c4802512345a769eeed4f1ff78",
+    "src/company_wiki/diagnostic_logging.py": "6858bee149ac12856f775ebd8cd355dc8b184a34fec9bf9fc32f5c0c79c63391",
+    "src/company_wiki/runtime_feedback_values.py": "567eedc0b912b5a04041d4093ead452b7f788b4ac34b9e74f19fb569a3a35ee2",
+    "src/company_wiki/app/cli.py": "bc0c0803d782547e8d14aaffcf1364d07f5d6e76382e7d3663febd996f3fe04b",
+    "src/company_wiki/source_catalog/dayu_fiscal_metadata.py": "1685601cceca0cc620151b8004a194e8b8844bdbbc917eee4b10b93ee5a3590d",
+    "tools/feedback_loop/triage_diagnostic.py": "5f6690509be3858735d5dfb8ad889f72f3a3266ab9b6b71f6ae011647a3d68cf",
+    "tests/contract/ratchet_baseline.json": "6ff4ff6f56f596ddda878871862d9afa8ce5984b5115e403d10324c1fe4d7a98",
+    "tests/contract/frozen_legacy_scripts.json": "42bcb7a2d6b92d159f40c083d167072dc5e74d6d8c0be3d2ebce8772116fd3d7",
+    "tests/contract/test_redaction_compliance.py": "e377479cc9eba95ef80ef10f20c06a8738e199ce723fa4618d1aef945c253633",
+    "tests/contract/test_rollover_durability.py": "c4a2efe1d4d55b20fb5bd49460f61520feb28b301c23d26e3264a046f4af6e25",
+    "tests/contract/test_anti_trick_gates.py": "e854005a5e779ba882d5d6c79a5ffa0dee0aadb43d803064b7088e989cc612dd",
+    ".github/ci-test-policy.json": "464488572db951c62efbf9ef77a96f2f16a92a66629a19aa98a13733613b8d7e",
+    "ci_contract.json": "63af32592ca85c20a8dae1a8077863eadb6325538864d2a09245f225f632296b",
+    "pyproject.toml": "111fab9afd5364e009451f209bb36308e429bf1c295f2a54008b73e22ed54af1",
+    ".github/workflows/ci.yml": "67543e4600a4b5a2c4c10a3eec650bef99deeadd2658905cf9529fc7037b4b03",
+    ".github/workflows/source-system.yml": "32aa14e1d86b5b750049a4a80f4a859b1c13bd6300663690f78f547a88631c91"
+  }
+}
