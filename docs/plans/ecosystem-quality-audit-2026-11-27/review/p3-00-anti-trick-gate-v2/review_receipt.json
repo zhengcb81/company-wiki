@@ -1,0 +1,24 @@
+{
+  "schema_version": "anti-trick-review-receipt/1",
+  "card_id": "P3-00",
+  "repo": "company-wiki",
+  "commit_sha": "cd634a6be2f686b65a8def8033a610f3e99dcd57",
+  "verdict": "ACCEPTED",
+  "blocking_findings": [],
+  "adversarial_probe_run": "Verified HEAD cd634a6be2f686b65a8def8033a610f3e99dcd57 across Windows (Python 3.13.9, pytest 9.1.1) and WSL2 Linux (Python 3.12.3, pytest 9.0.3): ruff check tools/anti_trick_gate_spec clean; verify-manifest --expected-version 2.0.0 valid on Windows (both python -m tools.anti_trick_gate_spec and PYTHONPATH=tools python -m anti_trick_gate_spec) and Linux; pytest tools/anti_trick_gate_spec/tests 74 passed on Windows and pytest -m 'not windows_native' 72 passed / 2 deselected / 0 skipped on both Linux and Windows; existing CWP tests/contract/test_anti_trick_gates.py + tests/unit/test_ci_execution_evidence.py 6 passed; dogfood scan_v2 on tools/anti_trick_gate_spec yielded 0 AT-02/11/13 and 10 internal edges; real company-wiki scan_v2 (641 files, 2354 edges) confirmed 0 AT-14 false positives on 8 thin CLI re-exports, 0 AT-13c false positive on normalizer.py:320 while catching lock.py:53; ci_contract multiline Python argv + regex probes and AT-12 markexpr/TestCase/per-platform probes all passed.",
+  "file_sha256": {
+    "tools/anti_trick_gate_spec/__init__.py": "bbcf1d09bc2d205c6a623b39bb35b19bd65af6abae52804a61baa68b34755712",
+    "tools/anti_trick_gate_spec/__main__.py": "fdfe0f38c9fbf71f5d9148b20a9f3b8c213cc28d1e0d435711c4e968ec3615b7",
+    "tools/anti_trick_gate_spec/aliases.py": "63e19dccbb16692119cbd78166cdc24580ff7994ebc3d3fd665206576f0862f1",
+    "tools/anti_trick_gate_spec/ci_contract.py": "542ddd464a8aff4d8092219f102b2e98336f3ee9dd62f6fe15a5e308a58229f3",
+    "tools/anti_trick_gate_spec/compliance_redaction.py": "53eba0fed974ee918de2feef28bf2f4ddd54ac1624822be0d84dc97f23d63c3d",
+    "tools/anti_trick_gate_spec/compliance_rollover.py": "09fd766cf4502b6229db1177aa631c1a31eb19c3a80cb00e7b21c7c99aa63606",
+    "tools/anti_trick_gate_spec/evidence.py": "76ba0cc286970c1807e833bbc81676b3120c4448752594d318d2691ee52c9c15",
+    "tools/anti_trick_gate_spec/fixtures.py": "87ef9b754905ab019ba88c9b95ca3d37062fd69a83846bb00802936b8bcca4b2",
+    "tools/anti_trick_gate_spec/pytest_probe.py": "db360cb2ee2d4e5a4bd7672d257b2d0e0841bfbabb6488330cc8072200f24bef",
+    "tools/anti_trick_gate_spec/runtime_gate_evidence.py": "0a68702167788c0e4dfa5a13a27076d5850917395e3d49082edec6a928598a3c",
+    "tools/anti_trick_gate_spec/static_scan.py": "6df50b361f651e8e1cbcc91f6fb9a08143ae89ab7f59abedea9610b93182386b",
+    "tools/anti_trick_gate_spec/spec_manifest.json": "84568690e8b5d966dd87a63127b642cabe58a31f9bcb45a2680b698a9cd032e4",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/anti-trick-governance.md": "bdae778c72bb747797ecebda821ae79f2a3eb6b6dac0e00c33b17f48e7432916"
+  }
+}
