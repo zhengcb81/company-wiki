@@ -157,6 +157,66 @@ class AT12V2Tests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertTrue(any(i["signal"] == "runtime-skips-exceeded:1>0" for i in res["issues"]))
 
+    def test_positive_marker_filter_unittest_class_counting_and_per_platform_evacuated_dirs(self):
+        self.put("tests/unit/test_u.py", """\
+            import unittest
+            import pytest
+
+            @pytest.mark.slow
+            class LegacySuite(unittest.TestCase):
+                def test_a(self):
+                    pass
+                def test_b(self):
+                    pass
+        """)
+        self.put("tests/contract/test_c.py", "def test_c(): pass\n")
+
+        # 1. Positive marker filter ("smoke" / "not not smoke") rejected in s6-test-policy/2
+        policy_pos = {
+            "schema": "s6-test-policy/2",
+            "required_platforms": ["linux", "windows"],
+            "allowed_exclude_markers": ["live", "manual_paid"],
+            "legacy_marker_caps": {"slow": {"max_cases": 1}},
+            "excluded_test_dirs": {},
+            "platforms": {
+                # Linux dropped tests/contract while Windows kept tests -> per-platform check must catch!
+                "linux": {"roots": ["tests/unit"], "markexpr": "not live and not slow and not not smoke", "max_runtime_skips": 0},
+                "windows": {"roots": ["tests"], "markexpr": "not live and not slow", "max_runtime_skips": 0},
+            },
+        }
+        policy_path = self.put("policy_adv.json", json.dumps(policy_pos))
+        ev_linux_inv = self.root / "lin-inv.json"
+        ev_linux_exec = self.root / "lin-exec.json"
+        ev_win_inv = self.root / "win-inv.json"
+        ev_win_exec = self.root / "win-exec.json"
+        for p, plat, role, roots, expr in (
+            (ev_linux_inv, "linux", "inventory", ["tests/unit"], "not live and not slow and not not smoke"),
+            (ev_linux_exec, "linux", "execution", ["tests/unit"], "not live and not slow and not not smoke"),
+            (ev_win_inv, "windows", "inventory", ["tests"], "not live and not slow"),
+            (ev_win_exec, "windows", "execution", ["tests"], "not live and not slow"),
+        ):
+            p.write_text(json.dumps({
+                "schema": "s6-pytest-evidence/3",
+                "revision": self.sha,
+                "platform": plat,
+                "role": role,
+                "exit_code": 0,
+                "node_ids": ["tests/unit/test_u.py::LegacySuite::test_a"],
+                "runtime_skips": [],
+                "selection": {"roots": roots, "markexpr": expr, "filters": []},
+            }), encoding="utf-8")
+
+        code, res, _ = _run_cli(
+            "coverage", "--revision", self.sha, "--repo-root", str(self.root),
+            "--policy", str(policy_path),
+            str(ev_linux_inv), str(ev_linux_exec), str(ev_win_inv), str(ev_win_exec),
+        )
+        self.assertEqual(code, 1)
+        signals = {item["signal"] for item in res["issues"]}
+        self.assertIn("positive-marker-filter:smoke", signals)
+        self.assertIn("evacuated-test-dir:tests/contract", signals)
+        self.assertIn("legacy-marker-cap-exceeded:slow:2>1", signals)
+
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "pytest is optional")
     def test_pytest_probe_emits_v3_with_runtime_skips(self):
         tools_dst = self.root / "tools" / "anti_trick_gate_spec"
@@ -350,6 +410,69 @@ class CIContractTests(unittest.TestCase):
         code, res, _ = _run_cli("ci-contract", "--root", str(self.root), "--config", str(cfg))
         self.assertEqual(code, 1)
         self.assertIn("CI-07:stale-pinned-sha:.github/workflows/ci.yml:82c74946", res["errors"])
+
+    def test_ci_contract_multiline_python_lists_and_regex_precision(self):
+        self._setup_valid_repo()
+        local_script = self.put("tools/local_release.py", """\
+            import subprocess
+            # --verify-both dual-platform local release runner
+            def run_all():
+                subprocess.run([
+                    "ruff", "check", "--select", "E9,F,B", "src",
+                ])
+                subprocess.run([
+                    "python", "-m", "compileall", "src/my_pkg", "-q",
+                ])
+                subprocess.run([
+                    "python", "-m", "mypy", "--follow-imports", "normal", "src/my_pkg",
+                ])
+                subprocess.run([
+                    "python",
+                    "-m",
+                    "tools.anti_trick_gate_spec",
+                    "scan",
+                    "--root", ".",
+                    "--source", "src/my_pkg",
+                    "--baseline", "ratchet.json",
+                    "--strict",
+                    "--no-slack",
+                    "--zero-rule", "AT-11",
+                    "--zero-rule", "AT-13",
+                    "--zero-rule", "AT-14",
+                ])
+                subprocess.run(["python", "-m", "pytest", "-p", "tools.anti_trick_gate_spec.pytest_probe"])
+                subprocess.run([
+                    "python",
+                    "-m",
+                    "tools.anti_trick_gate_spec",
+                    "coverage",
+                    "--revision", "a" * 40,
+                    "--repo-root", ".",
+                    "--platform", "linux",
+                    "--platform", "windows",
+                ])
+        """)
+        local_cfg = self.put("local_multiline.json", json.dumps({
+            "schema": "s6-ci-contract/1",
+            "workflow_files": [],
+            "local_release_entries": [local_script.relative_to(self.root).as_posix()],
+            "source_roots": ["src/my_pkg"],
+        }))
+        code, res, _ = _run_cli("ci-contract", "--root", str(self.root), "--config", str(local_cfg))
+        self.assertEqual(code, 0, res)
+
+        # Syntax-only ruff select in reversed order (F63,E9) must fail
+        orig = local_script.read_text(encoding="utf-8")
+        local_script.write_text(orig.replace('"E9,F,B"', '"F63,E9"'), encoding="utf-8")
+        code, res, _ = _run_cli("ci-contract", "--root", str(self.root), "--config", str(local_cfg))
+        self.assertEqual(code, 1)
+        self.assertTrue(any(e.startswith("CI-01:syntax-only-ruff-select") for e in res["errors"]))
+
+        # mypy --follow-imports skip must fail
+        local_script.write_text(orig.replace('"normal"', '"skip"'), encoding="utf-8")
+        code, res, _ = _run_cli("ci-contract", "--root", str(self.root), "--config", str(local_cfg))
+        self.assertEqual(code, 1)
+        self.assertIn("CI-03:mypy-follow-imports-disabled:cli", res["errors"])
 
 
 if __name__ == "__main__":

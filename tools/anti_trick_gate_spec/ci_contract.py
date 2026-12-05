@@ -1,6 +1,7 @@
 """CI and local-release contract checker for S6 Phase 3 (spec v2.0.0)."""
 from __future__ import annotations
 
+import ast
 import configparser
 from pathlib import Path
 import re
@@ -12,21 +13,107 @@ _DEFAULT_STALE_SHAS = (
     "82c74946",
     "1a62edf1d0",
 )
-_RUFF_SELECT_RE = re.compile(
-    r"ruff\s+check\b[^\n]*?(?:--select(?:=|\s+)|-e\s+)[\"']?([A-Za-z0-9_,]+)",
+_RUFF_SHELL_SELECT_RE = re.compile(
+    r"\bruff\s+check\b[^\n]*?(?:--select(?:=|\s+))[\"']?([A-Za-z0-9_,]+)",
     re.I,
 )
-_MYPY_BAD_FOLLOW_RE = re.compile(
+_RUFF_LIST_SELECT_RE = re.compile(
+    r"(?:[\"']--select[\"']\s*,\s*[\"']([A-Za-z0-9_,]+)[\"']|[\"']--select=([A-Za-z0-9_,]+)[\"'])",
+    re.I,
+)
+_MYPY_SHELL_BAD_FOLLOW_RE = re.compile(
     r"--follow-imports(?:=|\s+)[\"']?(skip|silent)\b",
     re.I,
 )
+_MYPY_LIST_BAD_FOLLOW_RE = re.compile(
+    r"(?:[\"']--follow-imports[\"']\s*,\s*[\"'](skip|silent)[\"']|[\"']--follow-imports=(skip|silent)[\"'])",
+    re.I,
+)
+_YAML_RUN_BLOCK_RE = re.compile(r"^(\s*(?:-\s+)?)run\s*:\s*([|>][-+]?)\s*$")
 
 
 def _normalize_command_text(text: str) -> str:
-    """Flatten shell line-continuations and Python argv lists for token matching."""
-    joined = re.sub(r"\\\r?\n\s*", " ", text)
-    # Also flatten YAML multiline folded blocks and Python list strings lightly
-    return joined
+    """Flatten shell line-continuations for single-command matching."""
+    return re.sub(r"\\\r?\n\s*", " ", text)
+
+
+def _extract_python_list_units(text: str) -> list[str]:
+    """Extract flattened string representations of Python list/tuple command literals."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return []
+    units: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.List, ast.Tuple)) and node.elts:
+            # Skip outer container lists whose items are themselves command lists
+            if any(isinstance(elt, (ast.List, ast.Tuple)) for elt in node.elts):
+                continue
+            parts: list[str] = []
+            for elt in node.elts:
+                if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                    parts.append(repr(elt.value))
+                else:
+                    try:
+                        parts.append(ast.unparse(elt))
+                    except (AttributeError, TypeError, ValueError):
+                        parts.append("?")
+            if parts:
+                units.append("[" + ", ".join(parts) + "]")
+    return units
+
+
+def _extract_yaml_run_units(text: str) -> list[str]:
+    """Extract complete YAML multiline `run: |` / `run: >` blocks without truncating at 8 lines."""
+    lines = text.splitlines()
+    units: list[str] = []
+    idx = 0
+    while idx < len(lines):
+        line = lines[idx]
+        match = _YAML_RUN_BLOCK_RE.match(line)
+        if match:
+            prefix = match.group(1)
+            key_indent = len(prefix.replace("-", " "))
+            block_lines: list[str] = []
+            idx += 1
+            while idx < len(lines):
+                cur = lines[idx]
+                if cur.strip() == "":
+                    block_lines.append("")
+                    idx += 1
+                    continue
+                cur_indent = len(cur) - len(cur.lstrip(" "))
+                if cur_indent <= key_indent:
+                    break
+                block_lines.append(cur.strip())
+                idx += 1
+            raw_block = "\n".join(block_lines)
+            joined = _normalize_command_text(raw_block)
+            if joined.strip():
+                units.append(" ".join(piece.strip() for piece in joined.splitlines() if piece.strip()))
+                for stmt in joined.splitlines():
+                    if stmt.strip():
+                        units.append(stmt.strip())
+            continue
+        idx += 1
+    return units
+
+
+def _extract_command_units(file_texts: dict[str, str]) -> list[str]:
+    """Build complete, untruncated command units from workflows and local release scripts."""
+    units: list[str] = []
+    for rel, text in sorted(file_texts.items()):
+        normalized = _normalize_command_text(text)
+        if rel.endswith(".py"):
+            units.extend(_extract_python_list_units(text))
+        if rel.endswith((".yml", ".yaml")):
+            units.extend(_extract_yaml_run_units(text))
+        # Always also include individual continued lines for inline `run: ...` or shell scripts
+        for line in normalized.splitlines():
+            stripped = line.strip()
+            if stripped:
+                units.append(stripped)
+    return units
 
 
 def _covers_target(command_text: str, target: str) -> bool:
@@ -44,36 +131,30 @@ def _covers_target(command_text: str, target: str) -> bool:
     return False
 
 
-def _extract_matching_blocks(text: str, anchor: str) -> str:
-    """Return lines/statements relevant to an anchor tool name."""
-    normalized = _normalize_command_text(text)
-    lines = normalized.splitlines()
-    matched: list[str] = []
-    for idx, line in enumerate(lines):
-        if re.search(anchor, line, re.I):
-            # Include nearby continuation lines in YAML run blocks / Python list calls
-            end = min(len(lines), idx + 8)
-            matched.append(" ".join(piece.strip() for piece in lines[idx:end]))
-    return "\n".join(matched)
+def _matching_units(units: list[str], pattern: str) -> list[str]:
+    regex = re.compile(pattern, re.I)
+    return [unit for unit in units if regex.search(unit)]
 
 
-def _check_ruff(combined_text: str, root: Path, pyproject_rel: str) -> list[str]:
+def _check_ruff(units: list[str], root: Path, pyproject_rel: str) -> list[str]:
     errors: list[str] = []
-    normalized = _normalize_command_text(combined_text)
-    has_ruff = bool(
-        re.search(r"\bruff\s+check\b", normalized)
-        or re.search(r"[\"']ruff[\"']\s*,\s*[\"']check[\"']", normalized)
-        or re.search(r"[\"']-m[\"']\s*,\s*[\"']ruff[\"']\s*,\s*[\"']check[\"']", normalized)
+    ruff_units = _matching_units(
+        units,
+        r"(?:\bruff\s+check\b|[\"']ruff[\"']\s*,\s*[\"']check[\"'])",
     )
-    if not has_ruff:
+    if not ruff_units:
         errors.append("CI-01:missing-full-ruff")
     else:
-        for match in _RUFF_SELECT_RE.finditer(normalized):
-            selected = [tok.strip().upper() for tok in match.group(1).split(",") if tok.strip()]
-            if selected and (selected == ["E9"] or set(selected).issubset(_SYNTAX_ONLY_RUFF_RULES)):
-                errors.append(f"CI-01:syntax-only-ruff-select:{match.group(1)}")
-        if re.search(r"[\"']--select[\"']\s*,\s*[\"']E9(?:,[A-Za-z0-9_,]*)?[\"']", normalized):
-            errors.append("CI-01:syntax-only-ruff-select:E9")
+        for unit in ruff_units:
+            for match in _RUFF_SHELL_SELECT_RE.finditer(unit):
+                selected = {tok.strip().upper() for tok in match.group(1).split(",") if tok.strip()}
+                if selected and selected.issubset(_SYNTAX_ONLY_RUFF_RULES):
+                    errors.append(f"CI-01:syntax-only-ruff-select:{match.group(1)}")
+            for match in _RUFF_LIST_SELECT_RE.finditer(unit):
+                raw_codes = match.group(1) or match.group(2) or ""
+                selected = {tok.strip().upper() for tok in raw_codes.split(",") if tok.strip()}
+                if selected and selected.issubset(_SYNTAX_ONLY_RUFF_RULES):
+                    errors.append(f"CI-01:syntax-only-ruff-select:{raw_codes}")
 
     # Check pyproject.toml / ruff.toml for syntax-only select
     for cfg_name in (pyproject_rel, "ruff.toml", ".ruff.toml"):
@@ -101,12 +182,13 @@ def _check_ruff(combined_text: str, root: Path, pyproject_rel: str) -> list[str]
     return errors
 
 
-def _check_compileall(combined_text: str, source_roots: list[str]) -> list[str]:
+def _check_compileall(units: list[str], source_roots: list[str]) -> list[str]:
     errors: list[str] = []
-    blocks = _extract_matching_blocks(combined_text, r"\bcompileall\b")
-    if not blocks:
+    compile_units = _matching_units(units, r"\bcompileall\b")
+    if not compile_units:
         return ["CI-02:missing-compileall"]
-    if not re.search(r"(?:\s|^|[\"'])(?:-q|--quiet)(?:\s|$|[\"'],)", blocks):
+    blocks = "\n".join(compile_units)
+    if not re.search(r"(?:^|[\s\"'\[,(])(?:-q|--quiet)(?:$|[\s\"'\],)])", blocks):
         errors.append("CI-02:compileall-missing-quiet-flag")
     for src_root in source_roots:
         if not _covers_target(blocks, src_root):
@@ -114,22 +196,19 @@ def _check_compileall(combined_text: str, source_roots: list[str]) -> list[str]:
     return errors
 
 
-def _check_mypy(combined_text: str, root: Path, mypy_targets: list[str], pyproject_rel: str) -> list[str]:
+def _check_mypy(units: list[str], root: Path, mypy_targets: list[str], pyproject_rel: str) -> list[str]:
     errors: list[str] = []
-    blocks = _extract_matching_blocks(combined_text, r"\bmypy\b")
-    if not blocks:
+    mypy_units = _matching_units(units, r"\bmypy\b")
+    if not mypy_units:
         errors.append("CI-03:missing-mypy")
     else:
+        blocks = "\n".join(mypy_units)
         for target in mypy_targets:
             if not _covers_target(blocks, target):
                 errors.append(f"CI-03:mypy-missing-target:{target}")
-        if _MYPY_BAD_FOLLOW_RE.search(blocks) or re.search(
-            r"[\"']--follow-imports(?:=(?:skip|silent))?[\"'](?:\s*,\s*[\"'](?:skip|silent)[\"'])?",
-            blocks,
-        ):
+        if _MYPY_SHELL_BAD_FOLLOW_RE.search(blocks) or _MYPY_LIST_BAD_FOLLOW_RE.search(blocks):
             errors.append("CI-03:mypy-follow-imports-disabled:cli")
 
-    # Inspect pyproject.toml [tool.mypy]
     if pyproject_rel:
         pyproj = (root / pyproject_rel).resolve()
         if pyproj.is_file() and pyproj.is_relative_to(root):
@@ -144,7 +223,6 @@ def _check_mypy(combined_text: str, root: Path, mypy_targets: list[str], pyproje
             except (OSError, tomllib.TOMLDecodeError):
                 pass
 
-    # Inspect mypy.ini / .mypy.ini / setup.cfg
     for ini_name in ("mypy.ini", ".mypy.ini", "setup.cfg"):
         ini_path = (root / ini_name).resolve()
         if not ini_path.is_file() or not ini_path.is_relative_to(root):
@@ -162,11 +240,12 @@ def _check_mypy(combined_text: str, root: Path, mypy_targets: list[str], pyproje
     return errors
 
 
-def _check_gate_scan(combined_text: str, required_zero_rules: list[str]) -> list[str]:
+def _check_gate_scan(units: list[str], required_zero_rules: list[str]) -> list[str]:
     errors: list[str] = []
-    blocks = _extract_matching_blocks(combined_text, r"anti_trick_gate_spec[^\n]*\bscan\b")
-    if not blocks:
+    scan_units = _matching_units(units, r"anti_trick_gate_spec.*\bscan\b")
+    if not scan_units:
         return ["CI-04:missing-gate-scan"]
+    blocks = "\n".join(scan_units)
     if "--strict" not in blocks:
         errors.append("CI-04:missing-flag:--strict")
     if "--no-slack" not in blocks:
@@ -249,6 +328,7 @@ def _check_compliance_suites(
 
 def _check_pytest_coverage(
     combined_text: str,
+    units: list[str],
     *,
     has_workflows: bool,
     require_dual_platform: bool,
@@ -259,7 +339,8 @@ def _check_pytest_coverage(
     if "pytest_probe" not in normalized:
         errors.append("CI-06:missing-pytest-probe")
 
-    cov_blocks = _extract_matching_blocks(combined_text, r"anti_trick_gate_spec[^\n]*\bcoverage\b")
+    cov_units = _matching_units(units, r"anti_trick_gate_spec.*\bcoverage\b")
+    cov_blocks = "\n".join(cov_units)
     if not cov_blocks:
         errors.append("CI-06:missing-coverage-command")
     elif "--repo-root" not in cov_blocks:
@@ -281,7 +362,6 @@ def _check_pytest_coverage(
                 ):
                     errors.append(f"CI-06:missing-coverage-platform:{plat}")
         else:
-            # No-remote repo: verify local release entry explicitly verifies both platforms
             if "--verify-both" not in normalized and not (
                 "linux" in normalized and "windows" in normalized
             ):
@@ -347,6 +427,7 @@ def check_ci_contract(root: Path, config: dict) -> dict:
         file_texts[rel] = path.read_text(encoding="utf-8-sig")
 
     combined_text = "\n\n".join(file_texts.values())
+    units = _extract_command_units(file_texts)
 
     source_roots = config.get("source_roots", [])
     if not isinstance(source_roots, list) or not all(isinstance(item, str) for item in source_roots):
@@ -376,10 +457,10 @@ def check_ci_contract(root: Path, config: dict) -> dict:
     stale_shas = set(_DEFAULT_STALE_SHAS) | {s.strip() for s in extra_stale if s.strip()}
 
     errors: list[str] = []
-    errors.extend(_check_ruff(combined_text, repo_root, pyproject_rel))
-    errors.extend(_check_compileall(combined_text, source_roots))
-    errors.extend(_check_mypy(combined_text, repo_root, mypy_targets, pyproject_rel))
-    errors.extend(_check_gate_scan(combined_text, required_zero_rules))
+    errors.extend(_check_ruff(units, repo_root, pyproject_rel))
+    errors.extend(_check_compileall(units, source_roots))
+    errors.extend(_check_mypy(units, repo_root, mypy_targets, pyproject_rel))
+    errors.extend(_check_gate_scan(units, required_zero_rules))
     errors.extend(
         _check_compliance_suites(
             repo_root,
@@ -393,6 +474,7 @@ def check_ci_contract(root: Path, config: dict) -> dict:
     errors.extend(
         _check_pytest_coverage(
             combined_text,
+            units,
             has_workflows=bool(workflow_paths),
             require_dual_platform=require_dual,
             required_platforms=required_platforms,

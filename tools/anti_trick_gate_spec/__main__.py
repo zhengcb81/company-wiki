@@ -17,6 +17,7 @@ from .evidence import (
     changed_inventory,
     compare,
     coverage,
+    cycle_metrics_mismatch,
     generate_manifest,
     renamed_waivers,
     repo_coverage_findings,
@@ -35,7 +36,7 @@ def _read(path):
     try:
         return json.loads(Path(path).read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
-        raise ValueError(f"cannot read JSON evidence: {type(error).__name__}") from None
+        raise ValueError(f"cannot read JSON evidence: {type(error).__name__}") from error
 
 
 def _emit(value):
@@ -44,6 +45,7 @@ def _emit(value):
 
 def _scan(args):
     root = args.root.resolve(strict=True)
+    zero_rules = getattr(args, "zero_rule", []) or []
     result = scan(
         root,
         args.source,
@@ -57,6 +59,7 @@ def _scan(args):
         legacy_entry_allowlist=args.legacy_entry_allowlist,
         root_logger=args.root_logger or None,
         allow_zero_internal_edges=args.allow_zero_internal_edges,
+        enforce_entrypoints="AT-14" in zero_rules,
         ruleset=args.ruleset,
     )
     recorded = baseline(result)
@@ -67,6 +70,7 @@ def _scan(args):
     slack_items: tuple[dict, ...] = ()
     unreg: tuple[str, ...] = ()
     stale: tuple[str, ...] = ()
+    cm_mismatch: dict | None = None
 
     if args.no_slack and not args.baseline:
         raise ValueError("--no-slack requires --baseline")
@@ -79,10 +83,11 @@ def _scan(args):
             slack_items = slack(recorded, before)
             unreg = unregistered_sources(result, before)
             stale = stale_sources(result, before)
+            cm_mismatch = cycle_metrics_mismatch(recorded, before)
     else:
         new, omitted = result.findings, ()
 
-    zero_hits = zero_rule_violations(result.findings, args.zero_rule) if args.zero_rule else ()
+    zero_hits = zero_rule_violations(result.findings, zero_rules) if zero_rules else ()
 
     _emit({
         "spec_version": SPEC_VERSION,
@@ -95,6 +100,7 @@ def _scan(args):
         "slack_findings": list(slack_items),
         "unregistered_sources": list(unreg),
         "stale_baseline_sources": list(stale),
+        "cycle_metrics_mismatch": cm_mismatch,
         "zero_rule_violations": [asdict(item) for item in zero_hits],
         "omitted_existing_sources": omitted,
         "metrics_only_at_09": result.metrics,
@@ -103,7 +109,7 @@ def _scan(args):
     })
     failed = (
         (args.strict and bool(new or omitted))
-        or (args.no_slack and bool(slack_items or unreg or stale))
+        or (args.no_slack and bool(slack_items or unreg or stale or cm_mismatch))
         or bool(zero_hits)
     )
     return int(failed)

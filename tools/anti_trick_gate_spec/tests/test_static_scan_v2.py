@@ -256,7 +256,6 @@ class StaticScanV2Tests(unittest.TestCase):
             def bad_stdout_handler():
                 h1 = logging.StreamHandler(sys.stdout)
                 h2 = logging.StreamHandler(stream=sys.stdout)
-                logging.basicConfig(stream=sys.stdout)
                 return h1, h2
         """)
         self.put("src/myapp/sub.py", """\
@@ -299,7 +298,7 @@ class StaticScanV2Tests(unittest.TestCase):
         )
         signals = [(f.rule, f.path, f.signal) for f in result.findings if f.rule == "AT-13"]
         self.assertEqual(signals.count(("AT-13", "src/myapp/logging_setup.py", "logger-propagate-false")), 1)
-        self.assertEqual(signals.count(("AT-13", "src/myapp/logging_setup.py", "stdout-log-handler")), 3)
+        self.assertEqual(signals.count(("AT-13", "src/myapp/logging_setup.py", "stdout-log-handler")), 2)
         self.assertEqual(signals.count(("AT-13", "src/myapp/sub.py", "discarded-subprocess-stderr")), 4)
         self.assertEqual(signals.count(("AT-13", "src/myapp/sub.py", "silenced-log-failure")), 4)
         self.assertEqual(signals.count(("AT-13", "tools/standalone.py", "unrooted-logger")), 1)
@@ -481,6 +480,177 @@ class StaticScanV2Tests(unittest.TestCase):
         new_p.write_text(json.dumps(inflated), encoding="utf-8")
         code, res, _ = _run_cli("baseline-diff", "--old", str(old_p), "--new", str(new_p), "--root", str(self.root))
         self.assertEqual(code, 1)
+
+        # Spoofed/tampered cycle_metrics inconsistent with AT-01 findings -> rejected
+        spoofed_nodes = json.loads(json.dumps(split_doc))
+        spoofed_nodes["cycle_metrics"]["cycle_node_count"] = 2
+        self.assertTrue(
+            any("cycle-metrics-inconsistent-nodes:" in e for e in baseline_diff_errors(old_doc, spoofed_nodes, root=self.root))
+        )
+        spoofed_edges = json.loads(json.dumps(split_doc))
+        spoofed_edges["cycle_metrics"]["cycle_edge_count"] = 5
+        self.assertTrue(
+            any("cycle-metrics-impossible-edges:" in e for e in baseline_diff_errors(old_doc, spoofed_edges, root=self.root))
+        )
+
+    def test_no_slack_detects_tampered_cycle_metrics(self):
+        self.put("src/pkg/__init__.py", "")
+        self.put("src/pkg/a.py", "from . import b\n")
+        self.put("src/pkg/b.py", "from . import a\n")
+        code, base_doc, _ = _run_cli("baseline", "--root", str(self.root), "--source", "src")
+        self.assertEqual(code, 0)
+        base_doc["cycle_metrics"]["cycle_edge_count"] = 99
+        base_file = self.root / "ratchet_baseline.json"
+        base_file.write_text(json.dumps(base_doc), encoding="utf-8")
+        code, scan_out, _ = _run_cli(
+            "scan", "--root", str(self.root), "--source", "src",
+            "--baseline", str(base_file), "--strict", "--no-slack",
+        )
+        self.assertEqual(code, 1)
+        self.assertIsNotNone(scan_out["cycle_metrics_mismatch"])
+        self.assertEqual(scan_out["cycle_metrics_mismatch"]["saved"]["cycle_edge_count"], 99)
+        self.assertEqual(scan_out["cycle_metrics_mismatch"]["actual"]["cycle_edge_count"], 2)
+
+    def test_at14_cross_module_reexport_delegation_and_dotted_suffix_matching(self):
+        self.put("pyproject.toml", """\
+            [project.scripts]
+            good-reexport = "pkg.entry:main"
+            bad-reexport = "pkg.bad_entry:main"
+
+            [tool.setuptools]
+            package-dir = {"" = "src"}
+        """)
+        self.put("src/pkg/__init__.py", "")
+        self.put("src/pkg/runtime_feedback.py", """\
+            def command(fn):
+                return fn()
+            def write_bool(ev):
+                return True
+        """)
+        self.put("src/pkg/app_cli.py", """\
+            from pkg import runtime_feedback
+            def source_catalog():
+                return runtime_feedback.command(lambda: 0)
+            def bare_cli():
+                return 0
+        """)
+        self.put("src/pkg/entry.py", "from pkg.app_cli import source_catalog as main\n")
+        self.put("src/pkg/bad_entry.py", "from pkg.app_cli import bare_cli as main\n")
+        self.put("src/pkg/__main__.py", """\
+            from pkg.entry import main
+            if __name__ == "__main__":
+                raise SystemExit(main())
+        """)
+        self.put("src/pkg/diag_user.py", """\
+            from pkg import runtime_feedback
+            def ok_handler():
+                try:
+                    return risky()
+                except Exception as exc:
+                    runtime_feedback.command(exc)
+                    return None
+            def bad_bool_discard():
+                runtime_feedback.write_bool({"a": 1})
+        """)
+
+        result = scan_v2(
+            self.root,
+            ("src",),
+            pyproject=self.root / "pyproject.toml",
+            bootstrap_fns=("runtime_feedback.command",),
+            log_sinks=("runtime_feedback.command",),
+            log_writer_bools=("runtime_feedback.write_bool",),
+        )
+        at14 = [(f.path, f.signal) for f in result.findings if f.rule == "AT-14"]
+        self.assertEqual(at14, [("src/pkg/bad_entry.py", "unwrapped-entrypoint:src/pkg/bad_entry.py:main")])
+        self.assertEqual([f for f in result.findings if f.rule == "AT-11"], [])
+        at13 = [(f.path, f.signal) for f in result.findings if f.rule == "AT-13"]
+        self.assertEqual(at13, [("src/pkg/diag_user.py", "silenced-log-failure")])
+
+    def test_zero_rule_at14_without_bootstrap_fn_fails_when_entrypoints_exist_and_passes_pure_lib(self):
+        self.put("src/lib/__init__.py", "from . import core\n")
+        self.put("src/lib/core.py", "X = 1\n")
+        # Pure library with 0 scripts and 0 __main__ passes --zero-rule AT-14 even without --bootstrap-fn
+        code, res, _ = _run_cli(
+            "scan", "--root", str(self.root), "--source", "src", "--zero-rule", "AT-14",
+        )
+        self.assertEqual(code, 0, res)
+
+        # Adding an unwrapped __main__ block must fail --zero-rule AT-14 even when --bootstrap-fn is omitted!
+        self.put("src/lib/cli.py", "from . import core\nif __name__ == '__main__':\n    print(core.X)\n")
+        code, res, _ = _run_cli(
+            "scan", "--root", str(self.root), "--source", "src", "--zero-rule", "AT-14",
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(len(res["zero_rule_violations"]), 1)
+        self.assertEqual(res["zero_rule_violations"][0]["rule"], "AT-14")
+
+    def test_p1_5_real_code_false_positives_and_nested_except_comment_isolation(self):
+        self.put("src/myapp/__init__.py", "")
+        self.put("src/myapp/config_root.py", """\
+            import logging
+            import sys
+            # Configure both a named logger AND true root logger (no explicit --root-logger)
+            logging.basicConfig(stream=sys.stderr)
+            named = logging.getLogger("myapp")
+            named.addHandler(logging.StreamHandler(sys.stderr))
+        """)
+        self.put("tools/helper.py", """\
+            import logging
+            import subprocess
+            from logging import basicConfig
+            import sys
+
+            lg = logging.getLogger(__name__)
+
+            def ok_bound_logger():
+                try:
+                    return risky()
+                except Exception:
+                    lg.exception("failed cleanly")
+                    return None
+
+            def ok_check_true_handled(cmd):
+                try:
+                    subprocess.run(cmd, stderr=subprocess.PIPE, check=True)
+                except subprocess.CalledProcessError as exc:
+                    lg.error("cmd failed: %s", exc.stderr, exc_info=True)
+                try:
+                    subprocess.run(cmd, capture_output=True, check=True)
+                except subprocess.CalledProcessError:
+                    raise
+
+            def bad_check_true_unhandled(cmd):
+                subprocess.run(cmd, stderr=subprocess.PIPE, check=True)
+
+            def bad_nested_comment_bleed():
+                try:
+                    outer()
+                except Exception:
+                    try:
+                        inner()
+                    except OSError:  # intentional-fallback: inner best-effort
+                        pass
+                    return None
+
+            def bad_imported_basic_config():
+                basicConfig(stream=sys.stdout)
+                logging.basicConfig(stream=sys.stdout)
+        """)
+
+        result = scan_v2(self.root, ("src", "tools"), allow_zero_internal_edges=True)
+        # True root logger configured -> tools/helper.py must NOT trigger unrooted-logger
+        self.assertNotIn("unrooted-logger", {f.signal for f in result.findings})
+        # Bound logger `lg` recognized -> ok_bound_logger does NOT trigger AT-11
+        at11_lines = [(f.signal, f.line) for f in result.findings if f.rule == "AT-11"]
+        self.assertIn(("silent-except-broad", 31), at11_lines)
+        self.assertNotIn(("silent-except-broad", 11), at11_lines)
+        # check=True handled inside try/except is clean; unhandled check=True still fires AT-13c
+        at13_signals = [(f.signal, f.line) for f in result.findings if f.rule == "AT-13"]
+        self.assertEqual([ln for sig, ln in at13_signals if sig == "discarded-subprocess-stderr"], [26])
+        # Both imported basicConfig(stream=sys.stdout) and logging.basicConfig(stream=sys.stdout) fire AT-13:stdout-log-handler
+        self.assertIn(("stdout-log-handler", 39), at13_signals)
+        self.assertIn(("stdout-log-handler", 40), at13_signals)
 
 
 if __name__ == "__main__":

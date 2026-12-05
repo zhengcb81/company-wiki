@@ -120,6 +120,20 @@ class SpecManifestTests(unittest.TestCase):
         )
         self.assertEqual(code, 0, res)
 
+    def test_discover_spec_files_ignores_only_top_level_tests_dir(self):
+        nested = self.spec_dir / "sub" / "tests" / "helper.py"
+        nested.parent.mkdir(parents=True, exist_ok=True)
+        nested.write_text("VALUE = 1\n", encoding="utf-8")
+        top_test = self.spec_dir / "tests" / "test_ignored.py"
+        top_test.parent.mkdir(parents=True, exist_ok=True)
+        top_test.write_text("def test_x(): pass\n", encoding="utf-8")
+
+        code, _, _ = _run_cli("generate-manifest", "--spec-dir", str(self.spec_dir))
+        self.assertEqual(code, 0)
+        doc = json.loads((self.spec_dir / "spec_manifest.json").read_text(encoding="utf-8"))
+        self.assertIn("sub/tests/helper.py", doc["files"])
+        self.assertNotIn("tests/test_ignored.py", doc["files"])
+
 
 if __name__ == "__main__":
     unittest.main()

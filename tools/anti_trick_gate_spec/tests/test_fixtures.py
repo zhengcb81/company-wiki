@@ -11,7 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from tools.anti_trick_gate_spec.fixtures import (
     LocalLoopbackStub,
@@ -21,6 +21,18 @@ from tools.anti_trick_gate_spec.fixtures import (
     protocol_double,
     run_dual_readonly_fault,
 )
+
+try:
+    import pytest as _pytest
+except ImportError:
+    _pytest = None
+
+
+def _windows_native(fn):
+    decorated = unittest.skipUnless(sys.platform == "win32", "Win32 visible-window detection runs on Windows")(fn)
+    if _pytest is not None:
+        decorated = _pytest.mark.windows_native(decorated)
+    return decorated
 
 
 class TestFixtures(unittest.TestCase):
@@ -83,7 +95,7 @@ class TestFixtures(unittest.TestCase):
         else:
             self.assertFalse(info["checked"])
 
-    @unittest.skipUnless(sys.platform == "win32", "Win32 visible-window detection runs on Windows")
+    @_windows_native
     def test_assert_no_new_console_windows_detects_real_visible_child_window(self):
         child_code = (
             "import ctypes, time\n"
@@ -104,18 +116,20 @@ class TestFixtures(unittest.TestCase):
         )
 
         def _spawn_visible():
-            subprocess.run(
+            proc = subprocess.run(
                 [sys.executable, "-c", child_code],
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
+                text=True,
                 timeout=10,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
 
         with self.assertRaisesRegex(AssertionError, "B-04 visible console window spawned"):
             assert_no_new_console_windows(_spawn_visible, poll_interval_s=0.01)
 
-    def test_local_loopback_stub_normal_concurrency_and_fault_modes(self):
+    def test_local_loopback_stub_normal_concurrency_post_drain_and_fault_modes(self):
         with LocalLoopbackStub(response_body=b'{"answer":42}') as stub:
             self.assertTrue(stub.base_url.startswith("http://127.0.0.1:"))
 
@@ -128,6 +142,16 @@ class TestFixtures(unittest.TestCase):
             self.assertEqual(len(results), 8)
             self.assertTrue(all(r == {"answer": 42} for r in results))
             self.assertEqual(stub.request_count, 8)
+
+            # POST with a sizable body drains cleanly without ConnectionResetError
+            req = Request(
+                f"{stub.base_url}/submit",
+                data=b"x" * 16384,
+                headers={"Content-Type": "application/octet-stream"},
+                method="POST",
+            )
+            with urlopen(req, timeout=5) as resp:
+                self.assertEqual(json.loads(resp.read().decode("utf-8")), {"answer": 42})
 
             # Malformed JSON fault
             stub.set_fault("malformed_json")
@@ -148,7 +172,7 @@ class TestFixtures(unittest.TestCase):
                 with urlopen(f"{stub.base_url}/drop", timeout=5) as resp:
                     resp.read()
 
-            self.assertEqual(stub.request_count, 11)
+            self.assertEqual(stub.request_count, 12)
 
     def test_run_dual_readonly_fault_blocks_both_paths_and_cleans_up(self):
         code = (

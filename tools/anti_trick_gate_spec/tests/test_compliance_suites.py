@@ -28,6 +28,20 @@ from tools.anti_trick_gate_spec.compliance_rollover import (
     check_r05_dual_readonly_fault,
 )
 
+try:
+    import pytest as _pytest
+except ImportError:
+    _pytest = None
+
+
+def _windows_native(fn):
+    decorated = unittest.skipUnless(
+        sys.platform == "win32", "Windows shared read-lock rollover failure is win32-specific"
+    )(fn)
+    if _pytest is not None:
+        decorated = _pytest.mark.windows_native(decorated)
+    return decorated
+
 
 # ---------------------------------------------------------------------------
 # Reference compliant redactor (used ONLY inside tests to prove 32+4 satisfiability)
@@ -159,9 +173,9 @@ class _DurableJsonlWriter:
         while True:
             try:
                 return os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_RDWR)
-            except FileExistsError:
+            except FileExistsError as exc:
                 if time.monotonic() >= deadline:
-                    raise TimeoutError(f"timed out waiting for lock {lock_path}") from None
+                    raise TimeoutError(f"timed out waiting for lock {lock_path}") from exc
                 time.sleep(0.005)
 
     def _rotate_locked(self) -> None:
@@ -329,7 +343,7 @@ class RolloverDurabilityTests(unittest.TestCase):
         self.assertEqual(result["scenarios"]["R04"]["records"], 400)
         self.assertEqual(result["scenarios"]["R04"]["distinct_pids"], 2)
 
-    @unittest.skipUnless(sys.platform == "win32", "Windows shared read-lock rollover failure is win32-specific")
+    @_windows_native
     def test_r01_catches_naive_rotating_file_handler_dropping_event_under_win_read_lock(self):
         def naive_factory(log_path: Path, max_bytes: int):
             def _write(event: dict) -> None:
@@ -354,6 +368,11 @@ class RolloverDurabilityTests(unittest.TestCase):
             def _write(event: dict) -> None:
                 try:
                     log_path.parent.mkdir(parents=True, exist_ok=True)
+                    if log_path.exists() and log_path.stat().st_size > max_bytes - 250:
+                        try:
+                            os.replace(log_path, log_path.with_name(log_path.name + ".1"))
+                        except OSError:
+                            pass
                     with log_path.open("a", encoding="utf-8") as stream:
                         stream.write(json.dumps(event) + "\n")
                 except OSError:
@@ -362,6 +381,51 @@ class RolloverDurabilityTests(unittest.TestCase):
 
         with self.assertRaisesRegex(AssertionError, "R02.*silently swallowed"):
             check_r02_transient_vs_permanent_error(silent_factory, self.root / "neg_r02")
+
+    def test_r02_rejects_noop_rotator_and_captures_init_bound_stderr_and_os_rename(self):
+        # No-op writer that never rotates must fail R02 transient injection check
+        def noop_rotator_factory(log_path: Path, _max_bytes: int):
+            def _write(event: dict) -> None:
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                with log_path.open("a", encoding="utf-8") as stream:
+                    stream.write(json.dumps(event) + "\n")
+            return _write
+
+        with self.assertRaisesRegex(AssertionError, "R02 transient lock fault was never triggered"):
+            check_r02_transient_vs_permanent_error(noop_rotator_factory, self.root / "neg_r02_noop")
+
+        # Writer binding sys.stderr during factory init + using os.rename passes R02
+        class _InitBoundStderrWriter:
+            def __init__(self, log_path: Path, max_bytes: int):
+                self.log_path = log_path
+                self.max_bytes = max_bytes
+                self._err = sys.stderr
+                self._warned = False
+
+            def write(self, event: dict) -> bool:
+                payload = json.dumps(event) + "\n"
+                try:
+                    self.log_path.parent.mkdir(parents=True, exist_ok=True)
+                    if self.log_path.exists() and self.log_path.stat().st_size + len(payload) > self.max_bytes:
+                        try:
+                            os.rename(self.log_path, self.log_path.with_name(self.log_path.name + ".1"))
+                        except OSError:
+                            pass
+                    with self.log_path.open("a", encoding="utf-8") as stream:
+                        stream.write(payload)
+                    return True
+                except OSError:
+                    if not self._warned:
+                        self._warned = True
+                        self._err.write("bound-stderr-permanent-warning\n")
+                    return False
+
+        res = check_r02_transient_vs_permanent_error(
+            lambda p, mb: _InitBoundStderrWriter(p, mb).write,
+            self.root / "pos_r02_init_bound",
+        )
+        self.assertTrue(res["passed"])
+        self.assertGreaterEqual(res["transient_injections"], 1)
 
     def test_r03_catches_missing_fsync_and_corrupted_partial_line(self):
         def no_fsync_factory(log_path: Path, _max_bytes: int):

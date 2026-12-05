@@ -262,17 +262,21 @@ class RotationRaceResult(list):
         self.orphan_pids = orphan_pids
 
 
-def _is_backup_log_file(name: str) -> bool:
-    if name.endswith(".lock"):
-        return False
-    parts = name.rsplit(".", 1)
-    return len(parts) == 2 and parts[1].isdigit()
-
-
 def _is_primary_log_file(name: str) -> bool:
     if name.endswith(".lock"):
         return False
     return name.endswith((".jsonl", ".log"))
+
+
+def _is_backup_log_file(name: str, primary_names: set[str] | tuple[str, ...] = ()) -> bool:
+    if name.endswith(".lock"):
+        return False
+    if any(name.startswith(prefix + ".") for prefix in primary_names):
+        return True
+    if ".jsonl." in name or ".log." in name:
+        return True
+    parts = name.rsplit(".", 1)
+    return len(parts) == 2 and parts[1].isdigit()
 
 
 def run_multiprocess_rotation_race(
@@ -351,12 +355,13 @@ def run_multiprocess_rotation_race(
     records: list[dict] = []
     corrupt_lines: list[str] = []
 
-    for path in sorted(target_dir.iterdir()):
-        if not path.is_file() or path.name.endswith(".lock"):
-            continue
-        if _is_primary_log_file(path.name):
+    dir_files = [p for p in sorted(target_dir.iterdir()) if p.is_file() and not p.name.endswith(".lock")]
+    primary_names = {p.name for p in dir_files if _is_primary_log_file(p.name)}
+
+    for path in dir_files:
+        if path.name in primary_names:
             primary_files.append(path.name)
-        elif _is_backup_log_file(path.name):
+        elif _is_backup_log_file(path.name, primary_names):
             archive_files.append(path.name)
         else:
             continue
@@ -494,7 +499,20 @@ class _DefaultStubHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args) -> None:
         return
 
+    def _drain_request_body(self) -> None:
+        raw_len = self.headers.get("Content-Length")
+        if raw_len is None:
+            return
+        try:
+            length = int(raw_len)
+        except ValueError:
+            return
+        if length > 0:
+            self.rfile.read(length)
+
     def _serve(self) -> None:
+        if self.command in {"POST", "PUT", "PATCH"}:
+            self._drain_request_body()
         stub: LocalLoopbackStub = self.server.stub  # type: ignore[attr-defined]
         if stub._handle_fault(self):
             return
@@ -503,13 +521,27 @@ class _DefaultStubHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", stub._content_type)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
         self.wfile.flush()
 
-    do_GET = _serve
-    do_POST = _serve
-    do_PUT = _serve
-    do_DELETE = _serve
+    def do_GET(self) -> None:
+        self._serve()
+
+    def do_POST(self) -> None:
+        self._serve()
+
+    def do_PUT(self) -> None:
+        self._serve()
+
+    def do_PATCH(self) -> None:
+        self._serve()
+
+    def do_DELETE(self) -> None:
+        self._serve()
+
+    def do_HEAD(self) -> None:
+        self._serve()
 
 
 class LocalLoopbackStub:

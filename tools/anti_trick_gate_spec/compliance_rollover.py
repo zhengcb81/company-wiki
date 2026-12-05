@@ -191,14 +191,21 @@ def check_r02_transient_vs_permanent_error(
         if seq > 200:
             raise AssertionError("R02 transient warmup failed to approach max_bytes")
 
+    injected = 0
+
     def _transient_replace(src, dst):
+        nonlocal injected
+        injected += 1
         if sys.platform == "win32":
             err = PermissionError(errno.EACCES, "sharing violation", str(src), 32)
             raise err
         raise PermissionError(errno.EAGAIN, "transient lock contention", str(src))
 
-    with patch("os.replace", side_effect=_transient_replace):
+    with patch("os.replace", side_effect=_transient_replace), patch("os.rename", side_effect=_transient_replace):
         transient_writer({"event": "r02_transient_sentinel", "pad": "x" * 300})
+
+    if injected < 1:
+        raise AssertionError("R02 transient lock fault was never triggered during rollover")
 
     records, _, _ = _cold_read_log_family(transient_log)
     if _count_sentinel(records, "r02_transient_sentinel") != 1:
@@ -208,16 +215,20 @@ def check_r02_transient_vs_permanent_error(
     blocker = create_readonly_dir_blocker(r02_dir / "permanent_blocked_dir")
     try:
         broken_log = blocker / "runtime.jsonl"
-        perm_writer = writer_factory(broken_log, max_bytes)
         captured_stderr = io.StringIO()
         warning_counts: list[int] = []
         with redirect_stderr(captured_stderr):
+            try:
+                perm_writer = writer_factory(broken_log, max_bytes)
+            except OSError:
+                captured_stderr.write("permanent-init-oserror\n")
+                perm_writer = None
             for idx in range(5):
-                try:
-                    perm_writer({"event": "r02_permanent_fault", "seq": idx})
-                except OSError:
-                    # Raising controlled OSError is not allowed to stay silent; record notice
-                    captured_stderr.write(f"permanent-oserror:{idx}\n")
+                if perm_writer is not None:
+                    try:
+                        perm_writer({"event": "r02_permanent_fault", "seq": idx})
+                    except OSError:
+                        captured_stderr.write(f"permanent-oserror:{idx}\n")
                 lines = [ln for ln in captured_stderr.getvalue().splitlines() if ln.strip()]
                 warning_counts.append(len(lines))
 
@@ -235,6 +246,7 @@ def check_r02_transient_vs_permanent_error(
         "scenario": "R02",
         "passed": True,
         "transient_preserved": True,
+        "transient_injections": injected,
         "permanent_warning_lines": total_warnings,
     }
 

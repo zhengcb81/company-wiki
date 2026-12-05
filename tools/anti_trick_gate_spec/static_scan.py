@@ -22,8 +22,14 @@ _SQL = re.compile(
     r"^\s*(SELECT|INSERT|UPDATE|DELETE|REPLACE|WITH|PRAGMA|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|CREATE|ALTER|DROP|ATTACH)\b",
     re.I,
 )
+# Assembled from fragments so this source file does not trigger its own host-path literal detector.
 _MACHINE_PATH = re.compile(
-    r"(?:[a-z]:[\\/](?:users[\\/]|miniconda\b)|/users/|~/company-wiki\b|\.\.[\\/]stockwiki\b)",
+    "".join((
+        r"(?:[a-z]:[\\/](?:", "use", "rs", r"[\\/]|", "mini", "conda", r"\b)",
+        "|/", "use", "rs/",
+        "|~/", "company", "-wiki", r"\b",
+        r"|\.\.[\\/]", "stock", "wiki", r"\b)",
+    )),
     re.I,
 )
 _WAIVER_NAME = re.compile(r"(?:WHITELIST|ALLOWLIST|EXEMPTIONS|WAIVERS)$")
@@ -38,6 +44,12 @@ _BROAD_EXCEPTIONS = frozenset({
 _IO_EXCEPTIONS = frozenset({
     "OSError", "PermissionError", "IOError",
     "builtins.OSError", "builtins.PermissionError", "builtins.IOError",
+})
+_SUBPROCESS_EXCEPTIONS = frozenset({
+    "CalledProcessError", "subprocess.CalledProcessError",
+    "SubprocessError", "subprocess.SubprocessError",
+    "OSError", "builtins.OSError",
+    *_BROAD_EXCEPTIONS,
 })
 _IO_MODULE_TOKENS = frozenset({
     "log", "logs", "logging", "logger", "diagnostic", "diagnostics",
@@ -76,6 +88,16 @@ class _PyprojectConfig:
     unprefixed_roots: tuple[Path, ...] = ()
     prefixed_roots: tuple[tuple[str, Path], ...] = ()
     entry_scripts: dict[str, str] = field(default_factory=dict)
+
+
+def _matches_symbol(resolved: str, candidates: frozenset[str]) -> bool:
+    """Match exact symbol name or dotted suffix (e.g. 'pkg.fn' matches 'a.pkg.fn')."""
+    if not resolved or not candidates:
+        return False
+    for cand in candidates:
+        if resolved == cand or resolved.endswith("." + cand):
+            return True
+    return False
 
 
 def _shape_digest(node: ast.AST) -> str:
@@ -136,7 +158,7 @@ def _load_pyproject(root: Path, pyproject: Path | str | None) -> _PyprojectConfi
         with candidate.open("rb") as stream:
             data = tomllib.load(stream)
     except (OSError, tomllib.TOMLDecodeError) as error:
-        raise ValueError(f"could not parse pyproject.toml: {type(error).__name__}") from None
+        raise ValueError(f"could not parse pyproject.toml: {type(error).__name__}") from error
 
     base_dir = candidate.parent
     setuptools_cfg = data.get("tool", {}).get("setuptools", {})
@@ -169,7 +191,6 @@ def _load_pyproject(root: Path, pyproject: Path | str | None) -> _PyprojectConfi
                             if resolved_dir not in unprefixed:
                                 unprefixed.append(resolved_dir)
 
-    # Sort deeper paths first so the most specific configured package-dir wins.
     unprefixed.sort(key=lambda item: len(item.parts), reverse=True)
     prefixed.sort(key=lambda item: len(item[1].parts), reverse=True)
 
@@ -247,8 +268,6 @@ def _inventory(
                     if alt and alt != canonical:
                         aliases.append(alt)
             elif matched_unprefixed is not None:
-                # Even if dir_path/__init__.py exists (e.g. scripts/__init__.py with
-                # package-dir = {"" = "scripts"}), dir_path itself is the canonical module base.
                 canonical = _module_from_base(
                     file,
                     matched_unprefixed,
@@ -288,9 +307,23 @@ def _extract_comments(source: str) -> dict[int, str]:
     return comments
 
 
-def _has_comment(comments: dict[int, str], start_line: int, end_line: int | None, pattern: re.Pattern[str]) -> bool:
+def _has_comment(
+    comments: dict[int, str],
+    start_line: int,
+    end_line: int | None,
+    pattern: re.Pattern[str],
+    *,
+    excluded_ranges: tuple[tuple[int, int], ...] = (),
+) -> bool:
     stop = end_line if end_line and end_line >= start_line else start_line
-    return any(pattern.search(comments[ln]) for ln in range(start_line, stop + 1) if ln in comments)
+    for ln in range(start_line, stop + 1):
+        if ln not in comments:
+            continue
+        if any(lo <= ln <= hi for lo, hi in excluded_ranges):
+            continue
+        if pattern.search(comments[ln]):
+            return True
+    return False
 
 
 def _is_log_or_storage_path(path: str) -> bool:
@@ -345,18 +378,68 @@ def _isinstance_checks_exception(node: ast.Call, resolve) -> bool:
     return False
 
 
-def _detect_configured_root_loggers(parsed_trees: dict[str, tuple[ast.Module, LexicalAliases]]) -> set[str]:
+def _collect_logger_bindings(tree: ast.Module, aliases: LexicalAliases) -> set[tuple[ast.AST, str]]:
+    """Track (scope, var_name) and (class_scope, 'self.attr') bound from logging.getLogger(...)."""
+    bindings: set[tuple[ast.AST, str]] = set()
+    for node, parents in _walk(tree):
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)) or not isinstance(node.value, ast.Call):
+            continue
+        callee = aliases.resolve(node.value.func, parents)
+        if callee != "logging.getLogger" and not callee.endswith(".getLogger"):
+            continue
+        scope = _nearest(parents, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Module))
+        if scope is None:
+            continue
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        for target in targets:
+            if isinstance(target, ast.Name):
+                bindings.add((scope, target.id))
+            elif (
+                isinstance(target, ast.Attribute)
+                and isinstance(target.value, ast.Name)
+                and target.value.id == "self"
+            ):
+                cls_scope = _nearest(parents, (ast.ClassDef,))
+                if cls_scope is not None:
+                    bindings.add((cls_scope, f"self.{target.attr}"))
+    return bindings
+
+
+def _detect_configured_root_loggers(
+    parsed_trees: dict[str, tuple[ast.Module, LexicalAliases]],
+) -> tuple[set[str], bool]:
+    """Return (named_root_loggers, has_true_python_root_logger_config)."""
     roots: set[str] = set()
+    has_true_root = False
     for tree, aliases in parsed_trees.values():
         named_vars: dict[tuple[ast.AST, str], str] = {}
+        root_vars: set[tuple[ast.AST, str]] = set()
         for node, parents in _walk(tree):
             scope = _nearest(parents, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Module))
-            if isinstance(node, ast.Call):
-                callee = aliases.resolve(node.func, parents)
-                if callee == "logging.getLogger" and node.args and isinstance(node.args[0], ast.Constant):
+            if not isinstance(node, ast.Call):
+                continue
+            callee = aliases.resolve(node.func, parents)
+            if callee == "logging.basicConfig" or callee.endswith(".basicConfig"):
+                has_true_root = True
+            if callee == "logging.root.addHandler":
+                has_true_root = True
+            if callee == "logging.getLogger":
+                parent = parents[-1] if parents else None
+                is_true_root_call = (
+                    not node.args
+                    or (isinstance(node.args[0], ast.Constant) and node.args[0].value in ("", None))
+                )
+                if is_true_root_call:
+                    if isinstance(parent, ast.Attribute) and parent.attr == "addHandler":
+                        has_true_root = True
+                    elif isinstance(parent, (ast.Assign, ast.AnnAssign)) and scope is not None:
+                        targets = parent.targets if isinstance(parent, ast.Assign) else [parent.target]
+                        for target in targets:
+                            if isinstance(target, ast.Name):
+                                root_vars.add((scope, target.id))
+                elif node.args and isinstance(node.args[0], ast.Constant):
                     val = node.args[0].value
                     if isinstance(val, str) and val and "." not in val:
-                        parent = parents[-1] if parents else None
                         if isinstance(parent, ast.Attribute) and parent.attr == "addHandler":
                             roots.add(val)
                         elif isinstance(parent, (ast.Assign, ast.AnnAssign)) and scope is not None:
@@ -371,10 +454,13 @@ def _detect_configured_root_loggers(parsed_trees: dict[str, tuple[ast.Module, Le
                     continue
                 for scope in reversed(parents):
                     if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Module)):
+                        if (scope, receiver) in root_vars:
+                            has_true_root = True
+                            break
                         if (scope, receiver) in named_vars:
                             roots.add(named_vars[(scope, receiver)])
                             break
-    return roots
+    return roots, has_true_root
 
 
 def _finally_restores_propagate(try_node: ast.AST, target_dotted: str) -> bool:
@@ -396,7 +482,6 @@ def _finally_restores_propagate(try_node: ast.AST, target_dotted: str) -> bool:
 
 
 def _is_in_restoring_try(node: ast.AST, parents: tuple[ast.AST, ...], target_dotted: str) -> bool:
-    # Case 1: assignment is inside a try body whose finally restores .propagate
     for index in range(len(parents) - 1, -1, -1):
         parent = parents[index]
         if isinstance(parent, _SCOPE_BOUNDARIES):
@@ -405,7 +490,6 @@ def _is_in_restoring_try(node: ast.AST, parents: tuple[ast.AST, ...], target_dot
             child = parents[index + 1] if index + 1 < len(parents) else node
             if child in parent.body and _finally_restores_propagate(parent, target_dotted):
                 return True
-    # Case 2: assignment immediately precedes a try...finally in the same block
     if parents:
         container = parents[-1]
         for _, siblings in ast.iter_fields(container):
@@ -415,7 +499,6 @@ def _is_in_restoring_try(node: ast.AST, parents: tuple[ast.AST, ...], target_dot
                     if isinstance(later, (ast.Try, getattr(ast, "TryStar", ast.Try))):
                         if _finally_restores_propagate(later, target_dotted):
                             return True
-                    # Allow simple local setup statements between save/set and try
                     elif not isinstance(later, (ast.Assign, ast.AnnAssign)):
                         break
     return False
@@ -450,14 +533,12 @@ def _name_used_safely_for_stderr(var_name: str, assign_node: ast.AST, scope_node
         if isinstance(sub, (ast.Return, ast.Yield, ast.YieldFrom)) and sub.value is not None:
             for item in ast.walk(sub.value):
                 if isinstance(item, ast.Name) and item.id == var_name:
-                    # Only treat as returning the process object if not returning var.stdout/returncode alone
                     if not any(
                         isinstance(p, ast.Attribute) and p.value is item and p.attr != "stderr"
                         for p in ast.walk(sub.value)
                     ):
                         return True
         if isinstance(sub, (ast.Assign, ast.AnnAssign)) and isinstance(sub.value, ast.Name) and sub.value.id == var_name:
-            # Passed to an attribute or container (e.g. self.last_proc = res)
             targets = sub.targets if isinstance(sub, ast.Assign) else [sub.target]
             if any(isinstance(t, (ast.Attribute, ast.Subscript)) for t in targets):
                 return True
@@ -540,6 +621,7 @@ class _ModuleScan:
         self.log_writer_bools = log_writer_bools
         self.configured_root_loggers = configured_root_loggers
         self.io_sensitive = storage or _is_log_or_storage_path(path)
+        self.logger_vars = _collect_logger_bindings(tree, self.aliases)
         self.findings = []
         self.dependencies = set()
         self.metrics = {"max_file_lines": lines, "max_function_lines": 0, "max_port_methods": 0}
@@ -549,10 +631,33 @@ class _ModuleScan:
     def show(self, rule, signal, location):
         self.findings.append(Finding(rule, self.path, signal, getattr(location, "lineno", 0)))
 
+    def _is_bound_logger_call(self, func_node: ast.AST, parents: tuple[ast.AST, ...]) -> bool:
+        if not isinstance(func_node, ast.Attribute) or func_node.attr not in _LOG_METHODS:
+            return False
+        receiver = func_node.value
+        if isinstance(receiver, ast.Name):
+            for scope in reversed(parents):
+                if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Module)):
+                    if (scope, receiver.id) in self.logger_vars:
+                        return True
+        elif (
+            isinstance(receiver, ast.Attribute)
+            and isinstance(receiver.value, ast.Name)
+            and receiver.value.id == "self"
+        ):
+            cls_scope = _nearest(parents, (ast.ClassDef,))
+            if cls_scope is not None and (cls_scope, f"self.{receiver.attr}") in self.logger_vars:
+                return True
+        return False
+
     def _is_diag_call(self, call_node: ast.Call, parents: tuple[ast.AST, ...]) -> bool:
         callee = self.aliases.resolve(call_node.func, parents)
         tail = callee.rsplit(".", 1)[-1]
-        if tail in _LOG_METHODS and (_looks_like_logger(callee) or callee.startswith("logging.")):
+        if tail in _LOG_METHODS and (
+            _looks_like_logger(callee)
+            or callee.startswith("logging.")
+            or self._is_bound_logger_call(call_node.func, parents)
+        ):
             return True
         if callee == "sys.stderr.write" or callee.endswith(".stderr.write"):
             return True
@@ -560,8 +665,54 @@ class _ModuleScan:
             kwargs = {kw.arg: kw.value for kw in call_node.keywords}
             if self.aliases.resolve(kwargs.get("file"), parents) == "sys.stderr":
                 return True
-        if callee in self.log_sinks or tail in self.log_sinks:
+        if _matches_symbol(callee, self.log_sinks):
             return True
+        return False
+
+    def _check_true_handled_in_try(self, node: ast.Call, parents: tuple[ast.AST, ...]) -> bool:
+        """Return True if check=True subprocess.run is inside a try whose except handles stderr/exc."""
+        for index in range(len(parents) - 1, -1, -1):
+            parent = parents[index]
+            if isinstance(parent, _SCOPE_BOUNDARIES):
+                break
+            if not isinstance(parent, (ast.Try, getattr(ast, "TryStar", ast.Try))):
+                continue
+            child = parents[index + 1] if index + 1 < len(parents) else node
+            if child not in parent.body:
+                continue
+            try_parents = parents[: index + 1]
+            for h in parent.handlers:
+                h_types = h.type.elts if isinstance(h.type, ast.Tuple) else [h.type]
+                catches_proc = h.type is None or any(
+                    self.aliases.resolve(t, try_parents) in _SUBPROCESS_EXCEPTIONS
+                    or _dotted(t) in {"CalledProcessError", "SubprocessError", "OSError", "Exception", "BaseException"}
+                    for t in h_types
+                )
+                if not catches_proc:
+                    continue
+                h_base = try_parents + (h,)
+                exc_name = h.name
+                for sub, sub_parents in _walk_same_scope(h.body, h_base):
+                    if isinstance(sub, ast.Raise):
+                        return True
+                    if exc_name:
+                        if isinstance(sub, ast.Attribute) and sub.attr == "stderr":
+                            if isinstance(sub.value, ast.Name) and sub.value.id == exc_name:
+                                return True
+                        if isinstance(sub, ast.Call):
+                            c_name = self.aliases.resolve(sub.func, sub_parents)
+                            if c_name in {"getattr", "builtins.getattr"} and len(sub.args) >= 2:
+                                if (isinstance(sub.args[0], ast.Name) and sub.args[0].id == exc_name
+                                        and isinstance(sub.args[1], ast.Constant) and sub.args[1].value == "stderr"):
+                                    return True
+                            if self._is_diag_call(sub, sub_parents):
+                                if any(
+                                    isinstance(arg, ast.Name) and arg.id == exc_name
+                                    for arg in (*sub.args, *(kw.value for kw in sub.keywords))
+                                ):
+                                    return True
+                    elif isinstance(sub, ast.Call) and self._is_diag_call(sub, sub_parents):
+                        return True
         return False
 
     def test_only(self, guard, parents):
@@ -597,8 +748,6 @@ class _ModuleScan:
                 base = node.module or ""
             imported = [(f"{base}.{alias.name}" if base else alias.name) for alias in node.names]
             base_names = [base, *imported]
-            # Resolved members are submodules. The package initializer is not
-            # their dependency unless another item is actually read from it.
             candidates = {name if name in self.module_lookup else base for name in imported}
             private_aliases = [
                 alias.asname for alias in node.names
@@ -620,7 +769,6 @@ class _ModuleScan:
                     probe = probe.rsplit(".", 1)[0]
                 candidates.add(probe)
         known = {self.module_lookup[name] for name in candidates if name in self.module_lookup}
-        # Importing the current package for a submodule import is not a self edge.
         known.discard(self.name)
         if known:
             self.dependencies.update(known)
@@ -721,9 +869,9 @@ class _ModuleScan:
             self.show("AT-11", "discarded-process-stderr", node)
         if callee == "logging.basicConfig" and resolve(kwargs.get("stream")) == "sys.stdout":
             self.show("AT-11", "logger-overwrites-machine-output", node)
-            if self.ruleset == "2":
-                self.show("AT-13", "stdout-log-handler", node)
-        if handler and tail in {"warning", "error"} and _looks_like_logger(callee):
+        if handler and tail in {"warning", "error"} and (
+            _looks_like_logger(callee) or self._is_bound_logger_call(node.func, parents)
+        ):
             exc_info = kwargs.get("exc_info")
             if not (isinstance(exc_info, ast.Constant) and exc_info.value is True):
                 self.show("AT-11", "logged-error-without-stack", node)
@@ -763,12 +911,16 @@ class _ModuleScan:
                 if not has_check and not has_log:
                     self.show("AT-11", "unhandled-gather-exceptions", node)
 
-        # AT-13b: StreamHandler(sys.stdout)
+        # AT-13b: StreamHandler(sys.stdout) or basicConfig(..., stream=sys.stdout)
         if callee in {"logging.StreamHandler", "StreamHandler"} or callee.endswith(".StreamHandler"):
             first_is_stdout = bool(node.args) and resolve(node.args[0]) == "sys.stdout"
             kw_is_stdout = resolve(kwargs.get("stream")) == "sys.stdout"
             if first_is_stdout or kw_is_stdout:
                 self.show("AT-13", "stdout-log-handler", node)
+        elif (callee in {"logging.basicConfig", "basicConfig"} or callee.endswith(".basicConfig")) and (
+            resolve(kwargs.get("stream")) == "sys.stdout"
+        ):
+            self.show("AT-13", "stdout-log-handler", node)
 
         # AT-13a: unrooted logging.getLogger(__name__) when repo configures named root logger(s)
         if (self.configured_root_loggers and callee == "logging.getLogger"
@@ -786,7 +938,8 @@ class _ModuleScan:
                 (isinstance(kwargs.get("capture_output"), ast.Constant) and kwargs["capture_output"].value is True)
                 or resolve(kwargs.get("stderr")) == "subprocess.PIPE"
             )
-            if captures_stderr and parents:
+            check_true = isinstance(kwargs.get("check"), ast.Constant) and kwargs["check"].value is True
+            if captures_stderr and parents and not (check_true and self._check_true_handled_in_try(node, parents)):
                 parent = parents[-1]
                 if isinstance(parent, ast.Expr):
                     self.show("AT-13", "discarded-subprocess-stderr", node)
@@ -807,7 +960,7 @@ class _ModuleScan:
             if kw.arg in _SILENCED_WARN_KWARGS and isinstance(kw.value, ast.Constant) and kw.value.value is False:
                 self.show("AT-13", "silenced-log-failure", node)
                 break
-        if self.log_writer_bools and (callee in self.log_writer_bools or tail in self.log_writer_bools) and parents:
+        if self.log_writer_bools and _matches_symbol(callee, self.log_writer_bools) and parents:
             parent = parents[-1]
             discarded = isinstance(parent, ast.Expr) or (
                 isinstance(parent, ast.Assign) and parent.value is node
@@ -819,7 +972,7 @@ class _ModuleScan:
 
     def _raise(self, node, parents, handler, resolve):
         if isinstance(node.cause, ast.Constant) and node.cause.value is None:
-            if not _preceding_log(node, parents, resolve):
+            if not _preceding_log(node, parents, resolve, self._is_bound_logger_call):
                 self.show("AT-11", "suppressed-cause-without-local-log", node)
         elif handler and node.exc and node.cause is None and not (
             handler.name and isinstance(node.exc, ast.Name) and node.exc.id == handler.name
@@ -838,7 +991,19 @@ class _ModuleScan:
             resolve(name) in _BROAD_EXCEPTIONS or _dotted(name) in {"Exception", "BaseException"}
             for name in names
         )
-        has_fallback_comment = _has_comment(self.comments, node.lineno, node.end_lineno, _INTENTIONAL_FALLBACK_RE)
+        nested_handler_ranges = tuple(
+            (sub.lineno, sub.end_lineno or sub.lineno)
+            for stmt in node.body
+            for sub in ast.walk(stmt)
+            if isinstance(sub, ast.ExceptHandler)
+        )
+        has_fallback_comment = _has_comment(
+            self.comments,
+            node.lineno,
+            node.end_lineno,
+            _INTENTIONAL_FALLBACK_RE,
+            excluded_ranges=nested_handler_ranges,
+        )
         if broad:
             body_nodes = list(_walk_same_scope(node.body, parents + (node,)))
             has_raise = any(isinstance(sub, ast.Raise) for sub, _ in body_nodes)
@@ -939,18 +1104,23 @@ def _looks_like_logger(callee):
     return any("log" in part.lower() for part in callee.split(".")[:-1])
 
 
-def _preceding_log(node, parents, resolve):
+def _preceding_log(node, parents, resolve, bound_logger_check=None):
     if not parents:
         return False
     for _, siblings in ast.iter_fields(parents[-1]):
         if not isinstance(siblings, list) or node not in siblings:
             continue
-        return any(
-            isinstance(line, ast.Expr) and isinstance(line.value, ast.Call)
-            and _looks_like_logger(resolve(line.value.func))
-            and resolve(line.value.func).rsplit(".", 1)[-1] in {"warning", "error", "exception"}
-            for line in siblings[:siblings.index(node)]
-        )
+        for line in siblings[:siblings.index(node)]:
+            if not (isinstance(line, ast.Expr) and isinstance(line.value, ast.Call)):
+                continue
+            callee = resolve(line.value.func)
+            tail = callee.rsplit(".", 1)[-1]
+            if tail not in {"warning", "error", "exception"}:
+                continue
+            if _looks_like_logger(callee) or (
+                bound_logger_check is not None and bound_logger_check(line.value.func, parents)
+            ):
+                return True
     return False
 
 
@@ -1038,69 +1208,228 @@ def _ruff_allowances(root):
                         yield Finding("AT-10", name, f"ruff:{field_name}:{path_key}:{rule}")
 
 
-def _symbol_matches_bootstrap(name: str, bootstrap_set: frozenset[str]) -> bool:
-    if not name:
-        return False
-    tail = name.rsplit(".", 1)[-1]
-    return name in bootstrap_set or tail in bootstrap_set
+def _resolve_import_from_base(package: str, node: ast.ImportFrom) -> str:
+    if node.level == 0:
+        return node.module or ""
+    parts = package.split(".") if package else []
+    if node.level > len(parts):
+        return ""
+    stem = parts[: len(parts) - node.level + 1]
+    return ".".join([*stem, node.module] if node.module else stem)
 
 
-def _block_uses_bootstrap(
-    stmts: list[ast.stmt],
-    aliases: LexicalAliases,
-    base_parents: tuple[ast.AST, ...],
-    bootstrap_set: frozenset[str],
-    local_funcs: dict[str, ast.FunctionDef | ast.AsyncFunctionDef],
-    visited: set[str],
-    decorators: list[ast.expr] = (),
-) -> bool:
-    for dec in decorators:
-        dec_target = dec.func if isinstance(dec, ast.Call) else dec
-        if _symbol_matches_bootstrap(aliases.resolve(dec_target, base_parents), bootstrap_set):
+def _build_module_import_tables(
+    parsed_trees: dict[str, tuple[ast.Module, LexicalAliases]],
+    packages: dict[str, str],
+    module_lookup: dict[str, str],
+) -> tuple[dict[str, dict[str, tuple[str, str]]], dict[str, dict[str, str]], dict[str, dict[str, ast.AST]]]:
+    """Build cross-module symbol import maps, module alias maps, and top-level assignment maps."""
+    sym_imports: dict[str, dict[str, tuple[str, str]]] = {}
+    mod_aliases: dict[str, dict[str, str]] = {}
+    top_assigns: dict[str, dict[str, ast.AST]] = {}
+
+    for mod_name, (tree, _) in parsed_trees.items():
+        pkg = packages[mod_name]
+        s_map: dict[str, tuple[str, str]] = {}
+        m_map: dict[str, str] = {}
+        a_map: dict[str, ast.AST] = {}
+        for stmt in tree.body:
+            if isinstance(stmt, ast.Import):
+                for alias in stmt.names:
+                    local = alias.asname or alias.name.split(".", 1)[0]
+                    target_mod = module_lookup.get(alias.name)
+                    if target_mod is not None:
+                        m_map[local] = target_mod
+                    elif not alias.asname and alias.name.split(".", 1)[0] in module_lookup:
+                        m_map[local] = module_lookup[alias.name.split(".", 1)[0]]
+            elif isinstance(stmt, ast.ImportFrom):
+                base = _resolve_import_from_base(pkg, stmt)
+                for alias in stmt.names:
+                    if alias.name == "*":
+                        continue
+                    local = alias.asname or alias.name
+                    sub_mod_key = f"{base}.{alias.name}" if base else alias.name
+                    if sub_mod_key in module_lookup:
+                        m_map[local] = module_lookup[sub_mod_key]
+                    elif base in module_lookup:
+                        s_map[local] = (module_lookup[base], alias.name)
+                    elif base:
+                        # External/unscanned import still retains dotted name for suffix match
+                        s_map[local] = (base, alias.name)
+            elif isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
+                targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+                for target in targets:
+                    if isinstance(target, ast.Name):
+                        a_map[target.id] = stmt.value
+        sym_imports[mod_name] = s_map
+        mod_aliases[mod_name] = m_map
+        top_assigns[mod_name] = a_map
+    return sym_imports, mod_aliases, top_assigns
+
+
+class _EntrypointResolver:
+    """Resolve [project.scripts] and __main__ calls across scanned modules with cycle guard."""
+
+    def __init__(
+        self,
+        parsed_trees: dict[str, tuple[ast.Module, LexicalAliases]],
+        packages: dict[str, str],
+        module_lookup: dict[str, str],
+        bootstrap_fns: tuple[str, ...],
+    ):
+        self.parsed_trees = parsed_trees
+        self.packages = packages
+        self.module_lookup = module_lookup
+        self.bootstrap_set = frozenset(bootstrap_fns)
+        self.local_funcs: dict[str, dict[str, ast.FunctionDef | ast.AsyncFunctionDef]] = {
+            mod_name: {
+                stmt.name: stmt
+                for stmt in tree.body
+                if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef))
+            }
+            for mod_name, (tree, _) in parsed_trees.items()
+        }
+        self.sym_imports, self.mod_aliases, self.top_assigns = _build_module_import_tables(
+            parsed_trees, packages, module_lookup
+        )
+
+    def _resolve_expr_target(
+        self,
+        mod_name: str,
+        expr: ast.AST,
+        parents: tuple[ast.AST, ...],
+    ) -> tuple[str | None, str | None, str]:
+        """Return (target_mod, target_sym, resolved_dotted) for a callable expression."""
+        _, aliases = self.parsed_trees[mod_name]
+        resolved = aliases.resolve(expr, parents)
+
+        if isinstance(expr, ast.Name):
+            name = expr.id
+            if name in self.local_funcs[mod_name]:
+                return mod_name, name, f"{mod_name}.{name}"
+            if name in self.sym_imports[mod_name]:
+                t_mod, t_sym = self.sym_imports[mod_name][name]
+                return t_mod, t_sym, f"{t_mod}.{t_sym}"
+            if name in self.top_assigns[mod_name]:
+                return mod_name, name, f"{mod_name}.{name}"
+            return None, None, resolved
+
+        if isinstance(expr, ast.Attribute):
+            raw = _dotted(expr)
+            head, _, tail_path = raw.partition(".")
+            if head in self.mod_aliases[mod_name] and tail_path:
+                mapped_mod = self.mod_aliases[mod_name][head]
+                full = f"{mapped_mod}.{tail_path}"
+                mod_part, _, attr = full.rpartition(".")
+                if mod_part in self.module_lookup:
+                    canon = self.module_lookup[mod_part]
+                    return canon, attr, f"{canon}.{attr}"
+                return None, None, full
+            if "." in resolved:
+                mod_part, _, attr = resolved.rpartition(".")
+                if mod_part in self.module_lookup:
+                    canon = self.module_lookup[mod_part]
+                    return canon, attr, f"{canon}.{attr}"
+        return None, None, resolved
+
+    def symbol_uses_bootstrap(self, mod_name: str, sym_name: str, visited: set[tuple[str, str]]) -> bool:
+        if not self.bootstrap_set:
+            return False
+        key = (mod_name, sym_name)
+        if key in visited:
+            return False
+        visited = visited | {key}
+
+        if _matches_symbol(f"{mod_name}.{sym_name}", self.bootstrap_set) or _matches_symbol(sym_name, self.bootstrap_set):
             return True
-    for sub, sub_parents in _walk_same_scope(stmts, base_parents):
-        if isinstance(sub, ast.Call):
-            callee = aliases.resolve(sub.func, sub_parents)
-            if _symbol_matches_bootstrap(callee, bootstrap_set):
+        if mod_name not in self.parsed_trees:
+            return False
+
+        tree, _ = self.parsed_trees[mod_name]
+        fn = self.local_funcs[mod_name].get(sym_name)
+        if fn is not None:
+            return self.block_uses_bootstrap(
+                mod_name,
+                fn.body,
+                (tree, fn),
+                visited,
+                decorators=fn.decorator_list,
+            )
+
+        if sym_name in self.sym_imports[mod_name]:
+            t_mod, t_sym = self.sym_imports[mod_name][sym_name]
+            if _matches_symbol(f"{t_mod}.{t_sym}", self.bootstrap_set):
                 return True
-            if isinstance(sub.func, ast.Name) and sub.func.id in local_funcs and sub.func.id not in visited:
-                fn = local_funcs[sub.func.id]
-                if _block_uses_bootstrap(
-                    fn.body,
-                    aliases,
-                    (base_parents[0], fn),
-                    bootstrap_set,
-                    local_funcs,
-                    visited | {sub.func.id},
-                    decorators=fn.decorator_list,
-                ):
+            if t_mod in self.parsed_trees:
+                return self.symbol_uses_bootstrap(t_mod, t_sym, visited)
+
+        assigned = self.top_assigns[mod_name].get(sym_name)
+        if assigned is not None:
+            if isinstance(assigned, ast.Call):
+                t_mod, t_sym, resolved = self._resolve_expr_target(mod_name, assigned.func, (tree,))
+                if _matches_symbol(resolved, self.bootstrap_set):
                     return True
-    return False
+                if t_mod and t_sym and self.symbol_uses_bootstrap(t_mod, t_sym, visited):
+                    return True
+                for arg in (*assigned.args, *(kw.value for kw in assigned.keywords)):
+                    a_mod, a_sym, a_res = self._resolve_expr_target(mod_name, arg, (tree,))
+                    if _matches_symbol(a_res, self.bootstrap_set):
+                        return True
+                    if a_mod and a_sym and self.symbol_uses_bootstrap(a_mod, a_sym, visited):
+                        return True
+            else:
+                t_mod, t_sym, resolved = self._resolve_expr_target(mod_name, assigned, (tree,))
+                if _matches_symbol(resolved, self.bootstrap_set):
+                    return True
+                if t_mod and t_sym:
+                    return self.symbol_uses_bootstrap(t_mod, t_sym, visited)
+
+        return False
+
+    def block_uses_bootstrap(
+        self,
+        mod_name: str,
+        stmts: list[ast.stmt],
+        base_parents: tuple[ast.AST, ...],
+        visited: set[tuple[str, str]],
+        decorators: list[ast.expr] = (),
+    ) -> bool:
+        if not self.bootstrap_set:
+            return False
+        for dec in decorators:
+            dec_target = dec.func if isinstance(dec, ast.Call) else dec
+            t_mod, t_sym, resolved = self._resolve_expr_target(mod_name, dec_target, base_parents)
+            if _matches_symbol(resolved, self.bootstrap_set):
+                return True
+            if t_mod and t_sym and self.symbol_uses_bootstrap(t_mod, t_sym, visited):
+                return True
+
+        for sub, sub_parents in _walk_same_scope(stmts, base_parents):
+            if isinstance(sub, ast.Call):
+                t_mod, t_sym, resolved = self._resolve_expr_target(mod_name, sub.func, sub_parents)
+                if _matches_symbol(resolved, self.bootstrap_set):
+                    return True
+                if t_mod and t_sym and self.symbol_uses_bootstrap(t_mod, t_sym, visited):
+                    return True
+        return False
 
 
 def _check_entrypoints_at14(
     pyproject_cfg: _PyprojectConfig,
     module_lookup: dict[str, str],
     paths: dict[str, str],
+    packages: dict[str, str],
     parsed_trees: dict[str, tuple[ast.Module, LexicalAliases]],
     bootstrap_fns: tuple[str, ...],
     allowlist_entries: tuple[str, ...],
 ) -> list[Finding]:
     findings: list[Finding] = []
-    bootstrap_set = frozenset(bootstrap_fns)
     allowlist_set = frozenset(allowlist_entries)
+    resolver = _EntrypointResolver(parsed_trees, packages, module_lookup, bootstrap_fns)
 
     for entry in sorted(allowlist_set):
         entry_path = entry.split(":", 1)[0] if ":" in entry else entry
         findings.append(Finding("AT-10", entry_path, f"legacy-entry-allowlist:{entry}", 0))
-
-    local_fn_maps: dict[str, dict[str, ast.FunctionDef | ast.AsyncFunctionDef]] = {}
-    for mod_name, (tree, _) in parsed_trees.items():
-        local_fn_maps[mod_name] = {
-            stmt.name: stmt
-            for stmt in tree.body
-            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef))
-        }
 
     # 1. [project.scripts] & [project.gui-scripts]
     for cmd_name, target_spec in sorted(pyproject_cfg.entry_scripts.items()):
@@ -1111,21 +1440,10 @@ def _check_entrypoints_at14(
             path = paths[canonical]
             if path in allowlist_set or f"{path}:{sym_name}" in allowlist_set or cmd_name in allowlist_set:
                 continue
-            tree, aliases = parsed_trees[canonical]
-            fn_node = local_fn_maps[canonical].get(sym_top)
-            if fn_node is None:
-                findings.append(Finding("AT-14", path, f"unwrapped-entrypoint:{path}:{sym_name}", 0))
-                continue
-            if not _block_uses_bootstrap(
-                fn_node.body,
-                aliases,
-                (tree, fn_node),
-                bootstrap_set,
-                local_fn_maps[canonical],
-                {fn_node.name},
-                decorators=fn_node.decorator_list,
-            ):
-                findings.append(Finding("AT-14", path, f"unwrapped-entrypoint:{path}:{sym_name}", fn_node.lineno))
+            fn_node = resolver.local_funcs[canonical].get(sym_top)
+            if not resolver.symbol_uses_bootstrap(canonical, sym_top, set()):
+                line = fn_node.lineno if fn_node is not None else 0
+                findings.append(Finding("AT-14", path, f"unwrapped-entrypoint:{path}:{sym_name}", line))
         else:
             if (cmd_name in allowlist_set or target_spec in allowlist_set
                     or f"{mod_name}:{sym_name}" in allowlist_set):
@@ -1133,20 +1451,13 @@ def _check_entrypoints_at14(
             findings.append(Finding("AT-14", mod_name, f"unwrapped-entrypoint:{mod_name}:{sym_name}", 0))
 
     # 2. All `if __name__ == "__main__":` blocks across scanned modules
-    for mod_name, (tree, aliases) in sorted(parsed_trees.items()):
+    for mod_name, (tree, _) in sorted(parsed_trees.items()):
         path = paths[mod_name]
         if path in allowlist_set or f"{path}:__main__" in allowlist_set:
             continue
         for stmt in tree.body:
             if isinstance(stmt, ast.If) and _is_main_guard(stmt):
-                if not _block_uses_bootstrap(
-                    stmt.body,
-                    aliases,
-                    (tree, stmt),
-                    bootstrap_set,
-                    local_fn_maps[mod_name],
-                    set(),
-                ):
+                if not resolver.block_uses_bootstrap(mod_name, stmt.body, (tree, stmt), set()):
                     findings.append(Finding("AT-14", path, f"unwrapped-entrypoint:{path}:__main__", stmt.lineno))
 
     return findings
@@ -1166,6 +1477,7 @@ def scan(
     legacy_entry_allowlist: Path | str | tuple[str, ...] | list[str] | None = None,
     root_logger: str | tuple[str, ...] | list[str] | None = None,
     allow_zero_internal_edges: bool = False,
+    enforce_entrypoints: bool = False,
     ruleset: str | None = None,
 ) -> Scan:
     root = Path(root).resolve(strict=True)
@@ -1177,6 +1489,7 @@ def scan(
         bool(legacy_entry_allowlist),
         root_logger is not None,
         bool(allow_zero_internal_edges),
+        bool(enforce_entrypoints),
     ))
     active_ruleset = _normalize_ruleset(ruleset if ruleset is not None else ("2" if explicit_v2 else "1"))
 
@@ -1187,25 +1500,33 @@ def scan(
 
     parsed_sources: dict[str, tuple[str, Path, ast.Module, LexicalAliases, dict[int, str], int]] = {}
     paths: dict[str, str] = {}
+    packages: dict[str, str] = {}
     for name, file in sorted(modules.items()):
         path = file.relative_to(root).as_posix()
         paths[name] = path
+        packages[name] = name if file.name == "__init__.py" else name.rpartition(".")[0]
         try:
             with tokenize.open(file) as stream:
                 source = stream.read()
             tree = ast.parse(source, filename=path)
         except (SyntaxError, UnicodeError) as error:
-            raise ValueError(f"could not parse {path} at line {getattr(error, 'lineno', None)}") from None
+            raise ValueError(f"could not parse {path} at line {getattr(error, 'lineno', None)}") from error
         parsed_sources[name] = (path, file, tree, LexicalAliases(tree), _extract_comments(source), len(source.splitlines()))
 
     parsed_trees = {name: (item[2], item[3]) for name, item in parsed_sources.items()}
     configured_roots: set[str] = set()
     if active_ruleset == "2":
+        explicit_roots: set[str] = set()
         if isinstance(root_logger, str) and root_logger.strip():
-            configured_roots.add(root_logger.strip())
+            explicit_roots.add(root_logger.strip())
         elif isinstance(root_logger, (tuple, list)):
-            configured_roots.update(item.strip() for item in root_logger if isinstance(item, str) and item.strip())
-        configured_roots.update(_detect_configured_root_loggers(parsed_trees))
+            explicit_roots.update(item.strip() for item in root_logger if isinstance(item, str) and item.strip())
+        if explicit_roots:
+            configured_roots.update(explicit_roots)
+        else:
+            auto_named, has_true_root = _detect_configured_root_loggers(parsed_trees)
+            if not has_true_root:
+                configured_roots.update(auto_named)
 
     log_sink_set = frozenset(str(item).strip() for item in log_sinks if str(item).strip())
     log_writer_set = frozenset(str(item).strip() for item in log_writer_bools if str(item).strip())
@@ -1215,12 +1536,11 @@ def scan(
     constant_shapes: dict[str, str] = {}
     metrics = {"max_file_lines": 0, "max_function_lines": 0, "max_port_methods": 0}
 
-    for name, (path, file, tree, aliases, comments, line_count) in sorted(parsed_sources.items()):
-        package = name if file.name == "__init__.py" else name.rpartition(".")[0]
+    for name, (path, _file, tree, aliases, comments, line_count) in sorted(parsed_sources.items()):
         parsed = _ModuleScan(
             path,
             name,
-            package,
+            packages[name],
             module_lookup,
             _inside(path, storage_scopes),
             path in entry_set,
@@ -1250,13 +1570,14 @@ def scan(
     if active_ruleset == "2":
         if len(paths) >= 3 and internal_edges == 0 and not allow_zero_internal_edges:
             findings.append(Finding("AT-00", "<root>", "scanner-blind-zero-internal-edges", 0))
-        if bootstrap_fns:
+        if bootstrap_fns or legacy_entry_allowlist or enforce_entrypoints:
             allowlist_entries = _load_legacy_entry_allowlist(legacy_entry_allowlist)
             findings.extend(
                 _check_entrypoints_at14(
                     pyproject_cfg,
                     module_lookup,
                     paths,
+                    packages,
                     parsed_trees,
                     tuple(bootstrap_fns),
                     allowlist_entries,

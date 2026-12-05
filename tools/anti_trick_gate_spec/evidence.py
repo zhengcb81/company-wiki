@@ -60,7 +60,7 @@ def discover_spec_files(spec_dir: Path) -> dict[str, Path]:
     discovered: dict[str, Path] = {}
     for file in sorted(root.rglob("*.py")):
         rel_parts = file.relative_to(root).parts
-        if "tests" in rel_parts or "__pycache__" in rel_parts:
+        if (rel_parts and rel_parts[0] == "tests") or "__pycache__" in rel_parts:
             continue
         discovered[file.relative_to(root).as_posix()] = file
     return discovered
@@ -242,6 +242,17 @@ def slack(current, previous) -> tuple[dict, ...]:
     return tuple(items)
 
 
+def cycle_metrics_mismatch(current: dict, previous: dict) -> dict | None:
+    """Return mismatch details if saved cycle_metrics differs from current under --no-slack."""
+    if not isinstance(previous, dict) or previous.get("schema") != _BASELINE_V2:
+        raise ValueError("--no-slack requires s6-static-baseline/2")
+    saved_cm = previous.get("cycle_metrics")
+    actual_cm = current.get("cycle_metrics")
+    if saved_cm != actual_cm:
+        return {"saved": saved_cm, "actual": actual_cm}
+    return None
+
+
 def unregistered_sources(report, saved) -> tuple[str, ...]:
     """Return source files present in report.files but missing from saved['source_files']."""
     before = saved.get("source_files")
@@ -314,17 +325,20 @@ def _extract_cycle_nodes(counts: dict[tuple[str, str, str], int]) -> set[str]:
     return nodes
 
 
-def _read_cycle_metrics(document: dict, counts: dict[tuple[str, str, str], int]) -> tuple[int, int | None]:
+def _read_cycle_metrics(document: dict, counts: dict[tuple[str, str, str], int]) -> tuple[int, int | None, int | None]:
     cm = document.get("cycle_metrics")
     if isinstance(cm, dict):
         node_count = cm.get("cycle_node_count")
         edge_count = cm.get("cycle_edge_count")
+        scc_count = cm.get("scc_count")
         if type(node_count) is not int or node_count < 0:
             raise ValueError("invalid cycle_metrics.cycle_node_count")
         if edge_count is not None and (type(edge_count) is not int or edge_count < 0):
             raise ValueError("invalid cycle_metrics.cycle_edge_count")
-        return node_count, edge_count
-    return len(_extract_cycle_nodes(counts)), None
+        if scc_count is not None and (type(scc_count) is not int or scc_count < 0):
+            raise ValueError("invalid cycle_metrics.scc_count")
+        return node_count, edge_count, scc_count
+    return len(_extract_cycle_nodes(counts)), None, None
 
 
 def baseline_diff_errors(old_doc: dict, new_doc: dict, *, root: Path | None = None) -> tuple[str, ...]:
@@ -341,9 +355,35 @@ def baseline_diff_errors(old_doc: dict, new_doc: dict, *, root: Path | None = No
         if new_count > old_count:
             errors.append(f"inflated-finding:{rule}:{path}:{signal}:{old_count}->{new_count}")
 
-    # 2. Cycle node & edge count monotonicity (allows splitting 22-node SCC -> 13+6 without inflating)
-    old_node_count, old_edge_count = _read_cycle_metrics(old_doc, old_counts)
-    new_node_count, new_edge_count = _read_cycle_metrics(new_doc, new_counts)
+    # 2. Cycle node & edge count monotonicity + self-consistency against AT-01 findings
+    old_node_count, old_edge_count, _ = _read_cycle_metrics(old_doc, old_counts)
+    new_node_count, new_edge_count, new_scc_count = _read_cycle_metrics(new_doc, new_counts)
+    old_cycle_nodes = _extract_cycle_nodes(old_counts)
+    new_cycle_nodes = _extract_cycle_nodes(new_counts)
+    new_at01_sccs = sum(
+        count for (rule, _, signal), count in new_counts.items()
+        if rule == "AT-01" and signal.startswith("import-cycle:")
+    )
+
+    if isinstance(new_doc.get("cycle_metrics"), dict):
+        if new_node_count != len(new_cycle_nodes):
+            errors.append(
+                f"cycle-metrics-inconsistent-nodes:metrics={new_node_count},findings={len(new_cycle_nodes)}"
+            )
+        if new_scc_count is not None and new_scc_count != new_at01_sccs:
+            errors.append(
+                f"cycle-metrics-inconsistent-sccs:metrics={new_scc_count},findings={new_at01_sccs}"
+            )
+        if new_edge_count is not None:
+            if new_node_count > 0 and new_edge_count < new_node_count:
+                errors.append(
+                    f"cycle-metrics-impossible-edges:nodes={new_node_count},edges={new_edge_count}"
+                )
+            elif new_node_count == 0 and new_edge_count != 0:
+                errors.append(
+                    f"cycle-metrics-impossible-edges:nodes=0,edges={new_edge_count}"
+                )
+
     if new_node_count > old_node_count:
         errors.append(f"cycle-node-count-increased:{old_node_count}->{new_node_count}")
     if old_edge_count is not None and new_edge_count is not None and new_edge_count > old_edge_count:
@@ -351,8 +391,6 @@ def baseline_diff_errors(old_doc: dict, new_doc: dict, *, root: Path | None = No
     elif old_edge_count is None and new_edge_count is not None and old_node_count == 0 and new_edge_count > 0:
         errors.append(f"cycle-edge-count-increased:0->{new_edge_count}")
 
-    old_cycle_nodes = _extract_cycle_nodes(old_counts)
-    new_cycle_nodes = _extract_cycle_nodes(new_counts)
     if old_cycle_nodes or new_cycle_nodes:
         for added_node in sorted(new_cycle_nodes - old_cycle_nodes):
             errors.append(f"new-cycle-node:{added_node}")
@@ -579,16 +617,18 @@ def test_records(revision, reports, policy):
     return expected, executed
 
 
-def _excluded_markers_from_expr(markexpr: str) -> set[str]:
+def _parse_markexpr(markexpr: str) -> tuple[set[str], set[str]]:
+    """Return (excluded_markers, positive_markers) parsed with boolean negation polarity."""
     text = markexpr.strip()
     if not text:
-        return set()
+        return set(), set()
     try:
         tree = ast.parse(text, mode="eval")
     except SyntaxError as error:
-        raise ValueError(f"invalid pytest markexpr {markexpr!r}: {error.msg}") from None
+        raise ValueError(f"invalid pytest markexpr {markexpr!r}: {error.msg}") from error
 
     excluded: set[str] = set()
+    positive: set[str] = set()
 
     def _visit(node: ast.AST, negated: bool) -> None:
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
@@ -599,9 +639,11 @@ def _excluded_markers_from_expr(markexpr: str) -> set[str]:
         elif isinstance(node, ast.Name):
             if negated:
                 excluded.add(node.id)
+            else:
+                positive.add(node.id)
 
     _visit(tree.body, False)
-    return excluded
+    return excluded, positive
 
 
 def _discover_repo_test_files(repo_root: Path) -> list[Path]:
@@ -638,6 +680,20 @@ def _expr_marker_names(expr: ast.AST) -> set[str]:
     return names
 
 
+def _is_test_class(stmt: ast.ClassDef) -> bool:
+    if stmt.name.startswith("Test"):
+        return True
+    for base in stmt.bases:
+        if isinstance(base, ast.Name) and base.id.endswith("TestCase"):
+            return True
+        if isinstance(base, ast.Attribute) and base.attr.endswith("TestCase"):
+            return True
+    return any(
+        isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and member.name.startswith("test_")
+        for member in stmt.body
+    )
+
+
 def _count_marker_cases(test_files: list[Path], target_markers: set[str]) -> dict[str, int]:
     counts: dict[str, int] = {marker: 0 for marker in target_markers}
     if not target_markers:
@@ -667,7 +723,7 @@ def _count_marker_cases(test_files: list[Path], target_markers: set[str]) -> dic
                     fn_marks.update(_expr_marker_names(dec) & target_markers)
                 for mark in fn_marks:
                     counted_in_file[mark] += 1
-            elif isinstance(stmt, ast.ClassDef) and stmt.name.startswith("Test"):
+            elif isinstance(stmt, ast.ClassDef) and _is_test_class(stmt):
                 cls_marks: set[str] = set(module_markers)
                 for dec in stmt.decorator_list:
                     cls_marks.update(_expr_marker_names(dec) & target_markers)
@@ -729,36 +785,40 @@ def repo_coverage_findings(
         root = Path(repo_root).resolve(strict=True)
         test_files = _discover_repo_test_files(root)
 
-        all_declared_roots: set[str] = set()
-        for plat in checked_platforms:
-            sel = platform_cfg.get(plat)
-            if sel:
-                all_declared_roots.update(sel["roots"])
-
         excluded_dirs = parsed["excluded_test_dirs"]
-        excluded_counts: Counter[str] = Counter()
+        max_excluded_counts: Counter[str] = Counter()
         evacuated_dirs: set[str] = set()
 
-        for file in test_files:
-            rel_file = file.relative_to(root).as_posix()
-            if any(_path_in_dir(rel_file, root_dir) for root_dir in all_declared_roots):
+        # Check evacuated directories per platform so one platform dropping a root cannot hide behind another.
+        for plat in checked_platforms:
+            sel = platform_cfg.get(plat)
+            if not sel:
                 continue
-            matched_excluded = next(
-                (exc_dir for exc_dir in sorted(excluded_dirs, key=len, reverse=True)
-                 if _path_in_dir(rel_file, exc_dir)),
-                None,
-            )
-            if matched_excluded is not None:
-                excluded_counts[matched_excluded] += 1
-            else:
-                parent_rel = file.parent.relative_to(root).as_posix()
-                evacuated_dirs.add(parent_rel)
+            plat_roots = tuple(sel["roots"])
+            plat_excluded_counts: Counter[str] = Counter()
+            for file in test_files:
+                rel_file = file.relative_to(root).as_posix()
+                if any(_path_in_dir(rel_file, root_dir) for root_dir in plat_roots):
+                    continue
+                matched_excluded = next(
+                    (exc_dir for exc_dir in sorted(excluded_dirs, key=len, reverse=True)
+                     if _path_in_dir(rel_file, exc_dir)),
+                    None,
+                )
+                if matched_excluded is not None:
+                    plat_excluded_counts[matched_excluded] += 1
+                else:
+                    parent_rel = file.parent.relative_to(root).as_posix()
+                    evacuated_dirs.add(parent_rel)
+            for exc_dir, count in plat_excluded_counts.items():
+                if count > max_excluded_counts[exc_dir]:
+                    max_excluded_counts[exc_dir] = count
 
         for rel_dir in sorted(evacuated_dirs):
             findings.append(Finding("AT-12", rel_dir, f"evacuated-test-dir:{rel_dir}"))
 
         for exc_dir, spec in sorted(excluded_dirs.items()):
-            actual_count = excluded_counts[exc_dir]
+            actual_count = max_excluded_counts[exc_dir]
             max_files = spec["max_files"]
             if actual_count > max_files:
                 findings.append(
@@ -774,7 +834,9 @@ def repo_coverage_findings(
                 sel = platform_cfg.get(plat)
                 if not sel:
                     continue
-                excluded_markers = _excluded_markers_from_expr(sel["markexpr"])
+                excluded_markers, positive_markers = _parse_markexpr(sel["markexpr"])
+                for pos_marker in sorted(positive_markers):
+                    findings.append(Finding("AT-12", plat, f"positive-marker-filter:{pos_marker}"))
                 platform_excluded[plat] = excluded_markers
                 for marker in sorted(excluded_markers):
                     if marker in allowed_markers:
