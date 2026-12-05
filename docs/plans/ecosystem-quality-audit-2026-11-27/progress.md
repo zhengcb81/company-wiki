@@ -1,5 +1,24 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
+## 2026-12-05　大刀阔斧极速清理规则（SSOT 单源）落地
+
+经用户确认，全面升级为 [2026-12-05 极速清理规则（SSOT）](priority-and-dispatch-20261202.md#模块提交与批次发布)：**1 仓 1 卡 1 PR 整仓清零**、**规则单一事实源（以后改总规不再跨 12 仓同步文档 PR）**、**PR 即回执（免四件套与事后文档 PR）**、**分级审查（纯 `REMOVE` 免独审 / 单仓 `RELAX` 最多 1 轮 P0/P1 独审 / 免切旧版录 RED）**、**废弃审批在全自有生态一刀切删除（死守落盘历史数据）**、**开发快检 (<2 min) + 合并前 1 次完整双平台全绿 + G8 范围防火墙**。本次为最后一次跨 12 仓 PWF 同步（11 个子仓均已精简为 SSOT 指针 + 本仓特有命令）。[极简施工卡模板](harness_lanes/CARD_TEMPLATE.md)
+
+| 模块 | 正式分支与精简提交 | 说明 |
+| --- | --- | --- |
+| company-wiki | `master`（本次提交） | SSOT 总控规则、模板、`p3-runtime-gate-relaxation`、`p3-remediation-spec`、`anti-trick-governance` 及 12 张 `p3-r01..r12` 全量对齐 |
+| filing-fetch | `main@a365385b` | [task_plan.md](https://github.com/zhengcb81/filing-fetch/blob/a365385b80b849e72b6095c9bc10cb255c939b74/docs/plans/s6-p3-07-filing-usecase/task_plan.md) 精简为 SSOT 指针 + 本仓入口 |
+| earnings-transcripts | `main@0a2debc3` | [task_plan.md](https://github.com/zhengcb81/earnings-transcripts/blob/0a2debc32ac3177bff01d5a675491f25cb75fb4e/docs/plans/s6-et-p3-08/task_plan.md) 精简为 SSOT 指针 + 本仓入口 |
+| StockInfoDLSimple | `v2-clean-rewrite@640bb1f1` | [task_plan.md](https://github.com/zhengcb81/StockInfoDownloader/blob/640bb1f154bb16a460e4a727a8329d3b06294748/docs/plans/s6-p3-09-sid-package/task_plan.md) 精简为 SSOT 指针 + 本仓入口 |
+| revenue-forecast | `main@d7878369` | [task_plan.md](https://github.com/zhengcb81/revenue-forecast/blob/d787836975c12e7530dad80845b53c587a7cd817/docs/plans/f4-s3-rf-2026-11-25/task_plan.md) 精简为 SSOT 指针 + 本仓入口 |
+| invest-quick-scan | `master@803b4369` | [task_plan.md](https://github.com/zhengcb81/invest-quick-scan/blob/803b4369cf539cc58634be92bed13ee4118ea585/docs/plans/s6-p3-06-iqs/task_plan.md) 精简为 SSOT 指针 + 本仓入口（已验证与 GR-01 `1b49848` 无冲突） |
+| investment-dashboard | `main@f61cd952` | [task_plan.md](https://github.com/zhengcb81/investment-dashboard/blob/f61cd952849f7f52853305fcf801ec7b4034cc0c/docs/plans/s6-p3-05-dashboard/task_plan.md) 精简为 SSOT 指针 + 本仓入口 |
+| StockQAbyLLM | `master@e373504f` | [task_plan.md](https://github.com/zhengcb81/StockQAbyLLM/blob/e373504fe0c6a479bd90d0752b366a9b7e7085ef/docs/plans/s6-p3-01-stockqa/task_plan.md) 精简为 SSOT 指针 + 本仓入口 |
+| industry-research | `main@8a4f9de7` | [task_plan.md](https://github.com/zhengcb81/industry-research/blob/8a4f9de74ddb4eb4644ef8faa9551ef009efbdf3/.planning/modularity-closeout-20261111/task_plan.md) 精简为 SSOT 指针 + 本仓入口 |
+| MeetingConverter | `master@f860035b` | [task_plan.md](https://github.com/zhengcb81/MeetingConverter/blob/f860035b64f0df271c1cb727924da98e02e4c9aa/docs/plans/s6-p3-12-mc/task_plan.md) 精简为 SSOT 指针 + 本仓入口 |
+| StockWiki | 本地 `master@3786b2f6` | 无远端，`docs/plans/s6-p3-stockwiki/task_plan.md` 定点提交，保留全部在途改动 |
+| revenue-forecast-audit | 本地 `main@0b9dddc5` | 无远端，`docs/plans/company-pool-cycle-2026-10-09/task_plan.md` 定点提交，保留全部在途改动 |
+
 ## 2026-12-04 G8 复盘后的十二仓发布规则
 
 新版规则明确公开入口定向、已验树增量、同因收敛和独审后冻结。发布负责人优先复用本仓实际受测输入与范围匹配的成功回执。普通和正式重复覆盖共用结果，保留必要的独有步骤。自动化改造在 ET、SID 的后续发布批次试验，业务和测试入口按各仓原有合同运行。 [总控规则](priority-and-dispatch-20261202.md#模块提交与批次发布) · [施工卡模板](harness_lanes/CARD_TEMPLATE.md) · [耗时基线](findings.md#2026-12-04-五张-g8-施工卡合并耗时复盘)

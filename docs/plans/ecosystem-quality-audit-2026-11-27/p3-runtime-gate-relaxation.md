@@ -12,7 +12,7 @@
 
 | 裁决 | 判定标准 | 架构级实施要求（拒绝局部打补丁） |
 |---|---|---|
-| **`REMOVE`（彻底去除）** | 无不可逆资金损失、安全底线或物理不可能理由的一切运行时拒绝：残留授权／同意／交互式 TTY(`isatty`)／委托／能力／canary／人工签收 JSON；固定字节／字数／条数／深度表示门；上游语义资格与硬编码词典拒收；可选缓存／审查／recipe／trace 阻断；跨层重复 SHA／schema 验真；闭集合严格键等值校验。 | 彻底删除拒绝分支、审批链与对应阻塞错误码；旧调用方传入的废弃字段静默兼容忽略并记弃用提示，绝不因新旧调用方字段微调报错。 |
+| **`REMOVE`（彻底去除）** | 无不可逆资金损失、安全底线或物理不可能理由的一切运行时拒绝：残留授权／同意／交互式 TTY(`isatty`)／委托／能力／canary／人工签收 JSON；固定字节／字数／条数／深度表示门；上游语义资格与硬编码词典拒收；可选缓存／审查／recipe／trace 阻断；跨层重复 SHA／schema 验真；闭集合严格键等值校验。 | 彻底删除拒绝分支、审批链与对应阻塞错误码。死守已落盘历史数据/账本/不可变原件；**全自有 12 仓中废弃审批协议字段与交互入口直接在服务端与消费端同波一刀切删除，不再新写过渡兼容层与旧兼容测试**（跨层业务 DTO 仍保宽容读取）。 |
 | **`RELAX`（大幅放松）** | 底层检测的信号真实存在，但现行实现一刀切整单拒绝、阈值过小或阻断了合法的降级／部分成功／非标市场／跨时区请求。 | 改为**警告、降级及按本仓协议返回部分结果**、流式／分页处理、自动类型与编码归一化、或允许显式配置与参数覆盖；异常只隔离单条坏记录，绝不拖死整批有效结果。 |
 | **`KEEP`（强理由保留）** | **仅限以下三类**，且必须证明无法再放松：<br>(a) **不可逆资金损失**：已配置花费／token／配额硬上限、结果未知的付费调用防重派（仅针对 `cost > 0` 付费路径）；<br>(b) **安全与防破坏底线**：路径穿越／zip-slip／symlink 逃逸、SSRF 主机白名单、Host/CSRF/同源防护、API 密钥防泄露、生产 `config/source_catalog.yaml` 与不可变原件防覆盖；<br>(c) **物理不可能或用户显式钉死不变量**：缺失必需身份／API Key、非有限数 `NaN/Inf`、已验证跨公司身份冲突写入、用户显式 `as_of_date` 未来泄露防护、配对行对齐防错位。 | 每条保留门禁均须写清对应的 (a)/(b)/(c) 理由，并在测试中配反例证明仅拦截真正危险输入，绝不误伤正常请求。 |
 
@@ -346,38 +346,35 @@
 3. **链 3 — 预测／审计／研报／音视频 R7 与格式链并行拆**：
    - `P3-R04`（`RF` 拆 `RF-G01..07`、修 `draft`/`covers_until`/UTC+8）、`P3-R10`（`Audit` 拆 `RFA-G01..06` 尤 1 MiB 禁上调与 256 KiB 状态上限）、`P3-R11`（`IR` 清 20 处静默切片与 `commercial_stages` bug）、`P3-R12`（`MC` 放开模型/媒体/断点续译）。
 
-### 4.2 批量整改与独立审计验收（`G8` + `IR-11` / `IR-12`）
+### 4.2 整仓清零与分级验收（`G8` + `IR-11` / `IR-12`）
 
-按[总控分批规则](priority-and-dispatch-20261202.md#批量整改与统一验收)以共同根因和归属仓组批。同批共享代码、基线、独审和 CI。参数化用例或同一入口测试可覆盖多个 ID，逐条映射实际旧、新观察。交接完整性及单条事实由台账记录，每条无需单独提交或验收。
+按 [2026-12-05 总控规则（SSOT）](priority-and-dispatch-20261202.md#模块提交与批次发布) 执行 **1 仓 = 1 张整仓清零卡 = 1 个 PR**。参数化用例或同一公开入口回归可覆盖多个 ID；G8 清理期直接以 PR 描述表（`Gate ID | 动作 | 回归测试节点`）+ 完整双平台绿灯 CI 作为回执，**免手写每卡四件套，合完不另开文档 PR**。
 
-以下是整仓发布批次的验收范围。模块提交按本次差异取证，整仓复用同版结果；总控按变更核对跨仓接缝。
+验收硬标准（2026-12-05 精简版）：
 
-1. **成对 RED → GREEN 回归证据（`IR-12`）**：台账中该仓每一条 `REMOVE` / `RELAX` 门禁，均须先在旧基线上用卡内列出的真实被误拒场景复现拒绝（记录旧报错码/退出码），改后同一公开入口按本仓协议返回正确业务结果，复验实际退出码或状态码并校对警告、部分结果与原始回执。
-2. **KEEP 反例防线测试**：该仓保留的每一条 `KEEP` 门禁，均有独立反例测试验证真正危险的输入仍被拦截（如路径穿越、SSRF、超配置预算、付费 `uncertain` 重派、覆盖原件、跨公司身份冲突）。
-3. **零新增无理门禁红线（`IR-11`）**：独立审查员从公开入口追踪新增的实际业务拒绝，核对其是否确有 1.1 的 KEEP `(a)/(b)/(c)` 理由。内部布尔分支、候选诊断和有用部分结果按行为测试判断。
-4. **零破坏生产安全**：`config/source_catalog.yaml` 零改动且 `python scripts/config_doctor.py` 退出码 `0`；全部测试离线运行（零真实外网采集／付费调用／生产写入）。
-5. **交接量化回填**：`handoff.json` 的 `gate_metrics` 新增并实填：`runtime_gates_removed`、`runtime_gates_relaxed`、`runtime_gates_kept_justified`、`new_unjustified_runtime_gates: 0`，并随交接包提交 `runtime_gate_evidence.json`（见第七节）。
+1. **放行回归与分级审查（`IR-12`）**：本仓每条 `REMOVE`/`RELAX` 均须具备新版公开入口放行与诊断回归测试（187 条台账已在源码 `file:line` 核实，明显硬编码拒收**免切旧版录 RED 录像**；仅复杂并发/预算串台/多记录定位先写复现）。纯 `REMOVE` **免独立审查 Agent**；单仓 `RELAX` **最多 1 轮独审且只允许 P0/P1 阻断**；跨仓核心链一轮列全合批修完。
+2. **KEEP 反例防线测试**：本仓保留的每条 `KEEP` 门禁均有反例验证真正危险输入仍被拦截（资金上限/单尝试防重派、安全与原件不可变、已落盘历史数据保护）。
+3. **零新增无理门禁红线（`IR-11`）**：不得新增缺乏 1.1 KEEP `(a)/(b)/(c)` 正当理由的运行时业务拒绝，不得新增 `--legacy-strict` 隐藏开关。
+4. **零破坏生产安全 + 合并前 1 次双平台全绿**：`config/source_catalog.yaml` 零改动；全部测试离线运行（零外网/零付费）；合并前在最终冻结候选通过 **1 次**完整的 Windows + Linux 离线全量（无远端仓走 `local_release.py --verify-both`）。
+5. **整仓机器汇总时机**：`runtime_gate_evidence.json`（见 7.3）仅在整仓 `G1–G8` 最终收口时由脚本自动生成一次，G8 清理冲刺期不要求手工填写。
 
 ---
 
-## 五、跨仓拆链分步兼容切换契约（防并行实施仓间撞车）
+## 五、跨仓拆链切换契约（2026-12-05：全自有生态一刀切，保落盘数据）
 
-涉及跨仓联动的两条主链严禁“各删各的导致另一仓测试全挂”或“借兼容老调用为由把旧门禁偷偷留活”，必须严格按以下 **三阶段切换协议** 推进：
+全生态 12 个仓库均为自有本地仓库。**死守已落盘的历史 SQLite/费用账本/不可变原件/已付作业恢复**；对废弃审批协议（`spend_authorization.json`、`download_authorized`、委托令牌、能力文件、交互式 TTY）**不再套用大厂“先写过渡兼容层 → 再切消费端 → 最后再开 Stage C 二次清场”的三阶段拉锯**，而是由服务端与消费端在同一集成窗口协同删净、一次性联合验证。
 
 ### 5.1 链 1：`StockQA` ↔ `StockWiki` ↔ `IQS` ↔ `Dashboard`（授权／同意／Formal 链）
 
-| 切换阶段 | 责任仓与先后顺序 | 强制行为契约（不可跳过） | 本阶段退出判据 |
-|---|---|---|---|
-| **Stage 1（服务端先解除强依赖并兼容旧参数）** | `P3-R01`（`StockQA`）与 `P3-R03`（`StockWiki`）可并行，但 `StockQA` **首步先改 `SQA-G11`** | ① `StockQA`：`budget_journal.py` 先解除全局锁死（按 6.1 SQL 判据）；所有 CLI/Service 入口接受**不带** `confirmation_id`/`spend_authorization`/`c06_authority`/`owner_refresh_config` 的请求并正常执行；若老版 `IQS` 仍传入上述废弃参数，**记录 1 条 deprecation 警告并静默忽略**，绝不校验或起 StockWiki 子进程。<br>② `StockWiki`：删除 3 处 `isatty()` 与默认禁用发布门；`quick_scan_refresh_owner_cli` 若尚未从 `IQS` 摘除，过渡期内可返回简化直通结果（不再要求委托/TTY），绝不阻断。 | 无 `confirmation_id`/无 TTY/无 `spend_authorization.json` 的独立调用在两仓均返回退出码 0；老调用传冗余参数亦不报错。 |
-| **Stage 2（调用方停止生成与外呼审批链）** | `P3-R06`（`IQS`）→ `P3-R05`（`Dashboard`） | ① `IQS`：`PrepareGateway.apply()` 切为单步登记（按 6.6），彻底停止外呼 StockWiki 委托 CLI 与 StockQA `quick_scan_registered_permissions_cli`；`_seal_preflight()` 零权限校验永远放行已付费封存；删除 `search_exposure` JSON 要求。<br>② `Dashboard`：`quickscan_projection.py` + `QuickScan.tsx` 放行 `draft`/`fact`/`aggregate_score`；`Company.tsx` 停止向发行人接口注入 `analysis_subject_id`。 | `IQS` 与 `Dashboard` 全仓 `git grep` 确认对委托/权限 CLI 调用数为 `0`；跨仓组合测试 0 子进程审批调用。 |
-| **Stage 3（彻底删除死代码与零残留清场）** | `P3-R01`（`StockQA`）与 `P3-R03`（`StockWiki`）最终收口提交 | 删除已无任何调用方的废弃审批/委托/续跑模块（`quick_scan_refresh_consent.py`、`quick_scan_delegated_consent.py`、`quick_scan_owner_budget_permissions.py`、`quick_scan_owner_budget_continuation*.py`、`quick_scan_external_continuation.py`、`quick_scan_refresh_delegation.py`、`quick_scan_work_delegation.py` 等），执行各卡零残留 `git grep` 机检。 | 两仓零残留 `git grep` 命中 `== 0`，且 `AT-01..14` 与全量离线组合测试全绿。 |
+- **当前已就绪**：`StockQA`（`PR #25`，`master@e74c8890`）与 `StockWiki`（本地 `master@17f7b6b7`）已完成服务端核心改造；`IQS`（`codex/gr01-iqs-native-owner@1b49848`）与 `Dashboard`（`codex/gr01-dashboard-owner-results@ffb1474`）已就绪待合流。
+- **一刀切收口动作**：紧接合并 `IQS` → `Dashboard`（`PrepareGateway.apply()` 切单步、`QuickScan` 放行 `draft`/`fact`/`aggregate_score`、`Company.tsx` 停止注入 `analysis_subject_id`），**同波直接删除 `StockQA`/`StockWiki` 已无调用方的全部废弃审批/委托/续跑模块**（`quick_scan_refresh_consent.py`、`quick_scan_delegated_consent.py`、`quick_scan_owner_budget_permissions.py`、`quick_scan_owner_budget_continuation*.py`、`quick_scan_external_continuation.py`、`quick_scan_refresh_delegation.py`、`quick_scan_work_delegation.py` 等），不做额外过渡兼容层。
+- **退出判据**：零审批子进程、已落盘历史账本（如 CATL 102 行）与已付作业冷读零回归、零残留 `git grep == 0`、双平台全量绿。
 
 ### 5.2 链 2：`ET` → `FF` → `CWP`（采集授权／Provider／重复重哈希链）
 
-| 切换阶段 | 责任仓与先后顺序 | 强制行为契约 | 本阶段退出判据 |
-|---|---|---|---|
-| **Stage 1（上游先放行）** | `P3-R08`（`ET`）与 `P3-R02`（`CWP`）并行 | ① `ET`：`transcript_preflight.py` 删 `download_authorized` 必填门（若旧 `FF` 仍传则静默忽略）；`motley_fool_enabled` 默认改为 `True` 且可配置；`worker.py:45` 改子集校验。<br>② `CWP`：`transcript_tool_contract.py` / `transcript_fmp_contract.py` 放开扩展键、`+00:00` 时间戳、带时间日期、多版本数组与同域重定向。 | `ET` 无 `download_authorized` 且 `provider="motley_fool"` 跑通；`CWP` 接收宽容载荷通过。 |
-| **Stage 2（中游摘除覆写与冗余子进程）** | `P3-R07`（`FF`） | `FF` 删除 `filing_request.py` 旧 `authorization` 强校验（兼容忽略旧输入）；修复 `ff_et_process.py:187` 透传调用方 `provider`（不再硬覆 `"fmp"`）并停止注入 `download_authorized`；彻底删除 `transcript_tool_transport.py` `_verified_open` 额外 `open` 子进程与第 2/3 次 SHA 重算。 | `FF` 调 `ET` 零 `download_authorized` 依赖、成功透传 `motley_fool`、调用 CWP `open` 子进程次数 `== 0`。 |
+- **当前已就绪**：`ET-G01/G02`（`PR #9`，`main@138c394d`）与 `CWP` 多记录/原件接收均已并线。
+- **一刀切收口动作**：`FF` 单卡一次性删净旧 `authorization` 强校验、修复 `ff_et_process.py:187` 透传 `provider`（不再硬覆 `"fmp"`）、停注 `download_authorized`，并删除 `transcript_tool_transport.py` 多余 `open` 子进程与重复 SHA 重算。
+- **退出判据**：`FF` 调 `ET` 零 `download_authorized` 依赖、透传 `motley_fool` 通过、调 `CWP` `open` 子进程数 `== 0`。
 
 ---
 
@@ -434,18 +431,18 @@
 
 可以连同退役的审批逻辑删除旧拒绝用例，或把多个旧用例合成一个公开入口回归。在 PR 中写明被移除的业务决定、现在应返回的结果与可复用的测试。按实际风险保留错主体、损坏原件或重复发单等必要反例。用例数量和历史基线只供观察；验收以行为和本版应执行的测试为准。
 
-### 7.2 模块验证与批次发布
+### 7.2 整仓清零验证与发布（2026-12-05 极速流程）
 
-| 时点 | 证据与归属 |
+| 时点 | 动作与归属（遵循 [SSOT 规则](priority-and-dispatch-20261202.md#模块提交与批次发布)） |
 | --- | --- |
-| 复现 | owner 引用原输入与既有误拒。需要建立新证据时只复现受影响的公开入口。 |
-| 改动 | owner 从所属模块删除重复决定，检查新增拒绝的实际原因。多个入口共用同一行为时可共用参数化测试。 |
-| 交付 PR | owner 运行模块基本测试和原问题回归，触及公开契约时加测直接消费者。本卡缺陷及合并冲突由 owner 修复。 |
-| 批次验收 | 使用冻结版本的整仓结果。同版已有成功回执时直接复用；该版尚未验证时，批次负责人统一运行一次。独立审查使用原回执核对改动，总控只验跨仓接缝。 |
+| **整仓改动** | owner 在同一分支连续清完本仓剩余 `REMOVE`/`RELAX`；明显硬编码门禁直接引用 187 条台账 `file:line` 删改并补新版回归（免切旧版录 RED）；严禁顺手夹带非阻塞架构重构。 |
+| **开发快检** | 普通/开发期 PR 只跑 `Ruff` + 本次改动测试文件（1–2 分钟，UTF-8 一致），不与正式全量重叠烧 runner。 |
+| **分级审查** | 纯 `REMOVE` 免独立审查 Agent；单仓 `RELAX` 最多 1 轮独审且仅因 P0/P1 阻断（P2/P3 不打回）；跨仓资金/原件核心链一轮列全合批修完。 |
+| **单次全量并线** | 冻结最终候选跑 **1 次**完整 Windows + Linux 离线全量（同输入成功回执跨事件复用；无远端仓用 `local_release.py --verify-both`），PR 正文贴 `Gate ID \| 动作 \| 回归测试节点` 简表即合入，不再另开 `docs: record release` PR。 |
 
-### 7.3 `runtime_gate_evidence.json` 精确机检 Schema（`s6-runtime-gate-evidence/1`）
+### 7.3 `runtime_gate_evidence.json` 终审机检 Schema（仅用于 `G1–G8` 整仓终审自动生成）
 
-由 `P3-00` 在 `anti_trick_gate_spec` 中提供纯标准库校核（集成进 `review --gate-evidence <file>`）：
+G8 门禁清理冲刺期不再要求每张 PR 手工填写本 JSON；待进入 `P3-00 v2` 与整仓 `G1–G8` 终审阶段时，由脚本自动汇总生成并经 `anti_trick_gate_spec review --gate-evidence <file>` 校核：
 
 ```json
 {

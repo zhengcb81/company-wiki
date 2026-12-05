@@ -40,7 +40,7 @@
 
 ## 三、模块回归与发布批次命令
 
-> **严格按 4 步推进（详见 [p3-runtime-gate-relaxation.md](../p3-runtime-gate-relaxation.md#七旧门禁测试处置铁律4-阶段分步检查点与-runtime_gate_evidencejson-机检协议)）**：**Step 1** 在 `base_sha` 写 `tests/contract/test_runtime_gate_relaxation.py` 冻结 `red_freeze.json`（覆盖 `CWP-G01..G17` RED + `CWP-G18..G21` KEEP GREEN）→ **Step 2** 按 5.2 链 2 Stage 1 与 6.3 实施架构改造并跑下方零残留 `git grep` → **Step 3** 合并或删除失效的旧测试，验证受影响的公开行为 → **Step 4** 按[施工卡模板](CARD_TEMPLATE.md)交可合并 PR。同版证据直接引用。下列整仓命令供发布批次一次使用。
+> **2026-12-05 极速清理口径（遵循 [SSOT 规则](../priority-and-dispatch-20261202.md#模块提交与批次发布)）**：本仓剩余单仓 `REMOVE`/`RELAX` 合为 **1 仓 1 卡 1 PR** 在同一分支连续改完（严禁顺手夹带非阻塞架构重构）；台账已核实的硬编码门禁**免切旧版录 RED**，直接删改并补新版正向与 `KEEP` 反例回归；废弃审批协议在全自有生态同波一刀切删除（死守落盘历史数据/原件/已付冷读）；纯 `REMOVE` 免独审、单仓 `RELAX` 最多 1 轮 P0/P1 独审；开发期跑秒级快检，合并前跑 **1 次**完整双平台离线全量，按[施工卡模板](CARD_TEMPLATE.md)以 PR 正文表作为回执直接合入。
 
 ```powershell
 # A. 运行时门禁回归 + 零残留机检（必须 0 命中）
@@ -65,4 +65,4 @@ python scripts/config_doctor.py
 ## 四、独立审查与交接
 
 - 本卡 owner 修复审查及并线发现的本卡问题。独立审查员复用同版证据并核对变化（重点确认 `CWP-G01/G02` 分部收入表与收入确认会计政策 100% 保留带非阻塞标注、`triage_diagnostic` 保留自定义异常类、无 `follow_imports="skip"`、`source-system.yml` 已补双平台与 RF `src/`）。
-- 在 `docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-r02/` 交付 `handoff.md`、`handoff.json`、`runtime_gate_evidence.json`（含 `red_freeze.json`）与经 `review --gate-evidence` 验证为 `0` 的 `review_receipt.json`。
+- **G8 整仓清零期**：PR 正文贴 `Gate ID | 动作 | 回归测试节点` 表 + 合并前 1 次双平台正式全绿 CI 即完成交付（免手写四件套，合完不再另开文档 PR）。 **整仓 `G1–G8` 终审期（`P3-00 v2` 冻结后）**：再于 `docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-r02/` 由脚本自动汇总 `handoff.json`、`runtime_gate_evidence.json` 与经 `review --gate-evidence` 验签为 `0` 的 `review_receipt.json`。
