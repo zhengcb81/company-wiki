@@ -33,14 +33,17 @@ def _publication(manifest):
 
 
 @pytest.mark.parametrize("field", ["parser_version", "reader_recipe", "runtime", "reader_implementation_sha256", "paragraph_enhancement"])
-def test_completed_generation_matches_whole_published_recipe_without_current_sdk(field):
+def test_completed_generation_reuses_published_artifact_with_recipe_drift_unless_pinned(field):
     manifest = _manifest()
     published = _publication(manifest)
     changed = deepcopy(manifest)
     changed["parser_components"][field] = "different"
-    batch._validate_published_generation(manifest, published)
+    assert batch._validate_published_generation(manifest, published) is False
+    assert batch._validate_published_generation(changed, published) is True
     with pytest.raises(batch.BatchResumeError, match="BATCH_FROZEN_BINDING_INVALID"):
-        batch._validate_published_generation(changed, published)
+        batch._validate_published_generation(
+            changed, published, pin_generation_sha256=canonical_json_hash(changed)
+        )
 
 
 def test_completed_generation_rejects_invalid_publication_digest():
@@ -77,11 +80,14 @@ def test_pinned_base_generation_resolves_final_selection_and_keeps_exact_recipe(
         "material_sha256": "c" * 64, "reading_policy_version": "du-sent-policy/1+" + "d" * 64,
     }}
     published = _publication(final)
-    batch._validate_published_generation(base, published)
+    assert batch._validate_published_generation(base, published) is False
     changed = deepcopy(base)
     changed["parser_components"]["runtime"] = {"pymupdf": "different"}
+    assert batch._validate_published_generation(changed, published) is True
     with pytest.raises(batch.BatchResumeError, match="BATCH_FROZEN_BINDING_INVALID"):
-        batch._validate_published_generation(changed, published)
+        batch._validate_published_generation(
+            changed, published, pin_generation_sha256="f" * 64
+        )
 
 
 @pytest.mark.parametrize("metadata", ["[]", "null", "invalid json"])
@@ -225,13 +231,16 @@ def test_completed_restore_does_not_require_current_recipe(tmp_path, monkeypatch
     assert restore() == "read-only receipt"
 
 
-def test_unfinished_processing_keeps_execution_recipe_binding(tmp_path, monkeypatch):
-    def publication_must_not_start(**kwargs):
-        pytest.fail("new parse with a retired recipe cannot start publication")
+def test_unfinished_processing_resumes_across_parser_upgrade_unless_pinned(tmp_path, monkeypatch):
+    class ResumedWithDrift(Exception):
+        pass
+
+    def begin_publication(**kwargs):
+        raise ResumedWithDrift()
 
     restore = _resume_harness(tmp_path, monkeypatch, status=JobStatus.READY, completed=False,
-                              begin_publication=publication_must_not_start)
-    with pytest.raises(batch.BatchResumeError, match="BATCH_FROZEN_BINDING_INVALID"):
+                              begin_publication=begin_publication)
+    with pytest.raises(ResumedWithDrift):
         restore()
 
 

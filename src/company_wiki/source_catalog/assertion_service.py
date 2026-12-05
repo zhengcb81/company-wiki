@@ -64,7 +64,11 @@ def record_source_facts(catalog: Any, *, ref: Any, facts: dict[str, Any],
     if not isinstance(ref, SourceRef):
         raise TypeError("ref must be SourceRef")
     validate_source_facts(facts, evidence)
-    with CatalogOperationLock(catalog.config.catalog_dir, operation="source_facts"):
+    with CatalogOperationLock(
+        catalog.config.catalog_dir,
+        operation="source_facts",
+        scope_key=f"source:{ref.source_id}",
+    ):
         reader = SourceVersionReader(catalog)
         reader.verify_version(ref, purpose="source_export")
         current = reader.describe_version(ref)
@@ -157,7 +161,11 @@ def restore_document_facts(catalog, *, ref, facts=None, evidence=None, retiremen
     if not computed:
         validate_source_facts(facts, evidence)
     budget = budget or LocalReadBudget(LocalPrepareLimits())
-    with CatalogOperationLock(catalog.config.catalog_dir, operation="local_source_reconcile"):
+    with CatalogOperationLock(
+        catalog.config.catalog_dir,
+        operation="local_source_reconcile",
+        scope_key=f"source:{ref.source_id}",
+    ):
         budget.check()
         observed = observe_document(catalog, ref.document_id, budget=budget)
         if observed != retirement_observation:

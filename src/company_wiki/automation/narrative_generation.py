@@ -612,16 +612,36 @@ def find_reuse_pin(artifacts, reader, payload, manifest, facts, *, normalization
     return None
 
 
-def reading_candidate_manifest(version, base: Mapping[str, Any]) -> dict[str, Any]:
+def reading_candidate_manifest(
+    version,
+    base: Mapping[str, Any],
+    *,
+    allow_recipe_drift: bool = False,
+) -> dict[str, Any]:
     metadata = json.loads(version.metadata_json)
     if not isinstance(metadata, dict):
         raise ValueError("BATCH_REUSE_MANIFEST_INVALID")
     manifest = metadata.get("generation_manifest")
-    if (not isinstance(manifest, dict) or "selection_generation" not in manifest
-            or {key: value for key, value in manifest.items()
-                if key not in {"selection_generation", "reading_dependencies"}} != base
-            or metadata.get("generation_sha256") != generation_sha256(manifest)):
+    if (
+        not isinstance(manifest, dict)
+        or "selection_generation" not in manifest
+        or metadata.get("generation_sha256") != generation_sha256(manifest)
+    ):
         raise ValueError("BATCH_REUSE_MANIFEST_INVALID")
+    stripped = {
+        key: value
+        for key, value in manifest.items()
+        if key not in {"selection_generation", "reading_dependencies"}
+    }
+    if stripped != base:
+        if not (
+            allow_recipe_drift
+            and "parser_components" in stripped
+            and "parser_components" in base
+            and {k: v for k, v in stripped.items() if k not in {"parser_component", "parser_components"}}
+            == {k: v for k, v in base.items() if k not in {"parser_component", "parser_components"}}
+        ):
+            raise ValueError("BATCH_REUSE_MANIFEST_INVALID")
     validate_selection_generation(manifest)
     return manifest
 

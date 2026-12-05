@@ -45,6 +45,7 @@ COVERAGE_PARTIAL = "partial"
 COVERAGE_UNAVAILABLE = "unavailable"
 
 _MARKETS = ("CN", "HK", "US")
+_MARKET_RE = re.compile(r"^[A-Z]{2,8}\Z")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _ISSUER_LINK_ID_RE = re.compile(r"issuer-link-v1:[0-9a-f]{64}")
 _MAX_KINDS = 16
@@ -88,8 +89,8 @@ def _positive_int(value: Any, name: str) -> int:
 def _exact(value: Any, keys: set[str], name: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise IncrementalDiscoveryError(f"{name} must be an object")
-    if set(value) != keys:
-        raise IncrementalDiscoveryError(f"{name} has unsupported or missing fields")
+    if not keys.issubset(value):
+        raise IncrementalDiscoveryError(f"{name} has missing required fields")
     return value
 
 
@@ -147,11 +148,11 @@ class DiscoveryIdentity:
     @classmethod
     def _from_listing(cls, value: dict[str, Any]) -> "DiscoveryIdentity":
         required = {"entity_id", "listing_id", "market", "ticker"}
-        if not required.issubset(value) or set(value) - (required | {"exchange", "issuer_link_id"}):
-            raise IncrementalDiscoveryError("identity has unsupported or missing listing fields")
-        market = _text(value["market"], "identity.market")
-        if market not in _MARKETS:
-            raise IncrementalDiscoveryError("identity.market must be CN, HK or US")
+        if not required.issubset(value):
+            raise IncrementalDiscoveryError("identity has missing required listing fields")
+        market = _text(value["market"], "identity.market").upper()
+        if not _MARKET_RE.fullmatch(market):
+            raise IncrementalDiscoveryError("identity.market must be a valid market code")
         ticker = _text(value["ticker"], "identity.ticker")
         link = _optional_text(value.get("issuer_link_id"), "identity.issuer_link_id")
         if link is not None and _ISSUER_LINK_ID_RE.fullmatch(link) is None:
@@ -229,12 +230,6 @@ class DiscoveryLimits:
             return cls()
         if not isinstance(value, dict):
             raise IncrementalDiscoveryError("limits must be an object")
-        allowed = {
-            "max_candidates", "max_pages", "max_requests", "max_seconds",
-            "max_bytes", "timeout_seconds", "max_cost_usd",
-        }
-        if set(value) - allowed:
-            raise IncrementalDiscoveryError("limits has unsupported fields")
         time_limits = [value[key] for key in ("max_seconds", "timeout_seconds") if key in value]
         if any(type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds <= 0
                for seconds in time_limits):
@@ -305,8 +300,8 @@ class IncrementalDiscoveryRequest:
         if item["schema_version"] != INCREMENTAL_DISCOVERY_REQUEST_SCHEMA:
             raise IncrementalDiscoveryError("unsupported discovery request schema")
         market = _text(item["source_market"], "source_market").upper()
-        if market not in _MARKETS:
-            raise IncrementalDiscoveryError("source_market must be CN, HK or US")
+        if not _MARKET_RE.fullmatch(market):
+            raise IncrementalDiscoveryError("source_market must be a valid market code")
         kinds = item["document_kinds"]
         if not isinstance(kinds, list) or not kinds:
             raise IncrementalDiscoveryError("document_kinds must be a nonempty list")

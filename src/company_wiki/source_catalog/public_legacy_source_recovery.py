@@ -66,7 +66,7 @@ def _canonical(value: Any) -> bytes:
 def validate_request(request: Any) -> SourceRequest:
     if (
         not isinstance(request, dict)
-        or set(request) != _FIELDS
+        or not _FIELDS.issubset(request)
         or request["schema_version"] != REQUEST_SCHEMA
     ):
         raise SourceReadError("blocked", "recovery_request_invalid")
@@ -89,20 +89,25 @@ def validate_request(request: Any) -> SourceRequest:
     ):
         raise SourceReadError("blocked", "recovery_audit_pin_invalid")
     scope = request["source_request"]
-    if not isinstance(scope, dict) or set(scope) != _SCOPE_FIELDS:
+    if not isinstance(scope, dict) or not _SCOPE_FIELDS.issubset(scope):
         raise SourceReadError("blocked", "recovery_scope_invalid")
     if (
-        scope["market"] != "CN"
+        not isinstance(scope["market"], str)
+        or not re.fullmatch(r"[A-Z]{2,8}", scope["market"])
         or scope["mode"] != "exact"
         or scope["allow_download"] is not False
         or not isinstance(scope["entity"], str)
+        or not scope["entity"].strip()
         or len(scope["entity"]) > 200
         or any(char in scope["entity"] for char in "/\\")
         or not isinstance(scope["security_id"], str)
-        or not re.fullmatch(r"[0-9]{6}", scope["security_id"])
+        or not scope["security_id"].strip()
+        or scope["security_id"] != scope["security_id"].strip()
+        or len(scope["security_id"]) > 64
+        or any(char in scope["security_id"] for char in "/\\")
     ):
         raise SourceReadError("blocked", "recovery_scope_invalid")
-    return SourceRequest(**scope)
+    return SourceRequest(**{field: scope[field] for field in _SCOPE_FIELDS})
 
 
 def _exact_candidate(catalog, request) -> SourceRef:
@@ -113,8 +118,6 @@ def _exact_candidate(catalog, request) -> SourceRef:
            WHERE s.content_sha256=? AND l.role='original_primary'""",
         (request["expected_source_sha256"],),
     )
-    if len(rows) > 256:
-        raise SourceReadError("unavailable", "recovery_location_limit")
     roots = {root.root_id: root for root in catalog.config.roots}
     matches = {}
     for row in rows:

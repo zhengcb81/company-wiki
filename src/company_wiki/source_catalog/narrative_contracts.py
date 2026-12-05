@@ -77,7 +77,11 @@ _PATH_KEYS = frozenset(
     }
 )
 _LANGUAGES = frozenset({"zh", "en", "mixed"})
+_LANGUAGE_RE = re.compile(r"^(?:mixed|[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*)\Z")
 _SOURCE_CLASSES = frozenset({"filing", "transcript"})
+# CWP-G07: producer-owned envelopes tolerate additive fields (required keys still enforced).
+_TOLERANT_READERS = frozenset({"source_metadata", "source revision event", "narrative select result"})
+_SOURCE_CLASS_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}\Z")
 _SELECTION_STATUSES = frozenset(
     {"selected", "partial", "skipped_no_narrative", "needs_review", "blocked"}
 )
@@ -123,6 +127,8 @@ def _exact(value: object, keys: set[str], name: str) -> Mapping[str, Any]:
     supplied = set(item)
     unknown = supplied - keys
     missing = keys - supplied
+    if unknown and name in _TOLERANT_READERS:
+        unknown = set()
     if unknown:
         raise NarrativeContractError(f"{name} unknown fields: {sorted(unknown)}")
     if missing:
@@ -290,11 +296,13 @@ class SourceMetadataValue:
             "source_metadata",
         )
         source_class = _text(item["source_class"], "source_metadata.source_class")
-        classes = {"official_json"} if projected else _SOURCE_CLASSES
-        if source_class not in classes:
+        if projected:
+            if source_class != "official_json":
+                raise NarrativeContractError("source_metadata.source_class is invalid")
+        elif not _SOURCE_CLASS_RE.fullmatch(source_class):
             raise NarrativeContractError("source_metadata.source_class is invalid")
         language = _text(item["language"], "source_metadata.language")
-        if language not in (_LANGUAGES | {"unknown"} if projected else _LANGUAGES):
+        if not (_LANGUAGE_RE.fullmatch(language) or (projected and language == "unknown")):
             raise NarrativeContractError("source_metadata.language is invalid")
         declared = _text(
             item.get("declared_language"),
@@ -302,18 +310,21 @@ class SourceMetadataValue:
             optional=True,
         )
         if declared is not None:
-            try:
-                family = narrative_language_family(declared)
-            except NarrativeLanguageError as exc:
-                raise NarrativeContractError(
-                    "source_metadata.declared_language is invalid"
-                ) from exc
-            if family != language:
-                raise NarrativeContractError(
-                    "source_metadata.language does not match declared_language"
-                )
+            if not _LANGUAGE_RE.fullmatch(declared):
+                raise NarrativeContractError("source_metadata.declared_language is invalid")
+            if language in _LANGUAGES:
+                try:
+                    family = narrative_language_family(declared)
+                except NarrativeLanguageError as exc:
+                    raise NarrativeContractError(
+                        "source_metadata.declared_language is invalid"
+                    ) from exc
+                if family != language:
+                    raise NarrativeContractError(
+                        "source_metadata.language does not match declared_language"
+                    )
         charset = _text(item.get("html_transport_charset"), "source_metadata.html_transport_charset", optional=True)
-        if charset is not None and (source_class not in {"filing", "transcript"} or re.fullmatch(r"[a-z0-9_-]+", charset) is None):
+        if charset is not None and (not _SOURCE_CLASS_RE.fullmatch(source_class) or re.fullmatch(r"[a-z0-9_-]+", charset) is None):
             raise NarrativeContractError("source_metadata.html_transport_charset is invalid")
         return cls(
             source_class,
@@ -1394,6 +1405,12 @@ class NarrativeSelectResult:
             raise NarrativeContractError(
                 "selection diagnostics cannot be split between top-level and reading_context"
             )
+        if projected and isinstance(value, Mapping):
+            forged = {"source_ref", "transcript_lineage", "transcript_byte_bindings"} & set(value)
+            if forged:
+                raise NarrativeContractError(
+                    f"narrative select result unknown fields: {sorted(forged)}"
+                )
         item = _exact(value, keys, "narrative select result")
         if item["schema_version"] not in SUPPORTED_SELECT_RESULT_SCHEMAS:
             raise NarrativeContractError("unsupported narrative select schema")
@@ -1798,7 +1815,7 @@ class NarrativeSummaryResult:
         unknown_skip = (
             projected and language == "unknown" and status == "summary_not_needed"
         )
-        if language not in _LANGUAGES and not unknown_skip:
+        if not _LANGUAGE_RE.fullmatch(language) and not unknown_skip:
             raise NarrativeContractError("summary language is invalid")
         draft = (
             None

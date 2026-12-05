@@ -28,14 +28,14 @@ def sec_period(report_date: str | None, fiscal_year_end: str | None, form: str) 
     DEI in the downloaded original confirms label/end/CIK before staging.
     """
     normalized = form.upper().removesuffix("/A")
-    if normalized not in {"10-K", "20-F", "10-Q"}:
+    if normalized not in SEC_FISCAL_FORMS:
         raise FiscalMetadataError("SEC form has no supported fiscal-period evidence")
     try:
         actual = date.fromisoformat(report_date or "")
     except (ValueError, TypeError) as exc:
         raise FiscalMetadataError("SEC report date or fiscal year end is invalid") from exc
     if fiscal_year_end is None or fiscal_year_end == "":
-        if normalized in {"10-K", "20-F"}:
+        if normalized not in SEC_QUARTERLY_FORMS:
             # SEC submissions may omit fiscalYearEnd for foreign issuers. For
             # annual forms, reportDate still identifies the candidate FY label;
             # the downloaded primary DEI must confirm year, period, date and CIK
@@ -57,9 +57,9 @@ def sec_period(report_date: str | None, fiscal_year_end: str | None, form: str) 
             end_month = zero_month + 1
             expected = date(end_year, end_month, calendar.monthrange(end_year, end_month)[1])
             if abs((actual - expected).days) <= 8:
-                if normalized == "10-Q" and quarter < 4:
+                if normalized in SEC_QUARTERLY_FORMS and quarter < 4:
                     matches.append((year, f"Q{quarter}"))
-                elif normalized in {"10-K", "20-F"} and quarter == 4:
+                elif normalized not in SEC_QUARTERLY_FORMS and quarter == 4:
                     matches.append((year, "FY"))
     if len(matches) != 1:
         raise FiscalMetadataError("SEC report date does not identify one fiscal period")
@@ -220,6 +220,52 @@ def _sec_cover_identity(soup, title):
     return cover_form, next(iter(registrants)) if len(registrants) == 1 else None
 
 
+_MONTH_MAP = {
+    value.lower(): number
+    for number in range(1, 13)
+    for value in (calendar.month_name[number], calendar.month_abbr[number])
+}
+_MONTH_PATTERN = "|".join(sorted(_MONTH_MAP, key=len, reverse=True))
+_COVER_ANNUAL_END = re.compile(
+    rf"for\s+the\s+(?:fiscal\s+year|transition\s+period\s+from\s+.+?\s+to)\s+ended?\s+"
+    rf"(?P<month>{_MONTH_PATTERN})\.?\s+(?P<day>[0-9]{{1,2}})\s*,\s*(?P<year>(?:19|20|21)\d{{2}})\b",
+    re.IGNORECASE,
+)
+_COVER_QUARTER_END = re.compile(
+    rf"for\s+the\s+quarterly\s+period\s+ended\s+"
+    rf"(?P<month>{_MONTH_PATTERN})\.?\s+(?P<day>[0-9]{{1,2}})\s*,\s*(?P<year>(?:19|20|21)\d{{2}})\b",
+    re.IGNORECASE,
+)
+
+
+def _sec_cover_fiscal_period(soup, form: str) -> tuple[int | None, str | None, str | None]:
+    """Observe explicit period-end statements from a pure-HTML SEC cover page."""
+    if soup.body is None:
+        return None, None, None
+    lines = []
+    for tag in soup.body.find_all(_COVER_BLOCKS):
+        if tag.find(_COVER_BLOCKS) is None and (text := tag.get_text(" ", strip=True)):
+            if _FILING_SECTION.search(text):
+                break
+            lines.append(text)
+    cover_text = " ".join(lines)
+    base_form = form.upper().removesuffix("/A")
+    pattern = _COVER_QUARTER_END if base_form in SEC_QUARTERLY_FORMS else _COVER_ANNUAL_END
+    matches = list(pattern.finditer(cover_text))
+    if len(matches) != 1:
+        return None, None, None
+    match = matches[0]
+    month = _MONTH_MAP.get(match.group("month").lower())
+    if month is None:
+        return None, None, None
+    try:
+        end_date = date(int(match.group("year")), month, int(match.group("day")))
+    except ValueError:
+        return None, None, None
+    period = "FY" if base_form not in SEC_QUARTERLY_FORMS else f"Q{(month - 1) // 3 + 1}"
+    return end_date.year, period, end_date.isoformat()
+
+
 def extract_sec_filing_identity(
     data: bytes, *, verified_issuer_name: str, registered_archive_cik: str | None,
 ) -> dict[str, Any]:
@@ -248,14 +294,28 @@ def extract_sec_filing_identity(
     periods = observed["documentfiscalperiodfocus"]
     year = next(iter(years)) if len(years) == 1 else ""
     period = next(iter(periods)) if len(periods) == 1 else None
+    fiscal_year = int(year) if re.fullmatch(r"(?:19|20|21)\d{2}", year) else None
+    fiscal_period = period if period in {"Q1", "Q2", "Q3", "FY"} else None
+    cover_end = None
+    if issuer_from_cover and (fiscal_year is None or fiscal_period is None or not dates):
+        c_year, c_period, c_end = _sec_cover_fiscal_period(soup, form)
+        if fiscal_year is None:
+            fiscal_year = c_year
+        if fiscal_period is None:
+            fiscal_period = c_period
+        if c_end is not None and not dates:
+            cover_end = c_end
+            dates = [{"text": c_end, "format": "", "normalized": c_end}]
     return {
+        "kind": "primary_cover" if issuer_from_cover else "primary_dei",
         "cik": next(iter(ciks)),
         "form_type": form,
         "issuer_from_cover": issuer_from_cover,
         "form_from_cover": form_from_cover,
-        "fiscal_year": int(year) if re.fullmatch(r"(?:19|20|21)\d{2}", year) else None,
-        "fiscal_period": period if period in {"Q1", "Q2", "Q3", "FY"} else None,
+        "fiscal_year": fiscal_year,
+        "fiscal_period": fiscal_period,
         "date_observations": dates,
+        **({"report_date": cover_end} if cover_end is not None else {}),
         "title": title,
     }
 

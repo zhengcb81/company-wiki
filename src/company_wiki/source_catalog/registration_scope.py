@@ -42,5 +42,9 @@ def register_groups(catalog: Any, root_id: str, relative_paths: set[str], *,
     from .lock import CatalogOperationLock
 
     scope = SourceRegistrationScope(root_id, frozenset(relative_paths))
-    with CatalogOperationLock(catalog.config.catalog_dir, operation="source_registration"):
+    top_dirs = {p.replace("\\", "/").split("/", 1)[0] for p in relative_paths if p}
+    scope_key = f"register:{root_id}:{next(iter(top_dirs))}" if len(top_dirs) == 1 else None
+    with CatalogOperationLock(
+        catalog.config.catalog_dir, operation="source_registration", scope_key=scope_key
+    ):
         return register_catalog_sources(catalog.config, catalog.store, scope, budget=budget)
