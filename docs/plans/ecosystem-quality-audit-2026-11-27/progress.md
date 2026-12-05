@@ -1,5 +1,26 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
+## 2026-12-05　全生态 12 仓 G8 运行时业务门禁整仓清零收口（12/12）
+
+按 [2026-12-05 极速清理规则（SSOT）](priority-and-dispatch-20261202.md#模块提交与批次发布)，全生态 **12 个仓库 + 两条跨仓主链（`GR-01`、`ET → FF`）已全部完成 G8 运行时业务门禁清零、通过完整双平台离线验证、合入各自正式主线并同步本地主目录**；4 条铁律（真实花费/单次付费 `uncertain` 防重派、安全与原件不可变、历史落盘 SQLite/账本无损、合并前双平台离线全绿）全线守住。
+
+| 模块 | 正式主线 HEAD | 覆盖范围与关键 PR | 双平台离线全量回执 |
+| --- | --- | --- | --- |
+| `company-wiki` (CWP) | `master@1d4903a6` | 剩余 5 项 `CWP-G04/G07/G08/G11/G14` → 17/17（[PR #58](https://github.com/zhengcb81/company-wiki/pull/58)） | [Run 47527597163](https://github.com/zhengcb81/company-wiki/actions/runs/47527597163)（Win + Linux 全绿） |
+| `StockWiki` | 本地 `master@8b16a56` | `SW-G01..SW-G17` 全清（删 dead delegation 模块，保留 `SW-G18..G20`） | 无远端：Windows 2,508 passed（782/782 G8）+ WSL Linux 2,404 passed（701/701 G8，零回归） |
+| `StockQAbyLLM` | `master@061860a` | `SQA-G01..SQA-G15` → 15/15（删 3 废弃审批模块，零改 ratchet 基线，[PR #31](https://github.com/zhengcb81/StockQAbyLLM/pull/31)） | [Run 47547444761](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47547444761)（Win + Linux 4,300+ 全绿） |
+| `invest-quick-scan` (IQS) | `master@299bc08` | GR-01 [PR #37](https://github.com/zhengcb81/invest-quick-scan/pull/37) + 剩余 `IQS-G03/04/06/07/09/11..15` [PR #38](https://github.com/zhengcb81/invest-quick-scan/pull/38) | [Run 47496572040](https://github.com/zhengcb81/invest-quick-scan/actions/runs/47496572040) · [Run 47539336913](https://github.com/zhengcb81/invest-quick-scan/actions/runs/47539336913)（Win×4 + Linux 全绿） |
+| `investment-dashboard` | `main@d492f16` | GR-01 [PR #15](https://github.com/zhengcb81/investment-dashboard/pull/15) + 剩余 11 项 `DASH-G03/05..14` [PR #16](https://github.com/zhengcb81/investment-dashboard/pull/16) | [Run 47496581759](https://github.com/zhengcb81/investment-dashboard/actions/runs/47496581759) · [Run 47543847409](https://github.com/zhengcb81/investment-dashboard/actions/runs/47543847409)（Win + Linux + 378 Vitest + Playwright 全绿） |
+| `filing-fetch` (FF) | `main@3f604fa` | 剩余 7 项 `FF-G01/G03..G08` → 8/8（[PR #31](https://github.com/zhengcb81/filing-fetch/pull/31)，严守 `ET → FF` 顺序） | [Run 47544094936](https://github.com/zhengcb81/filing-fetch/actions/runs/47544094936)（Win×3 + Linux×3 全绿） |
+| `earnings-transcripts` (ET) | `main@c02cba8` | `ET-G03/G04/G06` → 6/6（[PR #13](https://github.com/zhengcb81/earnings-transcripts/pull/13)） | [Run 47503722741](https://github.com/zhengcb81/earnings-transcripts/actions/runs/47503722741)（Win×3 + Linux×3 全绿） |
+| `StockInfoDLSimple` (SID) | `v2-clean-rewrite@d1322c8` | `SID-G01/G06/G08` 全清（PR #12 / #13 / #14） | [Run 47504609731](https://github.com/zhengcb81/StockInfoDownloader/actions/runs/47504609731)（Win + Linux 全绿） |
+| `revenue-forecast` (RF) | `main@3983ee9c` | 剩余 10 项门禁全清 + 回归补强（PR #16 / #17） | [Run 47511485962](https://github.com/zhengcb81/revenue-forecast/actions/runs/47511485962)（Win + Linux 全绿） |
+| `industry-research` (IR) | `main@004b140` | `IR-G01/G03/G04/G05/G07` → 8/8（PR #11 / #12） | [Run 47507276964](https://github.com/zhengcb81/industry-research/actions/runs/47507276964)（Win + Linux 全绿） |
+| `MeetingConverter` (MC) | `master@52e8a79` | `MC-G05/G06/G07` → 7/7（[PR #12](https://github.com/zhengcb81/MeetingConverter/pull/12)） | [Run 47506274887](https://github.com/zhengcb81/MeetingConverter/actions/runs/47506274887)（Win + Linux 全绿） |
+| `revenue-forecast-audit` | 本地 `main@0b9dddc` | `RFA-G01..G10` 此前已全清并线 | 无远端，既有双平台收口回执有效 |
+
+**S6 下一阶段入口**：进入阶段 2 —— 实施 `P3-00 v2`（`anti_trick_gate_spec` v2 工具升级与 12 仓 `G1–G7` 真机检）及原 Phase 3 剩余 5 仓（StockQA / CWP / StockWiki / IQS / FF）架构收尾。
+
 ## 2026-12-05　大刀阔斧极速清理规则（SSOT 单源）落地
 
 经用户确认，全面升级为 [2026-12-05 极速清理规则（SSOT）](priority-and-dispatch-20261202.md#模块提交与批次发布)：**1 仓 1 卡 1 PR 整仓清零**、**规则单一事实源（以后改总规不再跨 12 仓同步文档 PR）**、**PR 即回执（免四件套与事后文档 PR）**、**分级审查（纯 `REMOVE` 免独审 / 单仓 `RELAX` 最多 1 轮 P0/P1 独审 / 免切旧版录 RED）**、**废弃审批在全自有生态一刀切删除（死守落盘历史数据）**、**开发快检 (<2 min) + 合并前 1 次完整双平台全绿 + G8 范围防火墙**。本次为最后一次跨 12 仓 PWF 同步（11 个子仓均已精简为 SSOT 指针 + 本仓特有命令）。[极简施工卡模板](harness_lanes/CARD_TEMPLATE.md)
