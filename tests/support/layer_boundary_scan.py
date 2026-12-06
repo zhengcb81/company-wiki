@@ -23,7 +23,8 @@ _SHARED_CONTRACTS = {"document_model", "resource_budget", "source_contract"}
 _ASSEMBLY_OWNERS = {"scheduled_reading": "app"}
 _LAYERS = {
     "app", "automation", "catalog_storage", "document_model", "document_normalization", "document_understanding",
-    "narrative_subject", "parser_adapters", "projection", "resource_budget", "source_catalog", "source_contract",
+    "narrative_artifact_contract", "narrative_subject", "parser_adapters", "projection", "resource_budget",
+    "source_catalog", "source_contract",
 }
 _RUNTIME_OWNERS = (_LAYERS - _SHARED_CONTRACTS) | {"feedback_loop"}
 _BUILTINS = {

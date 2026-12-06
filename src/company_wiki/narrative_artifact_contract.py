@@ -105,3 +105,15 @@ def artifact_metadata_binding(metadata_json: str) -> tuple[NarrativeSubject | No
 def require_generation_sha(value: object) -> None:
     if not isinstance(value, str) or _SHA256.fullmatch(value) is None:
         raise ValueError("generation SHA must be lowercase SHA-256")
+
+
+__all__ = [
+    "NarrativeArtifactConflictError",
+    "NarrativeArtifactDraft",
+    "NarrativeArtifactError",
+    "NarrativeArtifactNotVisibleError",
+    "NarrativeObjectIntegrityError",
+    "NarrativeSourceNotCurrentError",
+    "artifact_metadata_binding",
+    "require_generation_sha",
+]
