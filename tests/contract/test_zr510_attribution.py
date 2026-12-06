@@ -22,7 +22,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from company_wiki.source_catalog.attribution import attribute_document  # noqa: E402
-from company_wiki.source_catalog.normalizer import (_Normalized)
+from company_wiki.source_catalog.normalizer import (NormalizedDocument)
 from support.legacy_catalog.normalizer import (_frontmatter)
 from company_wiki.source_catalog.section_chunk_fact import (  # noqa: E402
     chunk_spans,
@@ -138,8 +138,8 @@ def _doc() -> dict:
     }
 
 
-def _norm(body: str) -> _Normalized:
-    return _Normalized(
+def _norm(body: str) -> NormalizedDocument:
+    return NormalizedDocument(
         body=body,
         parser_results=(),
         parser_name="pdf_page_aware_core",

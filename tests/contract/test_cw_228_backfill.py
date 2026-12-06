@@ -135,7 +135,7 @@ def _empty_for_target_parser(path, manifest, maybe_extra):
     if "empty.txt" in str(path):
         # Spawn-era envelope statuses are completed/partial/unsupported/failed;
         # "parsed" (in-process semantics) fails the protocol check.
-        return norm_mod._Normalized(
+        return norm_mod.NormalizedDocument(
             body="",
             parser_results=(),
             parser_name="fake",

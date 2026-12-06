@@ -12,7 +12,7 @@ from company_wiki.canonical_ingest import IngestService
 from company_wiki.source_catalog import normalizer as _parser
 from company_wiki.source_catalog.normalizer import (
     DOCUMENT_PARSE_TIMEOUT_CODE, NormalizationCancelledError,
-    NormalizationTimeoutError, UnsupportedDocumentError, _Normalized,
+    NormalizationTimeoutError, UnsupportedDocumentError, NormalizedDocument,
     _manifest_from_column, compute_text_fingerprint,
 )
 from company_wiki.source_catalog.admission import processing_priority_sql
@@ -23,7 +23,7 @@ _NORMALIZER_NAME = "source_catalog_normalizer"
 METADATA_UNREADABLE_FLAG = "metadata_unreadable"
 
 
-def _failed(path: Path, reason: str) -> _Normalized:
+def _failed(path: Path, reason: str) -> NormalizedDocument:
     body = (
         "## Extraction status\n\n"
         "This source was cataloged, but the isolated parser did not complete.\n\n"
@@ -31,7 +31,7 @@ def _failed(path: Path, reason: str) -> _Normalized:
         "- Quality flag: `parser_failed`\n"
         f"- Reason: {html.escape(reason)}\n"
     )
-    return _Normalized(
+    return NormalizedDocument(
         body,
         (),
         "isolated_parser",
@@ -63,7 +63,7 @@ def _atomic_write(path: Path, text: str) -> None:
 
 
 
-def _frontmatter(document: Any, normalized: _Normalized) -> str:
+def _frontmatter(document: Any, normalized: NormalizedDocument) -> str:
     # ZR-502: homepage identity verification — first-page text against the
     # declared title/publisher; contradiction flags the artifact for review.
     from company_wiki.source_catalog.homepage_identity import (

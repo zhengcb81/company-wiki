@@ -189,7 +189,7 @@ def test_c2_page_count_survives_isolated_parser_envelope():
     silently dropped to null."""
     from company_wiki.source_catalog import normalizer as module
 
-    norm = module._Normalized(
+    norm = module.NormalizedDocument(
         body="# b",
         parser_results=(),
         parser_name="pdf_page_aware_core",
@@ -204,7 +204,7 @@ def test_c2_page_count_survives_isolated_parser_envelope():
     restored = module._normalized_from_payload(payload, expected_source_id="src-1")
     assert restored.page_count == 3
     # and a null page_count round-trips as null (no fabrication)
-    norm_none = module._Normalized(
+    norm_none = module.NormalizedDocument(
         body="# b",
         parser_results=(),
         parser_name="fixture",
