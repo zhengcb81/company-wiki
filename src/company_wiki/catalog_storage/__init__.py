@@ -44,7 +44,9 @@ from .legacy_run_store import RunStore
 from .legacy_scheduler import Budget, Job, JobStatus, SchedulerDB, Step, StepStatus, WriteMode
 from .legacy_source_registry import SourceRegistry
 from .narrative_bundle_versions import NarrativeArtifactVersion, insert_prepared_bundle_version
-from .narrative_local_reads import LocalNarrativeReadObservation, NarrativeReadResultVersion, insert_local_read_result
+from .narrative_local_reads import (
+    LocalNarrativeReadObservation, NarrativeReadResultVersion, require_current_narrative_parents,
+)
 from .pipeline_inventory import PipelineInventory, PipelineInventoryUnavailable, read_pipeline_inventory
 from .reader import ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding
 
@@ -58,7 +60,7 @@ __all__ = [
     "Step",
     "StepStatus",
     "WriteMode",
-    "insert_local_read_result",
+    "require_current_narrative_parents",
     "insert_prepared_bundle_version",
     "ActiveContentLocations",
     "CatalogCapacity",

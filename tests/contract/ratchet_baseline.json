@@ -696,6 +696,10 @@
     "src/company_wiki/document_understanding/text_boundaries.py:_HARD_TERMINALS": "c094aa3d02ef1d5596c2215df92774653b31ba9708f437fe2f1bab8f70602df5",
     "src/company_wiki/ingest.py:_LEGACY_EXPORTS": "ad6d439a65fb0aed8f2d059b1cd6941f39f1eb8bd5fe0b7fe96d66dcee385fbf",
     "src/company_wiki/model_config.py:_API_KEY_ENV": "18be5856b6af451fcb343db94850936f1d59b7f3fd4338d47fe7353f1156d42c",
+    "src/company_wiki/narrative_artifact_contract.py:_ARTIFACT_ROLES": "c1f5862336cd5aae777ea299656e122b57a69d610026f90331e263911508b026",
+    "src/company_wiki/narrative_artifact_contract.py:_QUALITY_STATUSES": "99a8a61d13ad5cc23bd9b0302cdaf59845d9c23a66595048aca594383920820d",
+    "src/company_wiki/narrative_artifact_contract.py:_SELECTION_STATUSES": "a270eac9fa440b894f001fba7ae2edde8b2f5592d224b6af07cd71fb315678e7",
+    "src/company_wiki/narrative_artifact_contract.py:_SHA256": "f2079dddbd363a7970f485d37b5c8c6c2974306813db717272084f381174f651",
     "src/company_wiki/narrative_subject.py:_BASE_KEYS": "2872c429b9bdccd846915b5112285fc2a9273554def95d282a50543ba7de529c",
     "src/company_wiki/narrative_subject.py:_REF_KEYS": "20b6c35e74f55e6081f3dc218a06b22aa5ba1f08af0358a603277752a86983ff",
     "src/company_wiki/narrative_subject.py:_SHA": "f2079dddbd363a7970f485d37b5c8c6c2974306813db717272084f381174f651",
@@ -920,10 +924,7 @@
     "src/company_wiki/source_catalog/narrative_actor_context.py:_NON_BODY_KINDS": "4eda433b2f5602391f8542c7f2dc32f70ea8f1666c93d2ea07d2efe08798e979",
     "src/company_wiki/source_catalog/narrative_actor_context.py:_NON_BODY_ROLES": "e66acb2e20bfaecb6564bebf6466e89f45166b1a70a9f3c2dc3b7681d4f47039",
     "src/company_wiki/source_catalog/narrative_actor_context.py:_QUESTION": "825fcaf783c3ca52677814a46aa771903f2e5f530058690029a9ab2d69dba75f",
-    "src/company_wiki/source_catalog/narrative_artifact_store.py:_ARTIFACT_ROLES": "c1f5862336cd5aae777ea299656e122b57a69d610026f90331e263911508b026",
     "src/company_wiki/source_catalog/narrative_artifact_store.py:_OBJECT_KEY": "83ac43c2b7c17f9cd8fd79f940973e2673eddda8cf2cc0657b117f64e5df3c98",
-    "src/company_wiki/source_catalog/narrative_artifact_store.py:_QUALITY_STATUSES": "99a8a61d13ad5cc23bd9b0302cdaf59845d9c23a66595048aca594383920820d",
-    "src/company_wiki/source_catalog/narrative_artifact_store.py:_SELECTION_STATUSES": "a270eac9fa440b894f001fba7ae2edde8b2f5592d224b6af07cd71fb315678e7",
     "src/company_wiki/source_catalog/narrative_artifact_store.py:_SHA256": "f2079dddbd363a7970f485d37b5c8c6c2974306813db717272084f381174f651",
     "src/company_wiki/source_catalog/narrative_budget.py:CATEGORY_ORDER": "5e7cb9eca3f10c27335108c75856e9381496f04c82c72dfa51cc4a649637c155",
     "src/company_wiki/source_catalog/narrative_budget.py:_CONCRETE_CONTEXT_REASONS": "e9e08e455cec960d8d0e35d7a646e9d56173f9a87fa7891fbdf5c9954421a579",
@@ -3892,7 +3893,7 @@
       "signal": "literal-sql-outside-owner"
     },
     {
-      "count": 10,
+      "count": 5,
       "path": "src/company_wiki/source_catalog/narrative_artifact_store.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"
@@ -4042,7 +4043,7 @@
       "signal": "allowance:_CHILD_ENV_ALLOWLIST"
     }
   ],
-  "internal_import_edges": 2363,
+  "internal_import_edges": 2370,
   "schema": "s6-static-baseline/2",
   "source_files": [
     "src/company_wiki/__init__.py",
@@ -4321,6 +4322,7 @@
     "src/company_wiki/legacy_research_ingest.py",
     "src/company_wiki/migration.py",
     "src/company_wiki/model_config.py",
+    "src/company_wiki/narrative_artifact_contract.py",
     "src/company_wiki/narrative_subject.py",
     "src/company_wiki/parser_adapters/__init__.py",
     "src/company_wiki/parser_adapters/_pdf_values.py",

@@ -13,8 +13,17 @@ import time
 from typing import Any
 from uuid import uuid4
 
+from company_wiki.narrative_artifact_contract import NarrativeArtifactDraft
+
 from .identity_projection import ensure_identity_projection, refresh_identity_projection
 from .narrative_bundle_versions import NarrativeArtifactVersion
+from .narrative_local_reads import (
+    NarrativeReadResultVersion,
+    activate_local_read_result,
+    confirm_local_read_result,
+    find_local_read_result,
+    register_local_read_result,
+)
 from .reader import (
     ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding, read_catalog_format_version,
 )
@@ -141,6 +150,35 @@ class CatalogDatabase:
         with self._read_session() as session:
             return session.prepared_narrative_bundles(
                 limit=limit, allowed_effect_ids=allowed_effect_ids,
+            )
+
+    def find_local_read_result(
+        self, draft: NarrativeArtifactDraft, *, content_sha256: str,
+    ) -> NarrativeReadResultVersion | None:
+        with self._read_session(snapshot=True) as session:
+            return find_local_read_result(session.fetchone, draft, content_sha256=content_sha256)
+
+    def confirm_local_read_result(
+        self, draft: NarrativeArtifactDraft, *, verified: NarrativeReadResultVersion,
+    ) -> NarrativeReadResultVersion:
+        with self._read_session(snapshot=True) as session:
+            return confirm_local_read_result(session.fetchone, draft, verified=verified)
+
+    def register_local_read_result(
+        self, draft: NarrativeArtifactDraft, *, object_key: str, content_sha256: str, byte_size: int,
+    ) -> tuple[NarrativeReadResultVersion, bool]:
+        with self.transaction() as connection:
+            return register_local_read_result(
+                connection, draft, object_key=object_key,
+                content_sha256=content_sha256, byte_size=byte_size,
+            )
+
+    def activate_local_read_result(
+        self, work_key: str, *, verified_after_hash: str, activated_at: str,
+    ) -> NarrativeReadResultVersion:
+        with self.transaction() as connection:
+            return activate_local_read_result(
+                connection, work_key, verified_after_hash=verified_after_hash, activated_at=activated_at,
             )
 
     def apply_retirement(

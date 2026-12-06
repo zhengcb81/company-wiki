@@ -425,9 +425,11 @@ def test_cross_package_names_are_declared_by_the_provider_public_api():
     "layer,forbidden",
     [
         ("source_contract", {"catalog_storage", "document_model", "document_normalization", "document_understanding",
-                             "parser_adapters", "projection", "source_catalog", "automation"}),
-        ("document_model", {"catalog_storage", "document_normalization", "document_understanding", "parser_adapters",
-                            "projection", "source_catalog", "automation"}),
+                             "narrative_artifact_contract", "parser_adapters", "projection", "source_catalog", "automation"}),
+        ("document_model", {"catalog_storage", "document_normalization", "document_understanding",
+                            "narrative_artifact_contract", "parser_adapters", "projection", "source_catalog", "automation"}),
+        ("narrative_artifact_contract", {"app", "automation", "catalog_storage", "document_normalization",
+                                         "document_understanding", "parser_adapters", "projection", "source_catalog"}),
         ("catalog_storage", {"app", "automation", "source_catalog", "projection", "parser_adapters",
                              "document_normalization", "document_understanding"}),
         ("document_normalization", {"document_understanding", "projection", "source_catalog", "automation"}),
@@ -738,6 +740,7 @@ def test_package_public_exports_are_importable_attributes():
         "source_contract",
         "automation",
         "document_model",
+        "narrative_artifact_contract",
         "narrative_subject",
         "parser_adapters",
     )
