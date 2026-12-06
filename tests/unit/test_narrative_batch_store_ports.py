@@ -150,6 +150,14 @@ class MemoryRuns:
         self.calls.append("final_generations")
         return {}
 
+    def final_generation_for_job(self, job_id):
+        self.calls.append("final_generation_for_job")
+        return None
+
+    def published_model_request_sha256(self, verify_job_id, response_sha256):
+        self.calls.append("published_model_request_sha256")
+        return None
+
     def activate_run(self, run_id, *, expected_generation, updated_at):
         self.calls.append("activate_run")
         self.gate.desired_state = RuntimeState.ENABLED
