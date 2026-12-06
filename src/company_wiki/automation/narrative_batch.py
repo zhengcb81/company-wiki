@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import re
 import time
-from typing import Any, TYPE_CHECKING, cast
+from typing import Any
 
 from company_wiki.document_normalization import html_content_type
 from company_wiki.file_mutex import FileMutexLockedError, os_file_mutex
@@ -86,9 +86,6 @@ from .supervisor import AutomationSupervisor, SupervisorConfig
 from .terminal_receipt_contracts import FinalArtifactPin
 from .narrative_run_store import FinalOutputOwnerUnresolved
 from .terminal_receipts import compact_terminal_narrative_jobs
-if TYPE_CHECKING:
-    from .store import AutomationStore as ConcreteAutomationStore
-
 from company_wiki.source_catalog.narrative_evidence import (
                 NarrativeSelectorVersionError,
                 resolve_narrative_selector_version,
@@ -1505,7 +1502,7 @@ def _run_prepared(
 
         if previous is None:
             scheduler = AutomationScheduler(
-                cast("ConcreteAutomationStore", store),
+                store,
                 create_default_registry(),
                 PolicyConfig(allow_llm=True, allow_network=True),
             )
@@ -1589,11 +1586,12 @@ def _run_prepared(
                     storage_guard=guard,
                 )
         dispatcher = NarrativeEffectDispatcher(
-            cast("ConcreteAutomationStore", store),
+            store,
             artifacts,
             allowed_job_ids=run.job_ids,
             generation_manifests=binding.generation_manifests,
             projection_loader=projection_loader,
+            runs=runs,
         )
         supervisor = AutomationSupervisor(
             SupervisorConfig(

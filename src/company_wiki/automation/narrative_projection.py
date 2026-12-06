@@ -46,16 +46,17 @@ from .models import (
 )
 from .narrative_contracts import NarrativeBundle, NarrativeContractError
 from .narrative_generation_binding import paid_reuse_scope_sha256
+from .narrative_batch_ports import BatchNarrativeRunStore
 from .narrative_run_store import NarrativeRunError, NarrativeRunStore, StorageBudgetExceeded
 from .narrative_verify import EFFECT_TYPE
 from company_wiki.source_catalog.narrative_official_json import VerifiedProjectionView
 from .store import (
-    AutomationStore,
     AutomationStoreError,
     IntegrityViolationError,
     LeaseLostError,
     RecordNotFoundError,
 )
+from .store_port import AutomationStorePort
 
 _logger = logging.getLogger(__name__)
 
@@ -77,18 +78,20 @@ class NarrativeEffectDispatcher:
 
     def __init__(
         self,
-        automation: AutomationStore,
+        automation: AutomationStorePort,
         artifacts: NarrativeArtifactStore,
         *,
         allowed_job_ids: tuple[str, ...] | None = None,
         generation_manifests: dict | None = None,
         projection_loader: Callable[[NarrativeSubject], VerifiedProjectionView] | None = None,
+        runs: BatchNarrativeRunStore | None = None,
     ) -> None:
         self._allowed_job_ids = normalize_id_scope(allowed_job_ids, name="allowed_job_ids")
         self._generation_manifests = generation_manifests or {}
         self._projection_loader = projection_loader
         self._automation = automation
         self._artifacts = artifacts
+        self._runs = runs
 
     def dispatch_next(
         self,
@@ -318,9 +321,14 @@ class NarrativeEffectDispatcher:
             raise NarrativeProjectionError("bundle bytes do not match intended effect hash")
         return effect, bundle, payload
 
+    def _run_store(self) -> BatchNarrativeRunStore:
+        if self._runs is not None:
+            return self._runs
+        return NarrativeRunStore(self._automation.db_path)
+
     def _publication_manifest(self, effect: Effect, bundle: NarrativeBundle) -> dict | None:
         if bundle.versions.selector == "0.9.0":
-            manifest = NarrativeRunStore(self._automation.db_path).final_generation_for_job(effect.job_id)
+            manifest = self._run_store().final_generation_for_job(effect.job_id)
             if manifest is None:
                 raise NarrativeProjectionError("publication selection generation is not frozen")
             return manifest
@@ -332,7 +340,7 @@ class NarrativeEffectDispatcher:
         if scope is None or model is None or bundle.summary.status != "completed":
             return None
         try:
-            request_digest = NarrativeRunStore(self._automation.db_path).published_model_request_sha256(
+            request_digest = self._run_store().published_model_request_sha256(
                 effect.job_id, model.response_sha256,
             )
         except (NarrativeRunError, ValueError, OSError, sqlite3.Error, AutomationMigrationError) as exc:

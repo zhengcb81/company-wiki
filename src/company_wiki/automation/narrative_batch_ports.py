@@ -8,11 +8,10 @@ from pathlib import Path
 from typing import Protocol, TYPE_CHECKING
 
 from .narrative_batch_preparation import BatchSourceReader
+from .store_port import AutomationStorePort as BatchAutomationStore
 
 if TYPE_CHECKING:
-    from .effect_repo import EffectDelivery
-    from .idempotency import PutResult
-    from .models import Attempt, Effect, Event, Job, JobStatus, RuntimeGate, RuntimeState
+    from .models import RuntimeGate
     from .narrative_run_store import ReservationRecord, RunBudgetSnapshot, RunRecord
     from .narrative_transport import NarrativeTransportSource
     from .terminal_receipt_contracts import FinalArtifactPin
@@ -68,51 +67,6 @@ class BatchPortsFactory(Protocol):
     ) -> AbstractContextManager[BatchCatalogPorts]: ...
 
 
-class BatchAutomationStore(Protocol):
-    """The AUTO store surface one finite narrative batch actually consumes."""
-
-    def read_runtime_gate(self) -> RuntimeGate: ...
-
-    def set_runtime_gate(
-        self, desired_state: RuntimeState, *, updated_at: str,
-        expected_generation: int | None = None,
-    ) -> RuntimeGate: ...
-
-    def put_event(self, value: Event) -> PutResult[Event]: ...
-
-    def get_event(self, event_id: str) -> Event | None: ...
-
-    def list_jobs(
-        self, *, status: JobStatus | None = None,
-        job_ids: tuple[str, ...] | None = None,
-        event_ids: tuple[str, ...] | None = None,
-    ) -> tuple[Job, ...]: ...
-
-    def has_running_jobs_outside_scope(self, job_ids: tuple[str, ...]) -> bool: ...
-
-    def list_attempts(self, job_id: str) -> tuple[Attempt, ...]: ...
-
-    def retry_paid_narrative_summary(
-        self, *, run_id: str, job_id: str, request_sha256: str,
-        now: str, expected_generation: int,
-    ) -> tuple[str, ...]: ...
-
-    def list_effects(self, job_id: str) -> tuple[Effect, ...]: ...
-
-    def effect_ids_for_jobs(
-        self, allowed_job_ids: tuple[str, ...], *, effect_type: str,
-    ) -> tuple[str, ...]: ...
-
-    def effect_deliveries_for_jobs(
-        self, job_ids: tuple[str, ...],
-    ) -> tuple[EffectDelivery, ...]: ...
-
-    def list_outbox_entries(
-        self, *, status: str | None = None, limit: int = 100,
-        allowed_job_ids: tuple[str, ...] | None = None,
-    ) -> tuple[dict, ...]: ...
-
-
 class BatchNarrativeRunStore(Protocol):
     """The narrative-run store surface one finite batch actually consumes."""
 
@@ -121,6 +75,12 @@ class BatchNarrativeRunStore(Protocol):
     def job_bindings(self, run_id: str) -> dict[str, tuple[str, str]]: ...
 
     def final_generations(self, run_id: str) -> dict[str, dict]: ...
+
+    def final_generation_for_job(self, job_id: str) -> dict | None: ...
+
+    def published_model_request_sha256(
+        self, verify_job_id: str, response_sha256: str,
+    ) -> str | None: ...
 
     def activate_run(
         self, run_id: str, *, expected_generation: int, updated_at: str,

@@ -1865,7 +1865,7 @@
       "signal": "allowance:_CHILD_ENV_ALLOWLIST"
     }
   ],
-  "internal_import_edges": 2374,
+  "internal_import_edges": 2378,
   "schema": "s6-static-baseline/2",
   "source_files": [
     "src/company_wiki/__init__.py",
@@ -1962,6 +1962,7 @@
     "src/company_wiki/automation/source_request.py",
     "src/company_wiki/automation/store.py",
     "src/company_wiki/automation/store_errors.py",
+    "src/company_wiki/automation/store_port.py",
     "src/company_wiki/automation/store_transactions.py",
     "src/company_wiki/automation/supervisor.py",
     "src/company_wiki/automation/terminal_receipt_contracts.py",

@@ -6,24 +6,29 @@ concrete ``AutomationStore``/``NarrativeRunStore`` constructors are patched.
 """
 
 from contextlib import contextmanager
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
 from company_wiki.automation import narrative_batch as batch
-from company_wiki.automation.models import RuntimeState, canonical_json
+from company_wiki.automation.dag_persistence import DAGPutResult
+from company_wiki.automation.models import Event, JobStatus, RuntimeState, canonical_json
 from company_wiki.automation.narrative_batch_ports import BatchCatalogPorts
+from company_wiki.source_catalog.narrative_contracts import SourceRevisionEventPayload
 from company_wiki.source_catalog.narrative_normalization import NarrativeNormalization
 from unit.test_narrative_batch import _request
 
 
 class MemoryStore:
-    """In-memory stand-in for the AUTO store surface used by one batch."""
+    """In-memory stand-in for the published AUTO store port."""
 
     def __init__(self, gate):
         self.calls = []
         self.gate = gate
         self.events = {}
+        self.jobs = []
+        self.db_path = None
 
     def read_runtime_gate(self):
         self.calls.append("read_runtime_gate")
@@ -31,6 +36,10 @@ class MemoryStore:
 
     def set_runtime_gate(self, desired_state, *, updated_at, expected_generation=None):
         self.calls.append("set_runtime_gate")
+        if expected_generation is not None and expected_generation != self.gate.control_generation:
+            raise AssertionError("runtime gate generation changed unexpectedly")
+        self.gate.desired_state = desired_state
+        self.gate.control_generation += 1
         return self.gate
 
     def put_event(self, value):
@@ -44,7 +53,16 @@ class MemoryStore:
 
     def list_jobs(self, *, status=None, job_ids=None, event_ids=None):
         self.calls.append("list_jobs")
-        return ()
+        jobs = self.jobs
+        if status is not None:
+            jobs = [job for job in jobs if job.status is status]
+        if job_ids is not None:
+            allowed = set(job_ids)
+            jobs = [job for job in jobs if job.job_id in allowed]
+        if event_ids is not None:
+            allowed = set(event_ids)
+            jobs = [job for job in jobs if job.created_from_event_id in allowed]
+        return tuple(jobs)
 
     def has_running_jobs_outside_scope(self, job_ids):
         self.calls.append("has_running_jobs_outside_scope")
@@ -74,6 +92,41 @@ class MemoryStore:
         self.calls.append("list_outbox_entries")
         return ()
 
+    def get_effect(self, effect_id):
+        self.calls.append("get_effect")
+        return None
+
+    def result_for_effect(self, effect_id):
+        self.calls.append("result_for_effect")
+        return None
+
+    def materialize_dag(self, event, dag):
+        self.calls.append("materialize_dag")
+        self.jobs.extend(replace(job, status=JobStatus.SUCCEEDED) for job in dag.jobs)
+        return DAGPutResult(
+            jobs_created=len(dag.jobs), jobs_existing=0,
+            dependencies_created=len(dag.dependencies), dependencies_existing=0,
+        )
+
+    def promote_ready_jobs(self, *, now, allowed_job_ids=None):
+        self.calls.append("promote_ready_jobs")
+        return ()
+
+    def claim_next_outbox(self, *, worker_id, lease_token, now, lease_until,
+                          expected_generation, allowed_effect_types=None, allowed_job_ids=None):
+        self.calls.append("claim_next_outbox")
+        return None
+
+    def ack_outbox(self, *, outbox_id, lease_token, runtime_generation,
+                   verified_at, actual_after_hash):
+        self.calls.append("ack_outbox")
+        return None
+
+    def retry_outbox(self, *, outbox_id, lease_token, runtime_generation,
+                     now, not_before, error, max_attempts):
+        self.calls.append("retry_outbox")
+        return {}
+
 
 class MemoryRuns:
     """In-memory stand-in for the narrative-run store surface used by one batch."""
@@ -83,10 +136,11 @@ class MemoryRuns:
         self.gate = gate
         self.existing_run = existing_run
         self.created = None
+        self.created_run = None
 
     def get_run(self, run_id):
         self.calls.append("get_run")
-        return self.existing_run
+        return self.existing_run if self.existing_run is not None else self.created_run
 
     def job_bindings(self, run_id):
         self.calls.append("job_bindings")
@@ -98,6 +152,8 @@ class MemoryRuns:
 
     def activate_run(self, run_id, *, expected_generation, updated_at):
         self.calls.append("activate_run")
+        self.gate.desired_state = RuntimeState.ENABLED
+        self.gate.control_generation = expected_generation + 1
         return self.gate
 
     def reservations_for_run(self, run_id):
@@ -115,10 +171,11 @@ class MemoryRuns:
     def create_run(self, **kwargs):
         self.calls.append("create_run")
         self.created = kwargs
-        return SimpleNamespace(
-            run_id=kwargs["run_id"], job_ids=(), blocked=False,
-            input_hash=kwargs["input_hash"],
+        self.created_run = SimpleNamespace(
+            run_id=kwargs["run_id"], job_ids=kwargs["job_ids"], blocked=False,
+            input_hash=kwargs["input_hash"], block_reason=None,
         )
+        return self.created_run
 
     def settle_published_summary_output(self, *, run_id, summary_job_id, verify_job_id,
                                         final_artifact, settled_at):
@@ -136,7 +193,7 @@ class MemoryStorePorts:
     def __init__(self, *, existing_run=None):
         self.calls = []
         self.gate = SimpleNamespace(
-            desired_state=RuntimeState.PAUSED, control_generation=0,
+            desired_state=RuntimeState.PAUSED, control_generation=1,
         )
         self.existing_run = existing_run
         self.store = MemoryStore(self.gate)
@@ -157,10 +214,36 @@ class MemoryStorePorts:
         return SimpleNamespace(store=self.store, runs=self.runs)
 
 
-def _harness(tmp_path, monkeypatch, *, existing_run=None):
+def _harness(tmp_path, monkeypatch, *, existing_run=None, materialize_jobs=False):
     request = _request()
     store_ports = MemoryStorePorts(existing_run=existing_run)
-    binding = batch.BatchEvents("a" * 64, (), (), {}, {}, None)
+    events = ()
+    if materialize_jobs:
+        source_ref = request.work_items[0].source_ref
+        payload = SourceRevisionEventPayload.from_dict({
+            "schema_version": "source-revision-event/2.0",
+            "source_ref": source_ref.to_dict(),
+            "expected_read_policy_sha256": "b" * 64,
+            "source_metadata": {
+                "source_class": "transcript",
+                "title": "In-memory protocol contract",
+                "document_kind": "investor_call_transcript",
+                "language": "en",
+            },
+        })
+        event_time = "2026-10-26T00:00:00Z"
+        events = (Event(
+            event_id="event-memory-store-port",
+            event_type="source.revision_registered",
+            subject_type="source_revision",
+            subject_id=payload.item_key,
+            input_hash=payload.input_hash,
+            payload_json=canonical_json(payload.to_dict()),
+            policy_version="narrative-batch/1:" + "c" * 64,
+            occurred_at=event_time,
+            observed_at=event_time,
+        ),)
+    binding = batch.BatchEvents("a" * 64, events, (), {}, {}, None)
     receipt = {"run_id": request.run_id, "source": "memory-store-ports"}
 
     monkeypatch.setattr(
@@ -176,10 +259,33 @@ def _harness(tmp_path, monkeypatch, *, existing_run=None):
     monkeypatch.setattr(batch, "_events_from_sources", lambda *args, **kwargs: binding)
     monkeypatch.setattr(batch, "_resume_binding", lambda *args, **kwargs: (binding, {}, ()))
     monkeypatch.setattr(batch, "_paid_summary_recovery_candidates", lambda *args: ())
+    guard = SimpleNamespace(
+        owned_accounting=object(),
+        check=lambda **kwargs: None,
+        object_write_policy=lambda _max_bytes: None,
+        baseline=(),
+        max_persistent_bytes=0,
+        max_scratch_bytes=0,
+    )
     monkeypatch.setattr(
         batch, "build_batch_storage_budget",
-        lambda *args, **kwargs: SimpleNamespace(owned_accounting=object(), check=lambda **kw: None),
+        lambda *args, **kwargs: guard,
     )
+
+    class NoopSupervisor:
+        def __init__(self, _config):
+            self.calls = []
+
+        def start(self):
+            self.calls.append("start")
+
+        def maintain(self):
+            self.calls.append("maintain")
+
+        def stop(self):
+            self.calls.append("stop")
+
+    monkeypatch.setattr(batch, "AutomationSupervisor", NoopSupervisor)
     monkeypatch.setattr(batch, "_final_documents", lambda *args, **kwargs: [
         {"status": "completed"},
     ])
@@ -197,7 +303,9 @@ def _harness(tmp_path, monkeypatch, *, existing_run=None):
             ),
             publication=SimpleNamespace(
                 open_narrative_artifact_reader=lambda: SimpleNamespace(close=lambda: None),
-                open_narrative_artifact_store=lambda **kw: pytest.fail("no jobs in this fixture"),
+                open_narrative_artifact_store=lambda **kw: SimpleNamespace(
+                    prepared_effects=lambda **inner: (),
+                ),
                 operation_lock=lambda **kw: contextmanager(lambda: (yield))(),
             ),
         )
@@ -212,8 +320,10 @@ def _harness(tmp_path, monkeypatch, *, existing_run=None):
     return request, kwargs, open_ports, store_ports, receipt, binding, db_path
 
 
-def test_fresh_batch_uses_injected_store_ports_without_sqlite(tmp_path, monkeypatch):
-    request, kwargs, open_ports, store_ports, receipt, _binding, db_path = _harness(tmp_path, monkeypatch)
+def test_fresh_batch_materializes_jobs_through_injected_store_ports_without_sqlite(tmp_path, monkeypatch):
+    request, kwargs, open_ports, store_ports, receipt, _binding, db_path = _harness(
+        tmp_path, monkeypatch, materialize_jobs=True,
+    )
 
     result = batch.run_batch_with_ports(
         request, open_ports=open_ports, store_ports=store_ports, **kwargs
@@ -223,7 +333,11 @@ def test_fresh_batch_uses_injected_store_ports_without_sqlite(tmp_path, monkeypa
     assert store_ports.calls == ["read_existing_run", "open_existing", "open_new"]
     assert "create_run" in store_ports.runs.calls
     assert "read_runtime_gate" in store_ports.store.calls
+    assert "materialize_dag" in store_ports.store.calls
+    assert "claim_next_outbox" in store_ports.store.calls
     assert store_ports.runs.created["run_id"] == request.run_id
+    assert len(store_ports.runs.created["job_ids"]) == 3
+    assert len(store_ports.store.jobs) == 3
     assert not db_path.exists()
 
 
