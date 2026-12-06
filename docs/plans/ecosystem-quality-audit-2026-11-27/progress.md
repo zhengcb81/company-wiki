@@ -1,5 +1,40 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
+## 2026-12-06　S6 Stage 2 全生态 12 仓 G1–G7 机械机检与治本收口（12/12）+ Stage 3 五仓摸底
+
+### 1. Stage 2 全生态 12/12 机械终审总账
+
+`P3-00 v2`（`anti_trick_gate_spec` v2.0.0，规范 `spec_manifest.json` LF SHA-256 `84568690e8b5d966dd87a63127b642cabe58a31f9bcb45a2680b698a9cd032e4`，[PR #59](https://github.com/zhengcb81/company-wiki/pull/59) `master@4da34cdbf`）及 **`P3-R01 ~ P3-R12` 全部 12 仓** 均已完成独立只读对抗审查（`ACCEPTED`）、全量双平台离线 CI（或无远端仓原生 Windows + WSL Linux ext4 + 联合 `coverage`）、合并入各自官方主线并快进同步本地主仓。
+
+12 仓总控自动机检复核结果：**12/12 `verify-manifest v2.0.0` 一致、12/12 `ci-contract` 通过、12/12 `review_receipt.json` 为 `ACCEPTED` 且与绑定提交 Git/LF 字节 100% 匹配**（注：11 仓在 Windows 主仓检出受 `core.autocrlf=true` 转为 CRLF，内容与 Git LF 提交完全一致）。
+
+| 卡号 | 模块 | 官方主线 HEAD | PR / 合并记录 | 独立审查收据 (`ACCEPTED`) | 双平台全量离线验证 |
+| --- | --- | --- | --- | --- | --- |
+| **P3-R01** | `StockQAbyLLM` | `master@7eed48eb` | [PR #32](https://github.com/zhengcb81/StockQAbyLLM/pull/32) | `1c0fc565` | [Run 47594219589](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47594219589) + Installed wheel [47594223494](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47594223494) 全绿 |
+| **P3-R02** | `company-wiki` | `master@62ec4f8e9` | [PR #60](https://github.com/zhengcb81/company-wiki/pull/60) | `662ea930` | [Run 47584919026](https://github.com/zhengcb81/company-wiki/actions/runs/47584919026)（28/28 全绿） |
+| **P3-R03** | `StockWiki` *(本地单仓)* | 本地 `master@1091d32` | 本地快进并线 | `ede39b27` | Win 2,510/2,510 + WSL Linux ext4 2,446（0 回归） |
+| **P3-R04** | `revenue-forecast` | `main@4e22a894` | [PR #18](https://github.com/zhengcb81/revenue-forecast/pull/18) | `680075aa` | [Run 47657039175](https://github.com/zhengcb81/revenue-forecast/actions/runs/47657039175)（Win+Linux+联合 `coverage`）+ PR [47657044791](https://github.com/zhengcb81/revenue-forecast/actions/runs/47657044791) 全绿 |
+| **P3-R05** | `investment-dashboard` | `main@68fe60ce` | [PR #17](https://github.com/zhengcb81/investment-dashboard/pull/17) | `c2e496ff` | [Run 47632589205](https://github.com/zhengcb81/investment-dashboard/actions/runs/47632589205)（Win+Linux+`Coverage`）+ PR [47632594421](https://github.com/zhengcb81/investment-dashboard/actions/runs/47632594421) 全绿 |
+| **P3-R06** | `invest-quick-scan` | `master@6e0a2a60` | [PR #39](https://github.com/zhengcb81/invest-quick-scan/pull/39) | `bb821fd7` | [Run 47601554717](https://github.com/zhengcb81/invest-quick-scan/actions/runs/47601554717)（Win×4+Linux+`coverage`）+ PR [47601558498](https://github.com/zhengcb81/invest-quick-scan/actions/runs/47601558498) 全绿 |
+| **P3-R07** | `filing-fetch` | `main@77b8110` | [PR #32](https://github.com/zhengcb81/filing-fetch/pull/32) | `b7735d57` | [Run 47577434514](https://github.com/zhengcb81/filing-fetch/actions/runs/47577434514) 全绿 |
+| **P3-R08** | `earnings-transcripts` | `main@a0e83b5c` | [PR #15](https://github.com/zhengcb81/earnings-transcripts/pull/15) | `4eae6c4c` | [Run 47632578770](https://github.com/zhengcb81/earnings-transcripts/actions/runs/47632578770)（Win×3+Linux×3+`coverage`）+ PR [47632583364](https://github.com/zhengcb81/earnings-transcripts/actions/runs/47632583364) 全绿 |
+| **P3-R09** | `StockInfoDownloader` | `v2-clean-rewrite@cc79d4e4` | [PR #15](https://github.com/zhengcb81/StockInfoDownloader/pull/15) | `127cb77f` | [Run 47629745953](https://github.com/zhengcb81/StockInfoDownloader/actions/runs/47629745953)（Win+Linux+联合 `coverage`）+ PR [47629750722](https://github.com/zhengcb81/StockInfoDownloader/actions/runs/47629750722) 全绿 |
+| **P3-R10** | `revenue-forecast-audit` *(本地单仓)* | 本地 `main@303e934e` | 本地快进并线 | `98d79022` | Win 1,051/1,051（13 门禁）+ WSL Linux ext4 1,051/1,051 + 联合 `coverage` 0 skip |
+| **P3-R11** | `industry-research` | `main@fd5e28f9` | [PR #13](https://github.com/zhengcb81/industry-research/pull/13) | `16a15ae0` | [Run 47628983944](https://github.com/zhengcb81/industry-research/actions/runs/47628983944)（Win+Linux+`coverage`）+ PR [47628987425](https://github.com/zhengcb81/industry-research/actions/runs/47628987425) 全绿 |
+| **P3-R12** | `MeetingConverter` | `master@012ae9a7` | [PR #13](https://github.com/zhengcb81/MeetingConverter/pull/13) | `6886f67b` | [Run 47630913433](https://github.com/zhengcb81/MeetingConverter/actions/runs/47630913433) + `push` [47630913172](https://github.com/zhengcb81/MeetingConverter/actions/runs/47630913172) + PR [47630917449](https://github.com/zhengcb81/MeetingConverter/actions/runs/47630917449) 全绿 |
+
+### 2. Stage 3 入口：原 Phase 3 剩余 5 仓只读摸底结论
+
+全部 5 仓在当前主线均已达成 **`AT-01=0`（零运行期环）、`AT-04=0`、`AT-11/13/14=0`、`baseline_slack=0`、`verify-manifest v2.0.0` 有效**。剩余真实缺口分为 **Track 1（`priority-and-dispatch-20261202.md` 必结功能/存储/隔离/B-01..03 实证）** 与 **Track 2（巨石文件拆分 / 目录搬迁等大改结构项，待决策范围）**：
+
+| 仓 | 当前已达成 | Track 1 必结缺口（功能 / 隔离 / B-01..B-03） | Track 2 可选结构大改 | 估算与外包建议 |
+| --- | --- | --- | --- | --- |
+| **P3-07 `filing-fetch`** | 0 环 / 0 `AT-01..14`；`fetch_filing.py` 2,095→66L；7 入口打包；B-01/02/04 绿 | B-03 Wheel 补发现/采集/入库/`ff-job` 冷恢复；`mypy` 42→104 全量；20 处跨文件 `_private` 导入 + `adapters/__init__.py` 去急加载；拆 2 个超 500L 文件（550/528L）；纳管 `tools/host_assumption_guard.py` | 保留现行 `scripts/` 单树布局并签收（不迁移 `src/`） | **1.5–2.5d**；**高适合外包**（单仓 1 卡） |
+| **P3-03 `StockWiki`** | 0 环 / 0 `AT-04` / 0 `AT-07`（53/53 SQLite 全在 `storage/`）；Saga 断电回归；14 入口打包 | **P0** 修复 `RefreshRecordStore._publish`（及 `FactsQueryService.save_facts`）协议校验前先落盘；14 命令 B-03 离线 Wheel + 补全 B-01/B-02；破 `test_f05` 3 域环豁免并扩扫 69→322；清 `AT-02`(8)/`AT-08`(2)/`AT-06`(67) 与 9 跨模块私有导入 | 13 文件 >600L（3 文件 >1,000L） | **2.5–3.5d**；WP-1 总控直改，WP-2/WP-3 **高适合外包** |
+| **P3-06 `invest-quick-scan`** | 0 环；`legacy_oracle` 清零；`copy.copy(self)`=0；143/144 垫片清退；`AT-06` 280→5 | 拆 `RequestPorts`（8→类型化域 Protocol）与 `DashboardRequest.dispatch` + B-02 替身；补 `FileCommandJournal.save()`/`FileJobRecoveryJournal`/`BatchRecords` 事务关闭写保护；B-03 Wheel 实跑 5 脚本 + 同任务冷恢复；清 `AT-02`(4) 并扩 `test_dashboard_module_boundaries.py` | 4 个 workbench 巨石（938–1,301L）、最后 1 处 `scripts/dashboard_owner.py:11` 垫片、`owner_tests/` 跨仓导 StockQA `tests.*` | Track 1 **1.5–2.5d**；**高适合外包** |
+| **P3-02 `company-wiki`** | 0 环（`runtime_import_cycles()==()`）；0 `_COMPATIBILITY_PORTS`；0 外部 `sqlite3.connect`；`automation/store.py` 2,011→657L；B-03 底座已并 | 合入已审未并的 `C:/Temp/s6a/cw-lr@39a5d952a`（本地阅读账本）；清 `AT-06`(355) / `AT-02`(75) / 余下 124 处 `AT-07` SQL；修 `pre_push_gate`/`run_source_system_tests` 导 `_bounded_process` 与 P3-02B OI-1/OI-2；补 `source_contract` B-01 与 `narrative_batch` B-02 端口注入并复跑终版 B-03 | 290 文件平铺 `source_catalog/` 重组与 45 文件 >700L（涉 `code_sha256` 冲击面大，建议留 Phase 4 或渐进拆分） | Track 1 **3–5d**；`cw-lr`/B-01..03/AT-06 **高适合外包**，SQL 归口中度监督 |
+| **P3-01 `StockQAbyLLM`** | 0 环（23 文件 SCC 清零）；`ReadOnlyWorkView` 组合化（`AT-04=0`）；`src/storage/` 51 模块；17 `api_work_store_*` 删除；18/18 Wheel 脚本绿 | Slice A：`AT-02`(48 含 2 重复 `MODULE_API_PROTOCOL`)、`AT-08`(3)、`logger.py:49` `--log-context`、`service._bundle`；Slice B：余下 147 处 `AT-07` SQL（含 5+1 `sqlite3.connect`）归口 `src/storage/` 并清零 11 条 `STORE_SQL_ADAPTERS`；Slice C：13 业务 `ContextVar` → `DispatchContext` + `AT-06`(255) + 扩 B-01/B-02 + 终版 `installed-wheel.yml` | 29 文件 >600L（含 6 个 1,870–3,046L 巨石） | **最大仓**：Slice A/B1 **高适合外包**，Slice B3/C 涉真实付费账本建议总控主导 |
+
 ## 2026-12-05　全生态 12 仓 G8 运行时业务门禁整仓清零收口（12/12）
 
 按 [2026-12-05 极速清理规则（SSOT）](priority-and-dispatch-20261202.md#模块提交与批次发布)，全生态 **12 个仓库 + 两条跨仓主链（`GR-01`、`ET → FF`）已全部完成 G8 运行时业务门禁清零、通过完整双平台离线验证、合入各自正式主线并同步本地主目录**；4 条铁律（真实花费/单次付费 `uncertain` 防重派、安全与原件不可变、历史落盘 SQLite/账本无损、合并前双平台离线全绿）全线守住。

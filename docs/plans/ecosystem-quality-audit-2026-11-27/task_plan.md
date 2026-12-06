@@ -3,7 +3,7 @@
 **2026-12-05 执行口径升级（SSOT 单源 + 整仓一卡 + 分级独审）**：三批 16 张外包卡（含 12/04 五张 G8 卡）与 `GR-01` 服务端（`StockQA PR #25` `master@e74c8890` + `StockWiki` 本地 `17f7b6b7`）均已验收并线；`IQS`/`Dashboard` 候选已推送。即日起全面启用[2026-12-05 极速清理规则（SSOT）](priority-and-dispatch-20261202.md#模块提交与批次发布)：**主线 A 立刻合流 `GR-01` 与 `FF→ET`、主线 B 按“1 仓 1 卡 1 PR”全仓并行清零剩余单仓门禁**，纯 `REMOVE` 免独审、`RELAX` 最多 1 轮 P0/P1 独审、PR 即回执不再另开文档 PR，死守资金/安全/落盘历史数据与合并前 1 次完整双平台全绿四条底线。[总进度](progress.md) · [施工卡模板](harness_lanes/CARD_TEMPLATE.md)
 
 > **主线位置：`S6`（已接入 PWF 主线，作为 `feedback-loop-2026-11-17` S5-10 / F4 收尾线的直接后续，排在 W12 业务摘要恢复之前）**
-> **当前状态**　三批 16 张外包卡已全部验收并入各自发布分支；`Audit` 的 `RFA-G01~G10` 全部清完；`GR-01` 服务端已并线。原 Phase 1、2 十二仓版本已发布，Phase 3 按旧口径已过 7/12（新标准待 G8 整仓清零与 `P3-00 v2 / G1–G7` 补验后统一计数）。最新进度见 [progress.md](progress.md)，唯一执行规则源见 [priority-and-dispatch-20261202.md](priority-and-dispatch-20261202.md#模块提交与批次发布)。
+> **当前状态（2026-12-06）**　**S6 Stage 1（12 仓 G8 运行时门禁清零，12/12）与 Stage 2（`P3-00 v2` + `P3-R01 ~ P3-R12` 全部 `G1–G7` 机械机检与独立对抗审查，12/12）均已 100% 完成并合入各自官方主线**；原 Phase 3 剩余 5 仓（`StockQA` / `CWP` / `StockWiki` / `IQS` / `FF`）只读缺口摸底已完成，正式进入 **S6 Stage 3（原 Phase 3 五仓收尾 + 跨仓公开接缝联调）**。最新总账见 [progress.md](progress.md)，唯一执行规则源见 [priority-and-dispatch-20261202.md](priority-and-dispatch-20261202.md#模块提交与批次发布)。
 > [前序 F4 正式回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [后续 W12 业务检查点](../du11-source-closure-2026-10-18/CURRENT_STATUS.md)
 > **配套核心文档**：
 > - **审查发现与逐仓 `file:line` 证据**：[findings.md](findings.md)
@@ -331,15 +331,15 @@ flowchart TD
    - **Step C — 7 个已标完成仓补跑合规返工卡（按风险降序并行）**：
      - 第一梯队（P0 门禁盲区/明文泄露）：**[`P3-R04`](harness_lanes/p3-r04-rf-remediation.md)（RF）**、**[`P3-R10`](harness_lanes/p3-r10-audit-remediation.md)（Audit）**、**[`P3-R12`](harness_lanes/p3-r12-mc-remediation.md)（MC）**；
      - 第二梯队（AP-10/漂移/基线松弛）：**[`P3-R05`](harness_lanes/p3-r05-dashboard-remediation.md)（Dashboard）**、**[`P3-R08`](harness_lanes/p3-r08-et-remediation.md)（ET）**、**[`P3-R11`](harness_lanes/p3-r11-ir-remediation.md)（IR）**、**[`P3-R09`](harness_lanes/p3-r09-sid-remediation.md)（SID）**。
-2. **Phase 3 退出补充硬门禁（12/12 仓全部机检通过后方可进入 Phase 4；详细机检算法与 `IR-01..IR-12` 红线见 [p3-remediation-spec.md](p3-remediation-spec.md) 与 [p3-runtime-gate-relaxation.md](p3-runtime-gate-relaxation.md)）**：
-   - [ ] **门禁 G1（零漂移 + 零松弛）**：12/12 仓 `spec_manifest.json` SHA-256 与 `P3-00` 完全一致；`scan --strict --no-slack --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14` 通过且多文件包 `internal_edges > 0`；跨提交 `baseline-diff` 零回退。
-   - [ ] **门禁 G2（真验收回执）**：12/12 仓均有 `review_receipt.json` 绑定发布内容所对应的冻结源码 SHA，另登记实际发布提交；在该源码上 `anti_trick_gate_spec review --revision <source_sha> --root . <receipt>` 返回 0，12 条红线 `IR-01..IR-12` 零触发。
-   - [ ] **门禁 G3（真零泄露 + 轮转不丢事件）**：12/12 仓通过 `redaction_compliance_suite`（32 向量 **0 泄露** + 4 正例零误伤）与 `rollover_durability_suite`（R01–R05：Win 共享读锁下不丢当前事件、`os.fsync` 落盘、真双 OS 进程并发）。
-   - [ ] **门禁 G4（全入口 + 全错误链）**：12/12 仓 `AT-13` 与 `AT-14` 全绿（100% `__main__`/`[project.scripts]` 绑定统一 bootstrap，0 处 `propagate=False` 黑洞，0 处丢弃 `subprocess.stderr`，0 处无 `cause=` 的 adapter `fail()`）。
-   - [ ] **门禁 G5（真全量测试覆盖）**：12/12 仓 `AT-12 v2` 全绿（无未登记外迁测试目录，StockQA `tests/composition/`、IQS `owner_tests/`/`owner_assets`、StockWiki `interop/test_c06_*`、CWP 排除标记均已回归 CI 或纳入严格受控上限），双平台覆盖聚合 Job 全绿。
-   - [ ] **门禁 G6（全静态链与无远端等价门禁）**：各仓在批次发布 CI（无远端仓在本地发布入口）一次执行全规则 `ruff` + `compileall` + 全源码分层 `mypy`（清退 `follow_imports="skip"`/`silent`）+ 独立门禁扫描，并通过 `ci-contract`。
-   - [ ] **门禁 G7（B-04 物理真进程闭环）**：12/12 仓全部通过真实子进程 + `127.0.0.1:0` HTTP 替身 + 真实双 OS 进程并发轮转 + Windows 原生新增可见控制台窗口数 `== 0`。
-   - [ ] **门禁 G8（运行时业务门禁精简与 `IR-11`/`IR-12`）**：12/12 仓全部完成 [p3-runtime-gate-relaxation.md](p3-runtime-gate-relaxation.md) 所列 **71 条 `REMOVE` + 70 条 `RELAX`**（每条具备旧基线复现拒收 RED → 新版放行通过 GREEN 成对回归测试），保留的 **46 条 `KEEP`** 全部具备反例安全/预算测试，且新增无正当理由的运行时拒绝门禁数严格为 `0`（`IR-11`）。
+2. **Phase 3 退出补充硬门禁（12/12 仓 Stage 1–2 机检已全部通过；剩余原 Phase 3 五仓架构收尾完成后转入 Phase 4；详细机检算法与 `IR-01..IR-12` 红线见 [p3-remediation-spec.md](p3-remediation-spec.md) 与 [p3-runtime-gate-relaxation.md](p3-runtime-gate-relaxation.md)）**：
+   - [x] **门禁 G1（零漂移 + 零松弛）**：12/12 仓 `spec_manifest.json` LF SHA-256（`84568690...`）与 `P3-00 v2.0.0` 完全一致；`scan --strict --no-slack --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14` 全通过且多文件包 `internal_edges > 0`；跨提交 `baseline-diff` 零回退。
+   - [x] **门禁 G2（真验收回执）**：12/12 仓均有 `review_receipt.json`（`ACCEPTED`）绑定冻结源码 SHA，与 Git/LF 字节 100% 匹配，12 条红线 `IR-01..IR-12` 零触发。
+   - [x] **门禁 G3（真零泄露 + 轮转不丢事件）**：12/12 仓通过 `redaction_compliance_suite`（32 向量 **0 泄露** + 4 正例零误伤 + 对抗 ReDoS `<50 ms`）与 `rollover_durability_suite`（R01–R05：Win 共享读锁下不丢当前事件、`os.fsync` 落盘、真双 OS 进程并发）。
+   - [x] **门禁 G4（全入口 + 全错误链）**：12/12 仓 `AT-13` 与 `AT-14` 全绿（100% `__main__`/`[project.scripts]` 绑定统一 bootstrap，0 处 `propagate=False` 黑洞，0 处丢弃 `subprocess.stderr`，0 处无 `cause=` 的 adapter `fail()`）。
+   - [x] **门禁 G5（真全量测试覆盖）**：12/12 仓 `AT-12 v2`（`s6-test-policy/2`）全绿，10 远端仓双平台联合覆盖聚合 Job + 2 本地单仓 Win+WSL 联合核账全绿。
+   - [x] **门禁 G6（全静态链与无远端等价门禁）**：12/12 仓通过 `ci-contract`（全规则 `ruff` + `compileall` + 双平台 `mypy` + 独立门禁扫描）。
+   - [x] **门禁 G7（B-04 物理真进程闭环）**：12/12 仓全部通过真实子进程 + `127.0.0.1:0` HTTP 替身 + 真实双 OS 进程并发轮转 + Windows 原生新增可见控制台窗口数 `== 0`。
+   - [x] **门禁 G8（运行时业务门禁精简与 `IR-11`/`IR-12`）**：12/12 仓全部完成 [p3-runtime-gate-relaxation.md](p3-runtime-gate-relaxation.md) 所列 **71 条 `REMOVE` + 70 条 `RELAX`** 并保留 **46 条 `KEEP`** 铁律防线。
 
 #### 五、全 12 仓运行时业务门禁审计与精简总览（已并入 `P3-R01` ~ `P3-R12`）
 

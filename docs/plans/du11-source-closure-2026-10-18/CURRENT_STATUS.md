@@ -2,6 +2,12 @@
 
 本文件与 CURRENT_STATUS.json 记录现状，按 [task_plan.md](task_plan.md) 实施，复验见 [HANDOFF.md](HANDOFF.md)，长期循环见 [MAINLINE_LOOP_GOAL.md](MAINLINE_LOOP_GOAL.md)。
 
+## 2026-12-06　S6 Stage 1–2（12/12）全部收口，进入 Stage 3（原 Phase 3 五仓合拢）
+
+S6 全生态 **Stage 1（12 仓 G8 运行时业务门禁清零，12/12）** 与 **Stage 2（`P3-00 v2.0.0` + `P3-R01 ~ P3-R12` 全部 `G1–G7` 机械机检、ReDoS/脱敏/轮转加固、独立对抗审查与双平台全量离线验证，12/12）** 已全部合并入各自官方主线并完成本地同步与一键总账核验（12/12 `verify-manifest v2.0.0` + `ci-contract` + `review_receipt.json` `ACCEPTED`）。
+
+原 Phase 3 剩余 5 仓（`StockQA`、`company-wiki`、`StockWiki`、`invest-quick-scan`、`filing-fetch`）已完成只读现状摸底（均已实现 `AT-01=0` 零环与 `AT-11/13/14=0`），正式进入 **Stage 3（5 仓剩余架构/存储/隔离与 B-01..B-03 实证收尾 + 跨仓公开接缝联调）**；完成后依次进入 Phase 4、Phase 5，再从原检查点恢复 W12 药明康德业务循环（继续保留原 `/8` 未知费用与作业号）。详细 12 仓总账与 5 仓缺口表见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md#2026-12-06s6-stage-2-全生态-12-仓-g1g7-机械机检与治本收口1212stage-3-五仓摸底)。
+
 ## 2026-12-02　S6 门禁优先
 
 S6 按门禁清理、Phase 1/2 复审整改、原 Phase 3 收尾的顺序推进。首批四卡和第二批七卡已全部验收并线。总控已继续按共因清理门禁，CWP 表格、PDF 检查点和电话会接收，RFA 文件证据、空换算账本、原包恢复、完整捕获及统一请求限额，IQS 只读预览和搜索续页均已并线。CWP 旧启用和路径字样限制已在正式版本复验。CWP 叙述材料、已付发布恢复和官网索引正在正式验收。电话会多记录由 ET 和 CWP 分别承担。官网导入及 DOCX/OCR 配额进入组合验收。CWP-G13 和共享工具自测收集修复已经合入，完整 v2 及跨仓组合继续由 ROOT 负责。各工区见 [调度工作表](../ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md)，分仓签收和发布状态见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。W12 仍停在原作业。
