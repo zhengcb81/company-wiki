@@ -1,11 +1,14 @@
 """Frozen scheduler composition for historical callers."""
 
+import logging
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 from company_wiki.catalog_storage import Budget, Job, JobStatus, SchedulerDB, Step, StepStatus
+
+_logger = logging.getLogger(__name__)
 
 
 class Scheduler:
@@ -84,6 +87,7 @@ class Scheduler:
                 self._db.update_job_status(job.job_id, JobStatus.FAILED)
 
         except Exception as e:
+            _logger.warning("legacy scheduler job failed job_id=%s", job.job_id, exc_info=True)
             self._db.update_job_status(job.job_id, JobStatus.FAILED, str(e))
 
     def start(self, handler: Callable[..., Any]):

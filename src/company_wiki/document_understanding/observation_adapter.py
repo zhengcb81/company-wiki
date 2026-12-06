@@ -20,6 +20,7 @@ from copy import deepcopy
 from typing import Any, cast
 import hashlib
 import json
+import logging
 import re
 
 from company_wiki.document_model.form_fields import has_inline_form_response
@@ -32,6 +33,8 @@ from .filing_headings import (
     part_heading_level as _part_heading_level,
 )
 from .text_boundaries import ends_complete_sentence
+
+_logger = logging.getLogger(__name__)
 
 INPUT_SCHEMA_VERSION = "du-input/1"
 
@@ -286,6 +289,7 @@ def _locator_of(unit: Any, metadata: Mapping[str, Any]) -> str:
         try:
             derived = derive()
         except Exception:  # pragma: no cover - defensive for foreign stubs
+            _logger.debug("observation_adapter derive_unit_id callback failed", exc_info=True)
             derived = None
         if isinstance(derived, str) and derived:
             return derived

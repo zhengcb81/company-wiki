@@ -121,7 +121,7 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           python -m pip install "ruff==0.15.18"
-          ruff check src tests/unit tests/contract tests/e2e scripts tests/integration/test_narrative_runtime_e2e.py tests/integration/test_transport_normalization_injection.py tests/integration/test_p4_contract tests/support/narrative_model_fixture.py tools/check_dependencies.py tools/changed_unit_tests.py tools/pre_push_gate.py tools/summarize_junit_failures.py tools/source_case_receipt.py tools/source_case_checks.py tools/source_case_runner.py tools/run_ci_evidence.py tools/pytest_scratch.py tools/ci_selection.py tools/anti_trick_gate_spec
+          ruff check src tests/unit tests/contract tests/e2e scripts tools/feedback_loop tests/integration/test_narrative_runtime_e2e.py tests/integration/test_transport_normalization_injection.py tests/integration/test_p4_contract tests/support/narrative_model_fixture.py tools/check_dependencies.py tools/changed_unit_tests.py tools/pre_push_gate.py tools/summarize_junit_failures.py tools/source_case_receipt.py tools/source_case_checks.py tools/source_case_runner.py tools/run_ci_evidence.py tools/pytest_scratch.py tools/ci_selection.py tools/anti_trick_gate_spec
       - name: Strict type check on src
         if: matrix.platform == 'linux'
         run: python -m mypy src
@@ -129,8 +129,14 @@ jobs:
         env:
           PYTHONPATH: src
         run: |
-          python -m compileall -q src scripts tests
+          python -m compileall -q src tools/feedback_loop scripts tests
           python scripts/config_doctor.py --structure-only
+      - name: Anti-trick v2 zero-slack static scan and CI contract
+        if: matrix.platform == 'linux'
+        run: |
+          python -m tools.anti_trick_gate_spec verify-manifest --spec-dir tools/anti_trick_gate_spec --expected-version 2.0.0
+          python -m tools.anti_trick_gate_spec scan --root . --pyproject pyproject.toml --source src/company_wiki --source tools/feedback_loop --storage src/company_wiki/catalog_storage --storage src/company_wiki/source_catalog/store.py --storage src/company_wiki/automation/attempt_repo.py --storage src/company_wiki/automation/effect_repo.py --storage src/company_wiki/automation/event_repo.py --storage src/company_wiki/automation/idempotency.py --storage src/company_wiki/automation/job_repo.py --storage src/company_wiki/automation/narrative_run_repo.py --storage src/company_wiki/automation/narrative_run_transactions.py --storage src/company_wiki/automation/unit_of_work.py --storage tools/feedback_loop/native_action_ledger.py --storage tools/feedback_loop/process_history.py --machine-entry src/company_wiki/app/cli.py --machine-entry src/company_wiki/automation/narrative_batch_command.py --machine-entry src/company_wiki/automation/narrative_read_command.py --machine-entry src/company_wiki/source_catalog/canonical_browser_command.py --machine-entry src/company_wiki/source_catalog/catalog_command.py --machine-entry src/company_wiki/source_catalog/company_sources_command.py --machine-entry src/company_wiki/source_catalog/dayu_sdk_cli.py --machine-entry src/company_wiki/source_catalog/document_browser_command.py --machine-entry src/company_wiki/source_catalog/legacy_source_link_command.py --machine-entry src/company_wiki/source_catalog/legacy_source_recovery_command.py --machine-entry src/company_wiki/source_catalog/official_source_cli.py --machine-entry src/company_wiki/source_catalog/official_source_command.py --machine-entry src/company_wiki/source_catalog/processed_document_cli.py --machine-entry src/company_wiki/source_catalog/processed_document_command.py --machine-entry src/company_wiki/source_catalog/public_canonical_browser_cli.py --machine-entry src/company_wiki/source_catalog/public_document_browser_cli.py --machine-entry src/company_wiki/source_catalog/public_legacy_source_link_cli.py --machine-entry src/company_wiki/source_catalog/public_legacy_source_recovery_cli.py --machine-entry src/company_wiki/source_catalog/public_source_citation_cli.py --machine-entry src/company_wiki/source_catalog/public_source_readiness_cli.py --machine-entry src/company_wiki/source_catalog/source_citation_command.py --machine-entry src/company_wiki/source_catalog/source_export_command.py --machine-entry src/company_wiki/source_catalog/source_readiness_command.py --machine-entry src/company_wiki/source_catalog/source_stream_cli.py --machine-entry src/company_wiki/source_catalog/source_stream_command.py --machine-entry src/company_wiki/source_catalog/t3_workspace_command.py --machine-entry src/company_wiki/source_catalog/transcript_import_command.py --log-sink log_exception --log-sink runtime_feedback.record --log-sink runtime_feedback.record_optional_failure --log-sink runtime_feedback.refusal --log-sink runtime_feedback.retain_local_text --log-sink append_diagnostic --log-sink append_diagnostic_routes --log-writer-bool append_diagnostic --log-writer-bool append_diagnostic_routes --log-writer-bool runtime_journal.write_event --log-writer-bool runtime_feedback.retain_local_text --bootstrap-fn runtime_feedback.command --bootstrap-fn runtime_feedback.entry --bootstrap-fn runtime_feedback.run_cli --bootstrap-fn run_background --bootstrap-fn company_wiki.app.cli.narrative_read --baseline tests/contract/ratchet_baseline.json --strict --no-slack --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14
+          python -m tools.anti_trick_gate_spec ci-contract --root . --config ci_contract.json
       - name: Record canonical applicable and deferred nodes
         id: collect_nodes
         run: >-
@@ -371,6 +377,6 @@ jobs:
       - name: Match same-version inventories to executed node IDs
         run: >-
           python -m tools.anti_trick_gate_spec coverage
-          --revision "${{ env.CWP_CI_REVISION }}" --policy .github/ci-test-policy.json
+          --revision "${{ env.CWP_CI_REVISION }}" --repo-root . --policy .github/ci-test-policy.json
           --platform linux --platform windows
           cwp-evidence/*/collected.json cwp-evidence/*/executed.json

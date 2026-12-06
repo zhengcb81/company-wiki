@@ -20,9 +20,11 @@ from __future__ import annotations
 
 import hashlib
 import io
+import logging
 import posixpath
 import re
 import zipfile
+
 from typing import Any
 
 from company_wiki.source_contract.evidence_span import EvidenceCoordinates
@@ -50,6 +52,8 @@ from .units import (
     PPTX_PARSER_VERSION,
     build_unit,
 )
+
+_logger = logging.getLogger(__name__)
 
 TRANSFORM = "pptx_shape_text_v1"
 
@@ -315,15 +319,18 @@ def _register_shape_media(
         try:
             is_external = bool(rel.is_external)
         except Exception:
+            _logger.debug("pptx relationship is_external lookup failed", exc_info=True)
             is_external = True
         if not is_external:
             try:
                 target = rel.target_part
             except Exception:
+                _logger.debug("pptx relationship target_part lookup failed", exc_info=True)
                 target = None
         try:
             target_ref = rel.target_ref
         except Exception:
+            _logger.debug("pptx relationship target_ref lookup failed", exc_info=True)
             target_ref = None
         if is_external or target is None:
             if rendered:
@@ -707,6 +714,7 @@ def _parse_preflighted_pptx(
 
         package = Presentation(io.BytesIO(data))
     except Exception as exc:
+        _logger.debug("pptx package open failed", exc_info=True)
         state = _PptxState(
             source_id=source_id,
             source_sha256=source_sha256,
@@ -748,6 +756,7 @@ def _parse_preflighted_pptx(
         except NormalizationLimitError:
             raise
         except Exception as exc:
+            _logger.debug("pptx slide %s normalization failed", slide_number, exc_info=True)
             state.errors.append(f"slide{slide_number}:{type(exc).__name__}")
             state.native_text_statuses.append("read_failed")
         else:

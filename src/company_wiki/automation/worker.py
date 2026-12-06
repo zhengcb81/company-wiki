@@ -10,6 +10,7 @@ from __future__ import annotations
 from company_wiki import runtime_feedback
 
 import hashlib
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Protocol
 
@@ -37,6 +38,8 @@ from .models import (
 from .registry import HandlerRegistry, HandlerSpec
 from .retry import classify_outcome, compute_retry_delay
 from .worker_feedback import WorkerFeedbackStore, flush_worker_feedback
+
+_logger = logging.getLogger(__name__)
 
 
 Handler = Callable[[JobExecutionContext], HandlerResult]
@@ -222,6 +225,7 @@ class Worker:
                 result = _handler_exception_result(exc, code="HANDLER_VERSION_MISMATCH")
                 target = JobStatus.DEAD_LETTER
             except Exception as exc:  # noqa: BLE001 - handler boundary
+                _logger.debug("worker handler boundary captured %s", type(exc).__name__, exc_info=True)
                 failure = exc
                 result = _handler_exception_result(exc)
                 target = JobStatus.DEAD_LETTER

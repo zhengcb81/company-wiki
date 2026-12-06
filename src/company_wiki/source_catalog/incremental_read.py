@@ -21,6 +21,7 @@ from dataclasses import dataclass
 import datetime
 import hashlib
 import json
+import logging
 import re
 import time
 from typing import Any
@@ -54,6 +55,8 @@ from .narrative_selector_binding import BoundNarrativeSelector, bind_narrative_s
 from .resolver import SourceResolver
 from .service import SourceCatalog
 from .source_reader import SourceVersionReader
+
+_logger = logging.getLogger(__name__)
 
 
 INCREMENTAL_READ_REQUEST_SCHEMA = "cwp-incremental-read-request/1"
@@ -540,6 +543,7 @@ class IncrementalReadService:
             )
         except Exception as exc:  # noqa: BLE001 - one engine failure stays per-batch
             code = getattr(exc, "error_code", None) or f"summary_batch_{type(exc).__name__}"
+            _logger.debug("incremental summary batch failed code=%s", code, exc_info=True)
             return (
                 [ReadItemResult(ref, STATE_UNCERTAIN, None, False, (str(code),))
                  for ref in sources],

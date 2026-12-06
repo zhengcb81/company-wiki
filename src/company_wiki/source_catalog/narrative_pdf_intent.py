@@ -6,6 +6,7 @@ the structure owner. No originals, page snapshots or second task store persist.
 from __future__ import annotations
 
 from collections import Counter
+import logging
 from typing import Any, Protocol
 
 from company_wiki.document_understanding.geometry_intent import (
@@ -18,6 +19,8 @@ from company_wiki.resource_budget import WorkBudgetExceeded
 from company_wiki.implementation_identity import code_sha256
 from .narrative_document import NarrativeUnit
 from .narrative_pdf_candidates import observe_pdf_candidate
+
+_logger = logging.getLogger(__name__)
 
 PDF_INTENT_EXECUTION_VERSION = "pdf-reading-execution/1"
 # Unknown navigation is exploratory work, not an instruction to fully analyse
@@ -203,6 +206,7 @@ def scan_planned_pages(state: NativePdfPageScan, document, *, reading_context, w
             except WorkBudgetExceeded:
                 raise
             except Exception as exc:
+                _logger.debug("PDF intent page read failed on page %s", number, exc_info=True)
                 state.note_read_failure(number, exc)
                 blocks = []
             if session is None:

@@ -252,7 +252,10 @@ def test_bound_t3_cause_preserves_owner_class_for_f4(tmp_path):
     row = decode_observation(row_path.read_bytes())
     observed = native_diagnostic_facts(row, "company-wiki", [row_path.parent])
     assert observed["status"] == "available"
-    assert observed["exceptions"] == [{"type": "WorkspaceError"}]
+    exc_fact, = observed["exceptions"]
+    assert exc_fact["type"] == "WorkspaceError"
+    assert exc_fact["module"] == "company_wiki.source_catalog.t3_workspace"
+    assert exc_fact["locations"][-1][:2] == ["t3_workspace_command.py", "_workspace_response"]
 
 
 @pytest.mark.windows_native

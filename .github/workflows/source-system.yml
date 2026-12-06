@@ -53,7 +53,11 @@ jobs:
     name: Verified release ${{ needs.release-plan.outputs.key }}
     needs: release-plan
     if: needs.release-plan.outputs.run == 'true'
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
@@ -67,6 +71,8 @@ jobs:
           path: modules/revenue-forecast
           persist-credentials: false
           sparse-checkout: |
+            src
+            pyproject.toml
             scripts
             tests
             tools
@@ -110,6 +116,6 @@ jobs:
         if: always() && (steps.public_chain.outcome == 'success' || steps.public_chain.outcome == 'failure')
         uses: actions/upload-artifact@v4
         with:
-          name: source-system-result
+          name: source-system-result-${{ matrix.os }}
           path: ${{ runner.temp }}/source-system-ci
           retention-days: 7

@@ -9,6 +9,7 @@ import hashlib
 import json
 import logging
 import os
+
 from pathlib import Path
 import re
 import shutil
@@ -35,6 +36,8 @@ from .registration_scope import SourceRegistrationScope, register_catalog_source
 from .service import SourceCatalog
 from .store import CatalogStore, canonical_json
 from .source_location import SourceLocationError, resolve_source_location
+
+_logger = logging.getLogger(__name__)
 
 
 CANONICAL_IMPORT_SCHEMA_VERSION = "1.0"
@@ -388,10 +391,11 @@ class CanonicalSourceWriter:
                 content_sha256=source_ref.content_sha256,
             )
         except Exception as exc:
-            logging.getLogger(__name__).warning(
+            _logger.warning(
                 "SEC 20-F issuer-link projection failed for %s (%s); source remains committed",
                 source_ref.source_id,
                 type(exc).__name__,
+                exc_info=True,
             )
             return
         logging.getLogger(__name__).info(

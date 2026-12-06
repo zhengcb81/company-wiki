@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from importlib.util import find_spec
 import json
 from pathlib import Path
 import re
@@ -12,7 +13,10 @@ from types import SimpleNamespace
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PLAN_ROOT = PROJECT_ROOT / "docs" / "plans" / "narrative-evidence-pilot-2026-09-26"
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
+if find_spec("company_wiki") is None:
+    _src_dir = str(PROJECT_ROOT / "src")
+    if _src_dir not in sys.path:
+        sys.path.append(_src_dir)
 
 from company_wiki.source_catalog.narrative_evidence import (  # noqa: E402
     SourceSummaryDraft,

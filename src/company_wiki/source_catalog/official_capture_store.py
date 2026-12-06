@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from os import replace as atomic_replace
 import uuid
@@ -11,6 +12,8 @@ from company_wiki.catalog_storage import canonical_json
 from .acquisition_journal import AcquisitionJournal, record_acquisition_observation
 from .canonical_writer import CanonicalSourceWriter
 from .official_capture_contract import CAPTURE_SUFFIXES, OfficialSourceError, attach_capture_http_observation
+
+_logger = logging.getLogger(__name__)
 
 
 def official_staging_root(catalog):
@@ -68,6 +71,7 @@ def persist_capture(catalog, original, request, *, complete=True, html_charset=N
                      error=canonical_json({"capture_id": capture_id,
                                            "capture_receipt": request["capture_receipt"]}))
         except Exception as journal_error:
+            _logger.debug("capture journal failed", exc_info=True)
             primary.add_note("capture journal failed: " + type(journal_error).__name__)
         raise
     return staged, descriptor, state

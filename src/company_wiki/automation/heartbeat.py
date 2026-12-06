@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
 from ._clock import Clock
 from .models import Attempt, ClaimedWork
+
+_logger = logging.getLogger(__name__)
 
 
 class HeartbeatFailure(RuntimeError):
@@ -81,6 +84,7 @@ class AttemptHeartbeat:
                     lease_until=_add_seconds(now, self._lease_seconds),
                 )
             except BaseException as exc:  # thread boundary; re-raised by owner
+                _logger.debug("heartbeat thread captured failure", exc_info=True)
                 self._failure = exc
                 self._stop.set()
                 return

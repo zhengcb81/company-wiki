@@ -18,12 +18,15 @@ the legacy kind-based v1 scanner.
 from __future__ import annotations
 
 import hashlib
+import logging
 from pathlib import Path
 from typing import Any, Callable
 
 from .adapters.parity import ParityDiff, ParityReport, run_parity
 from .models import RootSpec
 from .scanner import scan_root_strategy
+
+_logger = logging.getLogger(__name__)
 
 # Migration-rules ledger: (relative_path, field) -> reason.  A rule may only
 # be registered when the frozen corpus actually exhibits that diff.
@@ -111,6 +114,7 @@ def run_root_shadow_parity(
     try:
         adapter_candidates = _v2_adapter_candidates(root)
     except Exception:
+        _logger.debug("v2 adapter candidate scan failed for root %s", root.root_id, exc_info=True)
         adapter_candidates = []
     for item in adapter_candidates:
         declared = getattr(item, "content_sha256", None)

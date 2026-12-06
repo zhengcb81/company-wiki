@@ -10,7 +10,7 @@ import sys
 from threading import Lock, Thread
 from typing import BinaryIO, TypeVar
 
-from company_wiki.diagnostic_logging import append_diagnostic, diagnostic_log
+from company_wiki.diagnostic_logging import append_diagnostic, append_diagnostic_routes, diagnostic_log
 from company_wiki.diagnostic_redaction import format_diagnostic_exception, redact_text
 from company_wiki.diagnostic_stream import RedactedTextStream
 from company_wiki.file_mutex import win32_filesystem_path
@@ -40,13 +40,18 @@ def _runtime_destinations(destination: Path) -> tuple[Path, ...]:
     return tuple(dict.fromkeys((destination, *diagnostic_paths("runtime_errors.log"))))
 
 
+def _write_terminal_line(stream: object | None, message: str) -> bool:
+    if stream is None:
+        return False
+    try:
+        print(message, file=stream)  # type: ignore[arg-type]
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def _report_loss() -> None:
-    terminal = sys.stderr
-    if terminal is not None:
-        try:
-            print("company-wiki background diagnostic could not be retained", file=terminal)
-        except (OSError, ValueError):
-            return
+    _write_terminal_line(sys.stderr, "company-wiki background diagnostic could not be retained")
 
 
 def _check_destination(path: Path) -> bool:
@@ -80,6 +85,13 @@ def launch_background(
     bootstrap = destination.with_name(destination.name + ".bootstrap")
     paths = tuple(dict.fromkeys((bootstrap, *diagnostic_paths(bootstrap.name), *_runtime_destinations(destination))))
     env = {**(os.environ if environment is None else environment), _LOG_PATH: str(destination.resolve())}
+    checkout_src = Path(cwd).resolve() / "src"
+    if (checkout_src / "company_wiki").is_dir():
+        existing_pythonpath = env.get("PYTHONPATH", "")
+        src_str = str(checkout_src)
+        parts = existing_pythonpath.split(os.pathsep) if existing_pythonpath else []
+        if src_str not in parts:
+            env["PYTHONPATH"] = os.pathsep.join([src_str, *parts]) if parts else src_str
     lock = Lock()
     loss_notified = False
 
@@ -91,7 +103,7 @@ def launch_background(
                 _report_loss()
 
     def persist(text: str) -> None:
-        if text.strip() and not any(append_diagnostic(path, text, warn_on_stderr=False) for path in paths):
+        if text.strip() and not append_diagnostic_routes(paths, text, on_loss=unavailable):
             unavailable()
 
     if not any(_check_destination(path) for path in paths):
@@ -170,12 +182,7 @@ def run_background(run: Callable[[], _T], *, detached: bool = False) -> _T:
         try:
             return run()
         except Exception as exc:
-            if terminal is not None:
-                try:
-                    print(format_diagnostic_exception(exc), file=terminal)
-                except (OSError, ValueError):
-                    # The business exit is still the original failure.
-                    pass
+            _write_terminal_line(terminal, format_diagnostic_exception(exc))
             raise SystemExit(1) from exc
     path = Path(destination)
 
@@ -189,15 +196,10 @@ def run_background(run: Callable[[], _T], *, detached: bool = False) -> _T:
         if loss_notified or terminal is None or detached:
             return
         loss_notified = True
-        try:
-            print("company-wiki background diagnostic could not be retained", file=terminal)
-        except (OSError, ValueError):
-            pass
+        _write_terminal_line(terminal, "company-wiki background diagnostic could not be retained")
 
     def persist(text: str) -> None:
-        if text.strip() and not any(
-            append_diagnostic(candidate, text, warn_on_stderr=False) for candidate in destinations()
-        ):
+        if text.strip() and not append_diagnostic_routes(destinations(), text, on_loss=unavailable):
             unavailable()
 
     def persist_stderr(text: str) -> None:

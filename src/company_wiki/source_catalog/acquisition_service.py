@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import Enum
+import logging
 from typing import Any, Callable, Protocol, runtime_checkable
 from company_wiki.file_mutex import win32_filesystem_path
 
@@ -24,6 +25,8 @@ from .canonical_writer import (
 from .resolver import ResolutionResult, ResolutionStatus, SourceRequest, SourceResolver
 from .lock import acquisition_mutex
 from .service import SourceCatalog
+
+_logger = logging.getLogger(__name__)
 
 
 SOURCE_ENSURE_SCHEMA_VERSION = "1.0"
@@ -183,6 +186,7 @@ class SourceAcquisitionService:
                             if candidate is not None:
                                 self.coordinator.cleanup_target(request, candidate)
                         except Exception as cleanup_error:
+                            _logger.debug("acquisition staging cleanup failed", exc_info=True)
                             add_note = getattr(exc, "add_note", None)
                             if callable(add_note):
                                 add_note(f"staging cleanup failed: {cleanup_error}")
@@ -203,6 +207,7 @@ class SourceAcquisitionService:
                                     if acquisition is not None and acquisition.receipt is not None else None),
                 )
             except Exception as journal_error:
+                _logger.debug("acquisition failure journal write failed", exc_info=True)
                 exc.add_note(f"acquisition journal failed: {type(journal_error).__name__}")
             raise
 
@@ -256,11 +261,10 @@ class SourceAcquisitionService:
             try:
                 register_groups(self.coordinator.catalog, root_id, by_root[root_id])
             except Exception as exc:  # noqa: BLE001 - a failed repair degrades to the named failure
-                import logging
-
-                logging.getLogger(__name__).warning(
+                _logger.warning(
                     "undated_group_repair_failed request_id=%r root_id=%s error=%s: %s",
                     request.request_id, root_id, type(exc).__name__, exc,
+                    exc_info=True,
                 )
                 continue
             registered.extend(

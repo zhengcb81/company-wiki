@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import re
 from datetime import datetime
 from pathlib import Path
@@ -12,6 +13,8 @@ from typing import Optional, Protocol
 from .domain import (
     SourceRecord, Claim, ClaimType, KnowledgePatch,
 )
+
+_logger = logging.getLogger(__name__)
 
 class _LegacyRunWriter(Protocol):
     """Run operations consumed by the frozen compiler."""
@@ -46,7 +49,7 @@ class ContentNormalizer:
         except UnicodeDecodeError:
             try:
                 content = path.read_text(encoding="gbk")
-            except Exception:
+            except (OSError, UnicodeError):
                 return ""
 
         # 移除 YAML frontmatter
@@ -147,6 +150,7 @@ class ContentAnalyzer:
             response = self._llm.generate(prompt)
             return self._parse_response(response)
         except Exception:
+            _logger.debug("legacy_research_ingest LLM extract failed; using fallback", exc_info=True)
             return self._fallback_extract(content, source)
 
     def _parse_response(self, response: str) -> dict:
@@ -361,6 +365,7 @@ class LegacyResearchIngestService:
             return patch
 
         except Exception as e:
+            _logger.warning("legacy_research_ingest run failed run_id=%s", run_id, exc_info=True)
             self._runs.fail_run(run_id, str(e))
             return None
 

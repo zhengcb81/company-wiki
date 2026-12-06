@@ -91,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
         return result
     return subprocess.run(
         [sys.executable, "-B", "-m", "tools.anti_trick_gate_spec", "coverage",
-         "--revision", args.revision, "--policy", str(args.policy), "--platform", platform,
+         "--revision", args.revision, "--repo-root", ".", "--policy", str(args.policy), "--platform", platform,
          str(output / "collected.json"), str(output / "executed.json")],
         stdin=subprocess.DEVNULL, creationflags=_WINDOWLESS,
     ).returncode

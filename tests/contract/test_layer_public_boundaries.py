@@ -782,7 +782,7 @@ def test_app_loader_connects_only_literal_public_owner_ports():
     for reference in declared.values():
         module, member = reference.split(":")
         package, owner_layer, *module_path = module.split(".")
-        assert package == "company_wiki" and owner_layer in {"source_catalog", "automation"}
+        assert package == "company_wiki" and owner_layer in {"source_contract", "source_catalog", "automation"}
         assert module_path and member.isidentifier() and not member.startswith("_")
         owner_path = SOURCE_ROOT.joinpath(owner_layer, *module_path).with_suffix(".py")
         assert member in (_literal_exports(owner_path) or ()), reference

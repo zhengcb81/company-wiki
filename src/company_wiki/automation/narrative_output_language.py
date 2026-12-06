@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import hashlib
 from importlib import import_module
 from importlib.metadata import PackageNotFoundError, version as distribution_version
+import logging
 import os
 from pathlib import Path
 import re
@@ -20,6 +21,8 @@ from typing import Any, Literal, Protocol
 
 from company_wiki.source_catalog.narrative_claims import SummaryClaim
 from company_wiki.source_contract.evidence_span import EvidenceSpan
+
+_logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -307,6 +310,7 @@ def observe_summary_language(
     except Exception:
         # Missing library/model or internal classifier faults are observable;
         # they must not masquerade as English, compatibility, or translation.
+        _logger.debug("narrative output language observation unavailable", exc_info=True)
         return LanguageObservation("unavailable", None, (), prose_claims)
 
     source_families = tuple(sorted(source_labels))

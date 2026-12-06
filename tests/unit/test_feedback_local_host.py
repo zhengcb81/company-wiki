@@ -426,7 +426,7 @@ def test_codex_triage_includes_only_bound_native_diagnostic_facts(
         directory.mkdir()
     native = "feedback-" + "a" * 32 + ".diagnostic.json"
     secret = "sk-EXAMPLE-DO-NOT-SEND"
-    opaque_label = "SyntheticOwnerSecret123"
+    custom_third_party = "ReadTimeout"
     arbitrary_number = 987654321012345
     identity = {"owner": "company-wiki", "run_id": "saved-run", "attempt_id": "one", "step_id": "worker"}
     observation = identity | {
@@ -443,7 +443,19 @@ def test_codex_triage_includes_only_bound_native_diagnostic_facts(
             {"type": "sqlite3.OperationalError"},
             {"type": "JSONDecodeError", "messages": [secret]},
             {"type": "CatalogConfigError"},
-            {"type": opaque_label},
+            {
+                "type": custom_third_party,
+                "module": "httpx",
+                "relation": "cause",
+                "parent_index": 0,
+                "locations": [["official_source_flow.py", "fetch_document", 88]],
+            },
+            {
+                "type": "CustomGatewayFault",
+                "module": "third_party.gateway",
+                "relation": "context",
+                "parent_index": 6,
+            },
             {"type": secret, "errno": 5},
             {"type": "ghp_exampleCredentialError"},
         ],
@@ -526,7 +538,7 @@ def test_codex_triage_includes_only_bound_native_diagnostic_facts(
     line, = (agent_root / "captured.jsonl").read_text(encoding="utf-8").splitlines()
     prompt, action_json = json.loads(line).rsplit("\n", 1)
     assert json.loads(action_json) == request
-    assert all(value not in prompt for value in (secret, opaque_label, str(root), str(arbitrary_number)))
+    assert all(value not in prompt for value in (secret, "ghp_exampleCredentialError", str(root), str(arbitrary_number)))
     if case == "repair":
         assert "Native diagnostic facts:" not in prompt
         return
@@ -534,10 +546,14 @@ def test_codex_triage_includes_only_bound_native_diagnostic_facts(
               for line in prompt.splitlines() if line.startswith("Native diagnostic facts: ")]
     if case in ("native", "same-copies"):
         assert facts == {"status": "available", "sha256": sha256(raw).hexdigest(),
-                         "exceptions": [{"type": "FileNotFoundError", "errno": 2},
+                         "exceptions": [{"type": "FileNotFoundError", "errno": 2, "locations": [["<redacted>", "<redacted>", 6]]},
                                         {"type": "OSError"}, {"type": "KeyError"},
                                         {"type": "OperationalError"}, {"type": "JSONDecodeError"},
-                                        {"type": "CatalogConfigError"}, {"type": "OwnerException"}]}
+                                        {"type": "CatalogConfigError"},
+                                        {"type": "ReadTimeout", "module": "httpx", "relation": "cause", "parent_index": 0,
+                                         "locations": [["official_source_flow.py", "fetch_document", 88]]},
+                                        {"type": "CustomGatewayFault", "module": "third_party.gateway",
+                                         "relation": "context", "parent_index": 6}]}
     else:
         assert facts == {"status": "unavailable"}
 

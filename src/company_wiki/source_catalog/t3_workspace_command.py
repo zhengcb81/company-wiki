@@ -117,7 +117,8 @@ def _dispatch(args: argparse.Namespace, tail: list[str], bound_handlers: BoundOp
         runtime_feedback.refusal("failed", "workspace_operation_failed")
         response.update(status="failed", error_code="workspace_operation_failed",
                         error_type=type(error).__name__)
-    print(json.dumps(response, ensure_ascii=True, separators=(",", ":")))
+    sys.stdout.write(json.dumps(response, ensure_ascii=True, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
     return 2 if response["status"] == "failed" else 0
 
 

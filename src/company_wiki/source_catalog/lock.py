@@ -8,6 +8,7 @@ from ctypes import wintypes
 from datetime import datetime
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import subprocess
@@ -19,6 +20,9 @@ from company_wiki.file_mutex import (
     FileMutexLockedError, os_file_mutex, win32_filesystem_path,
 )
 from .download_budget import AcquisitionBudget
+
+
+_logger = logging.getLogger(__name__)
 
 
 class CatalogOperationLockedError(RuntimeError):
@@ -72,6 +76,13 @@ def _windows_creation_time_via_cim(pid: int) -> float | None:
         return None
     value = result.stdout.strip()
     if result.returncode != 0 or not value:
+        if result.stderr:
+            _logger.debug(
+                "CIM process creation-time lookup failed pid=%s exit=%s stderr=%s",
+                pid,
+                result.returncode,
+                result.stderr.strip()[:512],
+            )
         return None
     try:
         return round(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp(), 6)

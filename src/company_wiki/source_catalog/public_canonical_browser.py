@@ -57,7 +57,9 @@ import base64
 import binascii
 import hashlib
 import json
+import logging
 import re
+
 import subprocess
 import threading
 import time
@@ -84,6 +86,8 @@ from .models import CatalogBrowseVersion
 from .read_budget import ReadBudget
 from .security_code import canonical_security_code
 from .service import SourceCatalog
+
+_logger = logging.getLogger(__name__)
 
 
 REQUEST_SCHEMA = "company-wiki-canonical-document-browse-request/1"
@@ -1054,6 +1058,7 @@ class _CanonicalBrowse:
         try:
             resolution = self._resolve_source_facts(source_id)
         except Exception:
+            _logger.debug("source facts resolution failed for %s", source_id, exc_info=True)
             resolution = None
         issuer = resolution[0] if isinstance(resolution, tuple) else None
         memo[source_id] = issuer

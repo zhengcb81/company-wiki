@@ -1,5 +1,81 @@
 {
-  "schema": "s6-test-policy/1",
+  "schema": "s6-test-policy/2",
+  "required_platforms": [
+    "linux",
+    "windows"
+  ],
+  "allowed_exclude_markers": [
+    "live",
+    "manual_paid"
+  ],
+  "legacy_marker_caps": {
+    "real_data": {
+      "max_cases": 99,
+      "reason": "Requires explicitly mounted or sealed real company source bytes."
+    },
+    "owner_local_checkout": {
+      "max_cases": 37,
+      "reason": "Requires an authorized private, unexported, or separately deployed owner checkout/runtime (e.g. StockWiki)."
+    },
+    "requires_corpus": {
+      "max_cases": 4,
+      "reason": "Requires the owner's cross-repository golden document corpus."
+    },
+    "deployed_pdf_runtime": {
+      "max_cases": 4,
+      "reason": "Requires a configured deployed OCR/PDF runtime and its model artifacts."
+    },
+    "coverage_artifact": {
+      "max_cases": 2,
+      "reason": "Requires the separate FC-1204 full branch-coverage evidence run."
+    },
+    "retirement_protocol": {
+      "max_cases": 4,
+      "reason": "Requires the explicit R9 publication and retirement observation window."
+    },
+    "windows_native": {
+      "max_cases": 44,
+      "reason": "Exercises operating-system-specific Windows behavior (executed on windows platform)."
+    },
+    "posix_native": {
+      "max_cases": 1,
+      "reason": "Exercises operating-system-specific POSIX behavior (executed on linux platform)."
+    }
+  },
+  "excluded_test_dirs": {
+    "benchmarks/narrative_document_types/tests": {
+      "max_files": 4,
+      "reason": "Optional narrative document-type benchmark suite outside default CI roots."
+    },
+    "docs/plans": {
+      "max_files": 64,
+      "reason": "Historical audit/plan frozen evidence fixtures archived under docs/plans."
+    },
+    "integration": {
+      "max_files": 40,
+      "reason": "Cross-repository integration tests executed by .github/workflows/source-system.yml."
+    },
+    "scripts": {
+      "max_files": 2,
+      "reason": "Frozen retired legacy scripts (scripts/test_framework.py, scripts/test_pdf_compare.py)."
+    },
+    "tools/document_understanding_benchmark/tests": {
+      "max_files": 18,
+      "reason": "Optional document-understanding benchmark tool suite."
+    },
+    "tools/g3_source_facts/tests": {
+      "max_files": 8,
+      "reason": "Standalone G3 source-facts tool test suite."
+    },
+    "tools/raw_duplicate_audit/tests": {
+      "max_files": 5,
+      "reason": "Standalone raw-duplicate-audit tool test suite."
+    },
+    "tools/storage_footprint/tests": {
+      "max_files": 4,
+      "reason": "Standalone storage-footprint tool test suite."
+    }
+  },
   "deferred": {
     "live": "Requires real external provider calls and credentials.",
     "real_data": "Requires explicitly mounted or sealed real company source bytes.",
@@ -23,14 +99,16 @@
         "tests",
         "tools/anti_trick_gate_spec/tests"
       ],
-      "markexpr": "not (live or real_data or requires_corpus or owner_local_checkout or deployed_pdf_runtime or coverage_artifact or retirement_protocol or windows_native)"
+      "markexpr": "not (live or real_data or requires_corpus or owner_local_checkout or deployed_pdf_runtime or coverage_artifact or retirement_protocol or windows_native)",
+      "max_runtime_skips": 0
     },
     "windows": {
       "roots": [
         "tests",
         "tools/anti_trick_gate_spec/tests"
       ],
-      "markexpr": "not (live or real_data or requires_corpus or owner_local_checkout or deployed_pdf_runtime or coverage_artifact or retirement_protocol or posix_native)"
+      "markexpr": "not (live or real_data or requires_corpus or owner_local_checkout or deployed_pdf_runtime or coverage_artifact or retirement_protocol or posix_native)",
+      "max_runtime_skips": 0
     }
   }
 }

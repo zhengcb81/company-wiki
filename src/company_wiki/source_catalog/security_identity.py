@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import os
+
 from pathlib import Path
 import re
 from typing import Any, Callable, Iterable
@@ -28,6 +29,8 @@ from .security_listing_evidence import (
     ListingEvidenceError,
     encode_evidence,
 )
+
+_logger = logging.getLogger(__name__)
 
 
 SECURITY_IDENTITY_SCHEMA_VERSION = "1.0"
@@ -1765,6 +1768,7 @@ class OfficialSecurityMasterRefresher:
                     "error": None,
                 }
             except Exception as exc:
+                _logger.debug("security master refresh failed for market %s", market, exc_info=True)
                 report[market] = {
                     "status": "stale_cache" if self.store.has_market(market) else "failed",
                     "records": None,

@@ -6,7 +6,9 @@ from company_wiki import runtime_feedback
 from company_wiki.cli_streams import operation_diagnostics
 
 import json
+import logging
 from pathlib import Path
+import sys
 from typing import Sequence
 
 from company_wiki.source_contract import SourceReadError
@@ -16,6 +18,8 @@ from .models import canonical_json
 from .narrative_batch import BatchPreparationDeadlineExceeded, BatchResumeError, run_batch
 from .narrative_batch_request import NarrativeBatchRequest
 from .narrative_run_store import NarrativeRunStore, StorageBudgetExceeded
+
+_logger = logging.getLogger(__name__)
 
 
 def _failure_receipt(request, db_path, status, error):
@@ -30,6 +34,7 @@ def _failure_receipt(request, db_path, status, error):
                 budget = {"tokens": actual.charged_tokens, "estimated_micro_usd": actual.charged_micro_usd,
                           "unknown_reservations": actual.unknown_reservations, "unsettled_reservations": actual.unsettled_reservations}
         except Exception:
+            _logger.debug("narrative batch failure receipt could not read ledger budget", exc_info=True)
             budget = {field: None for field in budget}
     projected = request.schema_version == "narrative-batch-request/2"
     return {"schema_version": "narrative-batch-result/2" if projected else "narrative-batch-result/1",
@@ -66,8 +71,11 @@ def execute(
     except (OSError, TypeError, ValueError) as exc:
         runtime_feedback.record("narrative-batch", "failed", reason="NARRATIVE_BATCH_INVALID_REQUEST",
                                 error=exc, include_error_messages=False)
-        print(canonical_json({"schema_version": "narrative-batch-result/1", "status": "failed",
-                              "error": "NARRATIVE_BATCH_INVALID_REQUEST"}))
+        sys.stdout.write(
+            canonical_json({"schema_version": "narrative-batch-result/1", "status": "failed",
+                            "error": "NARRATIVE_BATCH_INVALID_REQUEST"}) + "\n"
+        )
+        sys.stdout.flush()
         return 1
     runtime_feedback.checkpoint("run-batch", input_path=args.catalog_config, related_run_id=request.run_id)
     error: Exception | None = None
@@ -103,12 +111,14 @@ def execute(
             receipt = _failure_receipt(request, args.automation_db, status, "NARRATIVE_BATCH_" + type(exc).__name__)
             exit_code = 2
         except Exception as exc:
+            _logger.warning("narrative batch command failed", exc_info=True)
             error = exc
             # Provider bodies, paths and credentials never become a CLI error detail.
             receipt = _failure_receipt(request, args.automation_db, "failed", "NARRATIVE_BATCH_" + type(exc).__name__)
             exit_code = 1
     runtime_feedback.document_results("narrative-batch", receipt, error=error)
-    print(canonical_json(receipt))
+    sys.stdout.write(canonical_json(receipt) + "\n")
+    sys.stdout.flush()
     return exit_code
 
 

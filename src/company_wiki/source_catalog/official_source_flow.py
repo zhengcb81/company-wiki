@@ -10,8 +10,10 @@ from datetime import date, datetime, timezone
 import hashlib
 import math
 import json
+import logging
 import re
 import uuid
+
 from urllib.parse import urlsplit
 from typing import Any
 
@@ -46,6 +48,8 @@ from .official_capture_store import (
 )
 from .official_json_import import import_official_json_staged
 from .official_json_subject import SourceSubjectError, validate_import_request_v2
+
+_logger = logging.getLogger(__name__)
 
 IMPORT_REQUEST_SCHEMA = "official-source-import-request/1"
 IMPORT_RESULT_SCHEMA = "official-source-import-result/1"
@@ -340,6 +344,7 @@ def _import_retained(catalog, staged, descriptor, state, *, bytes_validated=Fals
             journal_capture(catalog, state, outcome="failed", reason="official_import_failed",
                      error_type=type(primary).__name__, canonical_path=str(staged.resolve()))
         except Exception as journal_error:
+            _logger.debug("official import failure capture journal failed", exc_info=True)
             primary.add_note("capture journal failed: " + type(journal_error).__name__)
         raise
 
@@ -715,6 +720,7 @@ def capture_official_source(catalog, *, request, budget=None, transport=None):
                      error=canonical_json({"acquisition_usage": usage,
                                            "provider_started": started, "usage_complete": complete}))
         except Exception as receipt_error:
+            _logger.debug("official capture recovery persistence failed", exc_info=True)
             primary.add_note("capture recovery persistence failed: " + type(receipt_error).__name__)
         raise
     sha = hashlib.sha256(original).hexdigest()

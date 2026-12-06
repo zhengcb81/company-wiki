@@ -28,10 +28,10 @@ def encode_observation(value: object) -> bytes:
 
 def _exceptions(exc: BaseException | None, *, include_messages: bool) -> list[dict]:
     output: list[dict] = []
-    pending = [exc] if exc is not None else []
+    pending: list[tuple[BaseException, str | None, int | None]] = [(exc, None, None)] if exc is not None else []
     seen: set[int] = set()
     while pending:
-        item = pending.pop()
+        item, relation, parent_index = pending.pop()
         if id(item) in seen:
             continue
         seen.add(id(item))
@@ -47,6 +47,9 @@ def _exceptions(exc: BaseException | None, *, include_messages: bool) -> list[di
         message = [redact_text(value) for value in values if type(value) is str]
         exception_type = type(item)
         detail: dict[str, Any] = {"type": exception_type.__name__, "locations": locations, "messages": message}
+        if relation is not None and parent_index is not None:
+            detail["relation"] = relation
+            detail["parent_index"] = parent_index
         module = exception_type.__module__
         if (isinstance(module, str) and all(part.isascii() and part.isidentifier() for part in module.split("."))
                 and redact_text(module) == module):
@@ -60,11 +63,15 @@ def _exceptions(exc: BaseException | None, *, include_messages: bool) -> list[di
             for source, field_name in (("lineno", "line"), ("colno", "column")):
                 if type(attributes.get(source)) is int:
                     detail[field_name] = attributes[source]
+        current_index = len(output)
         output.append(detail)
-        for edge in (vars(BaseException)["__context__"], vars(BaseException)["__cause__"]):
-            child = edge.__get__(item)
-            if isinstance(child, BaseException):
-                pending.append(child)
+        cause = vars(BaseException)["__cause__"].__get__(item)
+        context = vars(BaseException)["__context__"].__get__(item)
+        # Push context first so cause is popped immediately after the outer error.
+        if isinstance(context, BaseException) and context is not cause:
+            pending.append((context, "context", current_index))
+        if isinstance(cause, BaseException):
+            pending.append((cause, "cause", current_index))
     return output
 
 

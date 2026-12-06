@@ -252,7 +252,8 @@ def execute(argv=None):
             # The parse and the CLI can both observe the same limit.
             result["limitations"] = list(dict.fromkeys(result["limitations"]))
         runtime_feedback.document_results("official-source", result)
-        print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+        sys.stdout.write(json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n")
+        sys.stdout.flush()
         return 0
     except (OSError, ValueError, RuntimeError, ProviderBudgetStop, httpx.HTTPError) as exc:
         # Do not expose input paths, credentials or source bodies on a refusal.

@@ -11,8 +11,11 @@ anywhere; the config path and project root resolve relative to this file.
 
 from __future__ import annotations
 
+import logging
 import sys
 from pathlib import Path
+
+_logger = logging.getLogger(__name__)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,6 +53,7 @@ def diagnose(
 
         config = load_catalog_config(path, project_root=root)
     except Exception as exc:  # noqa: BLE001 - report every failure mode
+        _logger.debug("config_doctor load_catalog_config failed", exc_info=True)
         problems.append(f"config failed to load: {exc}")
         return problems
     if not config.catalog_dir.is_dir():
@@ -112,6 +116,7 @@ def _cross_repo_checks(
                 "config schema rejects it)"
             )
     except Exception as exc:  # noqa: BLE001 - report every failure mode
+        _logger.debug("config_doctor cross-repo check failed", exc_info=True)
         problems.append(f"cross-repo config check failed: {exc}")
 
 

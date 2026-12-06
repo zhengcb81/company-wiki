@@ -7,10 +7,13 @@ deployment.py — Shadow、Canary、分批上线与 Legacy 退役
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
+import logging
 from pathlib import Path
 from typing import Any, Optional
 
 from company_wiki.catalog_storage import SchedulerDB, WriteMode
+
+_logger = logging.getLogger(__name__)
 
 
 class DeploymentStage(str, Enum):
@@ -204,6 +207,7 @@ class DeploymentManager:
             elif drill_type == FailureDrillType.KILL_SWITCH:
                 drill.success = self._drill_kill_switch()
         except Exception as e:
+            _logger.warning("legacy deployment drill failed", exc_info=True)
             drill.success = False
             drill.error_message = str(e)
 

@@ -1,15 +1,20 @@
 """Control RPC to owner programs selected by the operator, never by source text."""
 
 import json
+import logging
 import os
 from pathlib import Path
 import sqlite3
 import subprocess
 import sys
 
+from company_wiki.diagnostic_redaction import redact_text
+
 from .coordinator import Deferred
 from .observations import unique_fields
 from .process_launch import BACKGROUND_CREATION_FLAGS, background_argv
+
+_logger = logging.getLogger(__name__)
 
 
 _SYSTEM_ENV = ("PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "SYSTEMDRIVE", "HOME", "USERPROFILE",
@@ -88,8 +93,30 @@ def process_host(config, timeout=30, *, local=None, batched_reconcile=None):
                 return local.handle(request, environment=env, pass_env=extra)
             except sqlite3.Error as exc:
                 raise OSError("local feedback database unavailable") from exc
-        outcome = subprocess.run(background_argv(argv), input=json.dumps(request, ensure_ascii=True).encode("ascii"), env=env,
-                                 capture_output=True, timeout=timeout, check=True, shell=False,
-                                 creationflags=BACKGROUND_CREATION_FLAGS)
+        try:
+            call_env = env
+            if any(arg.startswith("tools.feedback_loop.") for arg in argv):
+                checkout_src = Path(__file__).resolve().parents[2] / "src"
+                if (checkout_src / "company_wiki").is_dir():
+                    call_env = dict(env)
+                    src_str = str(checkout_src)
+                    existing = call_env.get("PYTHONPATH", "")
+                    parts = existing.split(os.pathsep) if existing else []
+                    if src_str not in parts:
+                        call_env["PYTHONPATH"] = os.pathsep.join([src_str, *parts]) if parts else src_str
+            outcome = subprocess.run(background_argv(argv), input=json.dumps(request, ensure_ascii=True).encode("ascii"), env=call_env,
+                                     capture_output=True, timeout=timeout, check=True, shell=False,
+                                     creationflags=BACKGROUND_CREATION_FLAGS)
+        except subprocess.CalledProcessError as exc:
+            err_text = (exc.stderr or b"").decode("utf-8", errors="replace").strip() if isinstance(exc.stderr, (bytes, bytearray)) else str(exc.stderr or "").strip()
+            if err_text:
+                _logger.warning(
+                    "feedback process host call failed owner=%s exit=%s stderr=%s",
+                    owner,
+                    exc.returncode,
+                    redact_text(err_text[-2048:]),
+                    exc_info=True,
+                )
+            raise
         return json.loads(outcome.stdout.decode("utf-8"), object_pairs_hook=unique_fields)
     return call

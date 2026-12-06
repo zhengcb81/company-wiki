@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import io
 import json
+import logging
 import multiprocessing
 import os
 import threading
@@ -146,11 +147,15 @@ def validate_runtime(
         raise ValueError(f"unknown worker role: {role}")
 
 
+_logger = logging.getLogger(__name__)
+
+
 def _worker_event(spec: WorkerProcessSpec, step: str, status: str, *, exit_code: int | None = None) -> None:
-    runtime_journal.write_event(
+    if not runtime_journal.write_event(
         "worker-process", spec.run_id, spec.attempt_id, step, status,
         source_file=__file__, exit_code=exit_code,
-    )
+    ):
+        _logger.warning("worker process %s could not persist journal event step=%s status=%s", spec.worker_id, step, status)
 
 
 def _child_stream(spec: WorkerProcessSpec, name: str) -> RedactedTextStream:
@@ -174,10 +179,11 @@ def _child_stream(spec: WorkerProcessSpec, name: str) -> RedactedTextStream:
 
 def _job_lifecycle(spec: WorkerProcessSpec, runtime: WorkerRuntime) -> Callable[[str, ClaimedWork], None]:
     def observe(phase: str, claimed: ClaimedWork) -> None:
-        runtime_journal.write_event(
+        if not runtime_journal.write_event(
             "worker-job", claimed.job.job_id, claimed.attempt.attempt_id, phase, "observed",
             source_file=__file__, input_ref=claimed.job.input_hash, related_run_id=spec.run_id,
-        )
+        ):
+            _logger.warning("worker process %s could not persist job lifecycle event phase=%s", spec.worker_id, phase)
         if runtime.lifecycle_callback is not None:
             runtime.lifecycle_callback(phase, claimed)
     return observe

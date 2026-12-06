@@ -64,6 +64,22 @@ _PAIR_ATOMS = frozenset({
     ("client", "secret"),
 })
 
+_NON_CREDENTIAL_COUNTER_SUFFIXES = frozenset({
+    "count",
+    "counts",
+    "limit",
+    "limits",
+    "budget",
+    "budgets",
+    "length",
+    "len",
+    "size",
+    "usage",
+    "used",
+    "total",
+    "score",
+})
+
 _KEY_COMPONENT_SPLIT = re.compile(r"[_-]+")
 _KEY_CHARS = frozenset(
     "abcdefghijklmnopqrstuvwxyz"
@@ -83,6 +99,8 @@ def key_is_credential(key: str) -> bool:
     """True when *key* (as written in the text) is a credential-shaped name."""
     parts = [part for part in _KEY_COMPONENT_SPLIT.split(key.lower()) if part]
     if not parts:
+        return False
+    if len(parts) >= 2 and parts[-1] in _NON_CREDENTIAL_COUNTER_SUFFIXES:
         return False
     if any(part in _SINGLE_ATOMS for part in parts):
         return True
@@ -155,19 +173,56 @@ _AUTH_BARE_VALUE = r"[^\s,;&\"'|]+(?:[ \t]+[^\s,;&\"'|]+)*"
 # names, `r3_fix_record.md`, was never written and is deliberately NOT substituted
 # for; the reproduction is where the substance lives.
 _AUTH_PREBREAK_TOKEN = r"[^\s]+"
+_AUTH_LINE_FOLD = r"(?:(?:\r?\n|\\r\\n|\\n)[ \t]*)+"
 _AUTH_SCHEME_SPLIT = (r"(?:" + _AUTH_PREBREAK_TOKEN + r")[ \t]*"
-                      r"(?:(?:\r?\n)[ \t]*)+"
-                      r"(?:" + _AUTH_BARE_VALUE + r"+|\"[^\"\r\n]*\"|'[^'\r\n]*')")
+                      + _AUTH_LINE_FOLD
+                      + r"(?:" + _AUTH_BARE_VALUE + r"|\"[^\"\r\n]*\"|'[^'\r\n]*')")
 _AUTH_PATTERN = re.compile(
-    r"(?i)(?P<key>" + _LEFT_ANCHOR + r"authorization\s*[:=]\s*|"
-    + _LEFT_ANCHOR + r"bearer\s+)(?P<value>" + _QUOTED_VALUE + r"|" + _AUTH_SCHEME_SPLIT + r"|" + _AUTH_BARE_VALUE + r")"
+    r"(?i)(?P<key>" + _LEFT_ANCHOR + r"(?:proxy-)?authorization\s*[:=]\s*|"
+    + _LEFT_ANCHOR + r"bearer(?:[ \t]+|[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*(?:\\t[ \t]*)?))"
+    + r"(?P<value>" + _QUOTED_VALUE + r"|" + _AUTH_SCHEME_SPLIT + r"|" + _AUTH_BARE_VALUE + r")"
+)
+_BARE_BASIC_FOLDED = re.compile(
+    r"(?i)(?P<key>" + _LEFT_ANCHOR + r"basic[ \t]*(?:\r?\n|\\r\\n|\\n)(?:[ \t]+|\\t[ \t]*))"
+    r"(?P<value>[A-Za-z0-9+/=_-]{6,})"
+)
+_BARE_BASIC_INLINE = re.compile(
+    r"(?i)(?P<key>" + _LEFT_ANCHOR + r"basic[ \t]+)(?P<value>[A-Za-z0-9+/=_-]{8,})"
+)
+_COOKIE_HEADER_PATTERN = re.compile(
+    r"(?i)(?P<key>(?<![A-Za-z0-9_-])(?:set-)?cookie[ \t]*:[ \t]*)"
+    r"(?P<value>" + _QUOTED_VALUE + r"|[^\r\n\"']+)"
 )
 _UNFINISHED_AUTH = re.compile(
-    r"(?i)(?:(?<![A-Za-z0-9])authorization[ \t]*[:=][ \t]*(?:\S+)?|^[ \t]*(?:bearer|basic))$"
+    r"(?i)(?:(?<![A-Za-z0-9])(?:proxy-)?authorization[ \t]*[:=][ \t]*(?:\S+)?|^[ \t]*(?:bearer|basic))$"
 )
-_AUTH_HEADER = re.compile(r"(?i)(?<![A-Za-z0-9])authorization[ \t]*[:=]")
+_AUTH_HEADER = re.compile(r"(?i)(?<![A-Za-z0-9])(?:proxy-)?authorization[ \t]*[:=]")
 _URL_USERINFO = re.compile(r"(?<![A-Za-z0-9+.-])(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)[^/\s?#]+@")
-_PROVIDER_SECRET = re.compile(r"(?<![A-Za-z0-9_-])(?:sk-|tvly-|ghp_|AIza)[A-Za-z0-9_-]{12,}")
+_PROVIDER_SECRET = re.compile(r"(?<![A-Za-z0-9_-])(?:sk-|tvly-|gh[pousr]_|AIza)[A-Za-z0-9_-]{8,}")
+
+
+def _looks_like_basic_credential(token: str) -> bool:
+    if len(token) < 8:
+        return False
+    if any(ch in "+/=" for ch in token):
+        return True
+    has_digit = any(ch.isdigit() for ch in token)
+    has_alpha = any(ch.isalpha() for ch in token)
+    if has_digit and has_alpha:
+        return True
+    seen_lower = False
+    for ch in token:
+        if ch.islower():
+            seen_lower = True
+        elif ch.isupper() and seen_lower:
+            return True
+    return False
+
+
+def _replace_bare_basic(match: re.Match[str]) -> str:
+    if _looks_like_basic_credential(match.group("value")):
+        return match.group("key") + REDACT
+    return match.group(0)
 
 
 def authorization_header(line: str) -> bool:
@@ -207,6 +262,9 @@ def redact_text(text: Any) -> Any:
         text = _redact_authorization_folds(text)
     text = _URL_USERINFO.sub(lambda match: match.group("scheme") + REDACT + "@", text)
     text = _PROVIDER_SECRET.sub(REDACT, text)
+    text = _COOKIE_HEADER_PATTERN.sub(lambda match: match.group("key") + REDACT, text)
+    text = _BARE_BASIC_FOLDED.sub(lambda match: match.group("key") + REDACT, text)
+    text = _BARE_BASIC_INLINE.sub(_replace_bare_basic, text)
     return _AUTH_PATTERN.sub(lambda match: match.group("key") + REDACT, _redact_assignments(text))
 
 
@@ -230,7 +288,7 @@ def format_diagnostic_exception(error: BaseException) -> str:
     """Format the original stack and cause chain without locals or raw credentials."""
     try:
         trace = "".join(TracebackException.from_exception(error).format())
-    except Exception:
+    except (AttributeError, LookupError, OSError, RecursionError, RuntimeError, TypeError, ValueError):
         return type(error).__name__
     return str(redact_text(trace.rstrip()))
 
@@ -294,7 +352,7 @@ def _credential_key_before_separator(text: str, separator_at: int) -> bool:
         if opening - _scan_left_over(text, opening, _BACKSLASH) != quote_at - end:
             return False
         key = text[start:end]
-        return key.lower() in ("authorization", "proxy-authorization") or key_is_credential(key)
+        return key.lower() in ("authorization", "proxy-authorization", "cookie", "set-cookie") or key_is_credential(key)
     key_start = _scan_left_over(text, key_end, _KEY_CHARS)
     return _is_credential_key(text, key_start, key_end)
 

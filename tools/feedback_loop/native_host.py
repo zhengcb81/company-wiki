@@ -8,6 +8,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import sys
 import time
@@ -15,6 +16,7 @@ import time
 from typing import Protocol
 from company_wiki.diagnostic_logging import log_exception
 
+from . import codex_cli
 from .coordinator import reconcile_diagnostic_code
 from .diagnostics import append_diagnostic, launch_background, redact_text
 from .host import host_environment, read_hosts
@@ -40,8 +42,11 @@ def _persist_host_stderr(config_path: Path, label: str, returncode: int | None, 
         returncode,
         text[-8192:] or "<empty>",
     )
-    append_diagnostic(config_path.resolve().parent / "logs/host_subprocess_failures.log",
-                      f"{label} exit_code={returncode}\n{text or '<empty>'}")
+    if not append_diagnostic(
+        config_path.resolve().parent / "logs/host_subprocess_failures.log",
+        f"{label} exit_code={returncode}\n{text or '<empty>'}",
+    ):
+        _logger.warning("feedback host could not write subprocess failure log for %s", label)
 
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -305,9 +310,7 @@ class LocalHost:
         if not self._native_capture_absent(key):
             return result
 
-        from .codex_cli import resolve_codex
-
-        if resolve_codex() is None:
+        if codex_cli.resolve_codex() is None:
             return {**result, "code": _CODEX_UNAVAILABLE}
         if not self._native_capture_absent(key):
             return result
@@ -381,6 +384,8 @@ class LocalHost:
                                      capture_output=True, stdin=subprocess.DEVNULL, check=False,
                                      env=self._action_environment(row, route, source=environment),
                                      creationflags=BACKGROUND_CREATION_FLAGS)
+            if outcome.returncode != 0 and outcome.stderr:
+                _persist_host_stderr(self.config, f"recover-owner:{key}", outcome.returncode, outcome.stderr)
             value = json.loads(outcome.stdout, object_pairs_hook=unique_fields) if outcome.returncode == 0 else None
             if not isinstance(value, dict):
                 return None
@@ -522,6 +527,8 @@ class LocalHost:
             outcome = subprocess.run(background_argv([*_argv(config["ff_status_argv"]), command, "--owner-job-id", job_id, *args]),
                                      cwd=config["cwd"], capture_output=True, timeout=15, check=False,
                                      stdin=subprocess.DEVNULL, env=environment, creationflags=BACKGROUND_CREATION_FLAGS)
+            if outcome.returncode != 0 and outcome.stderr:
+                _persist_host_stderr(self.config, f"ff-command:{command}:{job_id}", outcome.returncode, outcome.stderr)
             envelope = json.loads(outcome.stdout, object_pairs_hook=unique_fields) if outcome.returncode == 0 else None
         except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
             return None
@@ -586,6 +593,12 @@ class LocalHost:
                 input=json.dumps(payload, ensure_ascii=True).encode("ascii"), env=environment,
                 creationflags=BACKGROUND_CREATION_FLAGS,
             )
+            if outcome.returncode != 0 and outcome.stderr:
+                _logger.warning(
+                    "reconcile owner command failed exit=%s stderr=%s",
+                    outcome.returncode,
+                    redact_text(outcome.stderr.decode("utf-8", errors="replace").strip()[-2048:]),
+                )
             return json.loads(outcome.stdout, object_pairs_hook=unique_fields) if outcome.returncode == 0 else None
         except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
             return None
@@ -767,9 +780,7 @@ class LocalHost:
             return
         argv = route["argv"]
         if argv[0] in _BARE_CODEX:
-            from .codex_cli import resolve_codex
-
-            executable = resolve_codex()
+            executable = codex_cli.resolve_codex()
             if executable is None:
                 self._owner_launcher_failed(key, code=_CODEX_UNAVAILABLE)
                 return

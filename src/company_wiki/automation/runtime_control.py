@@ -6,10 +6,13 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import logging
 from typing import Any, Protocol
 
 from .models import RuntimeGate, RuntimeState
 from .store import AutomationStore
+
+_logger = logging.getLogger(__name__)
 
 
 class RuntimeInterlockError(RuntimeError):
@@ -106,15 +109,18 @@ class AutomationWorkerController:
                     updated_at=self._timestamp(),
                 )
             except Exception as exc:
+                _logger.warning("runtime control failed updating automation runtime gate", exc_info=True)
                 failure = exc
             try:
                 self._legacy.persist_pause_intent()
             except Exception as exc:
+                _logger.warning("runtime control failed persisting legacy pause intent", exc_info=True)
                 if failure is None:
                     failure = exc
             try:
                 self._legacy.persist_automation_interlock(False)
             except Exception as exc:
+                _logger.warning("runtime control failed persisting legacy interlock", exc_info=True)
                 if failure is None:
                     failure = exc
         legacy = self._legacy.stop(

@@ -32,9 +32,13 @@ def module_targets(root: Path, paths: set[str]) -> list[str]:
     files = select_unit_tests(root, python_changes, known_only=True)[0] if python_changes else []
     selected = {p for p in files if (root / p).is_file()}
     for path in changes:
-        if path.startswith((".github/", ".githooks/")) or path == ".pre-commit-config.yaml":
+        if path.startswith((".github/", ".githooks/")) or path in {".pre-commit-config.yaml", "ci_contract.json"}:
             selected.update(("tests/unit/test_commit_policy.py", "tests/unit/test_pre_push_gate.py",
                              "tests/unit/test_ci_batch.py"))
+        if path.startswith("tools/feedback_loop/"):
+            selected.update(("tests/contract/test_anti_trick_gates.py",
+                             "tests/contract/test_redaction_compliance.py",
+                             "tests/contract/test_s6_observation_boundary.py"))
         if path == ".github/workflows/source-system.yml" or path.startswith(
             ("integration/", "tools/run_source_system_tests")
         ):

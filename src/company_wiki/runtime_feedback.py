@@ -17,7 +17,7 @@ from typing import Any, NoReturn, ParamSpec
 from uuid import uuid4
 
 from . import runtime_journal
-from .diagnostic_logging import append_diagnostic, diagnostic_log, log_exception
+from .diagnostic_logging import append_diagnostic_routes, diagnostic_log, log_exception
 from .diagnostic_redaction import format_diagnostic_exception, redact_text
 from .file_mutex import FileMutexLockedError, os_file_mutex, win32_filesystem_path
 from .runtime_feedback_values import (
@@ -110,9 +110,12 @@ def trace_reference() -> dict[str, str] | None:
 
 
 def _invocation_trace(caller: _Invocation, step: str, status: str, **details: Any) -> None:
+    def _on_loss() -> None:
+        caller.trace_available = False
+
     written = runtime_journal.write_event(
         caller.operation, caller.run, caller.attempt, step, status, source_file=caller.source_file,
-        diagnostic_root=_active_scope().diagnostic_root, **details,
+        diagnostic_root=_active_scope().diagnostic_root, on_loss=_on_loss, **details,
     )
     caller.trace_available = caller.trace_available and written
 
@@ -142,13 +145,13 @@ def _local_log_paths() -> tuple[Path, ...]:
 
 def retain_local_text(text: str) -> bool:
     """Reuse every configured owner log destination in order."""
-    for path in _local_log_paths():
-        try:
-            if append_diagnostic(path, text, warn_on_stderr=False):
-                return True
-        except (OSError, ValueError):
-            continue
-    return False
+    caller = _active_scope().invocation
+    if caller is not None:
+        def _on_loss() -> None:
+            caller.local_log_lost = True
+
+        return append_diagnostic_routes(_local_log_paths(), text, on_loss=_on_loss)
+    return append_diagnostic_routes(_local_log_paths(), text)
 
 
 def _atomic(path: Path, data: bytes) -> None:
@@ -304,10 +307,11 @@ def record(operation: str, status: str, *, reason: str = "", error: BaseExceptio
                     **observation,
                 )
             else:
-                runtime_journal.write_event(
+                if not runtime_journal.write_event(
                     operation, run, attempt, "failure", status, source_file=__file__,
                     diagnostic_root=scope.diagnostic_root, **observation,
-                )
+                ):
+                    _logger.warning("runtime_feedback could not write failure trace event for %s", operation)
         details_name = row["details_ref"]
 
         def recorded() -> None:

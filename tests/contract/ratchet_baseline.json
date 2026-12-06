@@ -1,7 +1,38 @@
 {
   "constant_shapes": {
+    "src/company_wiki/app/cli.py:_CANONICAL_BROWSER": "a2ea4935d918229f1367aa35128f2a8a8ea91f9c7cda06ff89cfa84dae7aa6c2",
+    "src/company_wiki/app/cli.py:_COLLECT_ANNOUNCEMENT": "e858117cc8135ae4580bc98c476fca6cefd8733475b1fb2ca623535a24644880",
+    "src/company_wiki/app/cli.py:_COMPANY_SOURCES": "72724e728dc1492cea4457ca69038a29e09cb533e5678f9e270b0a826b0b7f4d",
+    "src/company_wiki/app/cli.py:_DOCUMENT_BROWSER": "20c84a6e1dba2c35778f9ec7d763f86a1f054aa8011798d66073e4d02b9fa219",
+    "src/company_wiki/app/cli.py:_FINANCIAL_STATEMENTS": "be4bb907652c80dec5d1fa0fc4c31736d149266b1dc38617fe32dbf7c9bca05f",
+    "src/company_wiki/app/cli.py:_INCREMENTAL_COMMANDS": "cf320cec5ac0168e2be3e6f0249bc1f210364cb117e023b291b02579e742acf7",
+    "src/company_wiki/app/cli.py:_LEGACY_SOURCE_LINK": "0c43780fe57b122d7dc214fee852cd4102ed8d09c87825cf55e9b279e607991f",
+    "src/company_wiki/app/cli.py:_LEGACY_SOURCE_RECOVERY": "6fdd552304ad988640177c66213f1bdad83ce56cb17db05eae7737839d8ff69e",
+    "src/company_wiki/app/cli.py:_LOCAL_PREPARE": "01afd1e6efc753ada355f9cae715fea099e0c20ea9dcbd5fa8c903157fbacc79",
+    "src/company_wiki/app/cli.py:_NARRATIVE_BATCH": "51b89d6b14ae7271dddd4c229c59211dd89181d783e6445de368b3cca7facc38",
+    "src/company_wiki/app/cli.py:_NARRATIVE_DISPATCH": "c4191e35a2d3403bf0b4f6f7be2b86268ed9469985d73b7a2ed1435d2a5a5fe0",
+    "src/company_wiki/app/cli.py:_NARRATIVE_READ": "11131d47320fdb206246bd65d9e801894046cb028867fb0acd9a0d36b44c7723",
+    "src/company_wiki/app/cli.py:_OFFICIAL_SOURCE": "35390833ef38c01707efaee8fee1a747dd1abce352cc947dc7d25bcfd6cbe422",
+    "src/company_wiki/app/cli.py:_PROCESSED_DOCUMENT": "bed90afd27b124c92c39bc12fa30d159e8721f1eed81c1be7578f32ed88f12c9",
+    "src/company_wiki/app/cli.py:_SCHEDULED_READING": "ea85522563bb6bac85225cce90c4482fab196e2d14063025431c053b7a950cd7",
+    "src/company_wiki/app/cli.py:_SCHEDULED_SUMMARY": "c636dae5c44738efdca14f9e4b98da6f555410663834350ec12f9a523f474e95",
+    "src/company_wiki/app/cli.py:_SOURCE_CATALOG": "138c13f828fb7d76dd5196c473d1c6f7393c2c076aa00dadc58a80b4f19336df",
+    "src/company_wiki/app/cli.py:_SOURCE_CITATION": "5190a5c6f23fed5e297fbe162aca5e66164bae323b08cd3be541ab8a81b9371b",
+    "src/company_wiki/app/cli.py:_SOURCE_EXPORT": "7a0257b087864427840823781163fb9c7b0fb27a0f6d080c2257d9e04ef302dc",
+    "src/company_wiki/app/cli.py:_SOURCE_EXPORT_V2": "f8ba1de99be62cc17f0e39e182662bc4df9cf324bd2da22845987733d3c0be59",
+    "src/company_wiki/app/cli.py:_SOURCE_IDENTITY": "6d78039a7dcb8c1253c976ce623d8d40bbadb8880c4f2a2a24293e6c9e4cebf7",
+    "src/company_wiki/app/cli.py:_SOURCE_QUERY": "68e1cb440174aa0f22e9b1de0f8e909cbc636553424b4615c99d6caa15a7dbbc",
+    "src/company_wiki/app/cli.py:_SOURCE_READ": "b9f469f746f5af3b04a20d3e8468dd0d21830f0b86436dc3ff165fab96fdbb40",
+    "src/company_wiki/app/cli.py:_SOURCE_READINESS": "4f08d7bd6a54aae32771a1e715bb043f387bd906656a36ee64e1b679d283bf00",
+    "src/company_wiki/app/cli.py:_SOURCE_STREAM": "8cd74da5aa8655aa46c39bbde562b921cda02864bc8dae5ee7d7295b74369358",
+    "src/company_wiki/app/cli.py:_T": "5da36a0f789758c7fe5f53ef89167b6d255e2582f61ac3c0f95d11cd5b2a9fb2",
+    "src/company_wiki/app/cli.py:_T3_WORKSPACE": "7ef0243312986e3111ce033542017cef3f5991dea1947991b6c74a7b965f91bd",
+    "src/company_wiki/app/cli.py:_TRANSCRIPT_IMPORT": "7c61e0c910768fa0fb670561284b3122ec91a21b65ba7be0751db98802124cf2",
+    "src/company_wiki/automation/attempt_repo.py:_QUALIFIED_ATTEMPT_COLUMNS": "e067e1d515f1f6d2d9dc4a615e5472b74c7a18421d2232a1bb8669cbae8b1f31",
     "src/company_wiki/automation/dag_persistence.py:_IMMUTABLE_JOB_FIELDS": "8762a78ad80a61b85200f367ea25f9224c0b94845b1bf7c5b8d074aab67d08c4",
+    "src/company_wiki/automation/effect_repo.py:QUALIFIED_OUTBOX_COLUMNS": "e26f3f422053cbac8a8d4d28ab87232890c892e2a44740a62ff30199e3149a21",
     "src/company_wiki/automation/execution_context.py:_NARRATIVE_DEPENDENCIES": "bc187e6d1a0218c705c78fe841a397958f7ddbc65866ac03a67654aaad785480",
+    "src/company_wiki/automation/idempotency.py:T": "2a2c71573f617bc4014886371b28622e839c30531359dc2cc039eb1ba8c733ba",
     "src/company_wiki/automation/migrations.py:EXPECTED_TABLES_V1": "a245e0defe3fc851456d3acf410eeef195db9f0dce96e20f741f47969be54a49",
     "src/company_wiki/automation/migrations.py:_DDL_V1_STATEMENTS": "bfed78c28904face2ed6871825b5d4c7c385e7d715f266c51d020aa2d8f0db02",
     "src/company_wiki/automation/migrations.py:_DDL_V2_STATEMENTS": "ec29926c48d9b9d7db1e696438cdb5b13b8052cf89942812029f1eb716324f40",
@@ -15,8 +46,8 @@
     "src/company_wiki/automation/models.py:SHA256_RE": "3bf51338077a849562afb4706960cadaab58f26e87e9c58c739db4cda0e0b45a",
     "src/company_wiki/automation/models.py:UTC_TIMESTAMP_RE": "7f9ff6f739f89d96fc232d9c65fda7fe53467ba96d8933d2245083bedcf3ad0d",
     "src/company_wiki/automation/narrative_batch.py:_NARRATIVE_JOB_TYPES": "001b4ac7c173c2c514a006edda4d8f9a13622fb9d4c5068b92ff8a485e85e8ec",
-    "src/company_wiki/automation/narrative_batch.py:_SOURCE_FACT_FIELDS": "14f11837b1cc84ae8934338506b5b6b96a16e7d2b35d5f0eba451183d3cc5db7",
     "src/company_wiki/automation/narrative_batch.py:_TERMINAL": "77fac010ebad3ee7faec832e134af5c2758fff65794c48876fdfb7937e3d1435",
+    "src/company_wiki/automation/narrative_batch_preparation.py:_SOURCE_FACT_FIELDS": "14f11837b1cc84ae8934338506b5b6b96a16e7d2b35d5f0eba451183d3cc5db7",
     "src/company_wiki/automation/narrative_batch_request.py:_MODEL_DEFAULTS": "5ec0c8e1761e88337005219128868eb7e94fffe3959b58f71c95854086f872a1",
     "src/company_wiki/automation/narrative_evidence_view.py:EVIDENCE_VIEW_OPERATIONS": "f192f2855439f6fdeca3263e0a1bad234a5307de334d0185d06c7b19315e38fb",
     "src/company_wiki/automation/narrative_generation.py:READING_PROJECTION_UNSET": "955303ab53d92723ca8969d85d36d62c3621a266a67a578582bc5928c32de4dc",
@@ -39,8 +70,10 @@
     "src/company_wiki/automation/narrative_output_language.py:_SENTENCES": "59b35316aedbb6b0650721cbfb8671736d53a95f18587937b8142fe7b8123865",
     "src/company_wiki/automation/narrative_output_language.py:_WORDS": "9068cf427c11c0aebb546688674b92930848e0d9470740ef81f60374aa038af9",
     "src/company_wiki/automation/narrative_paid_response.py:_SHA": "f2079dddbd363a7970f485d37b5c8c6c2974306813db717272084f381174f651",
+    "src/company_wiki/automation/narrative_paid_reuse.py:_LEGACY_POINTER": "9f195605ed5bbbddaa24d895faad1d7f7cdfeb40ffe1185ce38e341e1d1269de",
+    "src/company_wiki/automation/narrative_paid_reuse.py:_OWNER_READ_ERRORS": "f8a03963f7632e8947518f943dbd2669e3a30ef8b59224592c72bf84b89d9b4d",
     "src/company_wiki/automation/narrative_run_store.py:T": "2a2c71573f617bc4014886371b28622e839c30531359dc2cc039eb1ba8c733ba",
-    "src/company_wiki/automation/narrative_run_store.py:_RESERVATION_COLUMNS": "122333e5d1eac05813139e3a64fa7f511f23958ade74bcad1d90cda3b593b091",
+    "src/company_wiki/automation/narrative_run_transactions.py:RESERVATION_COLUMNS": "122333e5d1eac05813139e3a64fa7f511f23958ade74bcad1d90cda3b593b091",
     "src/company_wiki/automation/narrative_summary_execution.py:SUMMARY_EXECUTION_MARKERS": "f242853d20f6f63fd2f619030e76ae92fad288158910aa3491a1659f3f9a4f73",
     "src/company_wiki/automation/narrative_summary_execution.py:_MODELS": "de3259ac51e317072840a24b945f0627c260f69523d16bcb3dfa04aac1368a24",
     "src/company_wiki/automation/narrative_summary_execution.py:_REASONS": "ea3a2527be7a7d59ccec0c35ba6387a333ad208c361eff0b396200c5dfc90448",
@@ -57,24 +90,38 @@
     "src/company_wiki/automation/planner.py:_EVENT_JOB_MAPPING": "d1b280af1e0cace4b564bc92ea5c0616bc0fef24e75404613ac62747c91cba19",
     "src/company_wiki/automation/registry.py:_KNOWN_SPECS": "b694839cff4167afc170bc291b4e950446945d085cd2ee1818dcb091b24129e3",
     "src/company_wiki/automation/store.py:T": "2a2c71573f617bc4014886371b28622e839c30531359dc2cc039eb1ba8c733ba",
-    "src/company_wiki/automation/store.py:_ATTEMPT_COLS_A": "4202fc7f0184316da17d4c9c6ae32b2a6d40a8d9c866c13bd848cb7137649015",
-    "src/company_wiki/automation/store.py:_OUTBOX_COLS_O": "1c4a2f0d67abd3805c03fa3f53b67f8af8af7132b46da001594f3a2a5c7d96a0",
+    "src/company_wiki/automation/unit_of_work.py:T": "2a2c71573f617bc4014886371b28622e839c30531359dc2cc039eb1ba8c733ba",
+    "src/company_wiki/catalog_storage/identity_projection.py:_IDENTITY_FIELDS": "a6e904f855fba4f329e995a5b556354d3d91d04ae85d88c046f40418e4bcbe01",
     "src/company_wiki/config.py:VALID_INTERVALS": "96be7f0f91b4de76fafb624d5ae572034ef92c0519d5f7879b4f23bf2badecc3",
+    "src/company_wiki/diagnostic_logging.py:_DEFAULT_FORMATTER": "2917d09cc1b1525237aa404043f744eeaaf1542372bee2e05f8a71626cbc78ce",
+    "src/company_wiki/diagnostic_logging.py:_MODULE_WARNED_KEYS": "838cdcc98951e8453a6f9eabf156b2a00af54241b1675173b0420d161d1cb68b",
+    "src/company_wiki/diagnostic_logging.py:_WARN_LOCK": "6ad772e588b96c7896cfc6a4b4987f51fbe0ee1d81a9ea95b1f3893844f0e34a",
     "src/company_wiki/diagnostic_redaction.py:_ASSIGNMENT_CHARS": "f17a804f03605092bbbece3545530d44b7518be979e958700057eb6d0516fa90",
-    "src/company_wiki/diagnostic_redaction.py:_AUTH_HEADER": "73be59412d19fe880cad1bb2dbe4faae9b215e9fa6da92d4e3750adadbf44f2a",
-    "src/company_wiki/diagnostic_redaction.py:_AUTH_PATTERN": "000dfcbe2701877621189efb387b7f0e3f9542ab450d6a8efb5977c1391b826a",
+    "src/company_wiki/diagnostic_redaction.py:_AUTH_HEADER": "781fef227052fdfa1e0e2d4c91f21b6a8fb485096f8524260d24c33735f72a4f",
+    "src/company_wiki/diagnostic_redaction.py:_AUTH_PATTERN": "8f994d3ae0e0c02984bfdb03e55163596b004bb4390657594a94628cd62dbec3",
     "src/company_wiki/diagnostic_redaction.py:_BACKSLASH": "6a5b55fba929688211c2afaf77c2504cc3825b8a17fe326909c76a0beeedc9e5",
+    "src/company_wiki/diagnostic_redaction.py:_BARE_BASIC_FOLDED": "f4a9d86d36cc1408e06a4dd535df37fbe5281d9c4ab3a91e2aa3f159cdcd9b34",
+    "src/company_wiki/diagnostic_redaction.py:_BARE_BASIC_INLINE": "c855ee1198fe4882fd2e60f453b1b47fef7ef2c2f08dcc01a5f4320a74b67571",
+    "src/company_wiki/diagnostic_redaction.py:_COOKIE_HEADER_PATTERN": "cbb31f3f91fe04240da395318dea88658a37edb5137c279d83e758f98a92c89a",
     "src/company_wiki/diagnostic_redaction.py:_INLINE_SPACE": "728190a009307097a7510fd550ccb148bb98d5a8a0c84fb99bbf73a13721d951",
     "src/company_wiki/diagnostic_redaction.py:_KEY_CHARS": "eea9cc1c34eed8a29ba9865fe42b5f52fc25fd1ec9d9497cac72ad6d77dea1ed",
     "src/company_wiki/diagnostic_redaction.py:_KEY_COMPONENT_SPLIT": "0bcd019dd81f656a3c3326bdd7ceec6acbcc86976477dc6f3b0db34671f30781",
+    "src/company_wiki/diagnostic_redaction.py:_NON_CREDENTIAL_COUNTER_SUFFIXES": "8298afe2de6f3ca5c13fb35b956781ba78a7e49d45c3c9fe33e2894d188bba55",
     "src/company_wiki/diagnostic_redaction.py:_PAIR_ATOMS": "4a8c55302b8edcdbc63db09a3a1725a57b27c67fbc7e19a5f45c18c3c70729c6",
+    "src/company_wiki/diagnostic_redaction.py:_PROVIDER_SECRET": "62f2c2c0c528fe2c8792c0886890614c20ba289ae25eea4379548a2bdfd17857",
     "src/company_wiki/diagnostic_redaction.py:_QUOTES": "be33850f2d4e29c376a64c28d5b5d4efd61d5cd3eeb44c5ce0c3bfaf2a8fc53e",
     "src/company_wiki/diagnostic_redaction.py:_SINGLE_ATOMS": "2087342de5a1cd55fd540c1720e4413bcf8b79e72d6daad6b7ea0da3f4806c54",
-    "src/company_wiki/diagnostic_redaction.py:_UNFINISHED_AUTH": "5cfda13d5996bb6df62779ebe77a04f8242722319c0eca027107a0e009b17af3",
+    "src/company_wiki/diagnostic_redaction.py:_UNFINISHED_AUTH": "80264576e9ce109de10c2fe864b9d23bda88a97b4db0a4c1ef82626d8677731c",
+    "src/company_wiki/diagnostic_redaction.py:_URL_USERINFO": "ec90ddac2ad9b06b44270232e6586432bda6677c979fc44c2fc98bf2be0b9d08",
     "src/company_wiki/diagnostic_redaction.py:_VALUE_STOP_CHARS": "0d289dc12f2165941897a8095bfbcad408d16fedf1d1c49bed065a1d7c4ce3c7",
     "src/company_wiki/diagnostic_stream.py:_TRACEBACK_LINE": "f9aa703e715b1595c17abf82e0db05bafd8ad7c4584b796dd3206e0db2849bc9",
     "src/company_wiki/document_model/form_fields.py:_INLINE_APPLICABILITY": "5d61d1028738edf1810868d4bd9bce7f1741640591e3fe029597887ee02493be",
     "src/company_wiki/document_model/narrative.py:_BORROWED_METADATA_KEYS": "846217addce42dca28b8a8c64ef848d343426ddc179d5fd49eef78d72eccf5de",
+    "src/company_wiki/document_model/narrative_language.py:_BOILERPLATE_LINES": "9f54df880bb7ce0a8aa6b1c0666173d7a1893fe016333fc25e093d7648883adb",
+    "src/company_wiki/document_model/narrative_language.py:_LANGUAGE_REASON_CODES": "00a75d17125fa9b8a22ffdbd97cbd37328d9b22bea1be7a6864352998f17ab45",
+    "src/company_wiki/document_model/narrative_language.py:_LOCALE_TAG": "4217a8ce9eb800473f17963a4253641af6ed6b7e5be2b78cde653038fa985e8c",
+    "src/company_wiki/document_model/pdf_table_observations.py:DEGRADING_CODES": "379bce719f68c00c5d4a38d1f147850ac49aa8ac3949b19f74033f1e4e725a7e",
+    "src/company_wiki/document_model/pdf_table_observations.py:KNOWN_FRAMES": "a2d7a899ad9345525daaefaa611fd4a1a6862cf9b2117e6e9a7d62d4eca069b9",
     "src/company_wiki/document_model/reading_identity.py:_READING_ROOTS": "ecfdbf350e752e0af10eb51f711c5d67b6da4db2908ccef198f643d665570d55",
     "src/company_wiki/document_model/table_shapes.py:_FULLWIDTH_VALUE_PUNCTUATION": "d1d576ee7fdfe533c3764784c6f03e7fb8342b5e23eda6eff5dca3dd730da263",
     "src/company_wiki/document_model/table_shapes.py:_NUMBER_CELL": "b364d2f04a763ebd801ecffe3035d1688fcc8a5c3f18f0ac7bbde850de5bb7c6",
@@ -97,17 +144,18 @@
     "src/company_wiki/document_normalization/docx_parser.py:SUPPORTED_MIME_TYPES": "410244676be706774ca257b6bc21a965106c3dba5a7a3a2540b2b521667e53e3",
     "src/company_wiki/document_normalization/docx_parser.py:_ANSWER": "293b68d608ef721fd51e7714138a00c670d56146e891747173653ff59fe5a5ca",
     "src/company_wiki/document_normalization/docx_parser.py:_FINANCIAL": "8e5e4e91a3de2410139f4302873b5457d724646a147cba81213cc97b07cf6baa",
-    "src/company_wiki/document_normalization/docx_parser.py:_QA_MARKER": "1cacd765ab61b2c0565ce4f25a25f46b4c44ca0040bbe90a938edb79c4912a34",
     "src/company_wiki/document_normalization/docx_parser.py:_QUESTION": "66fcf228ad6e6081f0c97f061775a85d723573203c2bf25c4259e72516c0cb49",
+    "src/company_wiki/document_normalization/docx_table_structure.py:FOOTNOTE_LAYOUT_TYPES": "4acd6c254c79c648ed42d4856236038c8c212a8f000db77c34f077b5725ab042",
+    "src/company_wiki/document_normalization/html_encoding.py:HTML_MIME_TYPES": "308e436289cfae4220f54db34a6ddda9f187020d2e8f75b41aa342ca1c593ac3",
+    "src/company_wiki/document_normalization/html_encoding.py:_BOMS": "f3880afabdf779c043323b718e4ae54cfbb7da6e8ff015ea8c9028cb64d24433",
+    "src/company_wiki/document_normalization/html_encoding.py:_HTML_LANG_RE": "868dc6380a6ef92382af68970d71e6fbcd25afd3bdfba25e748f69cbba8dc286",
+    "src/company_wiki/document_normalization/html_encoding.py:_META_CHARSET_RE": "a3ef95a3c4cc32ec6bc1286072024b8a8a382b23d176484d0d4d6c8465b940bf",
     "src/company_wiki/document_normalization/html_parser.py:EXCLUDE_TAGS": "759cef554c4eba85e5ae90be0fb4a68a7687d411a50cb416a9700152ccea3256",
     "src/company_wiki/document_normalization/html_parser.py:HEADING_TAGS": "06ca5044cb58c18794995827801e289f6254802597f2bfc37711f059532b9d96",
     "src/company_wiki/document_normalization/html_parser.py:OWNER_TAGS": "ef1350110e3ca52ed5cc357d1238fb69046e1604f8bf8c7e093cb14391468385",
-    "src/company_wiki/document_normalization/html_parser.py:SUPPORTED_MIME_TYPES": "308e436289cfae4220f54db34a6ddda9f187020d2e8f75b41aa342ca1c593ac3",
-    "src/company_wiki/document_normalization/html_parser.py:_BOMS": "f3880afabdf779c043323b718e4ae54cfbb7da6e8ff015ea8c9028cb64d24433",
     "src/company_wiki/document_normalization/html_parser.py:_FINANCIAL_TERMS": "195c18060baa8c69748a2d983f631704dc838ad6de6e545c07c80980a238ae52",
     "src/company_wiki/document_normalization/html_parser.py:_HIDDEN_CLASSES": "5a6fbf2f906e70f1ba24cd2092d87928806f025c50402fee98895d6320714d4e",
     "src/company_wiki/document_normalization/html_parser.py:_HIDDEN_STYLE_RE": "17140dabe0b49b43a7738765089cbbf31c44204ad675f214b7a569c0b6809e22",
-    "src/company_wiki/document_normalization/html_parser.py:_META_CHARSET_RE": "a3ef95a3c4cc32ec6bc1286072024b8a8a382b23d176484d0d4d6c8465b940bf",
     "src/company_wiki/document_normalization/html_parser.py:_OWN_FORM_LABEL": "3a9da049e059958f9e2d1147544f8b609c1a6f56fd3f497639c0f85c26fdbb36",
     "src/company_wiki/document_normalization/html_parser.py:_UNIT_KINDS": "ed8c05922e324295f2d560c73d56b6a0c3c2a65774f63e68c9b21e8742e4a8f4",
     "src/company_wiki/document_normalization/layout_snapshots/identity.py:DEFAULT_LIMITS": "c4367461a873930979c8ae96686422eeaafa6b24cef02cdb02c56a7b42726c21",
@@ -118,7 +166,7 @@
     "src/company_wiki/document_normalization/layout_snapshots/projection.py:PARTIAL_CODES": "5afbea4563b27d2389611d8f76bd18f3d93e5c35b4788869530a7b7e5f82013a",
     "src/company_wiki/document_normalization/layout_snapshots/unit_binding.py:_COARSE_FROM_SOURCE": "98405f3a6ca690f97947210401dd779b500495a0b53024922c2a12c804e6de0f",
     "src/company_wiki/document_normalization/limits.py:DEFAULT_LIMITS": "a252afe6b993b4c95ea08f75dd6df01674333cf7d0e336809c8594012d7be721",
-    "src/company_wiki/document_normalization/limits.py:_POSITIVE_INT_FIELDS": "5fe2137ebcb736ac7c446eeea39360fe938282cacd3989fc1f0d7f7099e5e682",
+    "src/company_wiki/document_normalization/limits.py:_POSITIVE_INT_FIELDS": "34442d853656ef75d2687b0f96c696aeaff7ff33f63a56fc7ba9e53fbdb3e906",
     "src/company_wiki/document_normalization/local_ocr.py:SHA": "f2079dddbd363a7970f485d37b5c8c6c2974306813db717272084f381174f651",
     "src/company_wiki/document_normalization/local_ocr.py:_ATTEMPT_OUTCOMES": "a4ab8fd35a3150f885931a8c91b1b02696cdcd86f8f30bbbf733f547e18b5c1f",
     "src/company_wiki/document_normalization/local_ocr.py:_RECOVERY_STATUSES": "ae4f7c45ce273337064e970fd17a25e10900f7d3473e71400fee58ef472fbf2d",
@@ -126,13 +174,13 @@
     "src/company_wiki/document_normalization/ocr_page_text.py:_DEFER_ORDER": "0c3f1515768964bb993136931693081876996e9076a8ad5294f45083af62ccb1",
     "src/company_wiki/document_normalization/ocr_region_recovery.py:_RETRYABLE_ATTEMPT_ERRORS": "fcdb44757ee6f07532634dd82d26eded9491b84c08596a7513079b6ac8066a57",
     "src/company_wiki/document_normalization/office_table_structure.py:CELL_FIELDS": "73249d03cbc9e9544194ba8747a1e43858fce85bbcd319262cd9ea232e5503d0",
-    "src/company_wiki/document_normalization/office_table_structure.py:FOOTNOTE_LAYOUT_TYPES": "4acd6c254c79c648ed42d4856236038c8c212a8f000db77c34f077b5725ab042",
     "src/company_wiki/document_normalization/office_table_structure.py:TABLE_FIELDS": "d7ad5ca7896cd1e1c6d7981874dbba91639e179aa6fb4eff53866c425169cdf5",
     "src/company_wiki/document_normalization/pptx_parser.py:SUPPORTED_MIME_TYPES": "6ee44da113c84f1536f2026097c699263c47b2ba0e387282b0a2aa786d7c322b",
     "src/company_wiki/document_normalization/pptx_parser.py:_EMBED_ATTRS": "c3fd02393708efd1459d5c6f8400522fcb7a716f6a887003a80c7f243e6b87c5",
     "src/company_wiki/document_normalization/pptx_parser.py:_MEDIA_RE": "b387f3ef70b4272506382e967cdc5e8867de339625f904277351b584578837b0",
     "src/company_wiki/document_normalization/pptx_parser.py:_OOXML_CONTENT_TYPES": "d6bae2f2bffef26041298fabd7b009f97da359f50854a9e31e07b06d24a16865",
     "src/company_wiki/document_normalization/reading_identity.py:_LEGACY_MODEL_NAMES": "ecfdbf350e752e0af10eb51f711c5d67b6da4db2908ccef198f643d665570d55",
+    "src/company_wiki/document_normalization/text.py:_QA_MARKER": "1cacd765ab61b2c0565ce4f25a25f46b4c44ca0040bbe90a938edb79c4912a34",
     "src/company_wiki/document_normalization/text.py:_WHITESPACE_RE": "b4f128a4389e4d93745e1cc73a8d8c2192fe24c16a2707206b9db2e286b27796",
     "src/company_wiki/document_normalization/units.py:_SUPPORTED_PARSER_VERSIONS": "b9f195dfada559e8bccef10e371565b0fc7499762961a29f544a9013fb3f6042",
     "src/company_wiki/document_understanding/assertion_frames.py:ASSERTION_FRAME_PROFILES": "8211c37b59376ca3de94cbf7457ecfd8677847768c9a1cc4fb74833a5ade7ee0",
@@ -239,7 +287,7 @@
     "src/company_wiki/document_understanding/operating_states/assertion_roles.py:STATE_HEAD_PATTERN": "02cf9062df483361539106c85494eda3a0183d2c015876c35cb217fef249ebea",
     "src/company_wiki/document_understanding/operating_states/assertion_roles.py:_ABSTRACT_CN": "d30a5ee523add6e9c787e144c2208216181ad3981fa5ad6ebcdc7da9b7295b75",
     "src/company_wiki/document_understanding/operating_states/assertion_roles.py:_ABSTRACT_EN_TOKEN": "1206862da2b0b78cb9998194d1c1a0cfe48bfa8895d4bbc780c22ff018abdabf",
-    "src/company_wiki/document_understanding/operating_states/assertion_roles.py:_ABSTRACT_EN_WORDS": "ce4e7a4d251e4d371ead52f9a9406200b8f3162b44955e11c2bbdc2d1b351c3e",
+    "src/company_wiki/document_understanding/operating_states/assertion_roles.py:_ABSTRACT_EN_WORDS": "31e5ca8da084f30ee73ee3e2908a12495d27813f272f164e04442a4f46f9b465",
     "src/company_wiki/document_understanding/operating_states/assertion_roles.py:_ACTOR_PHASE": "cf3f8f615a6fcfa01ebdc835f2b019d33511f7c2422f9ce963d7be4fc54b2e09",
     "src/company_wiki/document_understanding/operating_states/assertion_roles.py:_ACTOR_SCOPE": "46391594a623f517588399755b815c81b7d35351dccb9eed6ec473c4ee943191",
     "src/company_wiki/document_understanding/operating_states/assertion_roles.py:_AGENT_DERIVATION": "774420abe3ebd0ce11f478a311cdf674f1edc90ce250e4899f923332c4eda523",
@@ -289,7 +337,7 @@
     "src/company_wiki/document_understanding/operating_states/assertion_roles.py:_METATEXT_HEAD": "ac0f646785678dd91b1f1dab939e5be5d48b5a48d1ce613427a0d0536b5fef28",
     "src/company_wiki/document_understanding/operating_states/assertion_roles.py:_NOMINAL_MEMBER_SEPARATOR": "cc3904278a73fe76caaec7b86fc1e783f8abc9f057c5d07a3c6e4ed3d7a9f6f6",
     "src/company_wiki/document_understanding/operating_states/assertion_roles.py:_NORMATIVE_CONSEQUENCE": "e96356208beec99d20c060dfdd271bcf5a8746cc17d5ea076e2ed409d4c893fb",
-    "src/company_wiki/document_understanding/operating_states/assertion_roles.py:_OBJECTIVE_PREDICATE": "fddb9b3786b9d1c0e741ad48aeefb62d52914625275f918d756296f20a2b5900",
+    "src/company_wiki/document_understanding/operating_states/assertion_roles.py:_OBJECTIVE_PREDICATE": "8be4e02e5517f09da159c366881cbe7b70cd677d589c597938d2a32069de0ee2",
     "src/company_wiki/document_understanding/operating_states/assertion_roles.py:_OPERATING_IMPACT": "7d6bedc84ebc786cad9004145ca472c15215399122f09fb19a28e06906bce095",
     "src/company_wiki/document_understanding/operating_states/assertion_roles.py:_OPERATING_IMPACT_EN": "4f73d8207d7e069fde65fe446108bd2b57f08a59fe4f81511335bde4120e3971",
     "src/company_wiki/document_understanding/operating_states/assertion_roles.py:_OPERATING_SCOPE_HEAD": "81152dafc73bec6620e336c064a6da9853b0e478350a08c7be638616680819e3",
@@ -332,7 +380,6 @@
     "src/company_wiki/document_understanding/operating_states/patterns.py:CONDITIONAL": "e4b04f2d08295e4317bfd41bae1fd66250b1c4f00152921521d232fdfde2204a",
     "src/company_wiki/document_understanding/operating_states/patterns.py:CONDITION_ONLY": "0d6914a69f6491e8f6945bb7de74bf015a1cd115855a18951706824c37dc1c6d",
     "src/company_wiki/document_understanding/operating_states/patterns.py:CONJUNCT_SPLIT": "fdf9c556fe0691546728cdaaefea1b5621d0ede9b226f8bfad1bbd56178e2257",
-    "src/company_wiki/document_understanding/operating_states/patterns.py:COURTESY": "19ef64a4c0c7220aa5696002a324309a865204a5b2251a56ae47c6e28e665fbb",
     "src/company_wiki/document_understanding/operating_states/patterns.py:CUE_RELATED": "9163fd483441dfd9d33144051599352107d8f7ca897b5f7d32e8f78dbe4c1877",
     "src/company_wiki/document_understanding/operating_states/patterns.py:CUE_THIRD": "2276d0f995975b3ce225718c2f1fdfcd5dcfb52cfbd5c340de0a3990fc7ecd60",
     "src/company_wiki/document_understanding/operating_states/patterns.py:CURRENT_TIME": "31d95f080b6d64c629e3b4c673de02a4933d86fd2e06a576edef470ff7389215",
@@ -347,7 +394,6 @@
     "src/company_wiki/document_understanding/operating_states/patterns.py:INTERROGATIVE_MARKER": "059d81f94388c5485075ab0b0353d7f517c3aebf69ab0356b8b5c85cf38923e0",
     "src/company_wiki/document_understanding/operating_states/patterns.py:INTERROGATIVE_OPERATOR": "52642ef7dba73e0e32218d58c7489787ad2f0d652249f39b8e3827fe422eb788",
     "src/company_wiki/document_understanding/operating_states/patterns.py:INTERROGATIVE_PREFIX": "889655e8cc687e9ab92db4a7567213ee4b68cc0d3d6a0646ebdce30854d08803",
-    "src/company_wiki/document_understanding/operating_states/patterns.py:ISSUER_WORD": "9e110967b6b2a9ac63703b9bb88bf8a2f95ef169fe0cb6ca5ef9b6022068741b",
     "src/company_wiki/document_understanding/operating_states/patterns.py:LAUNCH_OBJECT_END": "1bf5a82292902a02bb5807a3cfec64f86fe2bde3ca6250cf07a52ceabea8de19",
     "src/company_wiki/document_understanding/operating_states/patterns.py:MODIFIER_BRIDGE": "ff8f49874ffd91312fb9563ad416ec8b7081d722159b68c7babb5b8a410dc326",
     "src/company_wiki/document_understanding/operating_states/patterns.py:MODIFIER_SCOPE_BREAK": "f4a92c050724f2b832f629b3d004e63816c8465835bb81a636975c6650294b67",
@@ -453,13 +499,10 @@
     "src/company_wiki/document_understanding/operating_states/text_view.py:_DECLARATION_LIST_PREFIX": "09bc62fb659794b9810c2f4ffd1ff667786084f5f48d7e13f7b6faba5e4c2534",
     "src/company_wiki/document_understanding/orchestration.py:PACKAGE_KINDS": "cd578884665cb3442e9ef83875ff4b8f168c7f033632ba1efd520208328b0ce8",
     "src/company_wiki/document_understanding/orchestration.py:_KIND_BAND": "11dacde0ce51a471c08ef5750962b94d2efb5ef17dd3e32a0ac4bbede32fea49",
-    "src/company_wiki/document_understanding/pdf_table_observations.py:DEGRADING_CODES": "379bce719f68c00c5d4a38d1f147850ac49aa8ac3949b19f74033f1e4e725a7e",
-    "src/company_wiki/document_understanding/pdf_table_observations.py:KNOWN_FRAMES": "a2d7a899ad9345525daaefaa611fd4a1a6862cf9b2117e6e9a7d62d4eca069b9",
     "src/company_wiki/document_understanding/pipeline.py:NARRATIVE_FAMILIES": "0e6fc6418620ec36b4f4155916e92ded2936f0d861cb2080c0da239c168fb74e",
     "src/company_wiki/document_understanding/profiles/__init__.py:_BUSINESS_FAMILIES": "0e6fc6418620ec36b4f4155916e92ded2936f0d861cb2080c0da239c168fb74e",
     "src/company_wiki/document_understanding/profiles/__init__.py:_DECLARED_KIND_FAMILY": "883bd154dc4696c8703592b4c67790471daaf16e74c33fca45b466ade84ff7f9",
     "src/company_wiki/document_understanding/profiles/__init__.py:_TITLE_KIND_TOKENS": "e537f8edf5b7db4e02f2cb630ba3289d05f85e45d2acb3f2913ffefe1631f5e0",
-    "src/company_wiki/document_understanding/profiles/child_ranges.py:_EXHIBIT": "13a3365d71bad58d6d286079f95b503f0163eb066ee5b379ba64adda3c0885d1",
     "src/company_wiki/document_understanding/profiles/decision.py:_ADMINISTRATIVE_SUBTYPES": "012c2e89feeb1beac2fbdcdd27a1447212b7d533b3a05f3b8b23dc0812cb176d",
     "src/company_wiki/document_understanding/profiles/decision.py:_CN_OFFERING_FACTS": "8edffdcb851b71858bd377382065b250dde9e410d7dd0dbf4f406ed5fc2f959a",
     "src/company_wiki/document_understanding/profiles/decision.py:_CN_PERIODIC_FACTS": "7449cf89fc33dce286e606a9b9fd3e73a6b182046f81b8890043597d55b9d36d",
@@ -486,6 +529,10 @@
     "src/company_wiki/document_understanding/profiles/model.py:SEC_20F_SECTIONS": "8920e0ae2e975d3815dce3c9c3a36929fcec332407a0da4fda235aeb5ed11e41",
     "src/company_wiki/document_understanding/profiles/model.py:SEC_REGISTRATION_SECTIONS": "164d21f5b7c65159cf4ca6536615b9e72a25c14ec6395f1d4f3649b68e634d2d",
     "src/company_wiki/document_understanding/profiles/model.py:SHARED_FOCUS": "44933e282fa15e2f3df8ac276392004df2d9e7f7d427914528e19151735740c7",
+    "src/company_wiki/document_understanding/profiles/observation.py:URL_PATTERN": "c52ad228db71bcff265ca2b6778a929759ae68935974bc82d852968f4be3d33c",
+    "src/company_wiki/document_understanding/profiles/observation.py:_CROSS_REFERENCE_CUES": "b98a1aad8dbb588487aefe6b29ce9a171620a2ca172fdd9bd977eb29f1f4b9cf",
+    "src/company_wiki/document_understanding/profiles/observation.py:_EXHIBIT": "13a3365d71bad58d6d286079f95b503f0163eb066ee5b379ba64adda3c0885d1",
+    "src/company_wiki/document_understanding/profiles/observation.py:_WS": "0acd7a194b2642b37b6dfefd7aa15202488bbe3468f6667335722f397453eddb",
     "src/company_wiki/document_understanding/profiles/registry.py:_CATALOG": "bf39f289b6c8f11098602db88a89f0f795ddf503bae9e948e6669bc9493fdee9",
     "src/company_wiki/document_understanding/profiles/signals.py:ATTACHMENT_KINDS": "bc1a82ec905615cefa616b284768bf89d6d0661ebc161f48c15e7dab311509dc",
     "src/company_wiki/document_understanding/profiles/signals.py:CN_ADMIN_WORDS": "f37ca63eae3a830c891e2d41628aa12c6656843b65736467140e179e9326801a",
@@ -522,15 +569,12 @@
     "src/company_wiki/document_understanding/profiles/signals.py:SLIDE_MARKERS": "621e7330140dec473a9fec0f11cbfe17290b45736a27ff5b603856f6bb20faca",
     "src/company_wiki/document_understanding/profiles/signals.py:SPEAKER_TURN": "847bd5b380560911ec5716b6e5a4b78bc27008783148a9e65ebc5bec56df1921",
     "src/company_wiki/document_understanding/profiles/signals.py:TRANSCRIPT_MARKERS": "d80f9549d664a89e72421163904b273e24e662859f14d3308a0bcd52bd81d50b",
-    "src/company_wiki/document_understanding/profiles/signals.py:URL_PATTERN": "c52ad228db71bcff265ca2b6778a929759ae68935974bc82d852968f4be3d33c",
     "src/company_wiki/document_understanding/profiles/signals.py:_BRACKETED_TITLE": "a503ad0b335f4b0d07778262a38232bd9533116f1d4a817ad1e20e260d0ab6ec",
-    "src/company_wiki/document_understanding/profiles/signals.py:_CROSS_REFERENCE_CUES": "b98a1aad8dbb588487aefe6b29ce9a171620a2ca172fdd9bd977eb29f1f4b9cf",
     "src/company_wiki/document_understanding/profiles/signals.py:_SEC_FORM_LABEL": "b6bc61e46285895dbfa2d6f06c0fe842ae45bc6d6aeccc8ca48771ba37a00440",
     "src/company_wiki/document_understanding/profiles/signals.py:_SEC_INTERIM_PERIOD_MARKERS": "75015ad11680345b3a02f8f0192ce02e23d7d9b47a6e6ebdd5766a7032fa163c",
     "src/company_wiki/document_understanding/profiles/signals.py:_SEC_OWN_ANNUAL_REFERENCE": "1eed89a722a80949e1888c895c359215405e18afeef28f6a9953fdae5b554537",
     "src/company_wiki/document_understanding/profiles/signals.py:_SEC_POINTER_CUES": "c0c276933303628c50b80350709981020b28349913c796e209c3c249cba58cb2",
     "src/company_wiki/document_understanding/profiles/signals.py:_SELF_PURPOSE_TAIL": "6626a8c5ec3570fea6de5e42bde06d189be5d1d856eaeaeb211e25f3030707ca",
-    "src/company_wiki/document_understanding/profiles/signals.py:_WS": "0acd7a194b2642b37b6dfefd7aa15202488bbe3468f6667335722f397453eddb",
     "src/company_wiki/document_understanding/profiles/vocabulary.py:CONFIDENCES": "2b43eef9244870f3535ff5ab7436f649381851156da9f665038945dc9cf4d020",
     "src/company_wiki/document_understanding/profiles/vocabulary.py:DISPOSITIONS": "1f1cf6f88c85d716628ec7a8e75e36eda8f70458ef0f6a430f0e24cb7512f62b",
     "src/company_wiki/document_understanding/profiles/vocabulary.py:FAMILIES": "90f6f5ae0305238f942278ab0855379fe35c8aef73d6672063a12bdbe95bae03",
@@ -543,7 +587,7 @@
     "src/company_wiki/document_understanding/reading_context_contract.py:SUMMARY_SUPPORT_USES": "3a01233079e2dc6095a9d7f0dbd69fe05b71f75112b80b849aae9ac3fbe4ab23",
     "src/company_wiki/document_understanding/reading_context_contract.py:SUMMARY_USE_CONTEXT_SCHEMAS": "0b2d1356560ad0017b3f0eab53240e1c7c5029ba065019d855534736c9e22d23",
     "src/company_wiki/document_understanding/reading_context_contract.py:TRACED_READING_CONTEXT_SCHEMAS": "73528e7776ccbf59cf6cc7b18eed721988fe0f17d8f33e79c28783887d4bfd0a",
-    "src/company_wiki/document_understanding/reading_identity.py:_PDF_ROOTS": "f37817c7a17084908821da43c3387af1f05b9de92442c61c8a1ba9c31f19fbeb",
+    "src/company_wiki/document_understanding/reading_identity.py:_PDF_ROOTS": "28155ddbc029450647d2c5bdc5f686a94cf1e88f4b833a93283a5638665912a3",
     "src/company_wiki/document_understanding/reading_identity.py:_READING_ROOTS": "919950dd89ef4ac3383ab735ed575cee050aeed80652160d22f314c6a5c7bd6a",
     "src/company_wiki/document_understanding/selection_bridge.py:_NEGATION_MARKERS": "93cffb2df37c1e81aaea51593f2608968b88b22cb802efbde74c5cd3f4e9711b",
     "src/company_wiki/document_understanding/source_signals/__init__.py:_CONFLICT_CODES": "bf555f9377f2f0ab3a2f8f71ea18afa41a2285f8f535df71841ff3eaff887a5a",
@@ -554,6 +598,8 @@
     "src/company_wiki/document_understanding/source_signals/contract.py:UNIT_REQUIRED_KEYS": "80df539eb80bb1249b446b20b1dd25fde179862186ebf9ca382b7f5d3f6f9083",
     "src/company_wiki/document_understanding/source_signals/contract.py:_FORM_LITERAL_RE": "561d57d18529a4cf686d5c0b1c45ee7714203db46674ea98551f841a1e3b99ce",
     "src/company_wiki/document_understanding/source_signals/contract.py:_FORM_PREFIX_RE": "cea052544f76e2626118cbf954659817f8bffc190645277803067cc5e27ba06b",
+    "src/company_wiki/document_understanding/source_syntax.py:COURTESY": "19ef64a4c0c7220aa5696002a324309a865204a5b2251a56ae47c6e28e665fbb",
+    "src/company_wiki/document_understanding/source_syntax.py:ISSUER_WORD": "9e110967b6b2a9ac63703b9bb88bf8a2f95ef169fe0cb6ca5ef9b6022068741b",
     "src/company_wiki/document_understanding/source_turn_markers.py:_ANSWER_MARK": "db3759cad8dd99228d7e3a0c49f4f0cde8ca97882be9c5e5d13eb40b4a01d2b5",
     "src/company_wiki/document_understanding/source_turn_markers.py:_QUESTION_MARK": "dde183b860aca81aa0c90b27cde7f4d722474d1f0420f71632aeab47a3881c25",
     "src/company_wiki/document_understanding/statement_grammar/__init__.py:_ASSETS": "5fe27796c8ccb6e68ff72affc4673986ea4b59c07db9616ac0bd60be1468391c",
@@ -614,6 +660,8 @@
     "src/company_wiki/document_understanding/structure/table_purpose.py:_OPERATING_MEASURE_FIELD": "36914e766b7b1bdb9bafabf1803e183661ca93af7c58facf51f1b6688251e5b0",
     "src/company_wiki/document_understanding/structure/table_purpose.py:_PROJECT_BUSINESS_FIELD": "db91ed02fc78f01a884bfb976954ae26931d9ba1ce63503984435c93f78d6547",
     "src/company_wiki/document_understanding/structure/table_purpose.py:_PROJECT_MONEY_SCOPE": "062237f90805b3d841771eb371ae7433636570faea9003c251e2bddea314a94e",
+    "src/company_wiki/document_understanding/structure/table_purpose.py:_SEGMENT_AXIS": "1cf5a91694a6756cf49120bb9a88ac15f094cb6a480e3bce6372433368f6385e",
+    "src/company_wiki/document_understanding/structure/table_purpose.py:_SEGMENT_MEASURE": "43e3dd2d14161e5e6d1690721b1d13ba8288f003506deb61fcb97ce29abd9a3a",
     "src/company_wiki/document_understanding/structure/tables.py:_CAPTION": "e02b6e6998b5dca7af3f3b671c654a09377228408f653c9db35554dc0eab0d62",
     "src/company_wiki/document_understanding/structure/tables.py:_FOOTNOTE": "c6aa9bebd9ce23183ba3ea18f7c4359e97e4716f8eee20e5180d10857b196c69",
     "src/company_wiki/document_understanding/structure/tables.py:_NUMBER": "4dd64e9c09acbf62e7751abe65e67044cf4bc43881d3d517a16ea4771528e009",
@@ -653,20 +701,26 @@
     "src/company_wiki/narrative_subject.py:_SHA": "f2079dddbd363a7970f485d37b5c8c6c2974306813db717272084f381174f651",
     "src/company_wiki/parser_adapters/_pdf_values.py:_PARAGRAPH_BREAK": "9d4e90d30ff9753b70a0ffb0fd5ce24f34f7a7b1d7f3269c73a22f725e95bce3",
     "src/company_wiki/parser_adapters/pdf_extract_v3.py:_EXPECTED_FIELDS": "03e3372bc6ce47ea6b80a24315bd2bed5f198c2057b8754ced7b98e1ee40e8a2",
+    "src/company_wiki/parser_adapters/pdf_extract_v3.py:_LEGACY_NEWLINE_RE": "95ca812356b0844ea8292b83b86530cbd86fc30d839e34ffc612c1a70f1cefb8",
     "src/company_wiki/parser_adapters/pdf_extract_v3.py:_TABLE_MARKER_RE": "b1394614df4c621bfb90b9d4fd1031f1155ff8500186b6a96f6b068f3632da23",
     "src/company_wiki/parser_adapters/pdf_ocr_page_adapter.py:_FLAGS_BY_DEFER_REASON": "04ac248716f38ebdb7e1af2365b7ac01376eb28604521dee2500ed3c1c8b1afc",
     "src/company_wiki/parser_adapters/pdf_ocr_page_adapter.py:_OCR_PAGE_FIELDS": "729b165b3cd3b9192aa4cb50dfb8bdd452da41cb3225c822bf239b1ab310b6ef",
     "src/company_wiki/parser_adapters/pdf_ocr_page_adapter.py:_TEXT_PAGE_FIELDS": "1fd981f606bdc49124346159b9840ff75f3a4f5caa933c027fa61d0944cc43a5",
     "src/company_wiki/parser_adapters/pdf_page_aware.py:_PAGE_FIELDS": "47ea3e08e714866d17d7d262d24172d8535e6c9e31fa7edd17af7aac0d24e100",
     "src/company_wiki/parser_adapters/pdf_page_aware.py:_TABLE_FIELDS": "eefea2f13032a8e5b04dcdbaf31486226aa2954b3874fa8ccd046ec036e15c98",
+    "src/company_wiki/projection/processed_document.py:_LOGGER": "101d9764af21793644b4d17e79fae470dc07bb8f752f629ca927573b457311df",
+    "src/company_wiki/projection/processed_document.py:_OPTION_FIELDS": "0fae263ff5b50fe57f7bb893746547e4ef473068abfcfd1cfb6b0c9ae6a489bb",
+    "src/company_wiki/projection/processed_document.py:_REQUEST_OPTIONAL_FIELDS": "a5f87b176109b1b580360d9382788dea9ec8278afa571fcae709d88c13315e75",
+    "src/company_wiki/projection/processed_document.py:_REQUEST_REQUIRED_FIELDS": "ece5364430ac3ac9bcd642908acb49d5f515f0eebbfecc7150f1074c88c76036",
     "src/company_wiki/routing.py:ROUTING_GOLD_CASES": "450a0e199a0a036c1ac1c75517920d2a5601d31a30d7c320a8683a67fed72c49",
     "src/company_wiki/runtime_config.py:_PROJECT_DOTENV_AUTHORITATIVE_KEYS": "b40047ab75c6f742007b2fb9c471dd92b32363334ac9115ea9cbf8ad6d4e4eed",
     "src/company_wiki/runtime_feedback.py:_FAILED": "3da583bac25f210a05cf7f72eff3a7e9ad35c36e0fde4ba883dd8f0a86eb6b9e",
     "src/company_wiki/runtime_feedback.py:_P": "45524e865108ce793fbacc74312aecd83c54965c9edc16c68996fcfc695b79c6",
     "src/company_wiki/runtime_feedback_values.py:_CODE": "08832050a7636556cb189300e584f5755beedd1387b90f1c18983dd784503550",
-    "src/company_wiki/runtime_trace.py:_DIAGNOSTIC": "ffc7371fec5904e22924fd7bc16be8b0b1db16ab2e5aa523a62903f514d4c79b",
+    "src/company_wiki/runtime_journal.py:_DIAGNOSTIC": "ffc7371fec5904e22924fd7bc16be8b0b1db16ab2e5aa523a62903f514d4c79b",
+    "src/company_wiki/runtime_journal.py:_ERROR_FRAME": "c4a00a0732c271d07c64696fd65b5ba6964348bb75c8e7d08a3197406b887101",
+    "src/company_wiki/runtime_journal.py:_REFERENCE_FIELDS": "19d5165cbe244872ccf4a52348e194c322acdf5931037537424b48db31e17e43",
     "src/company_wiki/source_catalog/__init__.py:_EXPORTS_BY_MODULE": "ea1d141ead9f0cd3aa68699e10e56d6b88ed6b754f0bc00865b0d1673c60eda1",
-    "src/company_wiki/source_catalog/acquisition_config.py:_TOKEN_RE": "0f2dfca27050bc042ede9cc57b2c7146b1ad765d08d926c921e382c4e636862e",
     "src/company_wiki/source_catalog/acquisition_contracts.py:_DOWNLOAD_CANDIDATE_SCHEMA_VERSIONS": "b1271b8c7909796a45c4ee69deb4da76ecd79700658f045bb4e426db1dead4ef",
     "src/company_wiki/source_catalog/acquisition_contracts.py:_SEMVER_RE": "b1f6e840f1e7ad1b77b6fe3f41ecb99931675559d6a9246c69872f218f887e13",
     "src/company_wiki/source_catalog/acquisition_contracts.py:_SHA256_RE": "3bf51338077a849562afb4706960cadaab58f26e87e9c58c739db4cda0e0b45a",
@@ -715,7 +769,8 @@
     "src/company_wiki/source_catalog/assertion_records.py:_ASSERTION_COLUMNS": "fbd22d406ea84ff15474b797d48d3bef2d80528505e3994deabc7402495789ae",
     "src/company_wiki/source_catalog/assertion_records.py:_PROJECTED_FIELDS": "5616f217b1f4571e39366148e18693b8131e3be7bb400b7113ac05612c1cb71c",
     "src/company_wiki/source_catalog/assertion_service.py:ASSERTION_REQUIRED_FIELDS": "d736522c039137a82531c373a15ba68380eb2d10a1695906da09777bc954c777",
-    "src/company_wiki/source_catalog/assertion_service.py:SOURCE_FACT_FIELDS": "00a67081a4eae27d93752e51b581053acc68df94ac27ee3523d8bad9da23293d",
+    "src/company_wiki/source_catalog/assertion_values.py:SOURCE_FACT_FIELDS": "00a67081a4eae27d93752e51b581053acc68df94ac27ee3523d8bad9da23293d",
+    "src/company_wiki/source_catalog/assertion_values.py:_LISTING_FACT_IDENTIFIERS": "e51cc6757818f030d0c64989746bd330d0b5c85e9f23d1ab5920db59a89398c2",
     "src/company_wiki/source_catalog/attribution.py:_PHRASE": "f6a9180d66e760aa93e7e9ea94b413ecadeeb0aa878d867004c46cd0eea58ea5",
     "src/company_wiki/source_catalog/backfill_v2.py:STRONG_FIELDS": "1b033d7d2f90997ddda9297c9456bddd543366c9ba6ee7dd5f1668b23d440415",
     "src/company_wiki/source_catalog/backfill_v2.py:_REQUIRED_STRONG": "c518a067349fcdd604fab30adc143ae3d8e060e15ac709d5e8cd4332ab7e0dfe",
@@ -723,8 +778,7 @@
     "src/company_wiki/source_catalog/canonical_writer.py:_INVALID_WINDOWS_CHARS": "bd75e0d026efecccb2a5bd616f8fd2dc4fa07ed2b1dbd03659a9a6b816f4d2ac",
     "src/company_wiki/source_catalog/canonical_writer.py:_RESERVED_WINDOWS_NAMES": "0b78e61b0500fe7131211c283e3b0231d3bf862b4346a3d9491d1527a291e308",
     "src/company_wiki/source_catalog/canonical_writer.py:_SAFE_EXTENSION": "61a1b4b3bf3e05762a5574e761dabc9fc944e7326f793b0222d4e26089511d6c",
-    "src/company_wiki/source_catalog/cli.py:RETIRED_MAINTENANCE_COMMANDS": "8e725e60a4edaace10ad19fdc7cd4a6bae793fee5c51178ebf39387849164e86",
-    "src/company_wiki/source_catalog/cli.py:_INCREMENTAL_COMMANDS": "cf320cec5ac0168e2be3e6f0249bc1f210364cb117e023b291b02579e742acf7",
+    "src/company_wiki/source_catalog/catalog_command.py:RETIRED_MAINTENANCE_COMMANDS": "8e725e60a4edaace10ad19fdc7cd4a6bae793fee5c51178ebf39387849164e86",
     "src/company_wiki/source_catalog/cn_primary_issuer.py:SUPPORTED_CN_FILING_KINDS": "da09353b09b3b5c2872acca48ab4ffff71f04d61be6612aab2e2363a0c6e0577",
     "src/company_wiki/source_catalog/cn_primary_issuer.py:_BASIC_INFORMATION_MARKERS": "c7dcd211d5466e8e3dcfecb22bc8c48689864e05f4e5206b0314be7f0d5c3f7e",
     "src/company_wiki/source_catalog/cn_primary_issuer.py:_PERIODIC_REGISTRATION": "648aa2122ba44da8366c8b07374a9c608a51ace368f133451de5b754e2b679e4",
@@ -737,7 +791,7 @@
     "src/company_wiki/source_catalog/company_source_index.py:_SECURITY_CODE_RE": "f20ced4d25d84eb330b2d3f52e922f1a836e49f9e338119ba51d2d189882b088",
     "src/company_wiki/source_catalog/company_source_index.py:_STATUSES": "c21680de78e97501fc096039ba50668cc08b994afd1c96e7885686b46f81dcab",
     "src/company_wiki/source_catalog/config.py:_CONTROLLED_PATH_TOKENS": "6169c3f75a94679e2efe02a7619c121b95f7a261c3d435f38ba26ee4a08a3368",
-    "src/company_wiki/source_catalog/config.py:_TOKEN_RE": "0f2dfca27050bc042ede9cc57b2c7146b1ad765d08d926c921e382c4e636862e",
+    "src/company_wiki/source_catalog/config_paths.py:_TOKEN": "0f2dfca27050bc042ede9cc57b2c7146b1ad765d08d926c921e382c4e636862e",
     "src/company_wiki/source_catalog/control.py:_CONFIG_FLAG_RE": "0aaf9f7256260799d9e538b1ed14587da712f7da54a682ac054a63c123c6b97f",
     "src/company_wiki/source_catalog/control.py:_INVENTORY_NULL_RESULT": "2f6b356ec69404bead9dd0f4d1f696a6ce727ec3bd4174a96788940c81f022fd",
     "src/company_wiki/source_catalog/control.py:_NON_WORKER_SUBCOMMANDS": "2bf29dd8ffb00430fc781585984573554a5653db7c82e3727e76d7dae716793b",
@@ -752,7 +806,16 @@
     "src/company_wiki/source_catalog/dayu_cli_adapter.py:_US_ANNUAL_FORMS": "b54814ac0c60c4a4baa024b05dcbc5b25c04540ef9a050e2d3b93478c0a08905",
     "src/company_wiki/source_catalog/dayu_cli_adapter.py:_US_EXHIBIT_FORMS": "9a8126924f855aa3dc8575f6a9e5c186699effbd6d3c1318a2e321bf1ca59736",
     "src/company_wiki/source_catalog/dayu_cli_adapter.py:_US_QUARTERLY_FORMS": "f571f8e04e433952e849000316d2022b6ec4a25b16decf14f54ad47ee5bccf3f",
+    "src/company_wiki/source_catalog/dayu_fiscal_metadata.py:_COVER_ANNUAL_END": "ed8d7199851abb302a5d7de5aba0af9d5f1b88132fa72a56adcdd3c2696b1746",
+    "src/company_wiki/source_catalog/dayu_fiscal_metadata.py:_COVER_BLOCKS": "e3b311f0a43ff3f978fc1d97c53e95e2678d71e3ee9b9466b7a6e5bd9afae634",
+    "src/company_wiki/source_catalog/dayu_fiscal_metadata.py:_COVER_FORM": "37c5e4d00f64504517ff4bfad1fe1ba0e1edd8b103eb08e7f01a2bde9238a7db",
+    "src/company_wiki/source_catalog/dayu_fiscal_metadata.py:_COVER_QUARTER_END": "dac8470a14ee5f635d1b9f169b5d277fc2f14998bac172f4f32c0656627d0d08",
+    "src/company_wiki/source_catalog/dayu_fiscal_metadata.py:_FILING_SECTION": "668ccdc1449b7a1aef626c4f16e4737ace6ade32104794a0d0c42d64c3449c79",
+    "src/company_wiki/source_catalog/dayu_fiscal_metadata.py:_MONTH_PATTERN": "cd458368025392fe4373128912fa0ad3a0356a9b931151393aba9c0951edf0e5",
+    "src/company_wiki/source_catalog/dayu_fiscal_metadata.py:_REGISTRANT_CAPTIONS": "faf48db4452bd9b32e355a0282b5c55e544baf008acbdbb426f4e5c9e3a92f66",
     "src/company_wiki/source_catalog/document_kinds.py:PERIODIC_DOCUMENT_KINDS": "fe869dfd7800268b94044ee753d6e0ae4ef0691157d78680af7a8bea6f860600",
+    "src/company_wiki/source_catalog/document_kinds.py:SEC_ANNUAL_FORMS": "f6fcfe96108e2930931b63d38f7e48cb08f0a4c81875fe819b3d4e7a20d96631",
+    "src/company_wiki/source_catalog/document_kinds.py:SEC_QUARTERLY_FORMS": "af72e9250e0f95c86dad9e0251a0d02eff956d351ff4d471b2c8a750cfaafd67",
     "src/company_wiki/source_catalog/document_kinds.py:SIDECAR_KIND_MAP": "3ab0a9dafade7ed3a730100803eccef13f5dc1ffa8eb2aafa6863f975b27e0dc",
     "src/company_wiki/source_catalog/entity_detection.py:_COMPANY_SUFFIX": "f6a9180d66e760aa93e7e9ea94b413ecadeeb0aa878d867004c46cd0eea58ea5",
     "src/company_wiki/source_catalog/error_taxonomy.py:RETRYABLE_CODES": "f8edc6d3af0a71a9fc90203b0c871cd9387c88f8dbffd47984da7029273beb8f",
@@ -775,10 +838,8 @@
     "src/company_wiki/source_catalog/financial_statements/contracts.py:REPORT_TYPES": "f17596e121690442883d344a056269ab150b7345cf780d8695ad38a38f99ed70",
     "src/company_wiki/source_catalog/financial_statements/contracts.py:RESPONSE_STATUSES": "cbfef2f9936514b1d00d9cc4a56809112d848fb81244adf1a8bf06897df8e824",
     "src/company_wiki/source_catalog/financial_statements/contracts.py:STATEMENT_PROVIDER_SOURCES": "fa77a72d31e416338c1a7bc3222628bd892fc9cad14c1fe9520c1f465c09cd5b",
-    "src/company_wiki/source_catalog/financial_statements/contracts.py:STATEMENT_TYPES": "1592f979e96432d655da086d58826ac679a95897e86ddf59b3f2980358d20ee7",
     "src/company_wiki/source_catalog/financial_statements/normalize.py:UNIT_EVIDENCE": "7df7b7430776761e4dad82d6e116860540f1fc9fc4c628378b96b4ab211c6090",
     "src/company_wiki/source_catalog/financial_statements/normalize.py:_PERIOD_MONTH_DAY": "583daaaf83cac016157f5688737a8e51e8b7da97b4e0b79f2694c1f244c3ff96",
-    "src/company_wiki/source_catalog/financial_statements/repository.py:_STATEMENT_TYPE_SET": "5c1130a62fa8c7ef1df47190fb4a15998e16e4ea497a200fa2459be044c261b4",
     "src/company_wiki/source_catalog/financial_statements/service.py:_TERMINAL_EXHAUSTED": "c83834d855717bad97648348a18fb69857ed0806e9df0eadbf88e27aed1d2a5f",
     "src/company_wiki/source_catalog/financial_statements/sina_provider.py:_ALL_REPORT_TYPES": "f17596e121690442883d344a056269ab150b7345cf780d8695ad38a38f99ed70",
     "src/company_wiki/source_catalog/financial_statements/sina_provider.py:_EXCHANGE_PREFIX": "7eb413a576feb55a31eb323f0682cebe8a9c208cb893992c0e22b5b9da961c99",
@@ -793,9 +854,9 @@
     "src/company_wiki/source_catalog/html_capture.py:_PERIOD_YEAR": "1f9fee7558a6e3069d5af41590577b1ebb85380080efeafc265cff339f6bea75",
     "src/company_wiki/source_catalog/html_capture.py:_TAG_RE": "1c13385f0d368ccbda89d8bd9eb32100cee8a65ba5fbd5150cbe18ab638dd096",
     "src/company_wiki/source_catalog/html_capture.py:_TITLE_RE": "33a499359d1e0857dbc40d8d1ac17ef5fefc509450362a3e01793b585b62b608",
-    "src/company_wiki/source_catalog/identity_candidates.py:_IDENTITY_FIELDS": "a6e904f855fba4f329e995a5b556354d3d91d04ae85d88c046f40418e4bcbe01",
     "src/company_wiki/source_catalog/incremental_discovery.py:_ISSUER_LINK_ID_RE": "ac70209621eb7633307acb4233504b74ff30752a84a2e38563c77bdb36c8decc",
     "src/company_wiki/source_catalog/incremental_discovery.py:_MARKETS": "7eb2c43e834365f553ace0514071b1e90b31532604c726589f5308b900bc748a",
+    "src/company_wiki/source_catalog/incremental_discovery.py:_MARKET_RE": "f0131a75098eeb5a5a2d2a74ded99bba39676b6be87216b95735138a15432be8",
     "src/company_wiki/source_catalog/incremental_discovery.py:_PERIODS": "55bd21720de4bd9aef6ee7302d3f6b680e972a5b69d46e0f8c3c46ced14586bc",
     "src/company_wiki/source_catalog/incremental_discovery.py:_SHA256_RE": "3bf51338077a849562afb4706960cadaab58f26e87e9c58c739db4cda0e0b45a",
     "src/company_wiki/source_catalog/incremental_read.py:_SHA256_RE": "3bf51338077a849562afb4706960cadaab58f26e87e9c58c739db4cda0e0b45a",
@@ -805,9 +866,10 @@
     "src/company_wiki/source_catalog/local_reconcile.py:_CN_TITLE_REFERENCE": "548a6ba178804a7142db05b293a286b9d6f5e9b775c1a64f5d7981b4bf1bb58e",
     "src/company_wiki/source_catalog/metadata_observation.py:_COLUMN_DECLARATIONS": "20902412af8a405d87bf9b56427a99e0d417ea5a6847d691e4a66a5f21c0087e",
     "src/company_wiki/source_catalog/migration_ledger.py:BUCKETS": "83d22251a1f06684606b79360db8e07a6ab09679f6c36b02039233fd6107c3f1",
+    "src/company_wiki/source_catalog/models.py:CATALOG_UPGRADEABLE_SCHEMA_VERSIONS": "6a60f27838165d2fcda5c44c73a9a2da46318fc13165ed49278a96234e613a8c",
     "src/company_wiki/source_catalog/models.py:DOCUMENT_EXTENSIONS": "758849023a17f7f36e1c7bb8b219d62729ecc800f67d2b542db7d9c09b6284cf",
     "src/company_wiki/source_catalog/models.py:FINGERPRINT_TERMINAL_STATUSES": "4f85b5645050b39ac1782cbd0e2ccc02e9af39d0748832b53edacb47e55b84be",
-    "src/company_wiki/source_catalog/models.py:ROOT_KINDS": "0e741c00f7f41a7205e22e1893755d5bdba10053a6fe1f8cf9183de9b708ee0a",
+    "src/company_wiki/source_catalog/models.py:ROOT_KINDS": "953f7c5f5e46ad8f237566fa29746d701e76ed1dad817f454705e7e26ba9e904",
     "src/company_wiki/source_catalog/n6_budget_dedup.py:QUESTION_ROLES": "2b840a6d30da021f667e4d9b7ba5a9f2ccd750a6cf91b4b90c80416c4d4af97a",
     "src/company_wiki/source_catalog/n6_budget_dedup.py:STATEMENT_ROLES": "bd890a56f4016ab9ab8eb439cfc34f3b57caaf4d05c266f80fbce98bf2042b6a",
     "src/company_wiki/source_catalog/n6_budget_dedup.py:_DROP_REASON_ORDER": "5d6d8640f987967c8048e9df9e7a695607a6c023db382ade37f4143b1d3d4be5",
@@ -1056,6 +1118,7 @@
     "src/company_wiki/source_catalog/narrative_candidates.py:_EMPTY_FACT": "78c735460cd854fe026933722feabdfcbd5b7ce2c3ce62706d0beba9beb2b797",
     "src/company_wiki/source_catalog/narrative_candidates.py:_EXCLUDED_ROLES": "d0db62c62a584b89729b602a3c608f9bc12fbbb0c16564e6056263f19a43b78c",
     "src/company_wiki/source_catalog/narrative_candidates.py:_NEVER": "0c8d48beee983d7ebc56b8209a14fd2e10302928a6cfe0802cbf0d99eff7e545",
+    "src/company_wiki/source_catalog/narrative_carriers.py:NORMALIZED_MIME_TYPES": "8d8e315b465d580b6724852c19f6dc27dd5411d540bd7de0d47dec5fb1e93a8a",
     "src/company_wiki/source_catalog/narrative_causal_links.py:CAUSAL_LINK": "af3f2ffccbf8e9b2315f8f355fd267635fa31ae811bd31c45f5a05872459e9d7",
     "src/company_wiki/source_catalog/narrative_contracts.py:LEGACY_SELECT_RESULT_SCHEMAS": "9d39a9fb98e20054b80cf4de989b611a6e3a93bb33ae321487643d228dafca57",
     "src/company_wiki/source_catalog/narrative_contracts.py:PROJECTED_SELECT_RESULT_SCHEMAS": "6b88fbed0b0c813bdf685343b35f3d0cbdc28b72a92f820d13ecc75020295236",
@@ -1065,6 +1128,7 @@
     "src/company_wiki/source_catalog/narrative_contracts.py:_DRIVE_PATH": "2639df689dd55018dad1a26e74af820a0b30c98e3d781deebb07cf6a4dd78c62",
     "src/company_wiki/source_catalog/narrative_contracts.py:_EVIDENCE_SPAN_ID": "0683d84884de26cd4cbf685fcb977e1eb32668a757850585e3e97bc59e8a9950",
     "src/company_wiki/source_catalog/narrative_contracts.py:_LANGUAGES": "8073c81b82ceab0c7447189baddd4955fd3d7e861109b715022c6324b59786f4",
+    "src/company_wiki/source_catalog/narrative_contracts.py:_LANGUAGE_RE": "3182aa930c1e73d90cedf628abe676b68b01a6f889fbafb5a6ef05ebc8bcb198",
     "src/company_wiki/source_catalog/narrative_contracts.py:_LOCATOR": "d40a695ef95d7bb96cbb08290a7b5487da1c02c7aa3ee20b19c4bbf470870571",
     "src/company_wiki/source_catalog/narrative_contracts.py:_NARRATIVE_UNIT_ID": "b79af1b63229dd63eabba885ff7456a9e883244800a4a475175fcc84eff42052",
     "src/company_wiki/source_catalog/narrative_contracts.py:_PATH_KEYS": "321937dd4c912c9681c56823b2e934ae7fc743ced52cabff615a0e81c4b1b7c1",
@@ -1078,11 +1142,12 @@
     "src/company_wiki/source_catalog/narrative_contracts.py:_SELECTION_STATUSES": "a270eac9fa440b894f001fba7ae2edde8b2f5592d224b6af07cd71fb315678e7",
     "src/company_wiki/source_catalog/narrative_contracts.py:_SHA": "f2079dddbd363a7970f485d37b5c8c6c2974306813db717272084f381174f651",
     "src/company_wiki/source_catalog/narrative_contracts.py:_SOURCE_CLASSES": "6caf69c1d44f9d99dee8ae68f6d8de01636191c59325ee9c1824f74376187016",
+    "src/company_wiki/source_catalog/narrative_contracts.py:_SOURCE_CLASS_RE": "ec82ca928bfcfb71afa0eb858ac5fd4017d2f5a360b36bbfc8030ce4b1da814c",
     "src/company_wiki/source_catalog/narrative_contracts.py:_SOURCE_TEXT": "955303ab53d92723ca8969d85d36d62c3621a266a67a578582bc5928c32de4dc",
     "src/company_wiki/source_catalog/narrative_contracts.py:_SOURCE_TEXT_ENVELOPES": "a0f369ae1be6495d07b30e8ff34117345a9d40935c9994ef16fa618760088b0c",
     "src/company_wiki/source_catalog/narrative_contracts.py:_SPAN_TEXT_FIELDS": "49ac17d1c3076feb5e1dc4cc151ebbb0ded421e25db9905786463a21a1f51fd5",
+    "src/company_wiki/source_catalog/narrative_contracts.py:_TOLERANT_READERS": "6e859a5f433bae82dfda58b859abd0e1f202df70b0b557ed7151e2607750e35a",
     "src/company_wiki/source_catalog/narrative_contracts.py:_TRACE_CODE": "8b794df9bcea18980566d2d3ee720f3e31a5b0ece82a3857cc433752839f0ae0",
-    "src/company_wiki/source_catalog/narrative_decision_inventory.py:_MATERIAL_MATCHERS": "d9da2e692ac4a9c1a16b88935398e5e3f2ac8849858f9ef3b90777dc96141f9c",
     "src/company_wiki/source_catalog/narrative_evidence.py:SUPPORTED_NARRATIVE_SELECTOR_VERSIONS": "42939c026fb0c190759e523d06d8861678ff4c40df282a5a17093c50a9825fbe",
     "src/company_wiki/source_catalog/narrative_evidence.py:_ACCOUNTING_CONTEXT": "4ca8d73ccb2306b5f4b7e8428b4cf16d02461eb466a86fd94f90fec53242676e",
     "src/company_wiki/source_catalog/narrative_evidence.py:_ANALYST_SUBQUESTION": "9c617cbf1ffb455a5e20f6108cb0f2c83d10a0c80376095a97d688e5508cf902",
@@ -1107,10 +1172,8 @@
     "src/company_wiki/source_catalog/narrative_evidence.py:_PROJECT_PLAN": "bb5ae114df21ce30ece2f10bfc949974709ebf621a708d4836ce368e968f4021",
     "src/company_wiki/source_catalog/narrative_evidence.py:_PROJECT_RATIONALE_SIGNAL": "47eaba0ccaff7450bd380e465c87b66a7450d5ba64c49e777d8d104742c5cd85",
     "src/company_wiki/source_catalog/narrative_evidence.py:_PROJECT_SECTION_HEADING": "ab213300cbdbd02e40d2058d0439d6534c00686ad7e342a6e88df57aa2bbf967",
-    "src/company_wiki/source_catalog/narrative_evidence.py:_QA_ANSWER": "9cfd1386613a490bd392b0af6673a7161981219fd3dedf7911b363ceada96569",
     "src/company_wiki/source_catalog/narrative_evidence.py:_QA_FIRST_REFERENCE": "20584c26be1865f90279c215c5ea4124a0ecbc834d6bc63a786655e604a8e9fb",
     "src/company_wiki/source_catalog/narrative_evidence.py:_QA_HEADING": "2cfb1eefd7707153585172f51119746dc1ed0126b51c3d0df990ee745f1aa2e0",
-    "src/company_wiki/source_catalog/narrative_evidence.py:_QA_QUESTION": "af5c49e4cc22c8b00fdeb389abfdd40b7b71ded62dca0d6ddff3754e1b7ebc89",
     "src/company_wiki/source_catalog/narrative_evidence.py:_QA_SECOND_REFERENCE": "f2f8f147a995b31cba6931716297605bdc00f18bc78a2f720ac5d975ab398760",
     "src/company_wiki/source_catalog/narrative_evidence.py:_QA_TRANSITION": "24a0b87fcc3971e64729378880a2b44c20753ba2390bcd0db17a9f43368616dd",
     "src/company_wiki/source_catalog/narrative_evidence.py:_QUANTIFIED_MARKET_COVERAGE_TARGET": "bd6c6572477970a1d677a876560fdf634e38ef305bfdb3f1452cdebe8a21401f",
@@ -1122,14 +1185,10 @@
     "src/company_wiki/source_catalog/narrative_evidence.py:_TABLE_OF_CONTENTS": "9f268b513ee95a59c64f42d74006880fad3a1ccc92286cdbef390894ebd5aaec",
     "src/company_wiki/source_catalog/narrative_evidence.py:_TRANSCRIPT_END": "d9b423d3d0a37e50a9008997ee34d728f0d40498d5dc7085949e05e8a1ad4ab0",
     "src/company_wiki/source_catalog/narrative_evidence.py:_TRANSCRIPT_START": "57d97f77d5a92be7d56a5f4b3dc62aca011f38fae834979f9c82b7101829675f",
-    "src/company_wiki/source_catalog/narrative_formats.py:NORMALIZED_MIME_TYPES": "8d8e315b465d580b6724852c19f6dc27dd5411d540bd7de0d47dec5fb1e93a8a",
     "src/company_wiki/source_catalog/narrative_group_candidates.py:_EMPTY_FACT": "78c735460cd854fe026933722feabdfcbd5b7ce2c3ce62706d0beba9beb2b797",
     "src/company_wiki/source_catalog/narrative_group_candidates.py:_ENDS_SENTENCE": "e1708edfb14f4c66e86e59ce03bc9db7be2627fe73c896a43cc6ff17213baaa3",
     "src/company_wiki/source_catalog/narrative_group_candidates.py:_EXCLUDED_ROLES": "d0db62c62a584b89729b602a3c608f9bc12fbbb0c16564e6056263f19a43b78c",
     "src/company_wiki/source_catalog/narrative_group_candidates.py:_NEVER": "0c8d48beee983d7ebc56b8209a14fd2e10302928a6cfe0802cbf0d99eff7e545",
-    "src/company_wiki/source_catalog/narrative_language.py:_BOILERPLATE_LINES": "9f54df880bb7ce0a8aa6b1c0666173d7a1893fe016333fc25e093d7648883adb",
-    "src/company_wiki/source_catalog/narrative_language.py:_LANGUAGE_REASON_CODES": "00a75d17125fa9b8a22ffdbd97cbd37328d9b22bea1be7a6864352998f17ab45",
-    "src/company_wiki/source_catalog/narrative_language.py:_LOCALE_TAG": "4217a8ce9eb800473f17963a4253641af6ed6b7e5be2b78cde653038fa985e8c",
     "src/company_wiki/source_catalog/narrative_language.py:_SUPPORTED_TEXT_MIME_TYPES": "8fcd615ec8595135c38f095e28254d71cf6339ba949f7858fb4ec8c39903a6a7",
     "src/company_wiki/source_catalog/narrative_material_replay.py:_SELECTION_ANNOTATIONS": "b6be1cb299d3da711713af3eabae45b196459886cdb043168baa6695c7e45a3b",
     "src/company_wiki/source_catalog/narrative_native_ranges.py:NATIVE_RANGE_BASE_VERSIONS": "1aebeaeebb8918773f31c14debfd72cc6ff12589ed379743cf9522364f5878aa",
@@ -1161,6 +1220,7 @@
     "src/company_wiki/source_catalog/narrative_parent_composition.py:_COVERAGE_LISTS": "b274249f2ff08456cc373a699a13afa57728504557f1c83e9e4cec3f4a711654",
     "src/company_wiki/source_catalog/narrative_parent_composition.py:_LOCAL_IDS": "bafa497e4f5862a1786c49ff05b7d18550fb03a087410f83536755a00bbed7ce",
     "src/company_wiki/source_catalog/narrative_parent_composition.py:_LOCAL_LISTS": "263d8ebc984d4e74192458fb6803ef6df62a6b455b328d9f0577b77ee2d0dee0",
+    "src/company_wiki/source_catalog/narrative_pdf_candidates.py:_NUMERIC_CELL": "f900448cf56a666b129a724d51ff13970864c16603c903c4ebd4b7eb0a83378a",
     "src/company_wiki/source_catalog/narrative_pdf_enhancement.py:CHILD_LAUNCH_FLAGS": "fc22ad8c372296391f19a04e4c6b7ec15b96efc55225d70841af548f4a4da6e8",
     "src/company_wiki/source_catalog/narrative_pdf_enhancement.py:_CHILD_ENV_ALLOWLIST": "0a88fc14eebab28b0430a88507d03e00b24de9209589e67e79cfffc7ca1c21cd",
     "src/company_wiki/source_catalog/narrative_pdf_page_checkpoints.py:_REQUEST_FIELDS": "fe8a1886f4ada24a418287957ac08f252ecef11e04a5278fb5e0b8a9cc42da03",
@@ -1168,9 +1228,9 @@
     "src/company_wiki/source_catalog/narrative_pdf_paragraphs.py:_DEPENDENT": "868834efbc49ac805894e20df9c069b3b102459f9c4283843af6d53f85452d19",
     "src/company_wiki/source_catalog/narrative_pdf_paragraphs.py:_END": "3ec00b82f4446a30378fdcd211c92f7b1bd0c138d33c51f8b239a4097be7721b",
     "src/company_wiki/source_catalog/narrative_pdf_paragraphs.py:_FRAMES": "700c81b449513513383ac2e17851d1b58a8426b808da1deb0c68a03e12603307",
+    "src/company_wiki/source_catalog/narrative_pdf_qa.py:QA_ANSWER_PATTERN": "9cfd1386613a490bd392b0af6673a7161981219fd3dedf7911b363ceada96569",
     "src/company_wiki/source_catalog/narrative_pdf_qa.py:QA_FRAGMENT_VERSIONS": "2feab58305e789b408e299511b2a7e789c00f6f9a2a5eb736f8394d74a60458d",
-    "src/company_wiki/source_catalog/narrative_pdf_qa.py:_ANSWER": "9cfd1386613a490bd392b0af6673a7161981219fd3dedf7911b363ceada96569",
-    "src/company_wiki/source_catalog/narrative_pdf_qa.py:_EXPLICIT": "af5c49e4cc22c8b00fdeb389abfdd40b7b71ded62dca0d6ddff3754e1b7ebc89",
+    "src/company_wiki/source_catalog/narrative_pdf_qa.py:QA_QUESTION_PATTERN": "af5c49e4cc22c8b00fdeb389abfdd40b7b71ded62dca0d6ddff3754e1b7ebc89",
     "src/company_wiki/source_catalog/narrative_pdf_qa.py:_NUMBERED": "acf8ced64f038fd54ed327bf3f4f76dcf6a5ee9bf9e0bb2701024798d832ebb4",
     "src/company_wiki/source_catalog/narrative_pdf_qa.py:_QUESTION_WORD": "710b1c4e596e0ee0f3029c0b959d035e3df6e66217bd113104b40d33d521f25a",
     "src/company_wiki/source_catalog/narrative_pdf_qa.py:_SENTENCE_END": "8a9b3cb7b4ea969b0ddcdae7fe3e824c4a7ce65ea8790c6b27dcf02aa3610a06",
@@ -1345,6 +1405,7 @@
     "src/company_wiki/source_catalog/observability.py:STAGES_BY_REASON": "182dfd30d59eda65fe2f782e91e40fafacadd2b8396abd5aca14dfe6fbde130f",
     "src/company_wiki/source_catalog/observability.py:_PATH_PATTERN": "8ed12d5f7b029249d8dfa2615a148db0e13ed3aec6500d537a5960602daf2a75",
     "src/company_wiki/source_catalog/observability.py:_REGISTERED_STAGES": "308be01e4135d3f23e12154a13bc50ca3b7315955a604ce924be8a8854dd4043",
+    "src/company_wiki/source_catalog/official_capture_contract.py:CAPTURE_SUFFIXES": "b9d542131c24b308d98d5b2be546f10147a8635610c686443776f226acf07a8a",
     "src/company_wiki/source_catalog/official_discovery.py:_DECLARED_DOCUMENT_TYPES": "1cfc757345cf450a99d26d3670c51ad0ca4ff4e6cf9f601ba7be82e23e421590",
     "src/company_wiki/source_catalog/official_discovery.py:_DOCUMENT_PROPERTIES": "816fc55b71d2748fc24b8512b823c638395a5ac5d93398bea414775739466b93",
     "src/company_wiki/source_catalog/official_discovery.py:_DOCUMENT_SUFFIXES": "95fe2d7d23f519b5f48738dc9f66acf1e37c8e48240dc699fddb592f95a9e256",
@@ -1374,7 +1435,7 @@
     "src/company_wiki/source_catalog/official_json_subject.py:SUBJECT_KINDS": "fcee91656862f7639e7b48206ee91471f1dee848f7ecd9c7980cfbde33da7259",
     "src/company_wiki/source_catalog/official_json_subject.py:_ISSUER_REF_FIELDS": "520095a1a7bc4c7447a7e9e28603b5e405ce13086f8bc629b2ccb439c906215f",
     "src/company_wiki/source_catalog/official_json_subject.py:_SHA256_RE": "3bf51338077a849562afb4706960cadaab58f26e87e9c58c739db4cda0e0b45a",
-    "src/company_wiki/source_catalog/official_source_flow.py:_CAPTURE_SUFFIXES": "9c8ec21fc70a1407e6fa3311896821a66dd5df2e957aefad71f10fec9e028ebe",
+    "src/company_wiki/source_catalog/official_source_flow.py:_LANGUAGE_TAG": "4414a382554d99cf7735df50245fe93880f40318ebbf4568db87dfabff526d89",
     "src/company_wiki/source_catalog/official_source_flow.py:_SUPPORTED_MIMES": "43f0aa2ccdca42625d4c2ce7671b85460f627cc1dfb122b69f0f7d378aa45d8a",
     "src/company_wiki/source_catalog/operation_contract.py:OPERATION_REASONS": "7fe25771638f7ea3ccb4334c246aaac9ec5a8e50be17556945a73efbf1adb19e",
     "src/company_wiki/source_catalog/operation_projection.py:_CANDIDATE_ITEM_FIELDS": "fa2cb8a54e00655d41ed43129f2af2f39473a1a672e5c010234fde0faa48219c",
@@ -1383,14 +1444,11 @@
     "src/company_wiki/source_catalog/operation_projection.py:_GAP_ITEM_FIELDS": "d4c540531a3fc6e07da2ef558b6e7ed96ae7ba582e5caa11493f3ae4385e9c33",
     "src/company_wiki/source_catalog/operation_projection.py:_PHYSICAL_FIELD_PARTS": "adcd91f1c46bf14537b162bfae1ab249aaf792dde95aeb9fc315e1254220f814",
     "src/company_wiki/source_catalog/operation_projection.py:_SHA256_RE": "6df26d69e95c79fe899bf5d2236ee66a2c02b22069a5aca81221f312d8cf5a59",
+    "src/company_wiki/source_catalog/optional_sec_cache.py:_CACHE_REJECTIONS": "ababf3d13624716b071c5d50876aff32a5dedc1cdda26790046bc6868953ed8c",
     "src/company_wiki/source_catalog/policy_2x.py:ALLOWED_ROOT_FIELDS_2X": "c023c3897eb6179b8c7f9437ee79ea2c8b438844872547b7d96838c7e9fa4f64",
     "src/company_wiki/source_catalog/policy_2x.py:_2X_FIELDS": "7fbeee3f26bb9e3e24eeccb040e74163d6443adcc8658829a58b06b1c99d3cbd",
     "src/company_wiki/source_catalog/policy_2x.py:_WRITABLE_KINDS": "a2a938e3d255443d1dc5be6e27c0fdbfd7d356eb5fb8173e40d8709e920f567a",
     "src/company_wiki/source_catalog/portfolio_promoter.py:_KIND_BY_FORM_TYPE": "06dfb4e0813fa34f441b695acc47a531c094d12bd040a6de3153055e582f73ec",
-    "src/company_wiki/source_catalog/processed_document.py:_LOGGER": "101d9764af21793644b4d17e79fae470dc07bb8f752f629ca927573b457311df",
-    "src/company_wiki/source_catalog/processed_document.py:_OPTION_FIELDS": "0fae263ff5b50fe57f7bb893746547e4ef473068abfcfd1cfb6b0c9ae6a489bb",
-    "src/company_wiki/source_catalog/processed_document.py:_REQUEST_OPTIONAL_FIELDS": "a5f87b176109b1b580360d9382788dea9ec8278afa571fcae709d88c13315e75",
-    "src/company_wiki/source_catalog/processed_document.py:_REQUEST_REQUIRED_FIELDS": "ece5364430ac3ac9bcd642908acb49d5f515f0eebbfecc7150f1074c88c76036",
     "src/company_wiki/source_catalog/processed_document_parser.py:PROCESSED_DIRECT_FORMATS": "f5d2be48bb31556219a9c17b2d813a4e46713882354c64190a3041a322d98fb5",
     "src/company_wiki/source_catalog/processed_document_parser.py:_LOGGER": "101d9764af21793644b4d17e79fae470dc07bb8f752f629ca927573b457311df",
     "src/company_wiki/source_catalog/processed_document_parser.py:_STATUS_BY_CATALOG_STATUS": "bbc085aab95cf3d812840b3eebd55eeb0f7244292ed36b361e9969fe97e373ae",
@@ -1446,6 +1504,7 @@
     "src/company_wiki/source_catalog/read_chain.py:HEURISTIC_READER_CANDIDATES": "f5064835e3b26562ebc6617f9ac690f74622b7b10437947311b24b22c508f3ba",
     "src/company_wiki/source_catalog/read_chain.py:LEGACY_READ_ADAPTERS": "722b2afbe720be1ede9e3ae3cfa35efa46ed4e5829972a8b2d927f36769daf66",
     "src/company_wiki/source_catalog/reader.py:SUPPORTED_SCHEMA_VERSIONS": "af9632c1b6a3739a74b51d60b3db95ee6dca827ce18c4af55ebe1841b300f499",
+    "src/company_wiki/source_catalog/reading_provenance.py:MATERIAL_MATCHERS": "3ee000a4546346e2f6a64183a565a6a7bda91d281de9c1e2397688b9c15e9d05",
     "src/company_wiki/source_catalog/reading_recipe.py:_PDF_ONLY": "9fc8a0219b186cac69c912fc2dae6b6b55749a4f2fc8808f4f66c491d6415c5d",
     "src/company_wiki/source_catalog/reading_recipe.py:_PDF_ROOTS": "6b8582690af61299a85718047c3faa3254cd02e7d401eece993b0615483669c1",
     "src/company_wiki/source_catalog/reading_recipe.py:_READING_ROOTS": "9fe81fe0d4de78c3a9960708ebdcc2688cb0f5a54c26a9c7a8cacbfb4fdde1eb",
@@ -1488,40 +1547,48 @@
     "src/company_wiki/source_catalog/source_availability.py:_RESOURCE_LIMIT_REASONS": "a174afddca278440857f7af748deeab64a50a12be1b3a7eb737e47ceab59c291",
     "src/company_wiki/source_catalog/source_bundle.py:GENERATOR_REGISTRY": "d85dd64fb0c6a928e3643cf4bfe9c82b00bebc588dd886a2124416536df14d14",
     "src/company_wiki/source_catalog/source_bundle.py:KNOWN_ARTIFACT_ROLES": "871f2361ac5d508376895494636b3a88864bedc1002a6f8ed9c2e85aef55f400",
-    "src/company_wiki/source_catalog/source_export_v2_cli.py:_REQUEST_FIELDS": "af8aabc0ebd281dae4c14db7ab1e6364ed077d87185ef6f584c11c145bd03b08",
+    "src/company_wiki/source_catalog/source_export_command.py:_REQUEST_FIELDS": "af8aabc0ebd281dae4c14db7ab1e6364ed077d87185ef6f584c11c145bd03b08",
     "src/company_wiki/source_catalog/source_read_policy.py:_SHA256": "f2079dddbd363a7970f485d37b5c8c6c2974306813db717272084f381174f651",
     "src/company_wiki/source_catalog/source_reader.py:_EXACT_SOURCE_FACT_FIELDS": "cc7a384c97de010f2b43d3b3317c470ce17096bf1a4a64f53c963ae078ab1d64",
     "src/company_wiki/source_catalog/source_reader.py:_SCOPE_UNOBSERVED": "955303ab53d92723ca8969d85d36d62c3621a266a67a578582bc5928c32de4dc",
     "src/company_wiki/source_catalog/source_reader.py:_SHA256": "f2079dddbd363a7970f485d37b5c8c6c2974306813db717272084f381174f651",
     "src/company_wiki/source_catalog/source_reader.py:_SUPPORTED_READ_PURPOSES": "f5118e8ee23e9002fa4e4905637a2123c6c13f2fc94ef7a244a46989e4203fa9",
     "src/company_wiki/source_catalog/source_references.py:_SHA256": "f2079dddbd363a7970f485d37b5c8c6c2974306813db717272084f381174f651",
+    "src/company_wiki/source_catalog/source_reported_period.py:_DATE_OR_RANGE_SUFFIX": "e1aaeb24abd3f8023bca5e5c7c2189885c88871797d48448776bbe67c64d7bd6",
+    "src/company_wiki/source_catalog/source_reported_period.py:_RANGE_PREFIX": "973c6c790fecc0b247b1fb3f4a8831a1c92024fbb378d588218b2088ee94196f",
+    "src/company_wiki/source_catalog/source_reported_period.py:_REPORT_LABELS": "36001b8ea45d7fb9815386a7139575ca30746f21c2991296fc169268478788a6",
     "src/company_wiki/source_catalog/source_request.py:_ISSUER_LINK_ID_RE": "ac70209621eb7633307acb4233504b74ff30752a84a2e38563c77bdb36c8decc",
     "src/company_wiki/source_catalog/source_request.py:_SOURCE_QUERY_REQUEST_SCHEMA_VERSIONS": "23b637a343f71a41b7f869d753dc2ac5d3c1869b507426a30ea29796a3022e19",
-    "src/company_wiki/source_catalog/source_stream_cli.py:_STREAMABLE_PURPOSES": "13cfcfd53bff84c857a91077250ff5ae31f31cd074eac3707db1b5809e4c7559",
+    "src/company_wiki/source_catalog/source_stream_command.py:_STREAMABLE_PURPOSES": "13cfcfd53bff84c857a91077250ff5ae31f31cd074eac3707db1b5809e4c7559",
     "src/company_wiki/source_catalog/store.py:ASSERTION_V2_COLUMNS": "298315ee20637edde3fcd08ef3ee44062bff068e8b6fcc4da77a80d3f426582d",
-    "src/company_wiki/source_catalog/store.py:_UPGRADEABLE_SCHEMA_VERSIONS": "6a60f27838165d2fcda5c44c73a9a2da46318fc13165ed49278a96234e613a8c",
+    "src/company_wiki/source_catalog/t3_workspace.py:CASE_MARKETS": "0d8f35b3168fbca09bad9b7b81fac407dfc69d20f1c8503a89d329d3713817fa",
+    "src/company_wiki/source_catalog/t3_workspace_command.py:_BOUND_ID": "89ab112ffa6355c7e7b09bf6f9994453a852ffa361b5845f2acce1133e2fd846",
+    "src/company_wiki/source_catalog/t3_workspace_command.py:_OPERATIONS": "622476cd1332ab11f7c39f38cacefc642797bdff4a49c71e136363369767919b",
+    "src/company_wiki/source_catalog/t3_workspace_command.py:_OWNER_CONFIG_OVERRIDES": "26460f2264e915b4310d6241bf6a8f8a097c674f4a215afd20cdd8fba9cdaa2d",
     "src/company_wiki/source_catalog/trace_parity.py:_MIME_BY_SUFFIX": "5bd8dfbcc2de63f1c27eb2e0335bdaf5f5c3fa0905a442097530a380aed9db2a",
-    "src/company_wiki/source_catalog/transcript_import_cli.py:CANDIDATE_WIRE_FIELDS": "70b65c33d3a21550efcd7f9bde39e2a13c912fe1d53ab0dc77936b6dd41d08f6",
-    "src/company_wiki/source_catalog/transcript_import_cli.py:SOURCE_REF_RESPONSE_FIELDS": "6eb698a361fb32b6042ae7e2c44310fc98ed8ecc80d21cf456001e339c99ee96",
-    "src/company_wiki/source_catalog/transcript_import_cli.py:SOURCE_REQUEST_WIRE_FIELDS": "cdda76af1eb6d3d3ba06b0ecd3ba56fa3077cbac6ee3f0aa98958583bdd478e5",
-    "src/company_wiki/source_catalog/transcript_import_cli.py:_CANDIDATE_WIRE": "e0cf441088cb91d1cd5a09eea420a5ee2952708778336aaa45d2ab4c2db5865a",
-    "src/company_wiki/source_catalog/transcript_import_cli.py:_ENVELOPE_FIELDS": "04770c881fdc63e69afb625609cef3e1d3bc3349e420fc127cdb035831bb8c6e",
-    "src/company_wiki/source_catalog/transcript_import_cli.py:_SOURCE_REF_RESPONSE_WIRE": "4118a981c6e5a1299dea838ad4245a788dc5c3754ea553e86812821f3d9ec297",
-    "src/company_wiki/source_catalog/transcript_import_cli.py:_SOURCE_REQUEST_WIRE": "c52a4b7ab3befe43b69516df81e22ff36b6fd94e9a1660ebcd93d0a08bd1ef28",
+    "src/company_wiki/source_catalog/transcript_import_command.py:CANDIDATE_WIRE_FIELDS": "70b65c33d3a21550efcd7f9bde39e2a13c912fe1d53ab0dc77936b6dd41d08f6",
+    "src/company_wiki/source_catalog/transcript_import_command.py:SOURCE_REF_RESPONSE_FIELDS": "6eb698a361fb32b6042ae7e2c44310fc98ed8ecc80d21cf456001e339c99ee96",
+    "src/company_wiki/source_catalog/transcript_import_command.py:SOURCE_REQUEST_WIRE_FIELDS": "cdda76af1eb6d3d3ba06b0ecd3ba56fa3077cbac6ee3f0aa98958583bdd478e5",
+    "src/company_wiki/source_catalog/transcript_import_command.py:_CANDIDATE_WIRE": "e0cf441088cb91d1cd5a09eea420a5ee2952708778336aaa45d2ab4c2db5865a",
+    "src/company_wiki/source_catalog/transcript_import_command.py:_ENVELOPE_FIELDS": "04770c881fdc63e69afb625609cef3e1d3bc3349e420fc127cdb035831bb8c6e",
+    "src/company_wiki/source_catalog/transcript_import_command.py:_SOURCE_REF_RESPONSE_WIRE": "4118a981c6e5a1299dea838ad4245a788dc5c3754ea553e86812821f3d9ec297",
+    "src/company_wiki/source_catalog/transcript_import_command.py:_SOURCE_REQUEST_WIRE": "c52a4b7ab3befe43b69516df81e22ff36b6fd94e9a1660ebcd93d0a08bd1ef28",
     "src/company_wiki/source_catalog/transcript_json_extract.py:_BREAKS": "97ff20324dbc5f13d66686c6ccf295dd63606ff1e1dc884602d6f848676c28b3",
-    "src/company_wiki/source_catalog/transcript_json_extract.py:_COLON": "8061860340adb8b988e6a20afa5d54f1910135765dee997652fbf275c9fb0c45",
     "src/company_wiki/source_catalog/transcript_json_extract.py:_STRING": "cc04f472634e26ce0ee8371d6b6af0197068c73d4c5cc98402bc3fd5153784da",
     "src/company_wiki/source_catalog/transcript_json_extract.py:_TOKEN": "a42411ec4d324001c8dfa63370a4df368dbfc590f890900fe8003f67cce89b86",
     "src/company_wiki/source_catalog/transcript_lineage.py:_INTEGER_FIELDS": "678e363928d7e6b211fd4b435035f1842a498b67206471cd056cf28b077d8023",
     "src/company_wiki/source_catalog/transcript_lineage.py:_LINEAGE_FIELDS": "1972d730e1ba03cf8795dd1024654b47bea3f94e647ca732975bb9e0ee81dbef",
     "src/company_wiki/source_catalog/transcript_lineage.py:_TEXT_FIELDS": "23b0a06eeaafd3b5ff243727c1270848987290d010db482bcebe1ffa25a37a64",
+    "src/company_wiki/source_catalog/transcript_projection.py:_DIGEST": "6df26d69e95c79fe899bf5d2236ee66a2c02b22069a5aca81221f312d8cf5a59",
+    "src/company_wiki/source_catalog/transcript_projection_scope.py:_RECORD_KEY": "1602a444dd4ae25b643a41d4de519214cd161556a5a32e8a6edb041569480d05",
+    "src/company_wiki/source_catalog/transcript_projection_scope.py:_SHA": "6df26d69e95c79fe899bf5d2236ee66a2c02b22069a5aca81221f312d8cf5a59",
     "src/company_wiki/source_catalog/transcript_text_extract.py:TRANSCRIPT_MIME_TYPES": "96e57cf23920fd70c32bc0c5e2d109e87cdbcf0d95ecb356803624c5ad2c0d71",
     "src/company_wiki/source_catalog/transcript_text_extract.py:_SHA": "3bf51338077a849562afb4706960cadaab58f26e87e9c58c739db4cda0e0b45a",
     "src/company_wiki/source_catalog/transcript_tool_contract.py:_FMP_RESULT_FIELDS": "345a352ff2d7a998ae749908d1d944334255c6dd2a9007fa12b9a8807b9c14dd",
     "src/company_wiki/source_catalog/transcript_tool_contract.py:_MIME_TYPES": "f66ea604f3569b6e58dc6ed84fffa59bb40360d460b06a7b12bc37964544a859",
     "src/company_wiki/source_catalog/transcript_tool_contract.py:_RESULT_FIELDS": "e3ce4defeacb95a6e56c9a2c16bb60b32889b7d1d19ddf17a03ee47faef3dbd8",
+    "src/company_wiki/source_catalog/transcript_tool_contract.py:_RETRIEVAL_TIMESTAMP": "ff44353f4c766107dce09d305a80a706978821aaf80850dd5af2cda1c2f88197",
     "src/company_wiki/source_catalog/transcript_tool_contract.py:_SHA256": "3bf51338077a849562afb4706960cadaab58f26e87e9c58c739db4cda0e0b45a",
-    "src/company_wiki/source_catalog/transcript_tool_contract.py:_UTC_TIMESTAMP": "7f9ff6f739f89d96fc232d9c65fda7fe53467ba96d8933d2245083bedcf3ad0d",
     "src/company_wiki/source_catalog/transcript_versions.py:_TRANSCRIPT_PARSER_LAYOUTS": "141ffe29c49f1dfcace75795603f14383d65c352db5d4c021538d9b292f87b8a",
     "src/company_wiki/source_catalog/url_binding.py:STRONG_KEYS": "42cf58e35717a6cec375c9c5aca946ea332edfa8b2d159cc4cc0458859ac82f3",
     "src/company_wiki/source_catalog/visibility_bridge.py:LEGACY_PROFILE_KEYS": "a30592cefef9566f4175c70cc2219a18855d9ce831ec9c3e7ab3b2b308f6b1f8",
@@ -1537,6 +1604,7 @@
     "src/company_wiki/source_contract/evidence_span.py:_SHA256_RE": "3bf51338077a849562afb4706960cadaab58f26e87e9c58c739db4cda0e0b45a",
     "src/company_wiki/source_contract/evidence_span.py:_SOURCE_ID_RE": "2f2a33b90a1873e930d1b810553626c2bf1b75f5a19068aa34a0673bdc584871",
     "src/company_wiki/source_contract/evidence_span.py:_SPAN_ID_RE": "1518b6421900a560078544ba00a0fba4de759a1ca5f2d9e6d425530c35079026",
+    "src/company_wiki/source_contract/financial_statement_types.py:STATEMENT_TYPES": "1592f979e96432d655da086d58826ac679a95897e86ddf59b3f2980358d20ee7",
     "src/company_wiki/source_contract/selection_annotations.py:READING_ANNOTATION_FIELDS": "9eb96be977b89fc7a8e149a1cf6b6440186efb9cf71b30f4eaa07940d001ebc0",
     "src/company_wiki/source_contract/source_export.py:T": "65583d0dd0fbb285a01ba44e7244c444b22b20aae3cdb8400d422ee3d83534b1",
     "src/company_wiki/source_contract/source_export.py:_BUNDLE_FIELDS": "08ceb150c744dd951ff22bdb398e2b8d2e8d8bbcef16a0083070fe114a785a7c",
@@ -1556,63 +1624,41 @@
     "src/company_wiki/source_contract/source_manifest.py:_SUBJECT_MANIFEST_FIELDS": "52b4b56ec1b06532e1baca709991415ba6ed4cf574bf57d196f6a8a6e734326e",
     "src/company_wiki/source_contract/source_manifest.py:_UTC_RE": "7f9ff6f739f89d96fc232d9c65fda7fe53467ba96d8933d2245083bedcf3ad0d",
     "src/company_wiki/source_contract/source_manifest.py:_WINDOWS_DRIVE_RE": "afe56e4f348073aab09c36d1df71edd437ef79a2b67d7fb328095d5e33f668fa",
-    "src/company_wiki/source_contract/source_version.py:_ERROR_STATUSES": "371ac1e42e3abd9917330f1610fe196a12aa0c11678fa28afbe8d45aa0f264e5"
+    "src/company_wiki/source_contract/source_version.py:_ERROR_STATUSES": "371ac1e42e3abd9917330f1610fe196a12aa0c11678fa28afbe8d45aa0f264e5",
+    "tools/feedback_loop/coordinator.py:_ACTION_DIAGNOSTICS": "219da2979c53e9159f45f89e08cc93f40ba249553a77ddb77788a2f202384e7c",
+    "tools/feedback_loop/coordinator.py:_RECONCILE_DIAGNOSTICS": "b095ab419f34f318c88aace43c6d67a1b48898fe4cbbd1d587429d9b7b734053",
+    "tools/feedback_loop/diagnostics.py:_T": "5da36a0f789758c7fe5f53ef89167b6d255e2582f61ac3c0f95d11cd5b2a9fb2",
+    "tools/feedback_loop/host.py:_HOST_ONLY_ENV": "3f103d0101bcb3f6bdb94836e91417c88bddc731f852c3d6c30317bcd98cda4b",
+    "tools/feedback_loop/host.py:_SYSTEM_ENV": "2e1ac50929cadaac596b379b1c39580e750b1783f79f5fc5bc620f18b44547c2",
+    "tools/feedback_loop/intake.py:_MARKER": "26a5bdf4964925be4804fa16dfecd9e60a4b61b9a17bfb7a8c041cc85b8b02e4",
+    "tools/feedback_loop/intake.py:_PACKET": "c7c16b41be26a9692a4a7d41c74dcc7c8aee79a95109f4729f35e1c6092c445e",
+    "tools/feedback_loop/intake.py:_SETTLED": "cf9249e12221467eb973128b84d99f631f86170f3ff71fadd7302b0a15e11cca",
+    "tools/feedback_loop/intake.py:_TERMINAL": "3d1163b2b24fbfceb517c9710836a1808a1cc9f811b84f850751f9a4d0b9abe6",
+    "tools/feedback_loop/intake_schedule.py:WAKE_ERRORS": "8a30ac9a4d6a42d00f5bdca7a1aeda745362bab1d66637b650ec0335c2264e1e",
+    "tools/feedback_loop/native_host.py:_BARE_CODEX": "f513e843757907a2fd505861f5cd5409a3860b4676cf75cf8e2fb0e4788b7b31",
+    "tools/feedback_loop/native_host.py:_EXECUTABLE": "e5c8f6d2aece22438269ce585af44aebd829971b8dc05067e6122d341698f806",
+    "tools/feedback_loop/native_host.py:_FF_REF": "687df92a3e0e937a13c9b867487139633ec26a1acbdb3356d91e9b78700329d1",
+    "tools/feedback_loop/native_host.py:_KEY": "6df26d69e95c79fe899bf5d2236ee66a2c02b22069a5aca81221f312d8cf5a59",
+    "tools/feedback_loop/native_host.py:_LOCAL": "792fcbd7ff106c0fc6dd46eca6a3b9eb7dc7ec595e6a582a3f380ed6531deeca",
+    "tools/feedback_loop/native_host.py:_REFUSAL_REVIEW": "2c894ad1898384ad39d4bd638ef69100b24fbb90bdd205b271fb19b4c6190376",
+    "tools/feedback_loop/observations.py:IDENTITY": "48e92f9243276fbef60a399519baf99517eab082bd6883c4cc98348666dbabb1",
+    "tools/feedback_loop/observations.py:OPTIONAL": "175eda680e16454e2870c241f4304bfe92eb446bbd70e1fa0cd20e940ff1c3c8",
+    "tools/feedback_loop/observations.py:REQUIRED": "1fa032c9b866324e65b78f88bef8fec1593a909365aadd78de4cb9f92d296e32",
+    "tools/feedback_loop/observations.py:_COST_CHECKS": "835f1875251534fd6225b1f18c37de1433e506d83a65331bd1c8bec64cd92510",
+    "tools/feedback_loop/observations.py:_LEGACY_TERMINALS": "8e40eabff028d5b4437a7df45d01884b81177fc825b9544567aa88d22662cb48",
+    "tools/feedback_loop/observations.py:_REFUSAL_CODE": "3ed6c361571ee947effe82d1343dcec85e57b17164c650ced4ae612f5fd25904",
+    "tools/feedback_loop/process_launch.py:BACKGROUND_CREATION_FLAGS": "7466eae8e1d63106c118c14b6785d3b662d861eb5113c6c5e462e47ed23a9963",
+    "tools/feedback_loop/triage_diagnostic.py:_CLASS_LABEL": "d939a35168c5beb85fb557e2100352d5ac3bd8f67b68a79d62c54da281c68516",
+    "tools/feedback_loop/triage_diagnostic.py:_NATIVE_DETAILS": "3e45121256799b9769e4c69fa4e7a4a73564319931a8e16e7367cad710feedbc",
+    "tools/feedback_loop/triage_diagnostic.py:_PUBLISHED_CWP_ERRORS": "a6a4adb9d84af6640e13fa08b9ea9f0f8ac5a5fdc00833b16b8f2c590a9ed814",
+    "tools/feedback_loop/triage_diagnostic.py:_VALID_RELATIONS": "51363475d40611afe84f84e0a563160f911e36be41f1c11c059a80db033e7c0a"
+  },
+  "cycle_metrics": {
+    "cycle_edge_count": 0,
+    "cycle_node_count": 0,
+    "scc_count": 0
   },
   "findings": [
-    {
-      "count": 1,
-      "path": "src/company_wiki/automation/narrative_model_extractive.py",
-      "rule": "AT-01",
-      "signal": "import-cycle:company_wiki.automation.narrative_model_extractive,company_wiki.automation.narrative_model_runtime,company_wiki.automation.narrative_model_scoped,company_wiki.automation.narrative_summary_execution"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/document_normalization/__init__.py",
-      "rule": "AT-01",
-      "signal": "import-cycle:company_wiki.document_normalization,company_wiki.document_normalization.replay"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/document_understanding/profiles/child_ranges.py",
-      "rule": "AT-01",
-      "signal": "import-cycle:company_wiki.document_understanding.profiles.child_ranges,company_wiki.document_understanding.profiles.decision,company_wiki.document_understanding.profiles.signals"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/announcement_collector.py",
-      "rule": "AT-01",
-      "signal": "import-cycle:company_wiki.source_catalog.announcement_collector,company_wiki.source_contract,company_wiki.source_contract.announcement_collector"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/assertion_service.py",
-      "rule": "AT-01",
-      "signal": "import-cycle:company_wiki.source_catalog.assertion_service,company_wiki.source_catalog.canonical_scope,company_wiki.source_catalog.local_inventory,company_wiki.source_catalog.registration_scope,company_wiki.source_catalog.resolver,company_wiki.source_catalog.scanner,company_wiki.source_catalog.service,company_wiki.source_catalog.source_availability,company_wiki.source_catalog.source_reader"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_contracts.py",
-      "rule": "AT-01",
-      "signal": "import-cycle:company_wiki.source_catalog.narrative_contracts,company_wiki.source_catalog.narrative_summary_assessment"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_decision_inventory.py",
-      "rule": "AT-01",
-      "signal": "import-cycle:company_wiki.source_catalog.narrative_decision_inventory,company_wiki.source_catalog.narrative_evidence,company_wiki.source_catalog.narrative_formats,company_wiki.source_catalog.narrative_pdf_candidates,company_wiki.source_catalog.narrative_pdf_intent,company_wiki.source_catalog.narrative_pdf_reading,company_wiki.source_catalog.narrative_reading,company_wiki.source_catalog.narrative_selection,company_wiki.source_catalog.narrative_selector_binding"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_language.py",
-      "rule": "AT-01",
-      "signal": "import-cycle:company_wiki.source_catalog.narrative_language,company_wiki.source_catalog.narrative_normalization"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/official_json_import.py",
-      "rule": "AT-01",
-      "signal": "import-cycle:company_wiki.source_catalog.official_json_import,company_wiki.source_catalog.official_json_subject,company_wiki.source_catalog.official_source_flow"
-    },
     {
       "count": 1,
       "path": "src/company_wiki/automation/worker_process.py",
@@ -1624,18 +1670,6 @@
       "path": "src/company_wiki/bounded_process.py",
       "rule": "AT-02",
       "signal": "private-alias:WINDOWS_WAIT_BOOTSTRAP"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/document_understanding/structure/__init__.py",
-      "rule": "AT-02",
-      "signal": "duplicate-export:__all__"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/runtime_config.py",
-      "rule": "AT-02",
-      "signal": "private-alias:downloader_dir"
     },
     {
       "count": 1,
@@ -1845,12 +1879,6 @@
       "count": 1,
       "path": "src/company_wiki/source_catalog/narrative_evidence.py",
       "rule": "AT-02",
-      "signal": "private-alias:QA_ANSWER_PATTERN"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_evidence.py",
-      "rule": "AT-02",
       "signal": "private-alias:emit_pdf_page"
     },
     {
@@ -1858,12 +1886,6 @@
       "path": "src/company_wiki/source_catalog/narrative_evidence.py",
       "rule": "AT-02",
       "signal": "private-alias:emit_pdf_text_units"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_evidence.py",
-      "rule": "AT-02",
-      "signal": "private-alias:has_pdf_question"
     },
     {
       "count": 1,
@@ -2089,36 +2111,6 @@
     },
     {
       "count": 1,
-      "path": "src/company_wiki/source_catalog/official_source_flow.py",
-      "rule": "AT-02",
-      "signal": "private-alias:attach_capture_http_observation"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/official_source_flow.py",
-      "rule": "AT-02",
-      "signal": "private-alias:journal_capture"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/official_source_flow.py",
-      "rule": "AT-02",
-      "signal": "private-alias:persist_capture"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/official_source_flow.py",
-      "rule": "AT-02",
-      "signal": "private-alias:persist_completed_capture"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/official_source_flow.py",
-      "rule": "AT-02",
-      "signal": "private-alias:validate_capture_receipt"
-    },
-    {
-      "count": 1,
       "path": "src/company_wiki/runtime_feedback.py",
       "rule": "AT-05",
       "signal": "shared-context-variable:_current"
@@ -2184,12 +2176,6 @@
       "signal": "deferred-import:company_wiki.automation.narrative_generation"
     },
     {
-      "count": 1,
-      "path": "src/company_wiki/automation/narrative_batch.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.narrative_model_extractive"
-    },
-    {
       "count": 2,
       "path": "src/company_wiki/automation/narrative_batch.py",
       "rule": "AT-06",
@@ -2206,12 +2192,6 @@
       "path": "src/company_wiki/automation/narrative_batch.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.automation.narrative_summary_execution"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/automation/narrative_batch.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.narrative_summary_protocols"
     },
     {
       "count": 1,
@@ -2353,30 +2333,6 @@
     },
     {
       "count": 1,
-      "path": "src/company_wiki/automation/narrative_model_caller.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.narrative_paid_response"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/automation/narrative_model_caller.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.narrative_run_store"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/automation/narrative_model_caller.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.store"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/automation/narrative_model_extractive.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.narrative_model_runtime"
-    },
-    {
-      "count": 1,
       "path": "src/company_wiki/automation/narrative_model_extractive.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.automation.narrative_rank_material"
@@ -2418,12 +2374,6 @@
       "signal": "deferred-import:company_wiki.automation.narrative_model"
     },
     {
-      "count": 1,
-      "path": "src/company_wiki/automation/narrative_model_scoped.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.narrative_model_runtime"
-    },
-    {
       "count": 2,
       "path": "src/company_wiki/automation/narrative_model_scoped.py",
       "rule": "AT-06",
@@ -2454,28 +2404,10 @@
       "signal": "deferred-import:company_wiki.source_catalog.narrative_summary_protocols"
     },
     {
-      "count": 1,
-      "path": "src/company_wiki/automation/narrative_projection.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.narrative_run_store"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/automation/narrative_run_store.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.narrative_contracts"
-    },
-    {
       "count": 3,
       "path": "src/company_wiki/automation/narrative_run_store.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.automation.narrative_paid_response"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/automation/narrative_run_store.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.narrative_selection_generation"
     },
     {
       "count": 1,
@@ -2526,12 +2458,6 @@
       "signal": "deferred-import:company_wiki.automation.narrative_summary_protocols"
     },
     {
-      "count": 1,
-      "path": "src/company_wiki/automation/narrative_summary_execution.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.narrative_model_extractive"
-    },
-    {
       "count": 3,
       "path": "src/company_wiki/automation/narrative_summary_execution.py",
       "rule": "AT-06",
@@ -2542,12 +2468,6 @@
       "path": "src/company_wiki/automation/narrative_summary_execution.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.automation.narrative_summary_protocols"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/automation/narrative_transport_cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.narrative_official_json"
     },
     {
       "count": 1,
@@ -2613,12 +2533,6 @@
       "count": 1,
       "path": "src/company_wiki/automation/scheduled_summary.py",
       "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.migrations"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/automation/scheduled_summary.py",
-      "rule": "AT-06",
       "signal": "deferred-import:company_wiki.automation.narrative_batch"
     },
     {
@@ -2634,12 +2548,6 @@
       "signal": "deferred-import:company_wiki.automation.narrative_http_model"
     },
     {
-      "count": 2,
-      "path": "src/company_wiki/automation/scheduled_summary.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.narrative_run_store"
-    },
-    {
       "count": 1,
       "path": "src/company_wiki/automation/scheduled_summary.py",
       "rule": "AT-06",
@@ -2650,48 +2558,6 @@
       "path": "src/company_wiki/automation/source_request.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.automation.narrative_model_extractive"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/automation/store.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.narrative_contracts"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/automation/store.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.narrative_model_extractive"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/automation/store.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.narrative_paid_response"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/automation/store.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.narrative_run_store"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/automation/store.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.narrative_summary_execution"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/automation/store.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.terminal_receipt_contracts"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/document_normalization/__init__.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.document_normalization.ocr_composition"
     },
     {
       "count": 1,
@@ -2752,24 +2618,6 @@
       "path": "src/company_wiki/document_normalization/reading_identity.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.document_normalization.replay"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/document_normalization/replay.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.document_normalization"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/document_normalization/replay.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.document_normalization.local_ocr"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/document_normalization/replay.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.document_normalization.ocr_composition"
     },
     {
       "count": 1,
@@ -2841,12 +2689,6 @@
       "count": 1,
       "path": "src/company_wiki/document_understanding/pipeline.py",
       "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.document_understanding.profiles.child_ranges"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/document_understanding/pipeline.py",
-      "rule": "AT-06",
       "signal": "deferred-import:company_wiki.document_understanding.profiles.observation"
     },
     {
@@ -2863,24 +2705,6 @@
     },
     {
       "count": 1,
-      "path": "src/company_wiki/document_understanding/profiles/__init__.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.document_understanding.profiles.registry"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/document_understanding/profiles/__init__.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.document_understanding.profiles.signals"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/document_understanding/profiles/decision.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.document_understanding.profiles.signals"
-    },
-    {
-      "count": 1,
       "path": "src/company_wiki/document_understanding/profiles/geometry_identity.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.document_understanding.profiles.geometry_policy"
@@ -2889,19 +2713,7 @@
       "count": 1,
       "path": "src/company_wiki/document_understanding/profiles/registry.py",
       "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.document_understanding.profiles.child_ranges"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/document_understanding/profiles/registry.py",
-      "rule": "AT-06",
       "signal": "deferred-import:company_wiki.document_understanding.profiles.observation"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/document_understanding/profiles/signals.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.document_understanding.profiles.child_ranges"
     },
     {
       "count": 1,
@@ -2995,24 +2807,6 @@
     },
     {
       "count": 1,
-      "path": "src/company_wiki/document_understanding/structure/__init__.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.document_understanding.structure.table_purpose"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/document_understanding/structure/__init__.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.implementation_identity"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/document_understanding/structure/relations.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.document_understanding.text_boundaries"
-    },
-    {
-      "count": 1,
       "path": "src/company_wiki/document_understanding/summary_input.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.document_understanding.profiles"
@@ -3034,12 +2828,6 @@
       "path": "src/company_wiki/resource_budget.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.implementation_identity"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/scheduled_reading.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.automation.scheduled_summary"
     },
     {
       "count": 1,
@@ -3162,18 +2950,6 @@
       "signal": "deferred-import:company_wiki.source_catalog.acquisition_observation"
     },
     {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/assertion_service.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.dayu_fiscal_metadata"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/assertion_service.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.document_kinds"
-    },
-    {
       "count": 1,
       "path": "src/company_wiki/source_catalog/assertion_service.py",
       "rule": "AT-06",
@@ -3207,12 +2983,6 @@
       "count": 1,
       "path": "src/company_wiki/source_catalog/assertion_service.py",
       "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.security_identity"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/assertion_service.py",
-      "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.source_availability"
     },
     {
@@ -3220,12 +2990,6 @@
       "path": "src/company_wiki/source_catalog/assertion_service.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.source_reader"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/canonical_scope.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.assertion_service"
     },
     {
       "count": 2,
@@ -3243,19 +3007,7 @@
       "count": 1,
       "path": "src/company_wiki/source_catalog/canonical_writer.py",
       "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.assertion_service"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/canonical_writer.py",
-      "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.security_identity"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/canonical_writer.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.source_reader"
     },
     {
       "count": 1,
@@ -3265,111 +3017,9 @@
     },
     {
       "count": 1,
-      "path": "src/company_wiki/source_catalog/canonical_writer.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_contract.source_version"
-    },
-    {
-      "count": 1,
       "path": "src/company_wiki/source_catalog/catalog_repair.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.scanner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.scheduled_reading"
-    },
-    {
-      "count": 3,
-      "path": "src/company_wiki/source_catalog/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.acquisition_failure"
-    },
-    {
-      "count": 3,
-      "path": "src/company_wiki/source_catalog/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.acquisition_journal"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.assertion_service"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.catalog_size_report"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.close_gap"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.download_budget"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.error_taxonomy"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.official_source_cli"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.policy_2x"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.reconciliation"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.registration_scope"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.resolver"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.source_operation"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.source_reader"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.store"
     },
     {
       "count": 1,
@@ -3403,12 +3053,6 @@
     },
     {
       "count": 1,
-      "path": "src/company_wiki/source_catalog/cn_primary_issuer.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.assertion_service"
-    },
-    {
-      "count": 1,
       "path": "src/company_wiki/source_catalog/compat_scan_rollout.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.runtime_policy"
@@ -3439,18 +3083,6 @@
     },
     {
       "count": 1,
-      "path": "src/company_wiki/source_catalog/financial_statements/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.bounded_http"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/financial_statements/cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.financial_statements.service"
-    },
-    {
-      "count": 1,
       "path": "src/company_wiki/source_catalog/financial_statements/provider_contracts.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.financial_statements.normalize"
@@ -3469,27 +3101,9 @@
     },
     {
       "count": 1,
-      "path": "src/company_wiki/source_catalog/identity_cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.error_taxonomy"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/incremental_cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.scheduled_reading"
-    },
-    {
-      "count": 1,
       "path": "src/company_wiki/source_catalog/incremental_command.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.incremental_discovery"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/incremental_read.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.identity_candidates"
     },
     {
       "count": 2,
@@ -3507,19 +3121,7 @@
       "count": 1,
       "path": "src/company_wiki/source_catalog/incremental_read.py",
       "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.resolver"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/incremental_read.py",
-      "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.security_code"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/local_inventory.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.models"
     },
     {
       "count": 1,
@@ -3528,7 +3130,7 @@
       "signal": "deferred-import:company_wiki.source_catalog.adapter_dispatch"
     },
     {
-      "count": 2,
+      "count": 1,
       "path": "src/company_wiki/source_catalog/local_reconcile.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.document_kinds"
@@ -3606,18 +3208,6 @@
       "signal": "deferred-import:company_wiki.implementation_identity"
     },
     {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_contracts.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.narrative_summary_assessment"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_contracts.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.narrative_summary_protocols"
-    },
-    {
       "count": 2,
       "path": "src/company_wiki/source_catalog/narrative_contracts.py",
       "rule": "AT-06",
@@ -3633,25 +3223,7 @@
       "count": 1,
       "path": "src/company_wiki/source_catalog/narrative_decision_inventory.py",
       "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.document_normalization.layout_snapshots"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_decision_inventory.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.document_normalization.reading_identity"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_decision_inventory.py",
-      "rule": "AT-06",
       "signal": "deferred-import:company_wiki.document_normalization.units"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_decision_inventory.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.document_understanding.geometry_intent.reading"
     },
     {
       "count": 1,
@@ -3678,7 +3250,7 @@
       "signal": "deferred-import:company_wiki.document_understanding.reading_context_contract"
     },
     {
-      "count": 2,
+      "count": 1,
       "path": "src/company_wiki/source_catalog/narrative_decision_inventory.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.document_understanding.reading_identity"
@@ -3696,7 +3268,7 @@
       "signal": "deferred-import:company_wiki.document_understanding.structure.table_purpose"
     },
     {
-      "count": 2,
+      "count": 1,
       "path": "src/company_wiki/source_catalog/narrative_decision_inventory.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.resource_budget"
@@ -3712,60 +3284,6 @@
       "path": "src/company_wiki/source_catalog/narrative_decision_inventory.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.narrative_business_policy"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/narrative_decision_inventory.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.narrative_evidence"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_decision_inventory.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.narrative_formats"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_decision_inventory.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.narrative_native_ranges"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_decision_inventory.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.narrative_pdf_candidates"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/narrative_decision_inventory.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.narrative_pdf_intent"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_decision_inventory.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.narrative_pdf_layout"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_decision_inventory.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.narrative_replay"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_decision_inventory.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.narrative_selection"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_decision_inventory.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.reading_recipe"
     },
     {
       "count": 1,
@@ -3802,12 +3320,6 @@
       "path": "src/company_wiki/source_catalog/narrative_evidence.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.narrative_native_ranges"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_evidence.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.narrative_pdf_intent"
     },
     {
       "count": 1,
@@ -3883,12 +3395,6 @@
     },
     {
       "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_normalization.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.narrative_language"
-    },
-    {
-      "count": 1,
       "path": "src/company_wiki/source_catalog/narrative_operating_relations.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.document_understanding.operating_states.assertion_roles"
@@ -3898,18 +3404,6 @@
       "path": "src/company_wiki/source_catalog/narrative_operating_relations.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.narrative_actor_context"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_pdf_candidates.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.narrative_evidence"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_pdf_intent.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.narrative_evidence"
     },
     {
       "count": 1,
@@ -4039,18 +3533,6 @@
     },
     {
       "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_summary_assessment.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.document_model.reading_identity"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_summary_assessment.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.document_understanding.reading_identity"
-    },
-    {
-      "count": 1,
       "path": "src/company_wiki/source_catalog/narrative_summary_protocols.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.implementation_identity"
@@ -4063,12 +3545,6 @@
     },
     {
       "count": 1,
-      "path": "src/company_wiki/source_catalog/native_source_citation.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.assertion_service"
-    },
-    {
-      "count": 1,
       "path": "src/company_wiki/source_catalog/official_discovery.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.bounded_http"
@@ -4078,18 +3554,6 @@
       "path": "src/company_wiki/source_catalog/official_discovery.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.download_budget"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/official_json_import.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.official_json_layout"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/official_json_import.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.official_source_flow"
     },
     {
       "count": 1,
@@ -4110,40 +3574,10 @@
       "signal": "deferred-import:company_wiki.source_contract.evidence_span"
     },
     {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/official_json_subject.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.official_source_flow"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/official_source_cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.official_json_import"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/official_source_cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.official_json_projection"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/official_source_cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.source_reader"
-    },
-    {
       "count": 2,
       "path": "src/company_wiki/source_catalog/official_source_flow.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.document_normalization"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/official_source_flow.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.assertion_service"
     },
     {
       "count": 1,
@@ -4161,24 +3595,6 @@
       "count": 1,
       "path": "src/company_wiki/source_catalog/official_source_flow.py",
       "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.local_inventory"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/official_source_flow.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.official_json_import"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/official_source_flow.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.official_json_subject"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/official_source_flow.py",
-      "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.source_reader"
     },
     {
@@ -4188,7 +3604,7 @@
       "signal": "deferred-import:company_wiki.source_catalog.transcript_material"
     },
     {
-      "count": 4,
+      "count": 3,
       "path": "src/company_wiki/source_catalog/official_source_flow.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_contract"
@@ -4227,12 +3643,6 @@
       "count": 1,
       "path": "src/company_wiki/source_catalog/public_legacy_source_link.py",
       "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.assertion_service"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/public_legacy_source_link.py",
-      "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.local_inventory"
     },
     {
@@ -4240,12 +3650,6 @@
       "path": "src/company_wiki/source_catalog/public_legacy_source_recovery.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.source_availability"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/reader.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.identity_candidates"
     },
     {
       "count": 1,
@@ -4261,18 +3665,6 @@
     },
     {
       "count": 1,
-      "path": "src/company_wiki/source_catalog/registration_scope.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.scanner"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/resolver.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.assertion_service"
-    },
-    {
-      "count": 1,
       "path": "src/company_wiki/source_catalog/resolver.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.canonical_scope"
@@ -4282,12 +3674,6 @@
       "path": "src/company_wiki/source_catalog/resolver.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.document_kinds"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/resolver.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.identity_candidates"
     },
     {
       "count": 3,
@@ -4320,7 +3706,7 @@
       "signal": "deferred-import:company_wiki.source_catalog.reader"
     },
     {
-      "count": 3,
+      "count": 2,
       "path": "src/company_wiki/source_catalog/resolver.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.security_identity"
@@ -4332,22 +3718,10 @@
       "signal": "deferred-import:company_wiki.source_catalog.source_availability"
     },
     {
-      "count": 4,
-      "path": "src/company_wiki/source_catalog/resolver.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.source_reader"
-    },
-    {
       "count": 1,
       "path": "src/company_wiki/source_catalog/scanner.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.adapter_dispatch"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/scanner.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.source_reader"
     },
     {
       "count": 1,
@@ -4356,7 +3730,7 @@
       "signal": "deferred-import:company_wiki.source_contract.source_manifest"
     },
     {
-      "count": 2,
+      "count": 1,
       "path": "src/company_wiki/source_catalog/service.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.assertion_service"
@@ -4368,22 +3742,10 @@
       "signal": "deferred-import:company_wiki.source_catalog.canonical_scope"
     },
     {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/service.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.document_kinds"
-    },
-    {
       "count": 2,
       "path": "src/company_wiki/source_catalog/service.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.duplicate_cleanup"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/service.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.identity_candidates"
     },
     {
       "count": 1,
@@ -4435,30 +3797,6 @@
     },
     {
       "count": 1,
-      "path": "src/company_wiki/source_catalog/source_availability.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.assertion_service"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/source_availability.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.local_inventory"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/source_group_scope.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.filesystem_discovery"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/source_group_scope.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.models"
-    },
-    {
-      "count": 1,
       "path": "src/company_wiki/source_catalog/source_operation.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.acquisition_failure"
@@ -4470,12 +3808,6 @@
       "signal": "deferred-import:company_wiki.source_catalog.acquisition_observation"
     },
     {
-      "count": 3,
-      "path": "src/company_wiki/source_catalog/source_reader.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.assertion_service"
-    },
-    {
       "count": 1,
       "path": "src/company_wiki/source_catalog/source_reader.py",
       "rule": "AT-06",
@@ -4483,12 +3815,6 @@
     },
     {
       "count": 1,
-      "path": "src/company_wiki/source_catalog/source_reader.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.identity_candidates"
-    },
-    {
-      "count": 2,
       "path": "src/company_wiki/source_catalog/source_reader.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.security_identity"
@@ -4504,30 +3830,6 @@
       "path": "src/company_wiki/source_catalog/source_reader.py",
       "rule": "AT-06",
       "signal": "deferred-import:company_wiki.source_catalog.source_references"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/store.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.identity_candidates"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_contract/__init__.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_contract.announcement_collector"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_contract/announcement_cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.announcement_cli"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_contract/announcement_collector.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:company_wiki.source_catalog.announcement_collector"
     },
     {
       "count": 1,
@@ -4548,25 +3850,19 @@
       "signal": "literal-sql-outside-owner"
     },
     {
-      "count": 8,
+      "count": 7,
       "path": "src/company_wiki/automation/execution_snapshot.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"
     },
     {
-      "count": 26,
+      "count": 20,
       "path": "src/company_wiki/automation/migrations.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"
     },
     {
-      "count": 3,
-      "path": "src/company_wiki/automation/migrations.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
-    },
-    {
-      "count": 54,
+      "count": 38,
       "path": "src/company_wiki/automation/narrative_run_store.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"
@@ -4578,70 +3874,10 @@
       "signal": "literal-sql-outside-owner"
     },
     {
-      "count": 13,
-      "path": "src/company_wiki/question_registry.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/question_registry.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
-    },
-    {
-      "count": 19,
-      "path": "src/company_wiki/run_store.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/run_store.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
-    },
-    {
-      "count": 23,
-      "path": "src/company_wiki/scheduler.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 15,
-      "path": "src/company_wiki/scheduler.py",
-      "rule": "AT-07",
-      "signal": "private-connection-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/scheduler.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
-    },
-    {
       "count": 6,
       "path": "src/company_wiki/source_catalog/activation.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 3,
-      "path": "src/company_wiki/source_catalog/artifact_backfill.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/artifact_backfill.py",
-      "rule": "AT-07",
-      "signal": "private-connection-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/artifact_backfill.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
     },
     {
       "count": 6,
@@ -4650,121 +3886,13 @@
       "signal": "literal-sql-outside-owner"
     },
     {
-      "count": 4,
-      "path": "src/company_wiki/source_catalog/backfill_v2.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/backfill_v2.py",
-      "rule": "AT-07",
-      "signal": "private-connection-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/backfill_v2.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/canary_registry.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/canary_registry.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
-    },
-    {
-      "count": 5,
-      "path": "src/company_wiki/source_catalog/catalog_size_report.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/catalog_size_report.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/dropbox_governance.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/dropbox_governance.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
-    },
-    {
-      "count": 7,
-      "path": "src/company_wiki/source_catalog/evidence_query.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/evidence_query.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
-    },
-    {
-      "count": 7,
-      "path": "src/company_wiki/source_catalog/extraction_quality.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/extraction_quality.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
-    },
-    {
-      "count": 15,
-      "path": "src/company_wiki/source_catalog/financial_statements/repository.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/financial_statements/repository.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
-    },
-    {
-      "count": 17,
-      "path": "src/company_wiki/source_catalog/identity_candidates.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 12,
-      "path": "src/company_wiki/source_catalog/migration.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/migration.py",
-      "rule": "AT-07",
-      "signal": "private-connection-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/migration.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
-    },
-    {
       "count": 13,
+      "path": "src/company_wiki/source_catalog/financial_statements/repository.py",
+      "rule": "AT-07",
+      "signal": "literal-sql-outside-owner"
+    },
+    {
+      "count": 10,
       "path": "src/company_wiki/source_catalog/narrative_artifact_store.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"
@@ -4782,70 +3910,10 @@
       "signal": "literal-sql-outside-owner"
     },
     {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/reader.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/reader.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
-    },
-    {
-      "count": 6,
-      "path": "src/company_wiki/source_catalog/reconcile_retire_state.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 4,
-      "path": "src/company_wiki/source_catalog/reconciliation.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/reconciliation.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
-    },
-    {
       "count": 19,
       "path": "src/company_wiki/source_catalog/scanner.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/section_query.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/section_query.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
-    },
-    {
-      "count": 13,
-      "path": "src/company_wiki/source_registry.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_registry.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/_paragraph_worker.py",
-      "rule": "AT-08",
-      "signal": "path-injection-shim"
     },
     {
       "count": 1,
@@ -4972,321 +4040,10 @@
       "path": "src/company_wiki/source_catalog/narrative_pdf_enhancement.py",
       "rule": "AT-10",
       "signal": "allowance:_CHILD_ENV_ALLOWLIST"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/_bounded_process.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/automation/narrative_batch.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/automation/narrative_batch_request.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/automation/narrative_http_model.py",
-      "rule": "AT-11",
-      "signal": "silent-broad-except"
-    },
-    {
-      "count": 4,
-      "path": "src/company_wiki/automation/narrative_http_model.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 12,
-      "path": "src/company_wiki/automation/narrative_model_caller.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/automation/narrative_projection.py",
-      "rule": "AT-11",
-      "signal": "logged-error-without-stack"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/automation/narrative_summarize.py",
-      "rule": "AT-11",
-      "signal": "silent-broad-except"
-    },
-    {
-      "count": 5,
-      "path": "src/company_wiki/automation/narrative_worker_factory.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/automation/registry.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/automation/store.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/automation/worker_feedback.py",
-      "rule": "AT-11",
-      "signal": "logged-error-without-stack"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/automation/worker_process.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/document_normalization/isolated_ocr.py",
-      "rule": "AT-11",
-      "signal": "logged-error-without-stack"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/document_normalization/isolated_ocr.py",
-      "rule": "AT-11",
-      "signal": "silent-broad-except"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/document_normalization/isolated_ocr.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 6,
-      "path": "src/company_wiki/document_normalization/local_ocr.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/legacy_research_ingest.py",
-      "rule": "AT-11",
-      "signal": "silent-broad-except"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/narrative_subject.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/proposal.py",
-      "rule": "AT-11",
-      "signal": "silent-broad-except"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/runtime_config.py",
-      "rule": "AT-11",
-      "signal": "host-path-literal"
-    },
-    {
-      "count": 5,
-      "path": "src/company_wiki/runtime_feedback.py",
-      "rule": "AT-11",
-      "signal": "logged-error-without-stack"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/acquisition_journal.py",
-      "rule": "AT-11",
-      "signal": "logged-error-without-stack"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/canonical_scope.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/catalog_repair.py",
-      "rule": "AT-11",
-      "signal": "silent-broad-except"
-    },
-    {
-      "count": 4,
-      "path": "src/company_wiki/source_catalog/company_source_index.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/dayu_cli_adapter.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/duplicate_cleanup.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 3,
-      "path": "src/company_wiki/source_catalog/incremental_discovery.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/incremental_read.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 4,
-      "path": "src/company_wiki/source_catalog/local_inventory.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/local_reconcile.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/lock.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/narrative_language.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/narrative_normalization.py",
-      "rule": "AT-11",
-      "signal": "silent-broad-except"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/normalizer.py",
-      "rule": "AT-11",
-      "signal": "discarded-process-stderr"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/normalizer.py",
-      "rule": "AT-11",
-      "signal": "silent-broad-except"
-    },
-    {
-      "count": 4,
-      "path": "src/company_wiki/source_catalog/official_json_projection.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/official_json_structure.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 12,
-      "path": "src/company_wiki/source_catalog/official_source_flow.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/processed_document.py",
-      "rule": "AT-11",
-      "signal": "logged-error-without-stack"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/processed_document.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 4,
-      "path": "src/company_wiki/source_catalog/public_canonical_browser.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/public_canonical_browser_cli.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/public_document_browser.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/public_source_readiness_cli.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/resolver.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/service.py",
-      "rule": "AT-11",
-      "signal": "silent-broad-except"
-    },
-    {
-      "count": 7,
-      "path": "src/company_wiki/source_catalog/source_reader.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/source_catalog/source_references.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/source_stream_cli.py",
-      "rule": "AT-11",
-      "signal": "suppressed-cause-without-local-log"
-    },
-    {
-      "count": 2,
-      "path": "src/company_wiki/wiki_repository.py",
-      "rule": "AT-11",
-      "signal": "silent-broad-except"
     }
   ],
-  "schema": "s6-static-baseline/1",
+  "internal_import_edges": 2363,
+  "schema": "s6-static-baseline/2",
   "source_files": [
     "src/company_wiki/__init__.py",
     "src/company_wiki/_atomic_file.py",
@@ -5295,23 +4052,39 @@
     "src/company_wiki/_file_mutex.py",
     "src/company_wiki/_id_scope.py",
     "src/company_wiki/_process_tree.py",
+    "src/company_wiki/app/__init__.py",
+    "src/company_wiki/app/cli.py",
+    "src/company_wiki/app/legacy_deployment.py",
+    "src/company_wiki/app/legacy_scheduler.py",
     "src/company_wiki/atomic_file.py",
     "src/company_wiki/automation/__init__.py",
     "src/company_wiki/automation/_clock.py",
+    "src/company_wiki/automation/attempt_lifecycle.py",
+    "src/company_wiki/automation/attempt_repo.py",
     "src/company_wiki/automation/cli.py",
     "src/company_wiki/automation/controller.py",
     "src/company_wiki/automation/dag_persistence.py",
+    "src/company_wiki/automation/effect_repo.py",
+    "src/company_wiki/automation/event_repo.py",
     "src/company_wiki/automation/event_sources.py",
     "src/company_wiki/automation/execution_context.py",
     "src/company_wiki/automation/execution_snapshot.py",
     "src/company_wiki/automation/handlers/__init__.py",
     "src/company_wiki/automation/heartbeat.py",
+    "src/company_wiki/automation/idempotency.py",
+    "src/company_wiki/automation/job_repo.py",
     "src/company_wiki/automation/json_tree.py",
     "src/company_wiki/automation/migrations.py",
     "src/company_wiki/automation/models.py",
+    "src/company_wiki/automation/narrative_accounting_values.py",
     "src/company_wiki/automation/narrative_batch.py",
     "src/company_wiki/automation/narrative_batch_cli.py",
+    "src/company_wiki/automation/narrative_batch_command.py",
+    "src/company_wiki/automation/narrative_batch_host.py",
+    "src/company_wiki/automation/narrative_batch_ports.py",
+    "src/company_wiki/automation/narrative_batch_preparation.py",
     "src/company_wiki/automation/narrative_batch_request.py",
+    "src/company_wiki/automation/narrative_batch_storage.py",
     "src/company_wiki/automation/narrative_contracts.py",
     "src/company_wiki/automation/narrative_evidence_view.py",
     "src/company_wiki/automation/narrative_failed_final.py",
@@ -5329,11 +4102,16 @@
     "src/company_wiki/automation/narrative_official_json.py",
     "src/company_wiki/automation/narrative_output_language.py",
     "src/company_wiki/automation/narrative_paid_response.py",
+    "src/company_wiki/automation/narrative_paid_reuse.py",
     "src/company_wiki/automation/narrative_projection.py",
     "src/company_wiki/automation/narrative_rank_material.py",
+    "src/company_wiki/automation/narrative_read_command.py",
     "src/company_wiki/automation/narrative_replay.py",
     "src/company_wiki/automation/narrative_run_binding.py",
+    "src/company_wiki/automation/narrative_run_reader.py",
+    "src/company_wiki/automation/narrative_run_repo.py",
     "src/company_wiki/automation/narrative_run_store.py",
+    "src/company_wiki/automation/narrative_run_transactions.py",
     "src/company_wiki/automation/narrative_runtime.py",
     "src/company_wiki/automation/narrative_select.py",
     "src/company_wiki/automation/narrative_selection_generation.py",
@@ -5364,14 +4142,37 @@
     "src/company_wiki/automation/supervisor.py",
     "src/company_wiki/automation/terminal_receipt_contracts.py",
     "src/company_wiki/automation/terminal_receipts.py",
+    "src/company_wiki/automation/unit_of_work.py",
     "src/company_wiki/automation/worker.py",
     "src/company_wiki/automation/worker_feedback.py",
     "src/company_wiki/automation/worker_process.py",
     "src/company_wiki/bounded_process.py",
     "src/company_wiki/canonical_ingest.py",
+    "src/company_wiki/catalog_metadata.py",
+    "src/company_wiki/catalog_storage/__init__.py",
+    "src/company_wiki/catalog_storage/automation_database.py",
+    "src/company_wiki/catalog_storage/candidate_reads.py",
+    "src/company_wiki/catalog_storage/catalog_database.py",
+    "src/company_wiki/catalog_storage/catalog_evidence.py",
+    "src/company_wiki/catalog_storage/catalog_inventory.py",
+    "src/company_wiki/catalog_storage/catalog_migrations.py",
+    "src/company_wiki/catalog_storage/catalog_quality_reads.py",
+    "src/company_wiki/catalog_storage/encoding.py",
+    "src/company_wiki/catalog_storage/financial_statement_reads.py",
+    "src/company_wiki/catalog_storage/historical_maintenance.py",
+    "src/company_wiki/catalog_storage/identity_projection.py",
+    "src/company_wiki/catalog_storage/legacy_database.py",
+    "src/company_wiki/catalog_storage/legacy_question_registry.py",
+    "src/company_wiki/catalog_storage/legacy_run_store.py",
+    "src/company_wiki/catalog_storage/legacy_scheduler.py",
+    "src/company_wiki/catalog_storage/legacy_source_registry.py",
+    "src/company_wiki/catalog_storage/narrative_bundle_versions.py",
+    "src/company_wiki/catalog_storage/narrative_local_reads.py",
+    "src/company_wiki/catalog_storage/pipeline_inventory.py",
+    "src/company_wiki/catalog_storage/reader.py",
+    "src/company_wiki/catalog_storage/retirement_history.py",
     "src/company_wiki/cli_streams.py",
     "src/company_wiki/config.py",
-    "src/company_wiki/deployment.py",
     "src/company_wiki/diagnostic_logging.py",
     "src/company_wiki/diagnostic_redaction.py",
     "src/company_wiki/diagnostic_stream.py",
@@ -5379,6 +4180,12 @@
     "src/company_wiki/document_model/citation_locator.py",
     "src/company_wiki/document_model/form_fields.py",
     "src/company_wiki/document_model/narrative.py",
+    "src/company_wiki/document_model/narrative_language.py",
+    "src/company_wiki/document_model/narrative_products.py",
+    "src/company_wiki/document_model/native_table_rows.py",
+    "src/company_wiki/document_model/parser_result.py",
+    "src/company_wiki/document_model/pdf_table_observations.py",
+    "src/company_wiki/document_model/processed_document.py",
     "src/company_wiki/document_model/reading_identity.py",
     "src/company_wiki/document_model/table_shapes.py",
     "src/company_wiki/document_model/text_matching.py",
@@ -5388,8 +4195,10 @@
     "src/company_wiki/document_normalization/assets.py",
     "src/company_wiki/document_normalization/document.py",
     "src/company_wiki/document_normalization/docx_parser.py",
+    "src/company_wiki/document_normalization/docx_table_structure.py",
     "src/company_wiki/document_normalization/errors.py",
     "src/company_wiki/document_normalization/form_fields.py",
+    "src/company_wiki/document_normalization/html_encoding.py",
     "src/company_wiki/document_normalization/html_parser.py",
     "src/company_wiki/document_normalization/isolated_ocr.py",
     "src/company_wiki/document_normalization/layout_snapshots/__init__.py",
@@ -5399,13 +4208,17 @@
     "src/company_wiki/document_normalization/layout_snapshots/unit_binding.py",
     "src/company_wiki/document_normalization/limits.py",
     "src/company_wiki/document_normalization/local_ocr.py",
+    "src/company_wiki/document_normalization/normalize.py",
     "src/company_wiki/document_normalization/ocr_composition.py",
     "src/company_wiki/document_normalization/ocr_page_text.py",
     "src/company_wiki/document_normalization/ocr_region_recovery.py",
+    "src/company_wiki/document_normalization/office_table_package.py",
+    "src/company_wiki/document_normalization/office_table_result.py",
     "src/company_wiki/document_normalization/office_table_structure.py",
     "src/company_wiki/document_normalization/pdf_table_observations/__init__.py",
     "src/company_wiki/document_normalization/pdf_table_observations/adapter.py",
     "src/company_wiki/document_normalization/pptx_parser.py",
+    "src/company_wiki/document_normalization/pptx_table_structure.py",
     "src/company_wiki/document_normalization/reading_identity.py",
     "src/company_wiki/document_normalization/replay.py",
     "src/company_wiki/document_normalization/table_shapes.py",
@@ -5420,7 +4233,6 @@
     "src/company_wiki/document_understanding/decision_dependencies/contract.py",
     "src/company_wiki/document_understanding/decision_dependencies/freeze.py",
     "src/company_wiki/document_understanding/decision_dependencies/trace.py",
-    "src/company_wiki/document_understanding/decision_inventory.py",
     "src/company_wiki/document_understanding/filing_headings.py",
     "src/company_wiki/document_understanding/geometry_intent/__init__.py",
     "src/company_wiki/document_understanding/geometry_intent/contracts.py",
@@ -5474,6 +4286,7 @@
     "src/company_wiki/document_understanding/source_discourse.py",
     "src/company_wiki/document_understanding/source_signals/__init__.py",
     "src/company_wiki/document_understanding/source_signals/contract.py",
+    "src/company_wiki/document_understanding/source_syntax.py",
     "src/company_wiki/document_understanding/source_turn_markers.py",
     "src/company_wiki/document_understanding/statement_grammar/__init__.py",
     "src/company_wiki/document_understanding/statement_grammar/lexical.py",
@@ -5511,24 +4324,26 @@
     "src/company_wiki/narrative_subject.py",
     "src/company_wiki/parser_adapters/__init__.py",
     "src/company_wiki/parser_adapters/_pdf_values.py",
+    "src/company_wiki/parser_adapters/native_office_xml.py",
     "src/company_wiki/parser_adapters/native_pdf.py",
     "src/company_wiki/parser_adapters/pdf_extract_v3.py",
     "src/company_wiki/parser_adapters/pdf_ocr_page_adapter.py",
     "src/company_wiki/parser_adapters/pdf_page_aware.py",
     "src/company_wiki/process_tree.py",
+    "src/company_wiki/projection/__init__.py",
+    "src/company_wiki/projection/narrative_result.py",
+    "src/company_wiki/projection/processed_document.py",
     "src/company_wiki/proposal.py",
     "src/company_wiki/quality.py",
     "src/company_wiki/question_model.py",
-    "src/company_wiki/question_registry.py",
     "src/company_wiki/resource_budget.py",
     "src/company_wiki/routing.py",
-    "src/company_wiki/run_store.py",
     "src/company_wiki/runtime_config.py",
     "src/company_wiki/runtime_feedback.py",
     "src/company_wiki/runtime_feedback_values.py",
+    "src/company_wiki/runtime_journal.py",
     "src/company_wiki/runtime_trace.py",
     "src/company_wiki/scheduled_reading.py",
-    "src/company_wiki/scheduler.py",
     "src/company_wiki/source_catalog/__init__.py",
     "src/company_wiki/source_catalog/_paragraph_worker.py",
     "src/company_wiki/source_catalog/acquisition.py",
@@ -5553,6 +4368,7 @@
     "src/company_wiki/source_catalog/admission.py",
     "src/company_wiki/source_catalog/announcement_cli.py",
     "src/company_wiki/source_catalog/announcement_collector.py",
+    "src/company_wiki/source_catalog/announcement_command.py",
     "src/company_wiki/source_catalog/architecture_gate.py",
     "src/company_wiki/source_catalog/archive_retired_evidence.py",
     "src/company_wiki/source_catalog/artifact_backfill.py",
@@ -5561,15 +4377,19 @@
     "src/company_wiki/source_catalog/artifact_read_model.py",
     "src/company_wiki/source_catalog/assertion_records.py",
     "src/company_wiki/source_catalog/assertion_service.py",
+    "src/company_wiki/source_catalog/assertion_values.py",
     "src/company_wiki/source_catalog/attribution.py",
     "src/company_wiki/source_catalog/authorization.py",
     "src/company_wiki/source_catalog/backfill_v2.py",
     "src/company_wiki/source_catalog/bounded_content_encoding.py",
     "src/company_wiki/source_catalog/bounded_http.py",
     "src/company_wiki/source_catalog/canary_registry.py",
+    "src/company_wiki/source_catalog/canonical_browser_command.py",
     "src/company_wiki/source_catalog/canonical_scope.py",
     "src/company_wiki/source_catalog/canonical_writer.py",
+    "src/company_wiki/source_catalog/catalog_command.py",
     "src/company_wiki/source_catalog/catalog_query_contract.py",
+    "src/company_wiki/source_catalog/catalog_read_port.py",
     "src/company_wiki/source_catalog/catalog_repair.py",
     "src/company_wiki/source_catalog/catalog_size_report.py",
     "src/company_wiki/source_catalog/cli.py",
@@ -5578,14 +4398,17 @@
     "src/company_wiki/source_catalog/code_identity.py",
     "src/company_wiki/source_catalog/company_source_index.py",
     "src/company_wiki/source_catalog/company_source_index_cli.py",
+    "src/company_wiki/source_catalog/company_sources_command.py",
     "src/company_wiki/source_catalog/compat_scan_rollout.py",
     "src/company_wiki/source_catalog/config.py",
+    "src/company_wiki/source_catalog/config_paths.py",
     "src/company_wiki/source_catalog/control.py",
     "src/company_wiki/source_catalog/dayu_cli_adapter.py",
     "src/company_wiki/source_catalog/dayu_fiscal_metadata.py",
     "src/company_wiki/source_catalog/dayu_sdk_bridge.py",
     "src/company_wiki/source_catalog/dayu_sdk_cli.py",
     "src/company_wiki/source_catalog/document_browse_projection.py",
+    "src/company_wiki/source_catalog/document_browser_command.py",
     "src/company_wiki/source_catalog/document_kinds.py",
     "src/company_wiki/source_catalog/download_budget.py",
     "src/company_wiki/source_catalog/dropbox_governance.py",
@@ -5595,9 +4418,12 @@
     "src/company_wiki/source_catalog/evidence_query.py",
     "src/company_wiki/source_catalog/extraction_quality.py",
     "src/company_wiki/source_catalog/filesystem_discovery.py",
+    "src/company_wiki/source_catalog/filing_scope_qualification.py",
     "src/company_wiki/source_catalog/financial_statements/__init__.py",
     "src/company_wiki/source_catalog/financial_statements/cli.py",
+    "src/company_wiki/source_catalog/financial_statements/command.py",
     "src/company_wiki/source_catalog/financial_statements/contracts.py",
+    "src/company_wiki/source_catalog/financial_statements/fixture_transport.py",
     "src/company_wiki/source_catalog/financial_statements/normalize.py",
     "src/company_wiki/source_catalog/financial_statements/provider_contracts.py",
     "src/company_wiki/source_catalog/financial_statements/repository.py",
@@ -5605,6 +4431,7 @@
     "src/company_wiki/source_catalog/financial_statements/service.py",
     "src/company_wiki/source_catalog/financial_statements/sina_captures.py",
     "src/company_wiki/source_catalog/financial_statements/sina_provider.py",
+    "src/company_wiki/source_catalog/fingerprint_storage_port.py",
     "src/company_wiki/source_catalog/flags.py",
     "src/company_wiki/source_catalog/focus_cleanup.py",
     "src/company_wiki/source_catalog/gap_plan.py",
@@ -5612,6 +4439,7 @@
     "src/company_wiki/source_catalog/html_capture.py",
     "src/company_wiki/source_catalog/identity_candidates.py",
     "src/company_wiki/source_catalog/identity_cli.py",
+    "src/company_wiki/source_catalog/identity_command.py",
     "src/company_wiki/source_catalog/incremental_cli.py",
     "src/company_wiki/source_catalog/incremental_command.py",
     "src/company_wiki/source_catalog/incremental_discovery.py",
@@ -5619,9 +4447,14 @@
     "src/company_wiki/source_catalog/incremental_run_receipt.py",
     "src/company_wiki/source_catalog/issuer_identity.py",
     "src/company_wiki/source_catalog/legacy_close_gate.py",
+    "src/company_wiki/source_catalog/legacy_source_link_command.py",
+    "src/company_wiki/source_catalog/legacy_source_recovery_command.py",
     "src/company_wiki/source_catalog/llm_failure_policy.py",
     "src/company_wiki/source_catalog/local_inventory.py",
     "src/company_wiki/source_catalog/local_prepare_cli.py",
+    "src/company_wiki/source_catalog/local_prepare_command.py",
+    "src/company_wiki/source_catalog/local_prepare_limits.py",
+    "src/company_wiki/source_catalog/local_read_budget.py",
     "src/company_wiki/source_catalog/local_reconcile.py",
     "src/company_wiki/source_catalog/location_annotation.py",
     "src/company_wiki/source_catalog/location_read_contract.py",
@@ -5638,6 +4471,7 @@
     "src/company_wiki/source_catalog/narrative_actor_context.py",
     "src/company_wiki/source_catalog/narrative_antecedent.py",
     "src/company_wiki/source_catalog/narrative_artifact_store.py",
+    "src/company_wiki/source_catalog/narrative_batch_access.py",
     "src/company_wiki/source_catalog/narrative_budget.py",
     "src/company_wiki/source_catalog/narrative_bundle_reader.py",
     "src/company_wiki/source_catalog/narrative_business_disclosures.py",
@@ -5647,6 +4481,7 @@
     "src/company_wiki/source_catalog/narrative_business_policy.py",
     "src/company_wiki/source_catalog/narrative_business_quotes.py",
     "src/company_wiki/source_catalog/narrative_candidates.py",
+    "src/company_wiki/source_catalog/narrative_carriers.py",
     "src/company_wiki/source_catalog/narrative_causal_links.py",
     "src/company_wiki/source_catalog/narrative_claims.py",
     "src/company_wiki/source_catalog/narrative_context.py",
@@ -5709,6 +4544,8 @@
     "src/company_wiki/source_catalog/normalized_meta.py",
     "src/company_wiki/source_catalog/normalizer.py",
     "src/company_wiki/source_catalog/observability.py",
+    "src/company_wiki/source_catalog/official_capture_contract.py",
+    "src/company_wiki/source_catalog/official_capture_store.py",
     "src/company_wiki/source_catalog/official_discovery.py",
     "src/company_wiki/source_catalog/official_json_import.py",
     "src/company_wiki/source_catalog/official_json_layout.py",
@@ -5716,16 +4553,21 @@
     "src/company_wiki/source_catalog/official_json_structure.py",
     "src/company_wiki/source_catalog/official_json_subject.py",
     "src/company_wiki/source_catalog/official_source_cli.py",
+    "src/company_wiki/source_catalog/official_source_command.py",
     "src/company_wiki/source_catalog/official_source_flow.py",
     "src/company_wiki/source_catalog/operation_actor.py",
     "src/company_wiki/source_catalog/operation_contract.py",
     "src/company_wiki/source_catalog/operation_projection.py",
+    "src/company_wiki/source_catalog/optional_sec_cache.py",
+    "src/company_wiki/source_catalog/pipeline_status.py",
     "src/company_wiki/source_catalog/policy.py",
     "src/company_wiki/source_catalog/policy_2x.py",
     "src/company_wiki/source_catalog/policy_3x.py",
     "src/company_wiki/source_catalog/portfolio_promoter.py",
     "src/company_wiki/source_catalog/processed_document.py",
     "src/company_wiki/source_catalog/processed_document_cli.py",
+    "src/company_wiki/source_catalog/processed_document_command.py",
+    "src/company_wiki/source_catalog/processed_document_contract.py",
     "src/company_wiki/source_catalog/processed_document_parser.py",
     "src/company_wiki/source_catalog/processing_demand.py",
     "src/company_wiki/source_catalog/producer_events.py",
@@ -5749,6 +4591,7 @@
     "src/company_wiki/source_catalog/read_budget.py",
     "src/company_wiki/source_catalog/read_chain.py",
     "src/company_wiki/source_catalog/reader.py",
+    "src/company_wiki/source_catalog/reading_provenance.py",
     "src/company_wiki/source_catalog/reading_recipe.py",
     "src/company_wiki/source_catalog/reconcile_retire_state.py",
     "src/company_wiki/source_catalog/reconciliation.py",
@@ -5769,28 +4612,41 @@
     "src/company_wiki/source_catalog/shadow_parity.py",
     "src/company_wiki/source_catalog/source_availability.py",
     "src/company_wiki/source_catalog/source_bundle.py",
+    "src/company_wiki/source_catalog/source_citation_command.py",
+    "src/company_wiki/source_catalog/source_export_command.py",
     "src/company_wiki/source_catalog/source_export_v2_cli.py",
     "src/company_wiki/source_catalog/source_group_scope.py",
     "src/company_wiki/source_catalog/source_location.py",
     "src/company_wiki/source_catalog/source_operation.py",
     "src/company_wiki/source_catalog/source_query_cli.py",
+    "src/company_wiki/source_catalog/source_query_command.py",
+    "src/company_wiki/source_catalog/source_read_command.py",
     "src/company_wiki/source_catalog/source_read_policy.py",
     "src/company_wiki/source_catalog/source_reader.py",
     "src/company_wiki/source_catalog/source_reader_cli.py",
+    "src/company_wiki/source_catalog/source_readiness_command.py",
     "src/company_wiki/source_catalog/source_references.py",
+    "src/company_wiki/source_catalog/source_reported_period.py",
     "src/company_wiki/source_catalog/source_request.py",
     "src/company_wiki/source_catalog/source_stream_cli.py",
+    "src/company_wiki/source_catalog/source_stream_command.py",
     "src/company_wiki/source_catalog/sqlite_support.py",
     "src/company_wiki/source_catalog/startup.py",
     "src/company_wiki/source_catalog/store.py",
+    "src/company_wiki/source_catalog/t3_workspace.py",
+    "src/company_wiki/source_catalog/t3_workspace_cli.py",
+    "src/company_wiki/source_catalog/t3_workspace_command.py",
     "src/company_wiki/source_catalog/trace_parity.py",
     "src/company_wiki/source_catalog/transcript_fmp_contract.py",
     "src/company_wiki/source_catalog/transcript_import.py",
     "src/company_wiki/source_catalog/transcript_import_cli.py",
+    "src/company_wiki/source_catalog/transcript_import_command.py",
     "src/company_wiki/source_catalog/transcript_json_extract.py",
     "src/company_wiki/source_catalog/transcript_layout.py",
     "src/company_wiki/source_catalog/transcript_lineage.py",
     "src/company_wiki/source_catalog/transcript_material.py",
+    "src/company_wiki/source_catalog/transcript_projection.py",
+    "src/company_wiki/source_catalog/transcript_projection_scope.py",
     "src/company_wiki/source_catalog/transcript_text_extract.py",
     "src/company_wiki/source_catalog/transcript_tool_contract.py",
     "src/company_wiki/source_catalog/transcript_tool_errors.py",
@@ -5798,12 +4654,13 @@
     "src/company_wiki/source_catalog/url_binding.py",
     "src/company_wiki/source_catalog/visibility_bridge.py",
     "src/company_wiki/source_contract/__init__.py",
-    "src/company_wiki/source_contract/announcement_cli.py",
-    "src/company_wiki/source_contract/announcement_collector.py",
     "src/company_wiki/source_contract/announcement_receipt.py",
     "src/company_wiki/source_contract/cli.py",
     "src/company_wiki/source_contract/compatibility.py",
     "src/company_wiki/source_contract/evidence_span.py",
+    "src/company_wiki/source_contract/export_command.py",
+    "src/company_wiki/source_contract/financial_statement_types.py",
+    "src/company_wiki/source_contract/identity_tokens.py",
     "src/company_wiki/source_contract/schema.py",
     "src/company_wiki/source_contract/schemas/__init__.py",
     "src/company_wiki/source_contract/selection_annotations.py",
@@ -5811,8 +4668,27 @@
     "src/company_wiki/source_contract/source_export_v2.py",
     "src/company_wiki/source_contract/source_manifest.py",
     "src/company_wiki/source_contract/source_version.py",
-    "src/company_wiki/source_registry.py",
     "src/company_wiki/wiki_repository.py",
-    "src/company_wiki/wire_json.py"
-  ]
+    "src/company_wiki/wire_json.py",
+    "tools/feedback_loop/__init__.py",
+    "tools/feedback_loop/__main__.py",
+    "tools/feedback_loop/_background.py",
+    "tools/feedback_loop/codex_cli.py",
+    "tools/feedback_loop/coordinator.py",
+    "tools/feedback_loop/diagnostics.py",
+    "tools/feedback_loop/hook.py",
+    "tools/feedback_loop/host.py",
+    "tools/feedback_loop/host_paths.py",
+    "tools/feedback_loop/intake.py",
+    "tools/feedback_loop/intake_schedule.py",
+    "tools/feedback_loop/local_host.py",
+    "tools/feedback_loop/native_action_ledger.py",
+    "tools/feedback_loop/native_host.py",
+    "tools/feedback_loop/observations.py",
+    "tools/feedback_loop/process_history.py",
+    "tools/feedback_loop/process_launch.py",
+    "tools/feedback_loop/recovery_receipts.py",
+    "tools/feedback_loop/triage_diagnostic.py"
+  ],
+  "spec_version": "2.0.0"
 }

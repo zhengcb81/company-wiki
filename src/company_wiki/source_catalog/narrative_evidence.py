@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from functools import cache
 import hashlib
 import json
+import logging
 from pathlib import Path
 import re
 from typing import Any, cast
@@ -91,6 +92,8 @@ from .transcript_versions import (
     TranscriptParserContract as TranscriptParserContract,
     transcript_parser_contract as transcript_parser_contract,
 )
+
+_logger = logging.getLogger(__name__)
 
 
 NARRATIVE_PARSER_NAME = "selective_narrative_parser"
@@ -1268,6 +1271,7 @@ def _scan_pdf_pages(state: _PdfParseState, document: Any) -> None:
         except WorkBudgetExceeded:
             raise
         except Exception as exc:
+            _logger.debug("PDF page text read failed on page %s", page_number, exc_info=True)
             state.errors.append(f"page_text:{page_number}:{type(exc).__name__}")
             state.native_text_status[page_number] = "read_failed"
             state.page_blocks.append((page_number, []))
@@ -1323,6 +1327,7 @@ def _scan_and_emit_pdf_pages(
             except WorkBudgetExceeded:
                 raise
             except Exception as exc:
+                _logger.debug("PDF page scan text read failed on page %s", number, exc_info=True)
                 state.errors.append(f"page_text:{number}:{type(exc).__name__}")
                 state.native_text_status[number] = "read_failed"
                 state.page_blocks.append((number, []))
@@ -1573,6 +1578,7 @@ def _emit_pdf_table(
         try:
             state.layout_collector.capture_table(page_number, table_index, table, normalized_rows)
         except Exception:
+            _logger.debug("PDF native table layout capture failed on page %s", page_number, exc_info=True)
             state.layout_collector.record_failure("NATIVE_TABLE_LAYOUT_CAPTURE_FAILED", page=page_number)
     headers = next((row for row in normalized_rows if any(cell for cell in row)), [])
     bbox = tuple(float(value) for value in table.bbox)
@@ -1595,6 +1601,7 @@ def _emit_pdf_tables(state: _PdfParseState, document: Any, page_number: int) -> 
         for table_index, table in enumerate(finder.tables):
             _emit_pdf_table(state, page_number, table_index, table)
     except Exception as exc:
+        _logger.debug("PDF table extraction failed on page %s", page_number, exc_info=True)
         state.errors.append(f"page_table:{page_number}:{type(exc).__name__}")
 
 

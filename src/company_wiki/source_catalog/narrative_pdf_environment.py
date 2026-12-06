@@ -32,7 +32,7 @@ def describe_environment(roots: Iterable[str], *,
     from packaging.version import InvalidVersion, Version
 
     lookup = distribution_lookup or metadata.distribution
-    environment = default_environment()
+    environment: dict[str, str] = {str(k): str(v) for k, v in default_environment().items()}
     if marker_environment is not None:
         environment.update(marker_environment)
     environment.pop("extra", None)  # extras are per-node, never caller-global

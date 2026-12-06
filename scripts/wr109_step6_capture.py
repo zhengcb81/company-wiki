@@ -17,7 +17,10 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import logging
 import os
+
+_logger = logging.getLogger(__name__)
 import subprocess
 import sys
 import time
@@ -46,6 +49,7 @@ def _run_cmd(
             "stderr": r.stderr[:1000],
         }
     except Exception as exc:  # noqa: BLE001
+        _logger.debug("wr109_step6_capture command failed", exc_info=True)
         return {"error": f"{type(exc).__name__}: {exc}"}
 
 

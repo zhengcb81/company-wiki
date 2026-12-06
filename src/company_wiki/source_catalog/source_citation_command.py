@@ -32,7 +32,8 @@ def execute(argv=None) -> int:
         catalog = SourceCatalog(load_catalog_config(args.config))
         runtime_feedback.checkpoint("resolve-citation")
         response = resolve_source_citation(catalog, request)
-        print(json.dumps(response, ensure_ascii=True, allow_nan=False, separators=(",", ":")))
+        sys.stdout.write(json.dumps(response, ensure_ascii=True, allow_nan=False, separators=(",", ":")) + "\n")
+        sys.stdout.flush()
         return 0
     except (CatalogConfigError, CatalogReaderUnavailable, sqlite3.Error, OSError):
         state, reason = "unavailable", "source_citation_unavailable"

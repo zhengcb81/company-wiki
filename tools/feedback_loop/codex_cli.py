@@ -1,14 +1,19 @@
 """Launch the installed Codex CLI without pinning a desktop package version."""
 
+import logging
 import os
 from pathlib import Path
 import subprocess
 import sys
 
+from company_wiki import runtime_feedback
+from company_wiki.diagnostic_redaction import redact_text
+
 from .process_launch import BACKGROUND_CREATION_FLAGS, inherited_console_options
 
 
 _WINDOWS = os.name == "nt"
+_logger = logging.getLogger(__name__)
 
 
 def _can_launch(path: Path) -> bool:
@@ -49,6 +54,12 @@ def _registered_windows_codex(environ) -> Path | None:
             candidate = root / "app" / "resources" / "codex.exe"
             if root.is_absolute() and _can_launch(candidate):
                 return candidate
+    elif result.stderr:
+        _logger.debug(
+            "registered Windows Codex lookup failed exit=%s stderr=%s",
+            result.returncode,
+            redact_text(result.stderr.strip()[:512]),
+        )
     return None
 
 
@@ -64,6 +75,7 @@ def resolve_codex(environ=None) -> Path | None:
     return _registered_windows_codex(environ) if _WINDOWS else None
 
 
+@runtime_feedback.entry("feedback-codex-cli", local_only=True, quiet_success=True)
 def main(argv=None) -> int:
     executable = resolve_codex()
     if executable is None:
@@ -80,4 +92,4 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(runtime_feedback.run_cli(main))

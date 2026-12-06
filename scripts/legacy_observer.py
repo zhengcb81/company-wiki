@@ -19,13 +19,17 @@ Usage: python scripts/legacy_observer.py --catalog <catalog.sqlite3> \
 from __future__ import annotations
 
 import argparse
+from importlib.util import find_spec
 import json
 import sqlite3
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+if find_spec("company_wiki") is None:
+    _src_dir = str(Path(__file__).resolve().parents[1] / "src")
+    if _src_dir not in sys.path:
+        sys.path.append(_src_dir)
 
 from company_wiki.source_catalog.observability import MetricsCollector  # noqa: E402
 from company_wiki.source_catalog.resolver import (  # noqa: E402

@@ -294,12 +294,13 @@ def main(argv: list[str] | None = None) -> int:
                           "http_exchanges": budget.http_exchanges_used if budget else 0,
                           "http_observation": budget.last_http_observation if budget else None}, sort_keys=True), file=sys.stderr, flush=True)
         return 1
-    print(json.dumps({"schema_version": "1.0", "status": "ok", "adapter": identity,
+    sys.stdout.write(json.dumps({"schema_version": "1.0", "status": "ok", "adapter": identity,
                       "acquisition_usage": usage_receipt(budget),
                       "acquisition_cost_observed": budget.cost_reported,
                       "http_wire_bytes": budget.wire_response_bytes_used,
                       "http_exchanges": budget.http_exchanges_used,
-                      "http_observation": budget.last_http_observation, **result}, sort_keys=True))
+                      "http_observation": budget.last_http_observation, **result}, sort_keys=True) + "\n")
+    sys.stdout.flush()
     return 0
 
 

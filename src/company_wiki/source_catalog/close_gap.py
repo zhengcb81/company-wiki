@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -17,6 +18,8 @@ from .acquisition_journal import AcquisitionJournal
 from .download_budget import AcquisitionBudget
 from .canonical_writer import CanonicalSourceWriter
 from .resolver import SourceRequest, build_resolution_envelope
+
+_logger = logging.getLogger(__name__)
 
 
 CLOSE_GAP_SCHEMA_VERSION = "1.0"
@@ -168,6 +171,7 @@ class CloseGapTransaction:
         try:
             ensured = service.ensure(request, budget=budget, candidate_scope=scope)
         except Exception as exc:
+            _logger.debug("close_gap acquisition failed", exc_info=True)
             from .acquisition_failure import published_acquisition_failure
             return CloseGapResult(CLOSE_GAP_SCHEMA_VERSION, txn, "failed",
                 f"acquisition_failed:{type(exc).__name__}:{exc}", 0, None, None, None,
