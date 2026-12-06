@@ -35,6 +35,14 @@
 | **P3-02 `company-wiki`** | 0 环（`runtime_import_cycles()==()`）；0 `_COMPATIBILITY_PORTS`；0 外部 `sqlite3.connect`；`automation/store.py` 2,011→657L；B-03 底座已并 | 合入已审未并的 `C:/Temp/s6a/cw-lr@39a5d952a`（本地阅读账本）；清 `AT-06`(355) / `AT-02`(75) / 余下 124 处 `AT-07` SQL；修 `pre_push_gate`/`run_source_system_tests` 导 `_bounded_process` 与 P3-02B OI-1/OI-2；补 `source_contract` B-01 与 `narrative_batch` B-02 端口注入并复跑终版 B-03 | 290 文件平铺 `source_catalog/` 重组与 45 文件 >700L（涉 `code_sha256` 冲击面大，建议留 Phase 4 或渐进拆分） | Track 1 **3–5d**；`cw-lr`/B-01..03/AT-06 **高适合外包**，SQL 归口中度监督 |
 | **P3-01 `StockQAbyLLM`** | 0 环（23 文件 SCC 清零）；`ReadOnlyWorkView` 组合化（`AT-04=0`）；`src/storage/` 51 模块；17 `api_work_store_*` 删除；18/18 Wheel 脚本绿 | Slice A：`AT-02`(48 含 2 重复 `MODULE_API_PROTOCOL`)、`AT-08`(3)、`logger.py:49` `--log-context`、`service._bundle`；Slice B：余下 147 处 `AT-07` SQL（含 5+1 `sqlite3.connect`）归口 `src/storage/` 并清零 11 条 `STORE_SQL_ADAPTERS`；Slice C：13 业务 `ContextVar` → `DispatchContext` + `AT-06`(255) + 扩 B-01/B-02 + 终版 `installed-wheel.yml` | 29 文件 >600L（含 6 个 1,870–3,046L 巨石） | **最大仓**：Slice A/B1 **高适合外包**，Slice B3/C 涉真实付费账本建议总控主导 |
 
+### 3. Stage 3 范围裁定（Option A）、两项总控前置并线与外包施工卡发包（2026-12-06）
+
+- **用户正式拍板方案 A（Option A）**：Stage 3 严格合拢 5 仓全部 **Track 1 实质缺口（架构边界、存储属主、事务/写前守卫、`AT-02/06/07/08` 清零与 `B-01/B-02/B-03` 实证）+ 跨仓公开接缝联调** 即正式结案 Phase 3 进入 Phase 4；**Track 2**（45+ 个 `>600/700L` 超长单文件纯拆分、`company-wiki` 290 文件 `source_catalog/` 平铺重组、`filing-fetch`/`invest-quick-scan` 保持 `scripts/` 布局不迁 `src/`）正式定性为 advisory / 后续增量重构。
+- **两项总控高敏感前置已双平台验证并线**：
+  1. **`company-wiki` PR #61（`cw-lr` 阅读结果账本合入）**：合入 `origin/master@0fdbdcd4b4fb0b42a1ae05e0afc3d33421412f86`（补齐 `narrative_artifact_contract` `__all__` 与层边界注册、`narrative_artifact_store.py` `AT-07` 由 `10 -> 5`、`baseline-diff` 0 回退、双平台全量 CI [Run 47666896909](https://github.com/zhengcb81/company-wiki/actions/runs/47666896909) 28/28 + `Verified release` 全绿，`config_doctor.py` OK）。
+  2. **`StockWiki` WP-1（P0 写前校验修复）**：本地 `master` 快进至 `107fdcb531de937c08ee0815654315d825abee71`（`RefreshRecordStore.publish()` 在 `mkdir`/`lock`/`mkstemp`/`os.link` 前执行 JSON 往返 + 全 6 子类 `_validate()`，消除 `qualification_review.py` & `execution_qualification.py` 2 处 `._publish` 私调并同步对齐 `interop/test_c06_execution_qualification.py`，独立对抗审查三轮 `ACCEPTED`，Windows `run_quality_gate.py` + 2,511/2,511 离线测试 + C06 互操作 58/58 + WSL Linux ext4 93/93 全绿，完整保留主工作区 8 个在途文件）。
+- **升级版 Stage 3 外包施工卡总汇（含内嵌 `RT-01 ~ RT-07` Harness 强制红队自检与防空壳负例审查门）**：已落盘至 [stage3-outsource-workcards-20261206.md](stage3-outsource-workcards-20261206.md)（Wave 1 五卡跨 5 仓零冲突可立即并行：`P3-07D`、`P3-06-T1`、`P3-01-A+B1`、`P3-03-WP2+WP3`、`P3-02-T1A`；Wave 2 两卡待同仓并线后发：`P3-02-T1B`、`P3-01-B2`；总控保留 `StockQA` B3/C 与最终跨仓公开接缝联调）。
+
 ## 2026-12-05　全生态 12 仓 G8 运行时业务门禁整仓清零收口（12/12）
 
 按 [2026-12-05 极速清理规则（SSOT）](priority-and-dispatch-20261202.md#模块提交与批次发布)，全生态 **12 个仓库 + 两条跨仓主链（`GR-01`、`ET → FF`）已全部完成 G8 运行时业务门禁清零、通过完整双平台离线验证、合入各自正式主线并同步本地主目录**；4 条铁律（真实花费/单次付费 `uncertain` 防重派、安全与原件不可变、历史落盘 SQLite/账本无损、合并前双平台离线全绿）全线守住。

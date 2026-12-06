@@ -3,7 +3,7 @@
 **2026-12-05 执行口径升级（SSOT 单源 + 整仓一卡 + 分级独审）**：三批 16 张外包卡（含 12/04 五张 G8 卡）与 `GR-01` 服务端（`StockQA PR #25` `master@e74c8890` + `StockWiki` 本地 `17f7b6b7`）均已验收并线；`IQS`/`Dashboard` 候选已推送。即日起全面启用[2026-12-05 极速清理规则（SSOT）](priority-and-dispatch-20261202.md#模块提交与批次发布)：**主线 A 立刻合流 `GR-01` 与 `FF→ET`、主线 B 按“1 仓 1 卡 1 PR”全仓并行清零剩余单仓门禁**，纯 `REMOVE` 免独审、`RELAX` 最多 1 轮 P0/P1 独审、PR 即回执不再另开文档 PR，死守资金/安全/落盘历史数据与合并前 1 次完整双平台全绿四条底线。[总进度](progress.md) · [施工卡模板](harness_lanes/CARD_TEMPLATE.md)
 
 > **主线位置：`S6`（已接入 PWF 主线，作为 `feedback-loop-2026-11-17` S5-10 / F4 收尾线的直接后续，排在 W12 业务摘要恢复之前）**
-> **当前状态（2026-12-06）**　**S6 Stage 1（12 仓 G8 运行时门禁清零，12/12）与 Stage 2（`P3-00 v2` + `P3-R01 ~ P3-R12` 全部 `G1–G7` 机械机检与独立对抗审查，12/12）均已 100% 完成并合入各自官方主线**；原 Phase 3 剩余 5 仓（`StockQA` / `CWP` / `StockWiki` / `IQS` / `FF`）只读缺口摸底已完成，正式进入 **S6 Stage 3（原 Phase 3 五仓收尾 + 跨仓公开接缝联调）**。最新总账见 [progress.md](progress.md)，唯一执行规则源见 [priority-and-dispatch-20261202.md](priority-and-dispatch-20261202.md#模块提交与批次发布)。
+> **当前状态（2026-12-06）**　**S6 Stage 1（12 仓 G8 运行时门禁清零，12/12）与 Stage 2（`P3-00 v2` + `P3-R01 ~ P3-R12` 全部 `G1–G7` 机械机检与独立对抗审查，12/12）均已 100% 完成并合入各自官方主线**；已按用户拍板 **Option A**（5 仓 Track 1 实质缺口 + 跨仓公开接缝联调结案 Phase 3；Track 2 超长文件纯拆分 / `source_catalog` 大搬迁 / `src/` 迁移定性为 advisory）完成两项总控前置并线（`company-wiki` PR #61 `cw-lr` `0fdbdcd4b` + `StockWiki` WP-1 `107fdcb5`），正式进入 **S6 Stage 3 并发执行**。升级版外包施工卡总汇见 [stage3-outsource-workcards-20261206.md](stage3-outsource-workcards-20261206.md)，最新总账见 [progress.md](progress.md)，唯一执行规则源见 [priority-and-dispatch-20261202.md](priority-and-dispatch-20261202.md#模块提交与批次发布)。
 > [前序 F4 正式回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [后续 W12 业务检查点](../du11-source-closure-2026-10-18/CURRENT_STATUS.md)
 > **配套核心文档**：
 > - **审查发现与逐仓 `file:line` 证据**：[findings.md](findings.md)

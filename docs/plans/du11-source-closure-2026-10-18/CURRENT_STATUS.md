@@ -6,7 +6,7 @@
 
 S6 全生态 **Stage 1（12 仓 G8 运行时业务门禁清零，12/12）** 与 **Stage 2（`P3-00 v2.0.0` + `P3-R01 ~ P3-R12` 全部 `G1–G7` 机械机检、ReDoS/脱敏/轮转加固、独立对抗审查与双平台全量离线验证，12/12）** 已全部合并入各自官方主线并完成本地同步与一键总账核验（12/12 `verify-manifest v2.0.0` + `ci-contract` + `review_receipt.json` `ACCEPTED`）。
 
-原 Phase 3 剩余 5 仓（`StockQA`、`company-wiki`、`StockWiki`、`invest-quick-scan`、`filing-fetch`）已完成只读现状摸底（均已实现 `AT-01=0` 零环与 `AT-11/13/14=0`），正式进入 **Stage 3（5 仓剩余架构/存储/隔离与 B-01..B-03 实证收尾 + 跨仓公开接缝联调）**；完成后依次进入 Phase 4、Phase 5，再从原检查点恢复 W12 药明康德业务循环（继续保留原 `/8` 未知费用与作业号）。详细 12 仓总账与 5 仓缺口表见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md#2026-12-06s6-stage-2-全生态-12-仓-g1g7-机械机检与治本收口1212stage-3-五仓摸底)。
+原 Phase 3 剩余 5 仓（`StockQA`、`company-wiki`、`StockWiki`、`invest-quick-scan`、`filing-fetch`）已按 **Option A**（合拢全部 Track 1 实质缺口 + 跨仓公开接缝联调即结案 Phase 3；Track 2 超长文件拆分与大目录重组列为 advisory）完成两项总控前置并线（`company-wiki` PR #61 `cw-lr` `0fdbdcd4b` 与 `StockWiki` WP-1 写前校验 P0 修复 `107fdcb5`），正式进入 **Stage 3 并发派发**（升级版含 Harness 红队自检的 7 张外包施工卡见 [stage3-outsource-workcards-20261206.md](../ecosystem-quality-audit-2026-11-27/stage3-outsource-workcards-20261206.md)）；完成后依次进入 Phase 4、Phase 5，再从原检查点恢复 W12 药明康德业务循环（继续保留原 `/8` 未知费用与作业号）。详细总账见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。
 
 ## 2026-12-02　S6 门禁优先
 
