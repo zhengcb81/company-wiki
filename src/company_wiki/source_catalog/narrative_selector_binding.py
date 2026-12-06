@@ -15,6 +15,7 @@ from company_wiki.document_model.narrative import DocumentStructure, NarrativeEv
 from .narrative_evidence import (
     NarrativeSelectorVersionError, resolve_narrative_selector_version, select_narrative_evidence,
 )
+from .narrative_reading import READING_SELECTOR_VERSION, select_reading_evidence
 
 if TYPE_CHECKING:
     from .narrative_reading import ReadingInspection
@@ -64,7 +65,6 @@ def bind_narrative_selector(selector: NarrativeSelector | None = None, *,
 
 def bind_reading_inspection(observe: Callable[[ReadingInspection], None]) -> BoundNarrativeSelector:
     """Keep offline inspection on the current selector and its original budget."""
-    from .narrative_reading import READING_SELECTOR_VERSION, select_reading_evidence
 
     return BoundNarrativeSelector(partial(select_reading_evidence, observe=observe), READING_SELECTOR_VERSION)
 

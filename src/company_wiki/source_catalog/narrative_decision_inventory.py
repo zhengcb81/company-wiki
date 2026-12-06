@@ -26,6 +26,18 @@ from .reading_provenance import (
     source_usability_version,
 )
 from .reading_recipe import business_algorithm_hashes
+from .narrative_business_policy import READING_BUSINESS_POLICY_VERSION
+from .narrative_budget import READING_BUDGET_POLICY
+from company_wiki.document_understanding.strategy_binding import STRATEGY_BINDING_VERSION
+from company_wiki.document_understanding.observation_adapter import OBSERVATION_ADAPTER_VERSION
+from company_wiki.document_understanding.reading_context_contract import READING_CONTEXT_CONTRACT_FEATURE_VERSION
+from company_wiki.document_understanding.narrative_continuity import NARRATIVE_CONTINUITY_FEATURE_VERSION
+from company_wiki.document_understanding.structure import table_purpose
+from company_wiki.document_understanding.native_table_bridge import NATIVE_TABLE_BRIDGE_VERSION
+from company_wiki.document_understanding.reading_identity import continuity_algorithm_hashes
+from company_wiki.document_model.text_matching import SCRIPT_MATCHING_VERSION
+from company_wiki.resource_budget import load_budget_policy
+from company_wiki.document_normalization.units import PARSER_NAME
 
 
 def _digest(value: Any) -> str:
@@ -37,17 +49,6 @@ def _versions(*, pdf_frontend: bool = False, mime_type: str | None = None,
               material_matcher: str | None = None,
               document_work_limit: int | None = None) -> dict[str, str]:
     # Resolve the producer's current constants after package initialization.
-    from .narrative_business_policy import READING_BUSINESS_POLICY_VERSION
-    from .narrative_budget import READING_BUDGET_POLICY
-    from company_wiki.document_understanding.strategy_binding import STRATEGY_BINDING_VERSION
-    from company_wiki.document_understanding.observation_adapter import OBSERVATION_ADAPTER_VERSION
-    from company_wiki.document_understanding.reading_context_contract import READING_CONTEXT_CONTRACT_FEATURE_VERSION
-    from company_wiki.document_understanding.narrative_continuity import NARRATIVE_CONTINUITY_FEATURE_VERSION
-    from company_wiki.document_understanding.structure import table_purpose
-    from company_wiki.document_understanding.native_table_bridge import NATIVE_TABLE_BRIDGE_VERSION
-    from company_wiki.document_understanding.reading_identity import continuity_algorithm_hashes
-    from company_wiki.document_model.text_matching import SCRIPT_MATCHING_VERSION
-    from company_wiki.resource_budget import load_budget_policy
 
     usability = source_usability_version(
         mime_type or ("application/pdf" if pdf_frontend else None), material_matcher,
@@ -285,7 +286,6 @@ def build_decision_trace(pipeline: Mapping[str, Any], *, used_facet_ids: Sequenc
     frontend = frontend if isinstance(frontend, str) and 0 < len(frontend) <= 256 else None
     material_matcher = None
     if source_parser_names:
-        from company_wiki.document_normalization.units import PARSER_NAME
         # The source owner's material check uses this exact branch. HTML MIME,
         # document purpose and profile cannot distinguish DOM from call text.
         material_matcher = (NORMALIZED_MATERIAL_MATCHER

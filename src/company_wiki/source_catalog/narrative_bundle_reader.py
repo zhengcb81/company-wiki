@@ -15,6 +15,8 @@ from .narrative_artifact_store import (
 )
 from .narrative_contracts import NarrativeBundle, NarrativeContractError
 from .narrative_summary_protocols import ASSESSED_BUNDLE, LEGACY_BUNDLE
+from .narrative_material_replay import replay_verified_projection
+from .narrative_official_json import VerifiedProjectionView
 
 if TYPE_CHECKING:
     from .narrative_official_json import VerifiedProjectionView
@@ -58,8 +60,6 @@ def replay_projected_bundle(
         return
     if loader is None:
         raise NarrativeProjectionError("projection source loader is unavailable")
-    from .narrative_material_replay import replay_verified_projection
-    from .narrative_official_json import VerifiedProjectionView
 
     view = loader(bundle.subject)
     if not isinstance(view, VerifiedProjectionView):

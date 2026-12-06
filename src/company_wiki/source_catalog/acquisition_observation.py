@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from .download_budget import AcquisitionBudget
 
 ACQUISITION_OBSERVATION_SCHEMA = "acquisition-observation/1"
 USAGE_SCOPE = "operation"
@@ -140,7 +141,6 @@ def observation_from_budget(budget, *, outcome: str) -> dict[str, Any] | None:
     operation, so this can never publish the last adapter invocation as an
     operation total.
     """
-    from .download_budget import AcquisitionBudget
     if (not isinstance(budget, AcquisitionBudget) or not isinstance(outcome, str)
             or outcome not in OBSERVATION_OUTCOMES):
         return None

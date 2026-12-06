@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Callable
 
 import yaml
+from company_wiki.implementation_identity import code_sha256
 
 # One composed PDF attempt includes source planning and several semantic
 # stages. A real 283-page offering uses about 9.2M operations across them;
@@ -32,7 +33,6 @@ __all__ = [
 
 
 def budget_algorithm_sha256() -> str:
-    from company_wiki.implementation_identity import code_sha256
 
     return code_sha256(__file__)
 
@@ -66,6 +66,18 @@ def _nonnegative_int(value: object, name: str) -> int:
 def load_budget_policy(policy_path: str | Path | None = None) -> BudgetPolicy:
     """Read one resource configuration, independently of historical usage."""
     path = budget_policy_path(policy_path)
+    if not path.is_file():
+        if policy_path is None and os.environ.get("COMPANY_WIKI_BUDGET_CONFIG") is None:
+            # An installed package carries no deployment configuration: name the
+            # published environment variable instead of failing on a raw path.
+            raise ValueError(
+                "budget policy configuration is missing: "
+                f"{path}. The installed package does not carry deployment "
+                "configuration. Set COMPANY_WIKI_BUDGET_CONFIG to the "
+                "resource_budget.yaml path (the repository default is "
+                "<project>/config/resource_budget.yaml)."
+            )
+        raise FileNotFoundError(f"budget policy configuration not found: {path}")
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict) or raw.get("schema_version") != BUDGET_POLICY_SCHEMA:
         raise ValueError(f"budget config must declare {BUDGET_POLICY_SCHEMA}: {path}")

@@ -92,6 +92,23 @@ from .transcript_versions import (
     TranscriptParserContract as TranscriptParserContract,
     transcript_parser_contract as transcript_parser_contract,
 )
+from company_wiki.document_normalization.layout_snapshots import project_layout_snapshot
+from .narrative_native_ranges import build_native_page_view
+from company_wiki.document_understanding.profiles.registry import configured_table_signal
+from .narrative_native_ranges import native_range_limits as resolve_range_limits
+from .narrative_pdf_layout import PdfLayoutCollector
+from company_wiki.resource_budget import new_document_work_budget
+from .narrative_native_ranges import NATIVE_PAGE_VIEW_FEATURE_VERSION
+from .transcript_layout import legacy_speaker_fields
+from .transcript_layout import body_start
+from .transcript_layout import AnonymousTurnObserver
+from .transcript_layout import END, QA_HEADING, speaker_fields
+from .narrative_business_groups import (
+            evaluate_operating_fact,
+            extract_commercialization_milestone,
+        )
+from .narrative_reading import select_reading_evidence
+from company_wiki.implementation_identity import code_sha256
 
 _logger = logging.getLogger(__name__)
 
@@ -952,10 +969,10 @@ class _PdfParseState:
 
     def read_page(self, page: Any, number: int) -> list[NativePdfTextBlock]:
         geometry: dict[str, Any] = {}
-        blocks = _pdf_text_blocks(page, geometry_out=geometry,
+        blocks = pdf_text_blocks(page, geometry_out=geometry,
                                   layout_collector=self.layout_collector, page_number=number)
         self.page_geometry[number] = geometry
-        _record_pdf_native_view(self, number, blocks)
+        record_pdf_native_view(self, number, blocks)
         self.pages_read += 1
         if not blocks:
             self.empty_pages.add(number)
@@ -968,7 +985,7 @@ class _PdfParseState:
 
     def stage_cover_units(self, number: int, blocks: list[NativePdfTextBlock]) -> tuple[NarrativeUnit, ...]:
         start = len(self.units)
-        _emit_pdf_text_units(self, number, blocks)
+        emit_pdf_text_units(self, number, blocks)
         members = tuple(self.units[start:])
         self.prepared_text_units[number] = members
         del self.units[start:]
@@ -978,10 +995,10 @@ class _PdfParseState:
                           discover: bool) -> None:
         if discover:
             self.table_scan_pages.add(number)
-        _emit_pdf_page(self, document, number, blocks)
+        emit_pdf_page(self, document, number, blocks)
 
 
-def _pdf_text_blocks(
+def pdf_text_blocks(
     page: Any,
     *,
     geometry_out: dict[str, Any] | None = None,
@@ -1100,8 +1117,6 @@ def _project_native_prose(
     """
     if state.prose_work_budget is None:
         return tuple(units)
-    from company_wiki.document_normalization.layout_snapshots import project_layout_snapshot
-    from company_wiki.resource_budget import WorkBudgetExceeded
 
     budget = state.prose_work_budget
     try:
@@ -1233,12 +1248,11 @@ def _pdf_geometry_metadata(
     return result
 
 
-def _record_pdf_native_view(state: _PdfParseState, page_number: int, blocks: Sequence) -> None:
+def record_pdf_native_view(state: _PdfParseState, page_number: int, blocks: Sequence) -> None:
     """One existing native-range owner for both legacy and streamed page scans."""
     state.native_text_status[page_number] = "read" if blocks else "empty"
     if state.native_view_limits is None or not blocks:
         return
-    from .narrative_native_ranges import build_native_page_view
     ceiling = min(state.native_view_limits["max_page_chars"],
                   state.native_view_limits["max_total_chars"] - state.native_view_chars)
     try:
@@ -1258,13 +1272,13 @@ def _scan_pdf_pages(state: _PdfParseState, document: Any) -> None:
             state.prose_work_budget.charge()
         try:
             geometry: dict[str, Any] = {}
-            blocks = _pdf_text_blocks(
+            blocks = pdf_text_blocks(
                 page, geometry_out=geometry,
                 layout_collector=state.layout_collector, page_number=page_number,
             )
             state.page_geometry[page_number] = geometry
             state.page_blocks.append((page_number, blocks))
-            _record_pdf_native_view(state, page_number, blocks)
+            record_pdf_native_view(state, page_number, blocks)
             if not blocks:
                 state.empty_pages.add(page_number)
             state.pages_read += 1
@@ -1300,7 +1314,7 @@ def _scan_and_emit_pdf_pages(
     collector.capture_mode = ("all-pages" if full_table_scan or all_text_fine else
                               "source-triage" if automatic else "explicit-table-pages")
     if automatic:
-        from company_wiki.document_understanding.profiles.registry import configured_table_signal
+        pass
     pending = None
     previous_trigger = False
 
@@ -1308,7 +1322,7 @@ def _scan_and_emit_pdf_pages(
         if selected:
             state.table_scan_pages.add(number)
         collector.capture_pending_page(number, requested=bool(selected or all_text_fine))
-        _emit_pdf_page(state, document, number, blocks)
+        emit_pdf_page(state, document, number, blocks)
 
     try:
         for number, page in enumerate(document, start=1):
@@ -1316,11 +1330,11 @@ def _scan_and_emit_pdf_pages(
                 state.prose_work_budget.charge()
             try:
                 geometry: dict[str, Any] = {}
-                blocks = _pdf_text_blocks(page, geometry_out=geometry,
+                blocks = pdf_text_blocks(page, geometry_out=geometry,
                                           layout_collector=collector, page_number=number)
                 state.page_geometry[number] = geometry
                 state.page_blocks.append((number, blocks))
-                _record_pdf_native_view(state, number, blocks)
+                record_pdf_native_view(state, number, blocks)
                 if not blocks:
                     state.empty_pages.add(number)
                 state.pages_read += 1
@@ -1370,7 +1384,6 @@ def _pdf_table_scan_pages(
             raise ValueError(f"table_pages outside document bounds: {invalid}")
         return selected
     if selector_version == "0.9.0":
-        from company_wiki.document_understanding.profiles.registry import configured_table_signal
         reading_signal = configured_table_signal
     else:
         reading_signal = None
@@ -1391,7 +1404,7 @@ def _pdf_table_scan_pages(
     return selected
 
 
-def _emit_pdf_text_units(
+def emit_pdf_text_units(
     state: _PdfParseState,
     page_number: int,
     blocks: Sequence[tuple[int, tuple[float, ...], str]],
@@ -1605,7 +1618,7 @@ def _emit_pdf_tables(state: _PdfParseState, document: Any, page_number: int) -> 
         state.errors.append(f"page_table:{page_number}:{type(exc).__name__}")
 
 
-def _emit_pdf_page(
+def emit_pdf_page(
     state: _PdfParseState,
     document: Any,
     page_number: int,
@@ -1614,7 +1627,7 @@ def _emit_pdf_page(
     page_unit_count = len(state.units)
     if state.prose_work_budget is not None:
         state.prose_work_budget.charge()
-    qa_page = _emit_pdf_text_units(state, page_number, blocks)
+    qa_page = emit_pdf_text_units(state, page_number, blocks)
     if state.native_text_status.get(page_number) == "read":
         state.native_text_status[page_number] = (
             "observed" if len(state.units) > page_unit_count else "emission_failed")
@@ -1667,11 +1680,8 @@ def _parse_pdf_document(
     if type(native_ranges) is not bool:
         raise TypeError("native_ranges must be a boolean")
     if native_ranges or selector_version == "0.9.0":
-        from .narrative_native_ranges import native_range_limits as resolve_range_limits
         state.native_view_limits = resolve_range_limits(native_range_limits)
     if selector_version == "0.9.0":
-        from .narrative_pdf_layout import PdfLayoutCollector
-        from company_wiki.resource_budget import new_document_work_budget
 
         shared_budget = work_budget if work_budget is not None else new_document_work_budget()
         # Navigation/candidate work and later selection debit the caller's one
@@ -1695,7 +1705,7 @@ def _parse_pdf_document(
         state.table_scan_pages = _pdf_table_scan_pages(state, full_table_scan, table_pages,
                                                      selector_version=selector_version)
         for page_number, blocks in state.page_blocks:
-            _emit_pdf_page(state, document, page_number, blocks)
+            emit_pdf_page(state, document, page_number, blocks)
     units = _link_cross_page_qa(state.units)
     layout_coverage, layout_diagnostics = (
         state.layout_collector.summary(units)
@@ -1712,7 +1722,6 @@ def _parse_pdf_document(
         layout_coverage["capture"] = capture
         layout_diagnostics = (*layout_diagnostics, *planning["diagnostics"])
     if state.native_view_limits is not None:
-        from .narrative_native_ranges import NATIVE_PAGE_VIEW_FEATURE_VERSION
         layout_coverage = dict(layout_coverage or {})
         layout_coverage["native_ranges"] = {
             "feature_version": NATIVE_PAGE_VIEW_FEATURE_VERSION,
@@ -1725,7 +1734,6 @@ def _parse_pdf_document(
             "code": "NATIVE_RANGE_VIEW_BUDGET", "page": page, "unit_ids": []}
             for page in state.native_view_deferred[:128]))
     native_text_coverage = None
-    from company_wiki.resource_budget import WorkBudgetExceeded
     try:
         if state.prose_work_budget is not None:
             state.prose_work_budget.charge(1 + state.page_count)
@@ -1919,7 +1927,6 @@ class _TranscriptParseState:
 def _transcript_speaker_fields(
     stripped: str,
 ) -> tuple[str | None, str | None, str | None]:
-    from .transcript_layout import legacy_speaker_fields
     return legacy_speaker_fields(stripped)
 
 
@@ -2204,7 +2211,6 @@ def parse_transcript_text(
         )
         start_index = None if heading is None else heading + 1
     else:
-        from .transcript_layout import body_start
 
         found = body_start(
             raw_lines,
@@ -2226,7 +2232,6 @@ def parse_transcript_text(
             errors=("transcript_start_missing",),
         )
     state = _TranscriptParseState()
-    from .transcript_layout import AnonymousTurnObserver
     native_observer = AnonymousTurnObserver()
     finished = False
     index = start_index
@@ -2236,7 +2241,6 @@ def parse_transcript_text(
             finished = True
             break
         if not legacy:
-            from .transcript_layout import END, QA_HEADING, speaker_fields
 
             if END.fullmatch(line.strip()) and len(line.strip()) < 80:
                 finished = True
@@ -2544,10 +2548,6 @@ def _candidate_rules(*, selector_version: str | None = None) -> CandidateRules:
     if effective == "0.6.0":
         return replace(rules, operating_facts=detect_legacy_operating_fact)
     if effective == "0.8.0":
-        from .narrative_business_groups import (
-            evaluate_operating_fact,
-            extract_commercialization_milestone,
-        )
 
         return replace(
             rules,
@@ -2645,7 +2645,6 @@ def select_narrative_evidence(
     """Select compact narrative spans with an explicit replayable policy version."""
     effective_version = resolve_narrative_selector_version(selector_version)
     if effective_version == "0.9.0":
-        from .narrative_reading import select_reading_evidence
         return select_reading_evidence(parsed, title=title, existing_kind=existing_kind,
                                       max_selected=max_selected, work_budget=work_budget)
     candidate_rules = _candidate_rules(selector_version=effective_version)
@@ -2796,15 +2795,10 @@ def select_narrative_evidence(
 
 
 def evidence_algorithm_sha256(*, universal_newlines: bool = False) -> str:
-    from company_wiki.implementation_identity import code_sha256
 
     return code_sha256(__file__, universal_newlines=universal_newlines)
 
 
-pdf_text_blocks = _pdf_text_blocks
-record_pdf_native_view = _record_pdf_native_view
-emit_pdf_text_units = _emit_pdf_text_units
-emit_pdf_page = _emit_pdf_page
 
 __all__ = [
     'NARRATIVE_PARSER_NAME',

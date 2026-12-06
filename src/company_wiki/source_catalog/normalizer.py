@@ -108,7 +108,7 @@ def _utc_iso(epoch: float | None = None) -> str:
 
 
 @dataclass(frozen=True)
-class _Normalized:
+class NormalizedDocument:
     body: str
     parser_results: tuple[ParserResult, ...]
     parser_name: str
@@ -123,10 +123,7 @@ class _Normalized:
     first_page_text: str | None = None
 
 
-# Stable owner-side value contract for processed-document consumers. The
-# underscored name remains an internal compatibility alias for existing
-# normalizer tests and the isolated-parser bridge.
-NormalizedDocument = _Normalized
+# Stable owner-side value contract for processed-document consumers.
 
 
 class NormalizationProcessError(RuntimeError):
@@ -160,8 +157,8 @@ class ParserResultProtocolError(ParserProcessError):
 def _normalized_to_payload(
     normalized: Any, *, expected_source_id: str
 ) -> dict[str, Any]:
-    if not isinstance(normalized, _Normalized):
-        raise ParserResultProtocolError("parser must return _Normalized")
+    if not isinstance(normalized, NormalizedDocument):
+        raise ParserResultProtocolError("parser must return NormalizedDocument")
     parser_results: list[dict[str, Any]] = []
     for result in normalized.parser_results:
         if not isinstance(result, ParserResult):
@@ -203,7 +200,7 @@ def _normalized_to_payload(
     }
 
 
-def _normalized_from_payload(payload: Any, *, expected_source_id: str) -> _Normalized:
+def _normalized_from_payload(payload: Any, *, expected_source_id: str) -> NormalizedDocument:
     if not isinstance(payload, dict):
         raise ParserResultProtocolError("parser result payload must be an object")
     expected_fields = {
@@ -274,7 +271,7 @@ def _normalized_from_payload(payload: Any, *, expected_source_id: str) -> _Norma
             )
         parser_results.append(parser_result)
     try:
-        return _Normalized(
+        return NormalizedDocument(
             body=payload["body"],
             parser_results=tuple(parser_results),
             parser_name=payload["parser_name"],
@@ -365,7 +362,7 @@ def _parser_process_entry(
     docling_path_text: str | None,
     result_max_bytes: int,
     parent_liveness: Any,
-    parser: Callable[[Path, SourceManifest, Path | None], _Normalized],
+    parser: Callable[[Path, SourceManifest, Path | None], NormalizedDocument],
 ) -> None:
     # Results cross the validated envelope file; diagnostics belong on stderr.
     # Redirect both Python prints and native descriptor writes in this child.
@@ -550,8 +547,8 @@ def _run_parser_isolated(
     temp_dir: Path,
     progress: Callable[[dict[str, Any]], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
-    parser: Callable[[Path, SourceManifest, Path | None], _Normalized] | None = None,
-) -> _Normalized:
+    parser: Callable[[Path, SourceManifest, Path | None], NormalizedDocument] | None = None,
+) -> NormalizedDocument:
     if timeout_seconds <= 0 or heartbeat_interval_seconds <= 0:
         raise ValueError("parser timeout and heartbeat interval must be positive")
     if heartbeat_interval_seconds >= timeout_seconds:
@@ -758,7 +755,7 @@ def _parser_result(
 
 def _text_markdown(
     path: Path, source_id: str, *, parser_name: str, parser_version: str
-) -> _Normalized:
+) -> NormalizedDocument:
     text, repaired = _decode(path.read_bytes())
     values = _paragraphs(text)
     if not values:
@@ -784,7 +781,7 @@ def _text_markdown(
                 "",
             )
         )
-    return _Normalized(
+    return NormalizedDocument(
         body="\n".join(parts).rstrip() + "\n",
         parser_results=results,
         parser_name=parser_name,
@@ -933,7 +930,7 @@ def _render_page_aware_markdown(result: PageAwarePDFResult) -> str:
     return "\n".join(body).rstrip() + "\n"
 
 
-def _pdf_markdown(path: Path, manifest: SourceManifest) -> _Normalized:
+def _pdf_markdown(path: Path, manifest: SourceManifest) -> NormalizedDocument:
     import pymupdf as fitz
 
     parser_version = str(getattr(fitz, "VersionBind", "1.0.0"))
@@ -961,7 +958,7 @@ def _pdf_markdown(path: Path, manifest: SourceManifest) -> _Normalized:
         )
         else "completed"
     )
-    return _Normalized(
+    return NormalizedDocument(
         body=_render_page_aware_markdown(result),
         parser_results=result.parser_results,
         parser_name=PAGE_AWARE_PDF_PARSER_NAME,
@@ -985,7 +982,7 @@ def _first_page_text(result: PageAwarePDFResult) -> str | None:
     return "\n".join(str(item.raw_text) for item in page_one)
 
 
-def _docling_markdown(path: Path, source_id: str) -> _Normalized:
+def _docling_markdown(path: Path, source_id: str) -> NormalizedDocument:
     from docling_core.types.doc.document import DoclingDocument
 
     document = DoclingDocument.load_from_json(str(path))
@@ -1043,7 +1040,7 @@ def _docling_markdown(path: Path, source_id: str) -> _Normalized:
         locator_lines.append(f"- `{result.coordinates.locator()}`")
     if not results:
         raise ValueError("Docling provenance contains no page-aware output")
-    return _Normalized(
+    return NormalizedDocument(
         body=markdown + "\n" + "\n".join(locator_lines) + "\n",
         parser_results=tuple(results),
         parser_name="dayu_docling",
@@ -1055,7 +1052,7 @@ def _docling_markdown(path: Path, source_id: str) -> _Normalized:
 
 def _html_text_markdown(
     text: str, source_id: str, *, format_name: str, repaired: bool
-) -> _Normalized:
+) -> NormalizedDocument:
     from bs4 import BeautifulSoup
     from markdownify import markdownify
 
@@ -1073,7 +1070,7 @@ def _html_text_markdown(
         structured_value={"format": format_name},
         flags=flags,
     )
-    return _Normalized(
+    return NormalizedDocument(
         body=f"<!-- locator: {result.coordinates.locator()} -->\n\n{markdown}\n",
         parser_results=(result,),
         parser_name="html_markdownify",
@@ -1083,7 +1080,7 @@ def _html_text_markdown(
     )
 
 
-def _html_markdown(path: Path, source_id: str) -> _Normalized:
+def _html_markdown(path: Path, source_id: str) -> NormalizedDocument:
     text, repaired = _decode(path.read_bytes())
     return _html_text_markdown(
         text,
@@ -1093,7 +1090,7 @@ def _html_markdown(path: Path, source_id: str) -> _Normalized:
     )
 
 
-def _mht_markdown(path: Path, source_id: str) -> _Normalized:
+def _mht_markdown(path: Path, source_id: str) -> NormalizedDocument:
     message = BytesParser(policy=policy.default).parsebytes(path.read_bytes())
     for part in message.walk():
         if part.get_content_type() == "text/html":
@@ -1112,7 +1109,7 @@ def _mht_markdown(path: Path, source_id: str) -> _Normalized:
     )
 
 
-def _docx_markdown(path: Path, source_id: str) -> _Normalized:
+def _docx_markdown(path: Path, source_id: str) -> NormalizedDocument:
     from docx import Document
 
     document = Document(str(path))
@@ -1149,7 +1146,7 @@ def _docx_markdown(path: Path, source_id: str) -> _Normalized:
         parser_name="python_docx",
         parser_version="1.0.0",
     )
-    return _Normalized(
+    return NormalizedDocument(
         body=f"<!-- locator: {result.coordinates.locator()} -->\n\n"
         + "\n\n".join(body)
         + "\n",
@@ -1187,7 +1184,7 @@ def _markdown_table(rows: list[list[Any]]) -> str:
     return "\n".join(lines)
 
 
-def _xlsx_markdown(path: Path, source_id: str) -> _Normalized:
+def _xlsx_markdown(path: Path, source_id: str) -> NormalizedDocument:
     import openpyxl
 
     workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
@@ -1219,7 +1216,7 @@ def _xlsx_markdown(path: Path, source_id: str) -> _Normalized:
     workbook.close()
     if not results:
         raise ValueError("XLSX contains no non-empty sheets")
-    return _Normalized(
+    return NormalizedDocument(
         "\n".join(parts),
         tuple(results),
         "openpyxl",
@@ -1229,7 +1226,7 @@ def _xlsx_markdown(path: Path, source_id: str) -> _Normalized:
     )
 
 
-def _xls_markdown(path: Path, source_id: str) -> _Normalized:
+def _xls_markdown(path: Path, source_id: str) -> NormalizedDocument:
     import xlrd
 
     workbook = xlrd.open_workbook(path, on_demand=True)
@@ -1256,12 +1253,12 @@ def _xls_markdown(path: Path, source_id: str) -> _Normalized:
     workbook.release_resources()
     if not results:
         raise ValueError("XLS contains no non-empty sheets")
-    return _Normalized(
+    return NormalizedDocument(
         "\n".join(parts), tuple(results), "xlrd", str(xlrd.__version__), "completed", ()
     )
 
 
-def _pptx_markdown(path: Path, source_id: str) -> _Normalized:
+def _pptx_markdown(path: Path, source_id: str) -> NormalizedDocument:
     from pptx import Presentation
     import pptx
 
@@ -1300,7 +1297,7 @@ def _pptx_markdown(path: Path, source_id: str) -> _Normalized:
         )
     if not results:
         raise ValueError("PPTX contains no extractable text")
-    return _Normalized(
+    return NormalizedDocument(
         "\n".join(parts),
         tuple(results),
         "python_pptx",
@@ -1310,7 +1307,7 @@ def _pptx_markdown(path: Path, source_id: str) -> _Normalized:
     )
 
 
-def _doc_markdown(path: Path, source_id: str) -> _Normalized:
+def _doc_markdown(path: Path, source_id: str) -> NormalizedDocument:
     completed = subprocess.run(
         ["antiword", str(path)],
         check=False,
@@ -1334,7 +1331,7 @@ def _doc_markdown(path: Path, source_id: str) -> _Normalized:
         parser_name="antiword",
         parser_version="1.0.0",
     )
-    return _Normalized(
+    return NormalizedDocument(
         f"<!-- locator: {result.coordinates.locator()} -->\n\n{result.raw_text}\n",
         (result,),
         "antiword",
@@ -1344,7 +1341,7 @@ def _doc_markdown(path: Path, source_id: str) -> _Normalized:
     )
 
 
-def _json_xml_markdown(path: Path, source_id: str) -> _Normalized:
+def _json_xml_markdown(path: Path, source_id: str) -> NormalizedDocument:
     text, repaired = _decode(path.read_bytes())
     language = "json" if path.suffix.lower() == ".json" else "xml"
     flag_values = (QualityFlag.ENCODING_REPAIRED,) if repaired else ()
@@ -1357,7 +1354,7 @@ def _json_xml_markdown(path: Path, source_id: str) -> _Normalized:
         structured_value={"language": language},
         flags=flag_values,
     )
-    return _Normalized(
+    return NormalizedDocument(
         f"<!-- locator: {result.coordinates.locator()} -->\n\n```{language}\n{text}\n```\n",
         (result,),
         "structured_text",
@@ -1367,7 +1364,7 @@ def _json_xml_markdown(path: Path, source_id: str) -> _Normalized:
     )
 
 
-def _unsupported(path: Path, reason: str) -> _Normalized:
+def _unsupported(path: Path, reason: str) -> NormalizedDocument:
     body = (
         "## Extraction status\n\n"
         "This source was cataloged, but no trustworthy text adapter is available.\n\n"
@@ -1375,7 +1372,7 @@ def _unsupported(path: Path, reason: str) -> _Normalized:
         f"- Quality flag: `unsupported_format`\n"
         f"- Reason: {html.escape(reason)}\n"
     )
-    return _Normalized(
+    return NormalizedDocument(
         body,
         (),
         "unsupported_format",
@@ -1388,7 +1385,7 @@ def _unsupported(path: Path, reason: str) -> _Normalized:
 
 def _normalize_source(
     path: Path, manifest: SourceManifest, docling_path: Path | None
-) -> _Normalized:
+) -> NormalizedDocument:
     source_id = manifest.source_id
     suffix = path.suffix.lower()
     if suffix == ".pdf":

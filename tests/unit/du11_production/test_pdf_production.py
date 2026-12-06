@@ -131,7 +131,7 @@ def test_actual_default_demand_reaches_deep_operating_pages_without_prefix_scan(
 
 def test_zero_shared_work_stops_before_native_text_or_tables(monkeypatch):
     calls = []
-    monkeypatch.setattr(source, '_pdf_text_blocks',
+    monkeypatch.setattr(source, 'pdf_text_blocks',
         lambda *args, **kw: calls.append('native_text'))
     monkeypatch.setattr(fitz.Page, 'find_tables',
         lambda page, **kw: calls.append(page.number) or SimpleNamespace(tables=[]))
@@ -183,13 +183,13 @@ def test_resource_exhausted_during_capture_cannot_execute_a_reserved_finder(monk
 
 def test_budget_rechecked_after_text_emission_at_the_actual_finder(monkeypatch):
     calls = []
-    emit = source._emit_pdf_text_units
+    emit = source.emit_pdf_text_units
     def expire_while_emitting(state, number, blocks):
         answer = emit(state, number, blocks)
         if number in state.table_scan_pages:
             state.layout_collector.exhausted = True
         return answer
-    monkeypatch.setattr(source, '_emit_pdf_text_units', expire_while_emitting)
+    monkeypatch.setattr(source, 'emit_pdf_text_units', expire_while_emitting)
     monkeypatch.setattr(fitz.Page, 'find_tables',
         lambda page, **kw: calls.append(page.number + 1) or SimpleNamespace(tables=[]))
     data = synthetic_pdf()
@@ -204,7 +204,7 @@ def test_budget_rechecked_after_text_emission_at_the_actual_finder(monkeypatch):
 @pytest.mark.parametrize('options', [{'full_table_scan': True}, {'table_pages': (75,)}])
 def test_explicit_geometry_request_cannot_bypass_the_same_zero_budget(monkeypatch, options):
     calls = []
-    monkeypatch.setattr(source, '_pdf_text_blocks',
+    monkeypatch.setattr(source, 'pdf_text_blocks',
         lambda *args, **kw: calls.append('native_text'))
     monkeypatch.setattr(fitz.Page, 'find_tables',
         lambda page, **kw: calls.append(page.number + 1) or SimpleNamespace(tables=[]))

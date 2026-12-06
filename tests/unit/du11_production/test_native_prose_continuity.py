@@ -195,10 +195,10 @@ def normalized_style_fragments():
     state.native_view_limits = native_range_limits()
     state.prose_work_budget = new_document_work_budget()
     geometry = {}
-    blocks = source._pdf_text_blocks(page, geometry_out=geometry)
+    blocks = source.pdf_text_blocks(page, geometry_out=geometry)
     state.page_geometry[1] = geometry
-    source._record_pdf_native_view(state, 1, blocks)
-    source._emit_pdf_text_units(state, 1, blocks)
+    source.record_pdf_native_view(state, 1, blocks)
+    source.emit_pdf_text_units(state, 1, blocks)
     return state.units, source._project_native_prose(state, 1, state.units)
 
 

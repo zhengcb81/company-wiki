@@ -48,6 +48,13 @@ from .official_capture_store import (
 )
 from .official_json_import import import_official_json_staged
 from .official_json_subject import SourceSubjectError, validate_import_request_v2
+from .transcript_material import (
+            extract_transcript_material,
+            TranscriptMaterialError,
+        )
+from company_wiki.document_normalization import normalize_document, NormalizationLimits
+from .bounded_http import BudgetedAsyncHTTPTransport, ProviderBudgetStop, usage_receipt, response_observation
+from .download_budget import AcquisitionBudget
 
 _logger = logging.getLogger(__name__)
 
@@ -174,10 +181,6 @@ def _validate_bytes(data, mime, *, html_charset=None):
         if not body:
             raise OfficialSourceError("empty_original")
     elif mime in {"text/plain", "application/json"}:
-        from .transcript_material import (
-            extract_transcript_material,
-            TranscriptMaterialError,
-        )
 
         try:
             extract_transcript_material(data, mime_type=mime)
@@ -189,8 +192,6 @@ def _validate_presentation(data):
     """Verify the bounded package, independent of narrative/OCR coverage."""
     import time
     import zipfile
-    from company_wiki.document_normalization import normalize_document, NormalizationLimits
-    from company_wiki.source_contract import source_id_for_sha256
 
     sha = hashlib.sha256(data).hexdigest()
     try:
@@ -208,8 +209,6 @@ def _validate_presentation(data):
 def _validate_docx(data):
     """Validate current visible DOCX body without extracting or fetching parts."""
     import time
-    from company_wiki.document_normalization import normalize_document, NormalizationLimits
-    from company_wiki.source_contract import source_id_for_sha256
     sha = hashlib.sha256(data).hexdigest()
     try:
         parsed = normalize_document(data, source_id=source_id_for_sha256(sha),
@@ -425,8 +424,6 @@ def _load_retained(catalog, capture_id, *, require_original=True):
 
 
 def _replay_completed(catalog, capture_id, *, max_bytes=None):
-    from .source_reader import SourceRef
-    from company_wiki.source_contract import source_id_for_sha256
     path = official_staging_root(catalog) / (capture_id + ".result.json")
     if not path.exists() and not path.is_symlink():
         return None
@@ -592,8 +589,6 @@ def capture_official_source(catalog, *, request, budget=None, transport=None):
     """
     import asyncio
     import httpx
-    from .bounded_http import BudgetedAsyncHTTPTransport, ProviderBudgetStop, usage_receipt, response_observation
-    from .download_budget import AcquisitionBudget
     if not isinstance(request, dict) or request.get("schema_version") != "official-source-capture-request/1":
         raise OfficialSourceError("invalid_capture_request_schema")
     source = _metadata(request.get("source"))

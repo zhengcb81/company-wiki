@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Callable
 
 from company_wiki.source_contract import normalize_identity_text
+from .security_code import security_codes_equivalent
 
 if TYPE_CHECKING:
     from .acquisition_contracts import DownloadCandidate, DownloadReceipt
@@ -40,7 +41,6 @@ def candidate_scope_problem(
         if not candidate_security_id:
             return "security_id"
         if request.security_id is not None:
-            from .security_code import security_codes_equivalent
 
             if not security_codes_equivalent(
                 request.security_id,

@@ -30,6 +30,24 @@ from .narrative_contracts import NarrativeSelectResult
 from .narrative_summary_protocols import (
     BUSINESS_SCOPE_ASSESSMENT_VERSIONS, LEGACY_SCOPED, ScopedSummaryProtocol, scoped_protocol_for_prompt,
 )
+from . import narrative_model as legacy
+from company_wiki.source_catalog.narrative_claims import (
+        SummaryValidationError, project_summary_claim_quality, summary_claim_type_for_roles,
+        validate_summary_claim,
+    )
+from .narrative_contracts import NarrativeContractError, _claim_from_dict, _claim_to_dict
+from .narrative_summary_assessment import assess_summary
+from .narrative_frame_hints import compact_frame_hints
+from company_wiki.document_understanding.reading_identity import (
+        reading_context_sha256, source_cards_sha256, summary_tasks_sha256,
+    )
+from company_wiki.narrative_subject import subject_contract_sha256
+from company_wiki.source_catalog.narrative_claims import summary_claims_sha256
+from . import narrative_model
+from company_wiki.source_catalog.narrative_summary_protocols import summary_protocols_sha256
+from .narrative_summary_assessment import assessment_identity
+from . import narrative_frame_hints
+from .narrative_model import ModelResponseError
 
 
 SCOPED_MODEL_PROJECTION_VERSION = 'reading-model-input/4'
@@ -115,7 +133,6 @@ def scoped_instruction(protocol: ScopedSummaryProtocol) -> str:
 def scoped_model_material(view, protocol: ScopedSummaryProtocol) -> dict[str, Any]:
     material = view.to_model_dict()
     if protocol.material_profile in ASSERTION_FRAME_PROFILES:
-        from .narrative_frame_hints import compact_frame_hints
         material['source_frame_hints'] = compact_frame_hints(view.source_hint_inputs(), profile=protocol.material_profile)
     return material
 
@@ -140,13 +157,6 @@ def scoped_response_schema(per_task_cap: int = 20) -> dict[str, Any]:
 def scoped_boundary_identity(
     boundary, *, runtime_sha256: str, protocol: ScopedSummaryProtocol = LEGACY_SCOPED,
 ) -> dict[str, Any]:
-    from company_wiki.document_understanding.reading_identity import (
-        reading_context_sha256, source_cards_sha256, summary_tasks_sha256,
-    )
-    from company_wiki.narrative_subject import subject_contract_sha256
-    from company_wiki.source_catalog.narrative_claims import summary_claims_sha256
-    from . import narrative_model
-    from company_wiki.source_catalog.narrative_summary_protocols import summary_protocols_sha256
 
     try:
         dependencies = {
@@ -166,10 +176,8 @@ def scoped_boundary_identity(
     except ValueError as exc:
         raise narrative_model.ModelResponseError('READING_MODEL_IMPLEMENTATION_UNAVAILABLE') from exc
     if protocol.assess_fidelity:
-        from .narrative_summary_assessment import assessment_identity
         dependencies['summary_assessment'] = canonical_json_hash(assessment_identity(protocol.assessor_version))
     if protocol.material_profile in ASSERTION_FRAME_PROFILES:
-        from . import narrative_frame_hints
         dependencies['source_frame_hints'] = code_sha256(narrative_frame_hints.__file__)
     instruction = scoped_instruction(protocol)
     return {'schema_version': 'reading-model-boundary/1',
@@ -184,7 +192,6 @@ def scoped_boundary_identity(
 def _scoped_output_plan(task_count: int, max_output_tokens: int | None = None,
                         *, target_override: int | None = None,
                         protocol: ScopedSummaryProtocol = LEGACY_SCOPED) -> dict[str, Any]:
-    from .narrative_model import ModelResponseError
     if max_output_tokens is not None and (type(max_output_tokens) is not int or max_output_tokens <= 0):
         raise ModelResponseError('model output budget must be a positive integer')
     # Ask for compact output. These targets never decide whether completed
@@ -210,7 +217,6 @@ from .narrative_model import NarrativeModelRequest as _LegacyModelRequest  # noq
 class ScopedModelRequest(_LegacyModelRequest):
     """Actual HTTP base type, with this explicit protocol's output-budget owner."""
     def with_output_budget(self, max_output_tokens: int) -> _LegacyModelRequest:
-        from .narrative_model import ModelResponseError
         try:
             envelope = json.loads(self.data_json)
             protocol = scoped_protocol_for_prompt(self.prompt_version)
@@ -229,7 +235,6 @@ class ScopedModelRequest(_LegacyModelRequest):
 def build_scoped_request(selected: NarrativeSelectResult, *, only_tasks=None,
                          target_claims: int | None = None,
                          protocol: ScopedSummaryProtocol = LEGACY_SCOPED) -> ScopedModelRequest:
-    from . import narrative_model as legacy
     if selected.reading_context is None:
         raise legacy.ModelResponseError('READING_MODEL_CONTEXT_UNAVAILABLE')
     # Task planning retains its protocol marker; completed result validity
@@ -286,12 +291,6 @@ def _clause_object(raw: Any) -> dict[str, Any] | None:
 def decode_scoped_draft(response, *, selected: NarrativeSelectResult,
                         protocol: ScopedSummaryProtocol = LEGACY_SCOPED) -> dict[str, Any]:
     """Recover local clauses and preserve an exact quote for a clear scope loss."""
-    from company_wiki.source_catalog.narrative_claims import (
-        SummaryValidationError, project_summary_claim_quality, summary_claim_type_for_roles,
-        validate_summary_claim,
-    )
-    from . import narrative_model as legacy
-    from .narrative_contracts import NarrativeContractError, _claim_from_dict, _claim_to_dict
     if response.prompt_version != protocol.prompt:
         raise legacy.ModelResponseError('model response prompt version differs from request')
     if selected.reading_context is None:
@@ -369,7 +368,6 @@ def decode_scoped_draft(response, *, selected: NarrativeSelectResult,
                 {'source_id': selected.source_ref.source_id, 'source_sha256': selected.source_ref.content_sha256})
     wire_claims = [_claim_to_dict(claim) for claim in claims]
     if protocol.assess_fidelity:
-        from .narrative_summary_assessment import assess_summary
         report = assess_summary(selected,wire_claims,plan_max_claims=protocol.plan_max_claims,
                                 requested_task_keys=[task.key for task in view.model_tasks],
                                 assessor_version=protocol.assessor_version)

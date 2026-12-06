@@ -57,6 +57,10 @@ from .narrative_business_meaning import (
     prepare_business_observation,
     reject_finance_only_text,
 )
+from company_wiki.document_understanding.operating_states.assertion_roles import prepare_source_assertions
+from company_wiki.document_understanding.structure.table_purpose import accounting_field
+from .narrative_operating_resources import operating_resource_relations
+from .narrative_support_use import source_support_use, source_narrative_relevance
 
 _ACTIVITY = re.compile(
     r"\b(?:expand\w*|enter\w*|qualif\w*|certif\w*|commercializ\w*|"
@@ -961,7 +965,6 @@ def _detect_reading_business_fact(text: str, recognize, *, source_roles=None,
     growth sentence alone is insufficient. Numeric amounts are never required.
     """
     if source_roles is None:
-        from company_wiki.document_understanding.operating_states.assertion_roles import prepare_source_assertions
         source_roles = prepare_source_assertions(text)
     interpreted = _reading_text(text)
     clauses = _reading_clauses(interpreted)
@@ -1028,7 +1031,6 @@ def detect_reading_business_fact(text: str, *, include_source_descriptions: bool
     """Text compatibility view of the shared preparation, not production state."""
     if include_source_descriptions:
         return prepare_reading_business_assessment(text, {"relations": []}, grammar_work_budget=work_budget).text_fact
-    from company_wiki.document_understanding.operating_states.assertion_roles import prepare_source_assertions
     if work_budget is not None:
         work_budget.charge(_BUSINESS_ASSESSMENT_SCAN_PASSES * len(text))
     roles = prepare_source_assertions(text, work_budget=work_budget)
@@ -1134,11 +1136,9 @@ def prepare_reading_business_assessment(text: str, source_relations: dict, *, re
             legacy_facts[value] = prepared.fact
             operating_observed.append(prepared.operating.eligible or prepared.specific_industry)
         return legacy_facts[value]
-    from company_wiki.document_understanding.operating_states.assertion_roles import prepare_source_assertions
     source_roles = source_roles if source_roles is not None else prepare_source_assertions(
         text, work_budget=grammar_work_budget)
     original_text = text
-    from company_wiki.document_understanding.structure.table_purpose import accounting_field
     def accounting_text(clause):
         return bool(_SOURCE_ACCOUNTING.search(clause) or accounting_field(clause))
     causal_observations: dict[str, bool] = {}
@@ -1189,7 +1189,6 @@ def prepare_reading_business_assessment(text: str, source_relations: dict, *, re
         # is not independent material, business relevance or an event proof.
         description = OperatingFact(True, ('core_business',), ('operating_description_unknown',),
                                     1, False, 'operating')
-    from .narrative_operating_resources import operating_resource_relations
     resource_purposes: dict[str, str] = {}
     purpose_roles = {statement_assertion_key(clause.text): clause for clause in fact_roles.clauses}
 
@@ -1217,7 +1216,6 @@ def prepare_reading_business_assessment(text: str, source_relations: dict, *, re
     financial = reading_financial_only(text, fact, recognize=recognize)
     # The old prepared use is monotonic input to the broader quote capability,
     # not a second scan or an invitation to mutate operating/state proofs.
-    from .narrative_support_use import source_support_use, source_narrative_relevance
     existing_use = source_support_use(text, fact=fact, financial_only=financial,
                                      source_roles=source_roles)
     existing_relevant = source_narrative_relevance(fact=fact, source_roles=source_roles)
@@ -1258,7 +1256,6 @@ def project_reading_business_fact(text: str, source_relations: dict, *,
     """
     fact = (description if description is not None else detect_reading_business_fact(text)) if include_description else OperatingFact()
     if include_description:
-        from .narrative_operating_resources import operating_resource_relations
         if resource_reasons is None:
             resource_reasons = operating_resource_relations(_reading_text(text))
         if resource_reasons:

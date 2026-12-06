@@ -55,6 +55,9 @@ from .narrative_selector_binding import BoundNarrativeSelector, bind_narrative_s
 from .resolver import SourceResolver
 from .service import SourceCatalog
 from .source_reader import SourceVersionReader
+from .narrative_contracts import NarrativeContractError
+from .narrative_evidence import NARRATIVE_SELECTOR_VERSION
+from .security_code import canonical_security_code
 
 _logger = logging.getLogger(__name__)
 
@@ -158,7 +161,6 @@ class IncrementalReadRequest:
 
     @classmethod
     def from_dict(cls, value: Any) -> "IncrementalReadRequest":
-        from .narrative_contracts import NarrativeContractError
 
         if not isinstance(value, dict):
             raise IncrementalReadError("read request must be an object")
@@ -231,7 +233,6 @@ class ReadResultRef:
 
     @classmethod
     def from_dict(cls, value: Any) -> "ReadResultRef":
-        from .narrative_contracts import NarrativeContractError
 
         if not isinstance(value, dict):
             raise IncrementalReadError("result_ref must be an object")
@@ -665,7 +666,6 @@ class IncrementalReadService:
         if self._bound_selector is not None:
             selector_version = self._bound_selector.selector_version
         else:
-            from .narrative_evidence import NARRATIVE_SELECTOR_VERSION
 
             selector_version = NARRATIVE_SELECTOR_VERSION
         html_charset = source_html_transport_charset(self._reader, current)
@@ -901,7 +901,6 @@ class IncrementalReadService:
                 mime_type=row["mime_type"],
             )
             if request.source_market is not None:
-                from .security_code import canonical_security_code
 
                 try:
                     current = self._reader.query_ref(ref.document_id, ref.source_id, ref.content_sha256)

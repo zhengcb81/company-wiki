@@ -7,6 +7,8 @@ from company_wiki.source_catalog.narrative_evidence import (
 )
 
 from .narrative_carriers import NORMALIZED_MIME_TYPES, source_class_for
+from company_wiki.source_catalog.narrative_pdf_reading import PdfReading
+from company_wiki.source_catalog.narrative_normalization import NarrativeNormalization
 
 
 def parser_component(
@@ -19,13 +21,11 @@ def parser_component(
 ) -> tuple[str, str]:
     if source_class == "filing" and mime_type == "application/pdf":
         if pdf_reading is None:
-            from company_wiki.source_catalog.narrative_pdf_reading import PdfReading
 
             pdf_reading = PdfReading()
         return pdf_reading.parser_identity()
     if source_class == "filing" and mime_type in NORMALIZED_MIME_TYPES:
         if normalization is None:
-            from company_wiki.source_catalog.narrative_normalization import NarrativeNormalization
 
             normalization = NarrativeNormalization()
         identity = normalization.identity(mime_type, parser_version=parser_version)

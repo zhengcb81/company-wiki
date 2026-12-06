@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from .download_budget import AcquisitionBudget, AcquisitionBudgetExceeded
+from .acquisition_observation import observation_from_budget
 
 ACQUISITION_FAILURE_SCHEMA = "acquisition-failure/1"
 ACQUISITION_FAILURE_CODES = frozenset({
@@ -74,7 +76,6 @@ def attach_acquisition_failure(exc: BaseException, *, budget=None, code: str | N
     usage after an invocation with unknown outcome. A true started observation
     from any invocation is never erased by a later pre-launch rejection.
     """
-    from .download_budget import AcquisitionBudget, AcquisitionBudgetExceeded
     error_code = getattr(exc, "error_code", None)
     if error_code is None:
         error_code = "acquisition_budget_exceeded" if isinstance(exc, AcquisitionBudgetExceeded) else code
@@ -103,7 +104,6 @@ def attach_acquisition_failure(exc: BaseException, *, budget=None, code: str | N
     # M3-USAGE: the observed-usage sibling rides the same exception without
     # touching the closed failure DTO above. Budget/cleanup secondary errors
     # only add notes, so this projection is never erased by later failures.
-    from .acquisition_observation import observation_from_budget
     observation = observation_from_budget(budget, outcome="failed")
     if observation is not None:
         setattr(exc, "acquisition_observation", observation)

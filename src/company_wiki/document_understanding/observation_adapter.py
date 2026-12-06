@@ -33,6 +33,8 @@ from .filing_headings import (
     part_heading_level as _part_heading_level,
 )
 from .text_boundaries import ends_complete_sentence
+from .layout_hints.columns import compute_cuts
+from .layout_hints.contract import Unit, WorkBudget
 
 _logger = logging.getLogger(__name__)
 
@@ -236,8 +238,6 @@ def _detect_gutter_x(
 ) -> float | None:
     """Compatibility query only; canonical observation performs no inference."""
     from types import SimpleNamespace
-    from .layout_hints.columns import compute_cuts
-    from .layout_hints.contract import Unit, WorkBudget
 
     if not blocks:
         return None

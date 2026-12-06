@@ -13,6 +13,7 @@ import os
 import re
 import sqlite3
 from typing import Any
+from .prompt_injection_guard import scan_text
 
 PROMPT_INJECTION_REVIEW_KEY = "prompt_injection_review"
 PROMPT_INJECTION_REVIEW_AUDIT_KEY = "prompt_injection_review_audit"
@@ -119,7 +120,6 @@ def record_prompt_injection_review(
             "evidence_sha256 does not match sha256(evidence_payload)"
         )
 
-    from .prompt_injection_guard import scan_text
 
     text = (
         evidence_payload.decode("utf-8", "replace")

@@ -29,7 +29,7 @@ _CLEANUP_GRACE_SECONDS = 2.5
 # Waiting bootstrap: no user code executes before job assignment succeeds.
 # os.read avoids prefetching request bytes. Keep this parent alive and propagate
 # the actual child's exit status; Windows os.execv would lose that guarantee.
-_WINDOWS_BOOTSTRAP = (
+WINDOWS_WAIT_BOOTSTRAP = (
     "import os,subprocess,sys\n"
     "if os.read(0,1)!=b'\\x00': sys.exit(125)\n"
     "p=subprocess.Popen(sys.argv[1:],stdin=sys.stdin,stdout=sys.stdout,stderr=sys.stderr,close_fds=True,"
@@ -87,7 +87,7 @@ def _close_pipes(proc: subprocess.Popen) -> None:
 
 def _spawn(command, input_bytes, cwd, env):
     windows = os.name == "nt"
-    argv = [sys.executable, "-B", "-S", "-c", _WINDOWS_BOOTSTRAP, *command] if windows else command
+    argv = [sys.executable, "-B", "-S", "-c", WINDOWS_WAIT_BOOTSTRAP, *command] if windows else command
     proc = subprocess.Popen(
         argv,
         stdin=subprocess.PIPE if windows or input_bytes is not None else subprocess.DEVNULL,

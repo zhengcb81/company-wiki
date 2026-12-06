@@ -38,6 +38,13 @@ from .orchestration import build_dependency_packages
 from .strategy_binding import bind_reading_plan
 from .layout_hints.contract import WorkBudget, WorkBudgetExceeded, resolve_limits as layout_limits
 from .native_signal_bridge import collect_native_signals
+from .profiles import get_profile, route_document, resolve_reading_profile
+from .layout_bridge import apply_layout_hints, bind_layout_context
+from .structure import build_structure
+from .profiles.observation import parse_observation, reprobe_observation, reserve_native_scope
+from .narrative_continuity import NativeSourceContext
+from .native_table_bridge import bind_native_tables, close_native_table_dependencies
+from .structure.table_purpose import qualify_package_table
 
 if TYPE_CHECKING:
     from .narrative_continuity import NativeSourceContext
@@ -92,10 +99,6 @@ def understand_units(
     # Imported here rather than at module import time: the parent package must stay usable
     # when a lane is absent (for example a partial deployment), and a missing lane should
     # surface as a clear error at the call site rather than at import.
-    from .profiles import get_profile, route_document, resolve_reading_profile
-    from .layout_bridge import apply_layout_hints, bind_layout_context
-    from .structure import build_structure
-    from .profiles.observation import parse_observation, reprobe_observation, reserve_native_scope
 
     budget = work_budget if work_budget is not None else WorkBudget(layout_limits(limits)["max_work_units"])
     source_unit_count = len(units)
@@ -138,7 +141,6 @@ def understand_units(
     profile = resolve_reading_profile(get_profile(route["profile_id"]), prepared,
                                       route, limits=limits)
     route["profile_version"] = profile["profile_version"]
-    from .narrative_continuity import NativeSourceContext
     try:
         # Borrow only already parsed provenance. Reserve the projection before
         # a document-sized index is built; the same account pays both clients.
@@ -231,12 +233,10 @@ def understand_units(
         unit_reading_plan=reading_plan["unit_profiles"],
     )
 
-    from .native_table_bridge import bind_native_tables, close_native_table_dependencies
 
     try:
         # Purpose is determined once from the real table's own fields, before
         # costly numeric binding. Source selection reuses this transient result.
-        from .structure.table_purpose import qualify_package_table
         from dataclasses import asdict
 
         original_units = {unit['unit_id']: unit for unit in observation['units']}

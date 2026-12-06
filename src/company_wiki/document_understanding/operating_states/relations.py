@@ -40,6 +40,7 @@ from .text_view import (MatchingText, MatchingView, build_matching_view,
                         build_prepared_matching_view, prepare_matching_text,
                         split_clauses, strip_connector)
 from .assertion_roles import source_argument_purpose
+from ..text_boundaries import ends_complete_sentence
 
 OBSERVATION_SCHEMA = "du4-operating-observation/1"
 RELATIONS_SCHEMA = "du4-operating-relations/1"
@@ -151,7 +152,6 @@ DEPENDENT_STATEMENT = re.compile(
 
 
 def closed_source_statement(text: str) -> bool:
-    from ..text_boundaries import ends_complete_sentence
 
     return ends_complete_sentence(text)
 

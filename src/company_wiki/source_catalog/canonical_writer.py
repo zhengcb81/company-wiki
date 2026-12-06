@@ -36,6 +36,9 @@ from .registration_scope import SourceRegistrationScope, register_catalog_source
 from .service import SourceCatalog
 from .store import CatalogStore, canonical_json
 from .source_location import SourceLocationError, resolve_source_location
+from .source_references import query_source_reference
+from .acquisition_validation import candidate_scope_problem, receipt_binding_problem
+from .security_identity import SecurityMasterStore
 
 _logger = logging.getLogger(__name__)
 
@@ -779,7 +782,6 @@ class CanonicalSourceWriter:
         was checked at the write boundary; neither capture metadata nor a
         historical cutoff is required to identify committed bytes.
         """
-        from .source_references import query_source_reference
 
         source_id = source_id_for_sha256(sha256)
         document_id = source_id.replace("urn:company-wiki:source:", "urn:company-wiki:document:")
@@ -794,9 +796,7 @@ class CanonicalSourceWriter:
         candidate: DownloadCandidate,
         receipt: DownloadReceipt,
     ) -> Path:
-        from .acquisition_validation import candidate_scope_problem, receipt_binding_problem
 
-        from .security_identity import SecurityMasterStore
 
         security_master = SecurityMasterStore(
             self.catalog.config.catalog_dir / "security_master"

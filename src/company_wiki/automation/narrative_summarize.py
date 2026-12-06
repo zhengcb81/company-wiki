@@ -40,6 +40,15 @@ from .narrative_model_runtime import build_model_request, decode_model_draft, re
 from .narrative_http_model import ModelHTTPError
 from .narrative_failed_final import fit_failed_final_result
 from .narrative_model_caller import ModelGenerationUnavailable, NarrativeBudgetCallError, NarrativeModelCaller
+from . import narrative_output_language as observer
+from .narrative_output_language import observe_summary_language
+from .narrative_summary_execution import wrap_summary
+from .narrative_model_extractive import (
+                EXTRACTIVE_MODEL_PROJECTION_VERSION, decode_extractive_result,
+            )
+from .narrative_summary_protocols import scoped_protocol_for_projection
+from .narrative_model_scoped import compile_scoped_model_view
+from .narrative_summary_assessment import assess_summary
 
 
 def reading_summary_validation_identity() -> dict[str, Any]:
@@ -48,7 +57,6 @@ def reading_summary_validation_identity() -> dict[str, Any]:
     Source-owned boundaries consume the observer. Old None/v1 retain their exact
     identity and wire. Paths and line endings are installation details.
     """
-    from . import narrative_output_language as observer
 
     try:
         detector = "py3langid/" + version("py3langid")
@@ -69,7 +77,6 @@ def _observe_output_language(
     result: NarrativeSummaryResult, selected: NarrativeSelectResult,
 ) -> NarrativeSummaryResult:
     """Observe canonical claims against their own citations, without translating."""
-    from .narrative_output_language import observe_summary_language
 
     assert result.draft is not None
     observation = observe_summary_language(result.draft.claims,
@@ -216,7 +223,6 @@ def _success(
 ) -> HandlerResult:
     wire = result.to_dict()
     if execution is not None:
-        from .narrative_summary_execution import wrap_summary
         wire = wrap_summary(result, execution)
     return HandlerResult(
         outcome=HandlerOutcome.SUCCEEDED,
@@ -503,9 +509,6 @@ class NarrativeSummarizeHandler:
         execution_report: dict[str, Any] | None = None,
     ) -> NarrativeSummaryResult:
         try:
-            from .narrative_model_extractive import (
-                EXTRACTIVE_MODEL_PROJECTION_VERSION, decode_extractive_result,
-            )
             if reading_projection_version == EXTRACTIVE_MODEL_PROJECTION_VERSION:
                 decoded = decode_extractive_result(response, selected=selected)
                 draft = decoded.draft
@@ -547,11 +550,8 @@ class NarrativeSummarizeHandler:
                 reading_projection_version, projected=selected.subject.kind == "official_json",
             ).source_owned:
                 result = _observe_output_language(result, selected)
-            from .narrative_summary_protocols import scoped_protocol_for_projection
             protocol = scoped_protocol_for_projection(reading_projection_version)
             if protocol is not None and protocol.assess_fidelity and execution_report is not None:
-                from .narrative_model_scoped import compile_scoped_model_view
-                from .narrative_summary_assessment import assess_summary
                 view=compile_scoped_model_view(selected,max_claims=protocol.plan_max_claims)
                 execution_report.update(assess_summary(selected,result.to_dict()['draft']['claims'],
                     requested_task_keys=[task.key for task in view.model_tasks],

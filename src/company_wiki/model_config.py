@@ -8,6 +8,7 @@ never carry provider defaults of their own.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import re
 
@@ -40,6 +41,11 @@ def models_path_for(config_path: Path | None) -> Path:
         candidate = config_path.resolve().parent / "config" / "models.yaml"
         if candidate.is_file():
             return candidate
+    selected_root = os.environ.get("WIKI_ROOT")
+    if selected_root:
+        candidate = Path(selected_root).expanduser() / "config" / "models.yaml"
+        if candidate.is_file():
+            return candidate
     return repository_models_path()
 
 
@@ -47,7 +53,17 @@ def load_model_profiles(config_path: Path | None = None) -> dict[str, ModelProfi
     """Load and validate every provider profile from the single model config."""
     path = models_path_for(config_path)
     if not path.is_file():
-        raise ModelConfigError(f"model config not found: {path}")
+        searched = []
+        if config_path is not None:
+            searched.append(Path(config_path).resolve().parent / "config" / "models.yaml")
+        searched.append(repository_models_path())
+        raise ModelConfigError(
+            "model config not found. The installed package does not carry "
+            "deployment configuration: place config/models.yaml next to the "
+            "project configuration (searched: "
+            + ", ".join(str(candidate) for candidate in searched)
+            + ") or select it with the caller's configuration path."
+        )
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:

@@ -33,6 +33,8 @@ from .narrative_business_policy import (
     source_comparison_bases,
 )
 from .narrative_predicate_state import observe_metric_predicate
+from .narrative_actor_context import actor_context_closure
+from company_wiki.document_understanding.operating_states.assertion_roles import prepare_source_assertions
 
 _MAX_EXPLICIT_GUIDANCE_SKIP_PARAGRAPHS = 1
 # Existing prepared source-scope contract, distinct from the bounded
@@ -449,7 +451,6 @@ class SourceOperatingSession:
             # Product and causal-result identity keep their existing stronger
             # closure. First-person narration only needs its adjacent source
             # context retained; it must not invent a resolved issuer identity.
-            from .narrative_actor_context import actor_context_closure
             self.__work_budget.charge(1 + len(predecessors))
             observed = {entry: self.__units.get(entry, self.__originals.get(entry))
                         for entry in predecessors}
@@ -960,7 +961,6 @@ class SourceOperatingSession:
         try:
             if result["status"] == "partial" and self.__work_budget.exhausted:
                 raise WorkBudgetExceeded("operating relation work exhausted")
-            from company_wiki.document_understanding.operating_states.assertion_roles import prepare_source_assertions
             roles = replace(prepare_source_assertions(text, work_budget=self.__work_budget),
                 bound_operating=(self.__engine.complete_assertion(owner,self.context_for(owner))
                     or self.__engine.unknown_argument(owner,self.context_for(owner))))

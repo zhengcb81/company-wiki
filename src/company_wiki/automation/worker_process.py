@@ -26,7 +26,7 @@ from .store import AutomationStore
 from .worker import HandlerExecutor, Worker
 
 
-def _no_resources_to_close() -> None:
+def no_resources_to_close() -> None:
     pass
 
 
@@ -38,7 +38,7 @@ class WorkerRuntime:
     executor: HandlerExecutor
     model_client: object | None = None
     lifecycle_callback: Callable[[str, ClaimedWork], None] | None = None
-    close: Callable[[], None] = _no_resources_to_close
+    close: Callable[[], None] = no_resources_to_close
 
 
 class StopEvent(Protocol):

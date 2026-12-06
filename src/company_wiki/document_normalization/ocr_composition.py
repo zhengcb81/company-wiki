@@ -18,6 +18,8 @@ from .local_ocr import (
 )
 from .ocr_region_recovery import RecoveryBudget, recover_regions
 from .units import FORMAT_PPTX, PPTX_OCR_PARSER_VERSION, build_unit
+from .local_ocr import LocalOCRAdapter
+from .isolated_ocr import IsolatedOCRAdapter
 
 OCR_LOCATOR_SCHEMA = "cwp-pptx-image-ocr/1"
 ImageOccurrence = tuple[int, str, str]
@@ -53,10 +55,8 @@ def enrich_pptx(
     preflight, full images and ROI attempts, closed before this call returns.
     Protocol adapters and already-isolated clients retain their own boundary.
     """
-    from .local_ocr import LocalOCRAdapter
 
     if type(ocr) is LocalOCRAdapter:
-        from .isolated_ocr import IsolatedOCRAdapter
 
         deadlines = [
             value for value in (

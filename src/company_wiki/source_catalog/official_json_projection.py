@@ -37,6 +37,13 @@ from .official_json_structure import (
     JsonStructureError,
     parse_json_structure,
 )
+from .source_reader import SourceVersionReader
+from .source_reader import SourceRef
+from company_wiki.source_contract.evidence_span import (
+        EvidenceCoordinates,
+        EvidenceSpan,
+        ParseStatus,
+    )
 
 PROJECTION_SCHEMA_VERSION = "source-projection-ref/1"
 PROJECTION_ID_PREFIX = "urn:company-wiki:source-projection:sha256:"
@@ -758,12 +765,10 @@ def _payload_sha256(projection: SourceProjection) -> str:
 
 
 def _reader(catalog):
-    from .source_reader import SourceVersionReader
     return SourceVersionReader(catalog)
 
 
 def _ref_from_dict(value: Any):
-    from .source_reader import SourceRef
     if not isinstance(value, Mapping):
         raise ProjectionError("invalid_parent_source_ref")
     try:
@@ -784,7 +789,6 @@ def build_projection_from_refs(
         content = _reader(catalog).open_version(ref, purpose="source_export")
         if content.content_sha256 != ref.content_sha256:
             raise ProjectionError("parent_version_mismatch")
-        from .official_json_structure import parse_json_structure
         doc = parse_json_structure(content.data, limits=None)
         pages.append((ref.content_sha256, ref.byte_size, doc))
     return build_source_projection(
@@ -974,11 +978,6 @@ def evidence_span_for_field(projection: SourceProjection, record: ProjectionReco
     ``raw_text`` is the NFC-normalized display form of the exact decoded
     value, whose identity stays pinned by ``decoded_sha256``.
     """
-    from company_wiki.source_contract.evidence_span import (
-        EvidenceCoordinates,
-        EvidenceSpan,
-        ParseStatus,
-    )
     producer_id = projection.adapter.get("parser")
     if not isinstance(producer_id, str) or producer_id not in _PRODUCER_TO_VERSION:
         raise ProjectionError("unsupported_producer_version")

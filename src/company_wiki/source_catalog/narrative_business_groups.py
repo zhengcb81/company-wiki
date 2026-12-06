@@ -330,7 +330,7 @@ def _stage_match_text(text: str) -> str:
     return re.sub(r"(?:已经|已)将", "已", text)
 
 
-def _commercialization_milestone(text: str) -> bool:
+def extract_commercialization_milestone(text: str) -> bool:
     return commercialization_milestone(text)
 
 
@@ -343,8 +343,8 @@ def _planned_operating_stage(text: str) -> bool:
     return False
 
 
-def _operating_fact(text: str, rules: CandidateRules | None = None) -> OperatingFact:
-    milestone = _commercialization_milestone(text)
+def evaluate_operating_fact(text: str, rules: CandidateRules | None = None) -> OperatingFact:
+    milestone = extract_commercialization_milestone(text)
     planned = _planned_operating_stage(text)
     # Current recall extends established scope/operating facts; it cannot
     # suppress valid reporting, M&A or platform metrics before evaluating them.
@@ -562,8 +562,6 @@ def _enrich_operating_context(units: Sequence[NarrativeUnit], *,
         MappingProxyType(groups),frozenset(excluded),tuple(diagnostics),frozenset(restored))
 
 
-evaluate_operating_fact = _operating_fact
-extract_commercialization_milestone = _commercialization_milestone
 
 __all__ = [
     "BusinessGroupDiagnostic", "BusinessEnrichmentResult",

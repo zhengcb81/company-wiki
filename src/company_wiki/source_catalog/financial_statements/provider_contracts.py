@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Protocol, Sequence, TYPE_CHECKING
 from ..download_budget import AcquisitionBudget
 from .contracts import SINA_PROVIDER_ID, SINA_PUBLISHER
+from .normalize import normalize_page
 if TYPE_CHECKING:
     from .normalize import NormalizedPage
 
@@ -26,7 +27,6 @@ class FetchedPage:
     periods: tuple[str, ...]
 
     def normalized(self, statement_type: str) -> NormalizedPage:
-        from .normalize import normalize_page
         return normalize_page(
             self.raw_bytes, statement_type=statement_type, page_number=self.page_number
         )

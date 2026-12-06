@@ -1,6 +1,7 @@
 """Explicit scoped-summary recipes and their artifact format; no IO or models."""
 from dataclasses import dataclass
 from types import MappingProxyType
+from company_wiki.implementation_identity import code_sha256
 
 
 EXTRACTIVE_MODEL_PROJECTION_VERSION = 'reading-model-input/5'
@@ -92,7 +93,6 @@ def summary_bundle_format(prompt: str | None) -> SummaryBundleFormat:
     return LEGACY_BUNDLE
 
 def summary_protocols_sha256(*, universal_newlines: bool = False) -> str:
-    from company_wiki.implementation_identity import code_sha256
 
     return code_sha256(__file__, universal_newlines=universal_newlines)
 

@@ -23,6 +23,10 @@ from .narrative_contracts import (
     NarrativeSummaryResult,
 )
 from .terminal_receipt_contracts import is_terminal_receipt
+from .narrative_summary_assessment import ASSESSMENT_SCHEMA, validate_assessment_wire, validate_assessment_quality
+from .narrative_summary_protocols import ASSESSED_PROMPTS, scoped_protocol_for_prompt
+from .narrative_summary_assessment import validate_assessment_material
+from .narrative_summary_protocols import EXTRACTIVE_PROMPT_VERSION
 
 INTERNAL_SCHEMA = "narrative-summary-execution/1"
 ASSESSED_INTERNAL_SCHEMA = "narrative-summary-execution/2"
@@ -269,9 +273,7 @@ def _bind_summary(
 
 
 def wrap_summary(summary: NarrativeSummaryResult, execution: Mapping) -> dict[str, Any]:
-    from .narrative_summary_assessment import ASSESSMENT_SCHEMA, validate_assessment_wire, validate_assessment_quality
     if execution.get('schema_version')==ASSESSMENT_SCHEMA:
-        from .narrative_summary_protocols import ASSESSED_PROMPTS, scoped_protocol_for_prompt
         _require(summary.model is not None and summary.model.prompt_version in ASSESSED_PROMPTS
                  and summary.draft is not None,'assessment requires its explicit summary protocol')
         assert summary.draft is not None and summary.model is not None
@@ -309,8 +311,6 @@ def read_summary_job_result(
 ) -> tuple[NarrativeSummaryResult, dict[str, Any] | None]:
     """Read a summary and its validated assessor report when one was produced."""
     if isinstance(value,Mapping) and value.get('schema_version')==ASSESSED_INTERNAL_SCHEMA:
-        from .narrative_summary_protocols import ASSESSED_PROMPTS, scoped_protocol_for_prompt
-        from .narrative_summary_assessment import validate_assessment_wire, validate_assessment_material, validate_assessment_quality
         _require(set(value)=={'schema_version','summary','assessment'},'invalid assessed summary wrapper fields')
         summary=NarrativeSummaryResult.from_dict(value['summary'])
         _require(summary.model is not None and summary.model.prompt_version in ASSESSED_PROMPTS
@@ -339,14 +339,12 @@ def read_summary_job_result(
             "summary execution wrapper fields are invalid",
         )
         summary = NarrativeSummaryResult.from_dict(value["summary"])
-        from .narrative_summary_protocols import ASSESSED_PROMPTS, scoped_protocol_for_prompt
         _require(summary.model is None or summary.model.prompt_version not in ASSESSED_PROMPTS,
                  'assessed protocol requires its assessment wrapper')
         report = _report(value["execution"])
         _bind_summary(summary, report, selected)
         return summary, None
     summary = NarrativeSummaryResult.from_dict(value)
-    from .narrative_summary_protocols import ASSESSED_PROMPTS, EXTRACTIVE_PROMPT_VERSION
 
     _require(
         summary.model is None
@@ -367,7 +365,6 @@ def extract_summary_execution(value: object) -> dict[str, Any] | None:
         parse_summary_job_result(value)
         return _report(value["execution"])
     if is_terminal_receipt(value) and "execution" in value:
-        from .narrative_summary_assessment import ASSESSMENT_SCHEMA, validate_assessment_wire
         execution=value['execution']
         if isinstance(execution,Mapping) and execution.get('schema_version')==ASSESSMENT_SCHEMA:
             # The compact receipt intentionally discarded claims/prose. This

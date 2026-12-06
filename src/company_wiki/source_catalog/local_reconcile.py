@@ -47,6 +47,12 @@ from .source_reader import FilingReuseObservation, SourceReadError, SourceRef, S
 from .source_group_scope import SourceRegistrationScope
 from .lock import CatalogOperationLockedError
 from .canonical_scope import HistoricalCaptureScopes, ScopeRelation, qualified_source_scope, scope_relatedness
+from .source_availability import capture_observation, verified_open_observation
+from .adapter_dispatch import discover_issuer_paths
+from .metadata_observation import observe_metadata
+from .document_kinds import PERIODIC_DOCUMENT_KINDS
+from .source_availability import stored_availability_evidence
+from .qualification import qualify_source
 
 SCHEMA = "local-source-prepare/1"
 
@@ -625,7 +631,6 @@ def _proven_facts(
 
 
 def _facts_with_availability(catalog, original, identity, request, budget, **options):
-    from .source_availability import capture_observation, verified_open_observation
     facts, evidence = _proven_facts(catalog, original, identity, request, budget, **options)
     if facts is None:
         return None, None
@@ -648,7 +653,6 @@ def _facts_with_availability(catalog, original, identity, request, budget, **opt
 def _discover_source_groups(catalog, identity, budget, request, *, identity_cache_dir=None,
                             historical=None, _progress=None):
     """Finite issuer-layout metadata enumeration, separate from raw verification."""
-    from .adapter_dispatch import discover_issuer_paths
     changed = False
     discovery_gaps: list[tuple[str, str]] = []
     unresolved_originals: list[tuple[str, str]] = []
@@ -723,7 +727,6 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
             if row is None:
                 raise SourceReadError("unavailable", "local_original_registration_failed")
             ref = SourceRef(row["document_id"], row["source_id"], row["content_sha256"], row["byte_size"], row["mime_type"])
-            from .metadata_observation import observe_metadata
             metadata = observe_metadata(row["metadata_json"]).metadata
             scope = qualified_source_scope(
                 catalog, ref,
@@ -733,8 +736,6 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
             relation = scope_relatedness(scope, request)
             if relation is ScopeRelation.NOT_RELEVANT:
                 continue
-            from .document_kinds import PERIODIC_DOCUMENT_KINDS
-            from .source_availability import stored_availability_evidence
             period_known = scope.facts.get("document_kind") not in PERIODIC_DOCUMENT_KINDS or (
                 type(scope.facts.get("fiscal_year")) is int and bool(scope.facts.get("fiscal_period")))
             date_observed = bool(scope.facts.get("published_date")) or stored_availability_evidence(catalog, ref, budget=budget) is not None
@@ -1027,8 +1028,6 @@ def _prepare_local_source(
                     }
                 )
             elif facts["published_date"] is None:
-                from .qualification import qualify_source
-                from .source_availability import stored_availability_evidence
                 date_quality = qualify_source(None, as_of_date=request.as_of_date,
                     availability_evidence=stored_availability_evidence(catalog, ref, budget=budget), source_sha256=ref.content_sha256)
                 if not date_quality.historical_date_eligible:
@@ -1129,13 +1128,13 @@ def prepare_local_source(
     registrations: tuple[SourceRegistrationScope, ...] = (),
 ) -> dict[str, Any]:
     """Return named local outcomes; a failed proof never means permission to fetch."""
-    return _prepare_local_source_operation(
+    return prepare_local_source_operation(
         catalog, request, identity_cache_dir=identity_cache_dir,
         limits=limits, registrations=registrations,
     )
 
 
-def _prepare_local_source_operation(
+def prepare_local_source_operation(
     catalog, request: SourceRequest, *,
     identity_cache_dir: Path | None = None,
     limits: LocalPrepareLimits | None = None,
@@ -1173,8 +1172,7 @@ def _prepare_local_source_operation(
     return result
 
 
-# Public owner port for acquisition consumers. Keep the implementation helper
-# local so callers cannot couple to its internal name.
-prepare_local_source_operation = _prepare_local_source_operation
+# Public owner port for acquisition consumers, defined with its public name
+# so acquisition consumers never couple to an internal alias.
 
 __all__ = ["prepare_local_source", "prepare_local_source_operation"]

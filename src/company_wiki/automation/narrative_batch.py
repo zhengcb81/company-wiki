@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import re
 import time
-from typing import Any
+from typing import Any, TYPE_CHECKING, cast
 
 from company_wiki.document_normalization import html_content_type
 from company_wiki.file_mutex import FileMutexLockedError, os_file_mutex
@@ -35,7 +35,11 @@ from .narrative_batch_preparation import (
     prepare_batch_sources as _current_sources,
 )
 from .narrative_batch_host import open_local_batch_ports
-from .narrative_batch_ports import BatchCatalogPorts, BatchPortsFactory
+from .narrative_batch_ports import (
+    BatchAutomationStore, BatchCatalogPorts, BatchNarrativeRunStore,
+    BatchPortsFactory, BatchStorePorts,
+)
+from .narrative_batch_store_host import LocalBatchStorePorts
 from .narrative_batch_request import BatchResumeError as BatchResumeError
 from .narrative_batch_request import NarrativeBatchRequest
 from .narrative_batch_storage import (
@@ -67,9 +71,7 @@ from .narrative_projection import NarrativeEffectDispatcher
 from .narrative_summary_protocols import (
     EXTRACTIVE_MODEL_PROJECTION_VERSION, EXTRACTIVE_PROMPT_VERSION, scoped_protocol_for_projection,
 )
-from .narrative_run_store import (
-    NarrativeRunStore, RunConflictError, StorageBudgetExceeded,
-)
+from .narrative_run_store import RunConflictError, StorageBudgetExceeded
 from .narrative_storage_budget import BatchStorageBudget, StorageSnapshot
 from .narrative_source_guard import (
     source_ref,
@@ -79,11 +81,31 @@ from .narrative_verify import EFFECT_TYPE
 from .policy import PolicyConfig
 from .registry import create_default_registry
 from .scheduler import AutomationScheduler
-from .store import AutomationStore, RuntimeGateClosedError
+from .store import RuntimeGateClosedError
 from .supervisor import AutomationSupervisor, SupervisorConfig
 from .terminal_receipt_contracts import FinalArtifactPin
 from .narrative_run_store import FinalOutputOwnerUnresolved
 from .terminal_receipts import compact_terminal_narrative_jobs
+if TYPE_CHECKING:
+    from .store import AutomationStore as ConcreteAutomationStore
+
+from company_wiki.source_catalog.narrative_evidence import (
+                NarrativeSelectorVersionError,
+                resolve_narrative_selector_version,
+            )
+from company_wiki.source_catalog.narrative_formats import NORMALIZED_MIME_TYPES
+from company_wiki.source_catalog.narrative_pdf_reading import PdfReading
+from .narrative_generation import reading_candidate_manifest
+from .narrative_transport import NarrativeTransportReader
+from .narrative_transport_contracts import NarrativeReadRequest
+from .narrative_contracts import NarrativeBundle
+from .narrative_generation import pinned_reading_manifest
+from .narrative_generation import verify_reading_bundle_generation
+from .narrative_select import NarrativeSelectHandler
+from .narrative_generation import artifact_pin, discovered_cache_read
+from .narrative_generation import ReadingReuseVerifier, invalid_cache_candidate
+from .narrative_paid_response import PaidResponsePin, PaidResponseError
+from .narrative_summary_execution import extract_summary_execution, SUMMARY_EXECUTION_MARKERS
 
 
 _NARRATIVE_JOB_TYPES = ("source.narrative_select", "source.narrative_summarize", "source.narrative_verify")
@@ -110,10 +132,6 @@ def _effective_execution_versions(request, frozen_versions=None, *, require_avai
         return current
     if require_available:
         if request.selector_version is None:
-            from company_wiki.source_catalog.narrative_evidence import (
-                NarrativeSelectorVersionError,
-                resolve_narrative_selector_version,
-            )
 
             try:
                 current["selector"] = resolve_narrative_selector_version(
@@ -217,7 +235,6 @@ def _validate_normalization_binding(manifests, snapshot, *, allow_recipe_drift: 
     integrity is still verified while parser/recipe version drift is reported
     instead of blocking batch resume.
     """
-    from company_wiki.source_catalog.narrative_formats import NORMALIZED_MIME_TYPES
 
     drifted: list[str] = []
     try:
@@ -227,7 +244,6 @@ def _validate_normalization_binding(manifests, snapshot, *, allow_recipe_drift: 
             mime = manifest["source_ref"]["mime_type"]
             if (mime == "application/pdf"
                     and manifest["source_metadata"]["source_class"] == "filing"):
-                from company_wiki.source_catalog.narrative_pdf_reading import PdfReading
                 recipe = manifest.get("parser_components")
                 if recipe is not None:
                     try:
@@ -293,7 +309,6 @@ def _validate_published_generation(
         selector_drift = False
         if (manifest.get("execution_versions", {}).get("selector") == "0.9.0"
                 and "selection_generation" not in manifest):
-            from .narrative_generation import reading_candidate_manifest
             resolved = reading_candidate_manifest(
                 version,
                 manifest,
@@ -915,11 +930,7 @@ def _read_projected_pin(
     artifacts, reader, payload, pin, manifest, *, projection_loader: ProjectionLoader | None,
     normalization=None, expected_model_response_sha256=None,
 ):
-    from .narrative_transport import NarrativeTransportReader
-    from .narrative_transport_contracts import NarrativeReadRequest
-    from .narrative_contracts import NarrativeBundle
     if manifest.get("execution_versions", {}).get("selector") == "0.9.0" and "selection_generation" not in manifest:
-        from .narrative_generation import pinned_reading_manifest
         manifest = pinned_reading_manifest(artifacts, payload, pin, manifest)
 
     if pin.get("subject_binding") != payload.subject.to_dict() or pin.get(
@@ -946,7 +957,6 @@ def _read_projected_pin(
     ):
         raise ValueError("BATCH_REUSE_MODEL_RESPONSE_MISMATCH")
     if "selection_generation" in manifest:
-        from .narrative_generation import verify_reading_bundle_generation
         verify_reading_bundle_generation(bundle, manifest)
     if (
         bundle.source_metadata.to_dict() != manifest["source_metadata"]
@@ -982,7 +992,6 @@ def _reselection_for_reuse(payload, reader, manifest, *, projection_loader, norm
                            work_budget_factory, deadline):
     @cache
     def reselect():
-        from .narrative_select import NarrativeSelectHandler
 
         def checkpoint():
             _check_preparation_deadline(deadline)
@@ -1005,7 +1014,6 @@ def _find_item_reuse_pin(
     artifacts, reader, payload, manifest, facts, *, reselect, request_digest, legacy_matches, runs,
     projection_loader: ProjectionLoader | None = None, normalization=None,
 ):
-    from .narrative_generation import artifact_pin, discovered_cache_read
 
     def read_candidate(version, effective, response_sha256=None):
         if payload.subject.kind == "raw":
@@ -1037,7 +1045,6 @@ def _find_item_reuse_pin(
         ):
             return pin, manifest
     else:
-        from .narrative_generation import ReadingReuseVerifier, invalid_cache_candidate, reading_candidate_manifest
 
         reading = manifest.get("execution_versions", {}).get("selector") == "0.9.0"
         verification = ReadingReuseVerifier(reselect)
@@ -1102,11 +1109,14 @@ def run_batch_with_ports(
     open_ports: BatchPortsFactory,
     on_admitted: Callable[[], None] | None = None,
     require_existing_run: Callable[[], None] | None = None,
+    store_ports: BatchStorePorts | None = None,
 ) -> dict[str, Any]:
     """Run or resume this exact finite request under its source owner's ports."""
     deadline = time.monotonic() + request.max_seconds
     project_root, catalog_config_path, db_path, work_dir = (
         path.resolve() for path in (project_root, catalog_config_path, db_path, work_dir))
+    if store_ports is None:
+        store_ports = LocalBatchStorePorts(db_path)
     if not db_path.parent.is_dir():
         if require_existing_run is not None:
             raise FileNotFoundError(db_path.parent)
@@ -1124,17 +1134,20 @@ def run_batch_with_ports(
         ) as ports:
             return _run_owned(
                 request, ports, project_root, catalog_config_path, db_path, work_dir,
-                deadline=deadline, on_admitted=on_admitted,
+                deadline=deadline, on_admitted=on_admitted, store_ports=store_ports,
             )
 
 
 def _run_owned(
-    request, ports: BatchCatalogPorts, project_root, config_path, db_path, work_dir, *, deadline, on_admitted=None,
+    request, ports: BatchCatalogPorts, project_root, config_path, db_path, work_dir, *, deadline,
+    on_admitted=None, store_ports: BatchStorePorts | None = None,
 ):
     _check_preparation_deadline(deadline)
     reader = ports.reader
     projection_loader = ports.projection_loader
     storage = ports.storage
+    if store_ports is None:
+        store_ports = LocalBatchStorePorts(db_path)
     # This directory is dedicated to batch records/logs. It must not contain or
     # be an ancestor of raw/config/catalog/database paths being measured.
     if storage.storage_is_within(work_dir) or any(
@@ -1149,11 +1162,7 @@ def _run_owned(
         raise ValueError("BATCH_WORK_DIRECTORY_NOT_EMPTY")
     # Complete pure source preparation before AUTO can initialize or migrate.
     # Reuse these facts on resume; code upgrades never re-sign persisted jobs.
-    previous = (
-        NarrativeRunStore.read_existing_run(db_path, request.run_id)
-        if db_path.is_file()
-        else None
-    )
+    previous = store_ports.read_existing_run(request.run_id)
     frozen = (
         json.loads(previous.binding_json)
         if previous is not None and previous.binding_json is not None
@@ -1249,6 +1258,7 @@ def _run_owned(
             work_budget_factory=work_budget_factory,
             effective_versions=effective_versions,
             on_admitted=on_admitted,
+            store_ports=store_ports,
         )
 
 
@@ -1259,7 +1269,6 @@ def _paid_summary_recovery_candidates(binding, run, jobs, runs):
     existing caller checks those bytes and exact request binding before use;
     any mismatch stays failed without acquiring another provider allowance.
     """
-    from .narrative_paid_response import PaidResponsePin, PaidResponseError
     if run is None or run.blocked:
         return ()
     records = runs.reservations_for_run(run.run_id)
@@ -1309,14 +1318,18 @@ def _run_prepared(
     work_budget_factory,
     effective_versions,
     on_admitted=None,
+    store_ports: BatchStorePorts | None = None,
 ):
     reader = ports.reader
     replay_reader = ports.replay_reader
     projection_loader = ports.projection_loader
     storage = ports.storage
     publication = ports.publication
-    store = AutomationStore(db_path) if db_path.exists() else None
-    runs = NarrativeRunStore(db_path) if store is not None else None
+    if store_ports is None:
+        store_ports = LocalBatchStorePorts(db_path)
+    existing = store_ports.open_existing()
+    store: BatchAutomationStore | None = existing.store if existing is not None else None
+    runs: BatchNarrativeRunStore | None = existing.runs if existing is not None else None
     previous = runs.get_run(request.run_id) if runs is not None else None
     versions = effective_versions
     current_jobs: tuple[Job, ...] = ()
@@ -1420,8 +1433,8 @@ def _run_prepared(
         guard = build_batch_storage_budget(request, storage, db_path, work_dir, binding.input_hash)
         if store is None:
             _check_preparation_deadline(deadline)
-            store = AutomationStore(db_path)
-            runs = NarrativeRunStore(db_path)
+            opened = store_ports.open_new()
+            store, runs = opened.store, opened.runs
     assert store is not None and runs is not None
     gate = store.read_runtime_gate()
     paid_recovery = _paid_summary_recovery_candidates(binding, previous, current_jobs, runs)
@@ -1492,7 +1505,7 @@ def _run_prepared(
 
         if previous is None:
             scheduler = AutomationScheduler(
-                store,
+                cast("ConcreteAutomationStore", store),
                 create_default_registry(),
                 PolicyConfig(allow_llm=True, allow_network=True),
             )
@@ -1576,7 +1589,7 @@ def _run_prepared(
                     storage_guard=guard,
                 )
         dispatcher = NarrativeEffectDispatcher(
-            store,
+            cast("ConcreteAutomationStore", store),
             artifacts,
             allowed_job_ids=run.job_ids,
             generation_manifests=binding.generation_manifests,
@@ -1735,7 +1748,6 @@ def _run_prepared(
 
 def _normalization_parsers(binding, versions):
     """Pass every native format's recorded parser to its owning Worker."""
-    from company_wiki.source_catalog.narrative_formats import NORMALIZED_MIME_TYPES
 
     parsers = {}
     for event in binding.events:
@@ -1765,7 +1777,7 @@ def _finished_status(jobs: tuple[Job, ...], *, completed: bool) -> str:
 
 
 def _blocked_history_is_idle(
-    store: AutomationStore, jobs: tuple[Job, ...], gate: RuntimeGate,
+    store: BatchAutomationStore, jobs: tuple[Job, ...], gate: RuntimeGate,
 ) -> bool:
     """Read blocked history only when execution and delivery are quiescent.
 
@@ -1797,7 +1809,6 @@ def _receipt(run_id, status, documents, runs, guard):
     paid_writer_seen = False
     reservations = getattr(runs, 'reservations_for_run', None)
     if callable(reservations):
-        from .narrative_paid_response import PaidResponsePin, PaidResponseError
         for record in reservations(run_id):
             if record.paid_response_json is None:
                 continue
@@ -1844,7 +1855,6 @@ def _receipt(run_id, status, documents, runs, guard):
 
 def _attempt_model_diagnostics(store, reservations, summary_job):
     """Read optional observed meters; old receipts keep their original shape."""
-    from .narrative_summary_execution import extract_summary_execution, SUMMARY_EXECUTION_MARKERS
     observations = []
     for attempt in store.list_attempts(summary_job.job_id):
         raw = attempt.result_json

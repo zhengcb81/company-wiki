@@ -23,6 +23,10 @@ from company_wiki.source_catalog.narrative_formats import NORMALIZED_MIME_TYPES
 from company_wiki.document_normalization import (
     PARSER_VERSION as NORMALIZATION_PARSER_VERSION,
 )
+from .narrative_model_extractive import EXTRACTIVE_MODEL_PROJECTION_VERSION
+from .narrative_summary_protocols import SCOPED_PROJECTIONS
+from .narrative_model import PROJECTION_MODEL_REQUEST_SCHEMA, PROJECTION_NARRATIVE_PROMPT_VERSION
+from company_wiki.source_catalog.narrative_official_json import NARRATIVE_OFFICIAL_JSON_ADAPTER_VERSION
 
 
 class BatchResumeError(ValueError):
@@ -191,8 +195,6 @@ class NarrativeBatchRequest:
             selector = resolve_narrative_selector_version(_text(value["selector_version"], "selector_version"))
         projection = None
         if "reading_model_projection" in value:
-            from .narrative_model_extractive import EXTRACTIVE_MODEL_PROJECTION_VERSION
-            from .narrative_summary_protocols import SCOPED_PROJECTIONS
 
             projection = _text(value["reading_model_projection"], "reading_model_projection")
             if projection not in (SCOPED_PROJECTIONS | {EXTRACTIVE_MODEL_PROJECTION_VERSION}):
@@ -357,8 +359,6 @@ class NarrativeBatchRequest:
         if any(source.mime_type in NORMALIZED_MIME_TYPES for source in self.sources):
             versions["document_normalization"] = NORMALIZATION_PARSER_VERSION
         if any(item.kind == "official_json" for item in self.work_items):
-            from .narrative_model import PROJECTION_MODEL_REQUEST_SCHEMA, PROJECTION_NARRATIVE_PROMPT_VERSION
-            from company_wiki.source_catalog.narrative_official_json import NARRATIVE_OFFICIAL_JSON_ADAPTER_VERSION
             versions.update(projection_prompt=PROJECTION_NARRATIVE_PROMPT_VERSION,
                 projection_model_request_schema=PROJECTION_MODEL_REQUEST_SCHEMA,
                 official_json_adapter=NARRATIVE_OFFICIAL_JSON_ADAPTER_VERSION)

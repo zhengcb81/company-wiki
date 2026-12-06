@@ -26,6 +26,7 @@ from .public_legacy_source_link import legacy_source_key
 from .source_request import SourceRequest
 from .source_location import relative_segments
 from .source_reader import SourceReadError, SourceRef
+from .source_availability import capture_observation, verified_open_observation
 
 REQUEST_SCHEMA = "company-wiki-legacy-source-recovery-request/1"
 RESPONSE_SCHEMA = "company-wiki-legacy-source-recovery/1"
@@ -256,7 +257,6 @@ def recover_legacy_source(
             }
             for field, value in cover.items()
         }
-        from .source_availability import capture_observation, verified_open_observation
 
         evidence["published_date"] = {
             "value": None,

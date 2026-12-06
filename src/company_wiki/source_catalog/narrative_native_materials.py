@@ -19,6 +19,9 @@ from company_wiki.document_understanding.operating_states.relations import (
 )
 from company_wiki.document_understanding.text_boundaries import ends_complete_sentence
 from .narrative_document import DocumentStructure
+from .narrative_native_dependencies import collect_native_dependencies
+from company_wiki.document_understanding.profiles.registry import is_generic_navigation_heading
+from .narrative_business_policy import detect_reading_business_fact
 
 def prepare_native_materials(parsed: DocumentStructure, pipeline: Mapping[str, Any], classify=None, *,
                            work_budget: WorkBudget | None = None,
@@ -38,7 +41,6 @@ def prepare_native_materials(parsed: DocumentStructure, pipeline: Mapping[str, A
     units = {unit.unit_id: unit for unit in parsed.units}
     profiles = pipeline["reading_plan"]["unit_profiles"]
     packages = pipeline["packages"]["packages"]
-    from .narrative_native_dependencies import collect_native_dependencies
     structure = pipeline.get("structure", {})
     furniture_ids = frozenset(uid for diagnostic in structure.get("diagnostics", ())
         if diagnostic.get("code") == "REPEATED_RUNNING_HEADER"
@@ -160,14 +162,12 @@ def prepare_native_materials(parsed: DocumentStructure, pipeline: Mapping[str, A
     # service) positively establish their own ancestry; only policy-exact outer
     # navigation titles can be omitted. Specific regions/units/qualifiers and
     # independent table/deictic/qualification edges are never removed here.
-    from company_wiki.document_understanding.profiles.registry import is_generic_navigation_heading
     work_budget.charge(1 + len(sections))
     native_heads, navigation_heads = set(), set()
     for section in sections:
         ids = section.get("heading_unit_ids", ())
         work_budget.charge(1 + len(ids))
         if "native_numbered_list" in section.get("basis", ()):
-            from .narrative_business_policy import detect_reading_business_fact
             # Structural numbering alone does not supply a subject. Observe
             # each native head once, never once per descendant or candidate.
             for uid in ids:

@@ -5,6 +5,7 @@ reading_* keys are not annotations and remain part of original evidence.
 """
 from collections.abc import Mapping
 from typing import Any
+from company_wiki.implementation_identity import code_sha256
 
 
 READING_ANNOTATION_FIELDS = (
@@ -19,7 +20,6 @@ def reading_annotations(reading: Mapping[str, Any], score: int) -> dict[str, Any
 
 
 def selection_annotations_sha256() -> str:
-    from company_wiki.implementation_identity import code_sha256
 
     return code_sha256(__file__)
 

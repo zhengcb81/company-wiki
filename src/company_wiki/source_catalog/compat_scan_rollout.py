@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from .runtime_policy import RuntimePolicyError, load_runtime_policy
 
 class CutoverGateError(RuntimeError):
     """FC-305: the two-round zero-diff gate has not passed — production
@@ -33,7 +34,6 @@ def v2_scan_shadow_from_snapshot(catalog_dir: Path | str) -> bool:
     LLM exit gate in GP-003 applies stricter fail-closed semantics when
     data leaves the catalog to an external model.)
     """
-    from .runtime_policy import RuntimePolicyError, load_runtime_policy
 
     snapshot_path = Path(catalog_dir) / "runtime_policy.json"
     if not snapshot_path.is_file():

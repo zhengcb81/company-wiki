@@ -50,6 +50,16 @@ from company_wiki.source_contract import (
 from company_wiki.source_contract.source_version import (
     SOURCE_READ_RECEIPT_SCHEMA_VERSION as SOURCE_READ_RECEIPT_SCHEMA_VERSION,
 )
+from .source_references import query_source_reference
+from .source_references import query_exact_pair_reference
+from .source_availability import stored_availability_evidence
+from .canonical_scope import qualified_source_scope
+from .source_availability import verified_availability_evidence
+from .security_identity import (
+                    SecurityIdentityError,
+                    SecurityMasterStore,
+                    SecurityMasterUnavailableError,
+                )
 
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _SUPPORTED_READ_PURPOSES = frozenset(
@@ -206,7 +216,6 @@ class SourceVersionReader:
 
     def query_ref(self, document_id: str, source_id: str, expected_sha256: str) -> SourceRef:
         """Resolve the document's primary source version by its exact identity."""
-        from .source_references import query_source_reference
         return query_source_reference(
             lambda: self.__catalog.reader, document_id, source_id, expected_sha256
         )
@@ -221,7 +230,6 @@ class SourceVersionReader:
         that need the established primary-only lookup keep using ``query_ref``.
         Availability and current action policy remain open gates.
         """
-        from .source_references import query_exact_pair_reference
         return query_exact_pair_reference(
             lambda: self.__catalog.reader, document_id, source_id, expected_sha256
         )
@@ -327,7 +335,6 @@ class SourceVersionReader:
                 ref = self.query_ref(document["document_id"], source_id, digest)
             except SourceReadError:
                 continue
-            from .source_availability import stored_availability_evidence
             availability = stored_availability_evidence(self.__catalog, ref) if not document["published_date"] else None
             qualification = qualify_source(document["published_date"], as_of_date=request.as_of_date,
                                            availability_evidence=availability, source_sha256=ref.content_sha256)
@@ -341,7 +348,6 @@ class SourceVersionReader:
                 continue
             published = str(document["published_date"] or "")
             found.append((published, provider_document_id or "", ref))
-            from .canonical_scope import qualified_source_scope
             scope = qualified_source_scope(self.__catalog, ref, document)
             found_scopes.append({**scope.facts, "scope_verified": scope.authority == "source-facts",
                                  "published_date": published, "provider_document_id": provider_document_id,
@@ -443,7 +449,6 @@ class SourceVersionReader:
 
     def availability_evidence(self, ref: SourceRef) -> dict[str, str] | None:
         """Read recorded historical availability for the exact source reference."""
-        from .source_availability import verified_availability_evidence
 
         return verified_availability_evidence(self.__catalog, ref)
 
@@ -581,11 +586,6 @@ class SourceVersionReader:
         security_id = candidate.get("security_id")
         if isinstance(market, str) and isinstance(security_id, str) and security_id:
             try:
-                from .security_identity import (
-                    SecurityIdentityError,
-                    SecurityMasterStore,
-                    SecurityMasterUnavailableError,
-                )
 
                 store = SecurityMasterStore(
                     Path(self.__catalog.config.catalog_dir) / "security_master"

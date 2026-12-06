@@ -13,6 +13,8 @@ from .operation_projection import (
     VersionReader,
     project_source_operation,
 )
+from .acquisition_failure import failure_from_result
+from .acquisition_observation import observation_from_result
 
 
 def project_operation_result(
@@ -24,11 +26,9 @@ def project_operation_result(
     """Validate one producer result, then expose the pathless consumer DTO."""
     operation_input = parse_operation_payload(payload, operation=operation)
     result = project_source_operation(operation_input, reader=reader)
-    from .acquisition_failure import failure_from_result
     diagnostic = failure_from_result(payload)
     if diagnostic is not None:
         result["acquisition_failure"] = diagnostic
-    from .acquisition_observation import observation_from_result
     observation = observation_from_result(payload)
     if observation is not None:
         result["acquisition_observation"] = observation

@@ -163,10 +163,10 @@ def test_product_that_actually_processes_procedural_text_keeps_its_function(text
     '公司主营业务是指高端装备研发、生产和销售。',
 ))
 def test_compatibility_event_policy_does_not_implicitly_opt_in_source_rosters(text):
-    from company_wiki.source_catalog.narrative_business_groups import _operating_fact
+    from company_wiki.source_catalog.narrative_business_groups import evaluate_operating_fact
     session,_=session_for([text])
     assert observed_use(session,unit_id(0))[0]=='support'
-    assert not _operating_fact(text).eligible
+    assert not evaluate_operating_fact(text).eligible
 
 @pytest.mark.parametrize('text', (
     'Our paid seats increased to 3 million.',
@@ -174,5 +174,5 @@ def test_compatibility_event_policy_does_not_implicitly_opt_in_source_rosters(te
     '本公司提供企业级软件，用于实时处理客户订单。',
 ))
 def test_compatibility_keeps_independent_measures_billing_and_functions(text):
-    from company_wiki.source_catalog.narrative_business_groups import _operating_fact
-    assert _operating_fact(text).eligible
+    from company_wiki.source_catalog.narrative_business_groups import evaluate_operating_fact
+    assert evaluate_operating_fact(text).eligible

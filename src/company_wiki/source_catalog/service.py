@@ -72,6 +72,17 @@ from .scanner import R4_PROVENANCE_KEY, scan_catalog
 from .store import CatalogStore, metadata_object, metadata_state
 from .reader import ReadOnlyCatalogReader
 from .reader import CatalogReaderUnavailable
+from .duplicate_cleanup import DuplicateCleanupJournal
+from .source_read_policy import source_read_policy_sha256
+from .canonical_scope import source_scope_from_verified_assertion
+from .security_identity import (SecurityMasterStore, SecurityIdentityResolver,
+            SecurityMasterUnavailableError, IdentityResult, IdentityStatus, load_identity_master)
+from .source_reader import SourceVersionReader
+from .security_listing_evidence import build_sec_20f_listing_evidence
+from .registration_scope import register_groups
+from .assertion_service import record_source_facts
+from .source_bundle import build_source_bundle
+from .source_bundle import GENERATOR_REGISTRY
 
 if TYPE_CHECKING:
     from .duplicate_cleanup import DuplicateCleanupJournal
@@ -220,7 +231,6 @@ def _browse_document(row: Any) -> dict[str, Any]:
 class SourceCatalog:
     def duplicate_cleanup_journal(self) -> "DuplicateCleanupJournal":
         """Open the retired maintenance journal through its storage owner."""
-        from .duplicate_cleanup import DuplicateCleanupJournal
 
         return DuplicateCleanupJournal(self.config.catalog_dir)
 
@@ -384,7 +394,6 @@ class SourceCatalog:
 
     def source_read_policy_digest(self) -> str:
         """Expose the configured read policy without exposing CatalogConfig."""
-        from .source_read_policy import source_read_policy_sha256
 
         return source_read_policy_sha256(self.config, None)
 
@@ -648,7 +657,6 @@ class SourceCatalog:
 
     @staticmethod
     def _asserted_issuer_facts(ref: SourceRef, assertion: dict[str, Any]) -> RegisteredIssuerFacts | None:
-        from .canonical_scope import source_scope_from_verified_assertion
 
         try:
             scope = source_scope_from_verified_assertion(ref, assertion)
@@ -754,7 +762,6 @@ class SourceCatalog:
              json.dumps([str(source["source_id"]) for source in source_rows])),
         )
         config_root_ids = {root.root_id for root in self.config.roots}
-        from .source_location import relative_segments
 
         locations_by_source: dict[str, list[Any]] = {}
         for location in location_rows:
@@ -796,8 +803,6 @@ class SourceCatalog:
         return records
 
     def identify_company(self, query: str, *, market: str):
-        from .security_identity import (SecurityMasterStore, SecurityIdentityResolver,
-            SecurityMasterUnavailableError, IdentityResult, IdentityStatus, load_identity_master)
         store = SecurityMasterStore(self.config.catalog_dir / "security_master")
         try:
             master = load_identity_master(store, market=market)
@@ -808,7 +813,6 @@ class SourceCatalog:
         return SecurityIdentityResolver(master).identify(query, market=market)
 
     def _version_reader(self) -> SourceVersionReader:
-        from .source_reader import SourceVersionReader
 
         return SourceVersionReader(self)
 
@@ -835,8 +839,6 @@ class SourceCatalog:
         bytes, and stores a versioned issuer-link fact beside the owned market
         snapshots. No physical document path crosses the public boundary.
         """
-        from .security_identity import SecurityMasterStore
-        from .security_listing_evidence import build_sec_20f_listing_evidence
         reader = self._version_reader()
         ref = reader.query_ref(document_id, source_id, content_sha256)
         content, metadata = reader.open_described_version(ref, purpose="filing_reuse")
@@ -981,7 +983,6 @@ class SourceCatalog:
 
     def register_sources(self, *, root_id: str, relative_paths: set[str], budget=None) -> ScanReport:
         """Register explicit groups without full-root discovery or reconciliation."""
-        from .registration_scope import register_groups
 
         # FF-1 B2: the directed registration now lives in the library function
         # the ensure self-heal shares; behavior (lock + scan + report) is
@@ -991,7 +992,6 @@ class SourceCatalog:
     def record_source_facts(self, *, ref: Any, facts: dict[str, Any],
                             evidence: dict[str, Any]) -> dict[str, Any]:
         """Verify bytes and atomically append facts plus their query projection."""
-        from .assertion_service import record_source_facts
 
         return record_source_facts(self, ref=ref, facts=facts, evidence=evidence)
 
@@ -1227,7 +1227,6 @@ class SourceCatalog:
                 (document_id,),
             )
         ]
-        from .source_bundle import build_source_bundle
 
         bundle = build_source_bundle(
             source=source,
@@ -1259,7 +1258,6 @@ class SourceCatalog:
         if status is None or status.value not in ("reused_exact", "reused_equivalent"):
             return None
         match = resolution.matches[0]
-        from .source_bundle import GENERATOR_REGISTRY
 
         effective_registry = registry if registry is not None else GENERATOR_REGISTRY
         effective_roots = (
@@ -1724,7 +1722,6 @@ class SourceCatalog:
             item.to_dict()
             for item in AcquisitionJournal(self.config.catalog_dir).read_all()
         ]
-        from .duplicate_cleanup import DuplicateCleanupJournal
 
         cleanup_rows = list(DuplicateCleanupJournal(self.config.catalog_dir).read_all())
         emit(5, "building export rows")

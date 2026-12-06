@@ -41,6 +41,14 @@ from .filing_scope_qualification import (
     source_issuer_identity as source_issuer_identity,
     source_scope_qualification as source_scope_qualification,
 )
+from .lock import CatalogOperationLock
+from .source_reader import SourceVersionReader
+from .local_inventory import (LocalPrepareLimits, LocalReadBudget,
+                                  metadata_retirement, observe_document, verify_registered_original)
+from .resolver import SourceResolver
+from .metadata_observation import observe_metadata
+from .source_availability import open_source_evidence, capture_source_evidence
+from .normalized_meta import canonical_hash
 
 if TYPE_CHECKING:
     from .assertion_records import FactWriteTransaction
@@ -58,8 +66,6 @@ def record_source_facts(catalog: Any, *, ref: Any, facts: dict[str, Any],
     Captures stay unchanged. Explicit unknowns survive later corrections. No
     candidate, review receipt, rollout flag or second task store is introduced.
     """
-    from .lock import CatalogOperationLock
-    from .source_reader import SourceVersionReader
 
     if not isinstance(ref, SourceRef):
         raise TypeError("ref must be SourceRef")
@@ -149,11 +155,6 @@ def restore_document_facts(catalog, *, ref, facts=None, evidence=None, retiremen
     and evidence are omitted, fact_replay computes them from the one verified
     original buffer under this lock; (None, None) means proven non-relevance.
     """
-    from .local_inventory import (LocalPrepareLimits, LocalReadBudget,
-                                  metadata_retirement, observe_document, verify_registered_original)
-    from .lock import CatalogOperationLock
-    from .resolver import SourceResolver
-    from .metadata_observation import observe_metadata
 
     if not isinstance(ref, SourceRef):
         raise TypeError("ref must be SourceRef")
@@ -187,7 +188,6 @@ def restore_document_facts(catalog, *, ref, facts=None, evidence=None, retiremen
         if any(not facts.get(key) for key in required):
             raise SourceReadError("blocked", "local_metadata_incomplete")
         if facts.get("published_date") is None:
-            from .source_availability import open_source_evidence, capture_source_evidence
             date_proof = evidence.get("published_date", {})
             captured = date_proof.get("availability_capture")
             if (open_source_evidence(date_proof.get("verified_open"), ref) is None
@@ -444,7 +444,6 @@ def upsert_verified_assertion(
     a NEW assertion is appended (conflict coexists; history is never
     overwritten).  All writes happen inside one transaction (TX-01).
     """
-    from .normalized_meta import canonical_hash
 
     if metadata_hash != canonical_hash(normalized):
         raise ValueError(

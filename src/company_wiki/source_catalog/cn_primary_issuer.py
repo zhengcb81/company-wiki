@@ -25,6 +25,7 @@ from .security_identity import (
     SecurityMasterStore,
 )
 from .source_reader import SourceRef, SourceVersionReader
+from ..document_model.citation_locator import match_native_citation, native_pdf_pages
 
 SCHEMA_VERSION = "company-wiki-cn-primary-issuer/1"
 VERIFIER = "cn-primary-uscc/1"
@@ -109,7 +110,6 @@ def _locator(page: int, excerpt: str) -> dict[str, Any]:
 
 
 def validate_quote(pages: list[str], quote: str) -> dict[str, Any]:
-    from ..document_model.citation_locator import match_native_citation, native_pdf_pages
 
     if len(normalize_text(quote)) < 12 or len(quote) > 4096:
         raise PrimaryIssuerUnavailable("evidence_quote_length_invalid")

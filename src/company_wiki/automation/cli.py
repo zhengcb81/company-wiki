@@ -14,6 +14,13 @@ from typing import Any
 from company_wiki import runtime_feedback
 
 from .models import Event, canonical_json
+from .event_sources import EventSource
+from .planner import plan_jobs
+from .policy import PolicyConfig
+from .registry import create_default_registry
+from .store import AutomationStore
+from .migrations import AutomationMigrationError
+from .worker_feedback import flush_worker_feedback
 
 _logger = logging.getLogger(__name__)
 
@@ -57,11 +64,6 @@ def _doctor() -> dict[str, object]:
 
 def _plan(db_path: Path, event_id: str | None) -> dict[str, Any]:
     """Read events from the store and output the planned DAG (read-only)."""
-    from .event_sources import EventSource
-    from .planner import plan_jobs
-    from .policy import PolicyConfig
-    from .registry import create_default_registry
-    from .store import AutomationStore
 
     store = AutomationStore(db_path, migrate=False)
     source = EventSource(store)
@@ -142,7 +144,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 @runtime_feedback.entry("automation-plan")
 def _plan_command(args: argparse.Namespace) -> int:
-    from .migrations import AutomationMigrationError
 
     runtime_feedback.checkpoint("read-events", input_path=args.db)
     try:
@@ -160,9 +161,6 @@ def _plan_command(args: argparse.Namespace) -> int:
 
 @runtime_feedback.entry("automation-feedback-flush")
 def _flush_command(args: argparse.Namespace) -> int:
-    from .migrations import AutomationMigrationError
-    from .store import AutomationStore
-    from .worker_feedback import flush_worker_feedback
 
     runtime_feedback.checkpoint("read-notifications", input_path=args.db)
     if not args.db.is_file():

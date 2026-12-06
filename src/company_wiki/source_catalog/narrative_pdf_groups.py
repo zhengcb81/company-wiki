@@ -31,7 +31,7 @@ def _is_heading(unit: NarrativeUnit, rules: PdfGroupRules) -> bool:
     )
 
 
-def _bbox(unit: NarrativeUnit) -> tuple[float, float, float, float] | None:
+def bounding_box(unit: NarrativeUnit) -> tuple[float, float, float, float] | None:
     value = unit.metadata.get("bbox")
     if not isinstance(value, (list, tuple)) or len(value) != 4:
         return None
@@ -52,7 +52,7 @@ def _visually_continues(
         return False
     if _same_pdf_block(previous, current):
         return True
-    return _has_visual_overlap(previous, current)
+    return has_visual_overlap(previous, current)
 
 
 def _same_pdf_block(previous: NarrativeUnit, current: NarrativeUnit) -> bool:
@@ -60,9 +60,9 @@ def _same_pdf_block(previous: NarrativeUnit, current: NarrativeUnit) -> bool:
     return previous_block is not None and previous_block == current.metadata.get("pdf_block")
 
 
-def _has_visual_overlap(previous: NarrativeUnit, current: NarrativeUnit) -> bool:
-    previous_bbox = _bbox(previous)
-    current_bbox = _bbox(current)
+def has_visual_overlap(previous: NarrativeUnit, current: NarrativeUnit) -> bool:
+    previous_bbox = bounding_box(previous)
+    current_bbox = bounding_box(current)
     if previous_bbox is None or current_bbox is None:
         return False
     vertical_gap = current_bbox[1] - previous_bbox[3]
@@ -149,8 +149,6 @@ def build_pdf_context_groups(
     return tuple(groups)
 
 
-bounding_box = _bbox
-has_visual_overlap = _has_visual_overlap
 
 __all__ = [
     "PdfContextGroup", "PdfGroupRules", "bounding_box", "build_pdf_context_groups",

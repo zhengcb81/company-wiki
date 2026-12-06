@@ -14,6 +14,7 @@ import re
 from typing import Any, Protocol, cast
 
 from .source_contract import source_id_for_sha256
+from .implementation_identity import code_sha256
 
 _SHA = re.compile(r"[0-9a-f]{64}\Z")
 _PROJECTION_PREFIX = "urn:company-wiki:source-projection:sha256:"
@@ -222,7 +223,6 @@ def publication_target(subject: NarrativeSubject, generation_sha256: str | None 
 
 
 def subject_contract_sha256(*, universal_newlines: bool = False) -> str:
-    from .implementation_identity import code_sha256
 
     return code_sha256(__file__, universal_newlines=universal_newlines)
 

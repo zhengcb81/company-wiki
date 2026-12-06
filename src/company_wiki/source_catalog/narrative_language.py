@@ -9,6 +9,12 @@ from company_wiki.document_model import (
     detect_narrative_text_language as detect_narrative_text_language,
     narrative_language_family as narrative_language_family,
 )
+from .narrative_normalization import NarrativeNormalization
+from company_wiki.parser_adapters import NativePdfError, read_native_pdf_prefix
+from .transcript_text_extract import (
+        TranscriptMaterialError,
+        extract_transcript_material,
+    )
 
 
 _SUPPORTED_TEXT_MIME_TYPES = {
@@ -61,7 +67,6 @@ def _text_for_mime(data: bytes, mime_type: str, *, normalization=None, source_cl
         # diagnostics separately; duplicating its parser/error policy here
         # made default and composed calls disagree on the exact same bytes.
         if normalization is None:
-            from .narrative_normalization import NarrativeNormalization
             normalization = NarrativeNormalization()
         try:
             return normalization.sample_text(data, mime_type)
@@ -70,7 +75,6 @@ def _text_for_mime(data: bytes, mime_type: str, *, normalization=None, source_cl
         except (RuntimeError, ValueError) as exc:
             raise NarrativeLanguageError("SOURCE_LANGUAGE_TEXT_EXTRACTION_FAILED") from exc
     if mime_type == "application/pdf":
-        from company_wiki.parser_adapters import NativePdfError, read_native_pdf_prefix
 
         try:
             return "\n".join(read_native_pdf_prefix(
@@ -89,10 +93,6 @@ def _text_for_mime(data: bytes, mime_type: str, *, normalization=None, source_cl
 
     # HTML and JSON transcript sources already have a bounded, untranslated
     # extractor. Reuse it so tags and JSON structure do not skew script counts.
-    from .transcript_text_extract import (
-        TranscriptMaterialError,
-        extract_transcript_material,
-    )
 
     try:
         material = extract_transcript_material(data, mime_type=mime_type, html_transport_charset=charset)

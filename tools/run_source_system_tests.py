@@ -21,7 +21,7 @@ from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from company_wiki._bounded_process import TransportError, run_bounded  # noqa: E402
+from company_wiki.bounded_process import TransportError, run_bounded  # noqa: E402
 
 CURRENT_TESTS = (
     "integration/revenue_forecast/test_p5_source_default_cli_e2e.py",

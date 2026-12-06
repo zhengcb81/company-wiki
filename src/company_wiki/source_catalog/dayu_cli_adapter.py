@@ -22,6 +22,7 @@ from company_wiki.diagnostic_stream import RedactedTextStream
 from .acquisition_contracts import DiscoveryPage, DownloadCandidate, DownloadReceipt
 from .source_request import SourceRequest
 from .store import canonical_json
+from .security_code import security_codes_equivalent
 
 
 _MARKETS = frozenset({"HK", "US"})
@@ -438,7 +439,6 @@ class DayuCliDownloadAdapter:
         else:
             provider_security_id = None
         if request.security_id:
-            from .security_code import security_codes_equivalent
 
             if provider_security_id is None or not security_codes_equivalent(
                 request.security_id,

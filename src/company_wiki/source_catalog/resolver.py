@@ -61,6 +61,24 @@ from .source_request import (
     SourceRequest,
     SourceResolutionError,
 )
+from .metadata_observation import observe_metadata
+from .producer_events import count_producer_events
+from .prompt_injection import (
+            PromptInjectionReviewError,
+            read_prompt_injection_review,
+        )
+from .reader import CatalogReaderUnavailable
+from .document_kinds import document_kind_matches
+from .source_availability import stored_availability_evidence
+from .security_identity import (
+            SecurityIdentityError,
+            SecurityMasterStore,
+            SecurityMasterUnavailableError,
+            cross_market_issuer_link_ids,
+            security_listing_key,
+        )
+from .qualification import latest_source_index
+from .canonical_scope import qualified_source_scope
 
 
 # B07 - the read contract's version policy, stated where the contract lives.
@@ -729,7 +747,6 @@ def _qualification_label(gaps: list[str], conflict_reason: str) -> tuple[str, st
 
 def _metadata_conflict_reason(store: Any, document_id: str) -> str:
     """Report field quality through the same pure projection as the reader."""
-    from .metadata_observation import observe_metadata
 
     if store is None or not document_id:
         return ""
@@ -932,11 +949,6 @@ def build_resolution_envelope(
     parser_calls = None
     llm_calls = None
     if store is not None and resolution.matches:
-        from .producer_events import count_producer_events
-        from .prompt_injection import (
-            PromptInjectionReviewError,
-            read_prompt_injection_review,
-        )
 
         document_id = resolution.matches[0].document_id
         try:
@@ -1058,7 +1070,6 @@ def _source_metadata(
                 return v2
     if not legacy_bridge_allowed:
         return {}
-    from .metadata_observation import observe_metadata
 
     metadata = observe_metadata(document.get("metadata")).metadata
     if not isinstance(metadata, dict):
@@ -1253,7 +1264,6 @@ class SourceResolver:
             raise TypeError("location_id must be non-empty text")
         if not isinstance(budget, SourceReadBudgetPort):
             raise TypeError("budget must be a read budget")
-        from .reader import CatalogReaderUnavailable
 
         try:
             version = self.catalog.reader.exact_source_pair(
@@ -1501,7 +1511,6 @@ class SourceResolver:
         # (B-VR02-04).
         budget = self.read_budget or ReadBudget()
         budget.begin_request()
-        from .metadata_observation import observe_metadata
         verifier = self.catalog.verify_reusable_filing if observations is not None else None
 
         for document in candidates:
@@ -1519,7 +1528,6 @@ class SourceResolver:
                                         identity_tokens=identity_tokens):
                 entity_gate_rejected += 1
                 continue
-            from .document_kinds import document_kind_matches
             if not document_kind_matches(request.document_kind, document["document_kind"]):
                 trace.append(f"{document['title']}: document_kind_mismatch")
                 continue
@@ -1710,7 +1718,6 @@ class SourceResolver:
                 "not_checked" if "budget_exceeded" in selection.reason or "cancelled" in selection.reason
                 else "unavailable"
             )
-            from .source_availability import stored_availability_evidence
             qualification = qualify_source(document["published_date"], as_of_date=request.as_of_date,
                                            local_bytes_status=availability,
                                            availability_evidence=(stored_availability_evidence(self.catalog, source_ref, budget=budget)
@@ -1933,13 +1940,6 @@ class SourceResolver:
         )
 
     def _issuer_link_id_for_security(self, market: str, security_id: str) -> str | None:
-        from .security_identity import (
-            SecurityIdentityError,
-            SecurityMasterStore,
-            SecurityMasterUnavailableError,
-            cross_market_issuer_link_ids,
-            security_listing_key,
-        )
 
         if self._issuer_link_ids is None:
             catalog_dir = getattr(self.catalog.config, "catalog_dir", None)
@@ -1982,7 +1982,6 @@ class SourceResolver:
         issuer_link_id: str | None = None,
     ) -> tuple[str, ...]:
         """Observe aliases in the requested source market when it is explicit."""
-        from .security_identity import SecurityMasterStore
 
         catalog_dir = getattr(self.catalog.config, "catalog_dir", None)
         if catalog_dir is None:
@@ -2288,8 +2287,6 @@ class SourceResolver:
         eligible = [h for h in handles if not h.published_date or h.published_date <= as_of_date]
         if not eligible:
             return None
-        from .qualification import latest_source_index
-        from .canonical_scope import qualified_source_scope
         versions = []
         for handle in eligible:
             ref = SourceRef(handle.document_id, handle.source_id, handle.content_sha256, handle.byte_size, handle.mime_type)

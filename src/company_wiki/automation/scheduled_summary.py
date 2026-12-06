@@ -15,6 +15,10 @@ from company_wiki.file_mutex import FileMutexLockedError
 from .migrations import AutomationMigrationError
 from .models import canonical_json_hash
 from .narrative_run_store import NarrativeRunError, NarrativeRunStore
+from company_wiki.runtime_config import Config
+from .narrative_http_model import model_options_from_config
+from .narrative_batch import run_batch
+from .narrative_batch_request import NarrativeBatchRequest
 
 
 __all__ = ["ConfiguredReadingSummaries"]
@@ -58,8 +62,6 @@ def _build_summary_request(args: argparse.Namespace, max_seconds: int,
     same ``run_id`` resumes the same AUTO batch, so a retried request reads
     its original ledger instead of paying twice.
     """
-    from company_wiki.runtime_config import Config
-    from .narrative_http_model import model_options_from_config
 
     batch_config = json.loads(
         args.summary_batch_config.resolve(strict=True).read_text(encoding="utf-8")
@@ -95,8 +97,6 @@ class ConfiguredReadingSummaries:
 
     def run(self, args, config_path, max_seconds, automation_db, *, run_id, sources,
                                 saved_execution, on_admitted, resume_existing=False):
-        from .narrative_batch import run_batch
-        from .narrative_batch_request import NarrativeBatchRequest
 
         if saved_execution is None:
             raw = _build_summary_request(args, max_seconds, run_id, sources)

@@ -19,6 +19,8 @@ import sqlite3
 from typing import Any
 
 from company_wiki.diagnostic_redaction import redact_text
+from .acquisition_failure import published_acquisition_failure
+from .acquisition_observation import published_acquisition_observation
 
 ERROR_TAXONOMY_VERSION = "1.1"
 ERROR_TAXONOMY_SCHEMA = "error-taxonomy-1.1"
@@ -121,11 +123,9 @@ def structured_error(exc: BaseException) -> dict[str, Any]:
     }
     if isinstance(exc, CatalogReaderUnavailable) and exc.missing:
         result["reason"] = "catalog_missing"
-    from .acquisition_failure import published_acquisition_failure
     diagnostic = published_acquisition_failure(exc)
     if diagnostic is not None:
         result["acquisition_failure"] = diagnostic
-    from .acquisition_observation import published_acquisition_observation
     observation = published_acquisition_observation(exc)
     if observation is not None:
         result["acquisition_observation"] = observation

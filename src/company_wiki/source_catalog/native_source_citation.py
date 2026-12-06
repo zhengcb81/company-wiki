@@ -24,6 +24,8 @@ from .issuer_identity import (
     official_hk_source_issuer,
 )
 from .source_reader import SourceReadError, SourceRef, SourceVersionReader
+from company_wiki.document_normalization import DEFAULT_LIMITS, UnsupportedFormatError, normalization_identity
+from company_wiki.document_normalization import NormalizationError, normalize_verified_document
 
 
 def _published_ref(ref: SourceRef, observation: VerifiedContent | VerifiedVersionReceipt) -> dict[str, Any]:
@@ -46,7 +48,7 @@ def _native_limit(mime: str) -> int:
     if mime == "application/pdf":
         return PDF_MAX_BYTES
     try:
-        from company_wiki.document_normalization import DEFAULT_LIMITS, UnsupportedFormatError, normalization_identity
+        pass
     except ImportError as exc:
         raise NativeCitationUnavailable("native_citation_parser_unavailable") from exc
     try:
@@ -57,7 +59,6 @@ def _native_limit(mime: str) -> int:
 
 
 def _native_document_blocks(original: VerifiedContent, mime: str) -> Iterable[CitationBlock]:
-    from company_wiki.document_normalization import NormalizationError, normalize_verified_document
 
     try:
         document = normalize_verified_document(original, mime_type=mime)

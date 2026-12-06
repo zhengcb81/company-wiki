@@ -19,6 +19,7 @@ from .download_budget import AcquisitionBudget
 from .acquisition_failure import validated_usage
 from .source_request import SourceRequest
 from .store import canonical_json
+from .acquisition_observation import validated_http_observation
 
 _logger = logging.getLogger(__name__)
 
@@ -334,7 +335,6 @@ class JsonCommandAdapter:
         exchanges = response.get("http_exchanges")
         if type(exchanges) is not int or exchanges < 0:
             exchanges = None  # Legacy receipts never turn the count into zero.
-        from .acquisition_observation import validated_http_observation
         http_observation = validated_http_observation(response.get("http_observation"))
         if response.get("http_wire_usage_complete", True) is not True:
             budget.wire_usage_complete = False
@@ -467,7 +467,6 @@ class JsonCommandAdapter:
                 exc.http_wire_usage_complete = verified_response.get("http_wire_usage_complete", True)
                 exchanges = verified_response.get("http_exchanges")
                 exc.http_exchanges = exchanges if type(exchanges) is int and exchanges >= 0 else None
-                from .acquisition_observation import validated_http_observation
                 exc.http_observation = validated_http_observation(verified_response.get("http_observation"))
                 exc.acquisition_usage_complete = True if exc.acquisition_usage is not None else None
             raise exc from cause
@@ -501,7 +500,6 @@ class JsonCommandAdapter:
                 exc.http_wire_usage_complete = final_payload.get("http_wire_usage_complete", True)
                 exchanges = final_payload.get("http_exchanges")
                 exc.http_exchanges = exchanges if type(exchanges) is int and exchanges >= 0 else None
-                from .acquisition_observation import validated_http_observation
                 exc.http_observation = validated_http_observation(final_payload.get("http_observation"))
                 usage_raw = error_obj.get("acquisition_usage")
                 usage = validated_usage(usage_raw)
@@ -567,7 +565,6 @@ class JsonCommandAdapter:
             checkpoint_exchanges = value.get("http_exchanges")
             exc.http_exchanges = (checkpoint_exchanges if type(checkpoint_exchanges) is int
                                   and checkpoint_exchanges >= 0 else None)
-            from .acquisition_observation import validated_http_observation
             exc.http_observation = validated_http_observation(value.get("http_observation"))
             exc.provider_started = True
             exc.acquisition_usage_complete = False

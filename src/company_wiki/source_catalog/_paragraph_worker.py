@@ -25,6 +25,9 @@ def _ensure_package_importable() -> None:
 _ensure_package_importable()
 
 from company_wiki import runtime_feedback  # noqa: E402
+from company_wiki.source_catalog import narrative_pdf_environment  # noqa: E402
+from company_wiki.source_catalog import narrative_pdf_page_checkpoints as checkpoint_wire  # noqa: E402
+from company_wiki.process_tree import WindowsJob  # noqa: E402
 
 
 def stage(name):
@@ -33,7 +36,6 @@ def stage(name):
 
 def _environment_module():
     _ensure_package_importable()
-    from company_wiki.source_catalog import narrative_pdf_environment
     return narrative_pdf_environment
 
 
@@ -104,7 +106,6 @@ def main():
     if schema.endswith("/1") and "environment_algorithm" in request:
         raise ValueError("legacy paragraph request cannot select a new algorithm")
     _environment_module()  # Establish this existing source package path.
-    from company_wiki.source_catalog import narrative_pdf_page_checkpoints as checkpoint_wire
     checkpoints: Any = None
     if "checkpoint_protocol" in request:
         checkpoints = checkpoint_wire
@@ -123,7 +124,6 @@ def main():
     if os.name == "nt":
         _ensure_package_importable()
         import ctypes
-        from company_wiki.process_tree import WindowsJob
         kernel = cast(Any, ctypes).WinDLL("kernel32", use_last_error=True)
         kernel.GetCurrentProcess.restype = ctypes.c_void_p
         memory_job = WindowsJob(kernel.GetCurrentProcess(), memory_limit_bytes=request["max_memory_bytes"])

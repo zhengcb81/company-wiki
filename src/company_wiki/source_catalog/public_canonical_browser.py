@@ -86,6 +86,11 @@ from .models import CatalogBrowseVersion
 from .read_budget import ReadBudget
 from .security_code import canonical_security_code
 from .service import SourceCatalog
+from .source_reader import SourceVersionReader
+from .cn_primary_issuer import (
+                    MAX_BYTES as CN_MAX_BYTES, PrimaryIssuerUnavailable,
+                    SUPPORTED_CN_FILING_KINDS, extract_cn_issuer,
+                    pdf_text_pages)
 
 _logger = logging.getLogger(__name__)
 
@@ -925,7 +930,6 @@ class _CanonicalBrowse:
         SourceRef under its byte/page/text limits. It never downloads, OCRs,
         or uses a model. Incomplete proofs stay unknown by name.
         """
-        from .source_reader import SourceVersionReader
 
         cached = self._original_verified.get(source_id)
         if cached is not None:
@@ -964,10 +968,6 @@ class _CanonicalBrowse:
                 return Binding(status="unknown", reason_codes=_reasons("official_listing_source_unverified"),
                                resolved_source=cwp_pin)
             if ref.mime_type == "application/pdf" and manifest.get("market") == "CN":
-                from .cn_primary_issuer import (
-                    MAX_BYTES as CN_MAX_BYTES, PrimaryIssuerUnavailable,
-                    SUPPORTED_CN_FILING_KINDS, extract_cn_issuer,
-                    pdf_text_pages)
                 if ref.byte_size > CN_MAX_BYTES:
                     return Binding(
                         status="unavailable",

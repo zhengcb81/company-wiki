@@ -54,6 +54,7 @@ from .units import (
     HTML_LOCATOR_SCHEMA,
     build_unit,
 )
+from company_wiki.document_model.narrative import DocumentStructure
 
 BACKEND = "html.parser"
 TRANSFORM = "html_visible_text_v1"
@@ -689,7 +690,6 @@ def _parse_html(
     _attach_native_tables(state)
     if not state.units:
         state.errors.append("no_visible_text_blocks")
-    from company_wiki.document_model.narrative import DocumentStructure
 
     structure = DocumentStructure(
         source_id=state.source_id,

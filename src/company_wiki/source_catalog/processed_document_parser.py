@@ -51,6 +51,8 @@ from company_wiki.document_model import (
     ProcessedParseOutcome,
     ProcessedParseSessionPort,
 )
+from company_wiki.document_normalization.units import parser_version_for_format
+from .normalizer import normalize_source_file
 
 PROCESSED_DIRECT_FORMATS = {
     ".docx": frozenset({
@@ -111,7 +113,6 @@ def _direct_outcome(
     suffix = _format_suffix(descriptor)
     mime_type = _direct_lane_mime(suffix, ref.mime_type)
     mime_type = html_content_type(mime_type, descriptor.html_transport_charset)
-    from company_wiki.document_normalization.units import parser_version_for_format
 
     try:
         document = normalize_verified_document(
@@ -168,7 +169,6 @@ def _port_parse_source(
     """Adapt XLSX sheets; delegate all other files to the catalog parser."""
     if path.suffix.lower() == ".xlsx":
         return _xlsx_structured(path, manifest.source_id)
-    from .normalizer import normalize_source_file
 
     try:
         return normalize_source_file(path, manifest, docling_path)

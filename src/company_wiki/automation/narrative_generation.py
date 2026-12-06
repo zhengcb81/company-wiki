@@ -28,6 +28,19 @@ from .narrative_transport import NarrativeTransportReader
 from .narrative_transport_contracts import NarrativeReadRequest, EXPECTED_SOURCE_FIELDS, NarrativeTransportError
 from .narrative_verify import BUNDLE_PRODUCER_VERSION
 from .narrative_selection_generation import reading_material_sha256, validate_selection_generation
+from .narrative_model_scoped import SCOPED_MODEL_PROJECTION_VERSION
+from .narrative_model import ModelResponseError
+from .narrative_model_runtime import (
+            reading_model_boundary_identity,
+            resolve_model_boundary,
+        )
+from .narrative_summarize import reading_summary_validation_identity
+from company_wiki.source_catalog.narrative_pdf_reading import PdfReading
+from .narrative_contracts import assert_no_physical_paths
+from .narrative_summary_protocols import summary_bundle_format
+from .narrative_contracts import SourceMetadataValue
+from .models import require_sha256
+from company_wiki.source_catalog.narrative_decision_inventory import current_decision_trace
 
 READING_PROJECTION_UNSET = object()
 READING_CONTEXT_PROJECTION_VERSION = "reading-context-projection/1"
@@ -61,7 +74,6 @@ def with_frozen_model_identity(current, recorded):
 
 def _bind_reading_projection(manifest, versions, reading_model_projection):
     if reading_model_projection is READING_PROJECTION_UNSET:
-        from .narrative_model_scoped import SCOPED_MODEL_PROJECTION_VERSION
         reading_model_projection = (SCOPED_MODEL_PROJECTION_VERSION
                                     if versions.get("selector") == "0.9.0" else None)
     if reading_model_projection is not None:
@@ -72,11 +84,6 @@ def _bind_reading_projection(manifest, versions, reading_model_projection):
                 or len(reading_model_projection) > 256):
             raise ValueError("invalid reading model projection identity")
         manifest["reading_model_projection"] = reading_model_projection
-        from .narrative_model import ModelResponseError
-        from .narrative_model_runtime import (
-            reading_model_boundary_identity,
-            resolve_model_boundary,
-        )
         projected = manifest["schema_version"] == "narrative-generation/2"
         try:
             boundary = resolve_model_boundary(reading_model_projection, projected=projected)
@@ -90,7 +97,6 @@ def _bind_reading_projection(manifest, versions, reading_model_projection):
             manifest["reading_model_boundary"] = reading_model_boundary_identity(
                 reading_model_projection, projected=projected,
             )
-            from .narrative_summarize import reading_summary_validation_identity
 
             manifest["summary_validation"] = reading_summary_validation_identity()
 
@@ -125,7 +131,6 @@ def generation_manifest(
             payload.source_ref.mime_type, payload.source_metadata.html_transport_charset,
         ))
     if pdf and parser_components is None:
-        from company_wiki.source_catalog.narrative_pdf_reading import PdfReading
         parser_components = PdfReading().describe_recipe()
     versions.pop("document_normalization", None)
     if normalized:
@@ -171,7 +176,6 @@ def generation_manifest(
         )
     if (normalized or pdf) and parser_components is not None:
         # Caller supplies the actual producer fingerprint, never guessed config.
-        from .narrative_contracts import assert_no_physical_paths
 
         assert_no_physical_paths(parser_components)
         result["parser_components"] = json.loads(json.dumps(parser_components))
@@ -181,7 +185,6 @@ def generation_manifest(
 
 
 def _bind_summary_bundle_format(manifest):
-    from .narrative_summary_protocols import summary_bundle_format
     recipe=summary_bundle_format(manifest['execution_versions'].get('prompt'))
     if recipe.assessed:
         manifest['bundle_schema']=(recipe.projected_schema if manifest['schema_version']=='narrative-generation/2'
@@ -191,7 +194,6 @@ def _bind_summary_bundle_format(manifest):
 
 def _projection_identity_json(value: Any) -> Any:
     """Detach finite, compact semantic JSON without storing original records."""
-    from .narrative_contracts import assert_no_physical_paths
 
     forbidden = {
         "api_key",
@@ -404,7 +406,6 @@ def projection_generation_manifest(
     }
     _bind_reading_context_projection(result, versions)
     if source_metadata is not None:
-        from .narrative_contracts import SourceMetadataValue
 
         metadata = SourceMetadataValue.from_dict(
             source_metadata, projected=True
@@ -659,7 +660,6 @@ def current_reading_decision_matches(manifest: Mapping[str, Any]) -> bool:
     dependencies = manifest.get("reading_dependencies")
     if not isinstance(dependencies, Mapping) or dependencies.get("status") != "complete":
         return False
-    from .models import require_sha256
     digest = dependencies.get("decision_digest")
     if not isinstance(digest, str):
         raise ValueError("BATCH_REUSE_DECISION_DIGEST_INVALID")
@@ -672,7 +672,6 @@ def current_reading_decision_matches(manifest: Mapping[str, Any]) -> bool:
         if exc.name != "company_wiki.document_understanding.decision_dependencies":
             raise
         return False
-    from company_wiki.source_catalog.narrative_decision_inventory import current_decision_trace
     current = current_decision_trace(dependencies)
     if not current["inventory_complete"]:
         return False

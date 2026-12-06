@@ -38,6 +38,13 @@ from .registry import create_default_registry
 from .store import AutomationStoreError
 from .worker import HandlerExecutor
 from .worker_process import WorkerProcessSpec, WorkerRuntime, validate_runtime
+from .narrative_model_runtime import resolve_model_boundary
+from .narrative_model_runtime import reading_model_boundary_identity
+from .narrative_summarize import reading_summary_validation_identity
+from .models import canonical_json_hash
+from .narrative_model_runtime import supports_durable_paid_response
+from .narrative_paid_response import PaidResponseArtifacts
+from company_wiki.source_catalog.narrative_pdf_reading import PdfReading
 
 
 _OPTION_FIELDS = {
@@ -169,7 +176,6 @@ def _reading_projection_identity(manifest: Mapping[str, Any]) -> str | None:
 
 def _model_recipe(manifest: Mapping[str, Any]) -> ModelBoundary:
     """Resolve the declared renderer and decoder needed to interpret a response."""
-    from .narrative_model_runtime import resolve_model_boundary
 
     version = _reading_projection_identity(manifest)
     projected = manifest.get("schema_version") == "narrative-generation/2"
@@ -194,7 +200,6 @@ def _model_recipe(manifest: Mapping[str, Any]) -> ModelBoundary:
 
 def _validate_model_software(manifest: Mapping[str, Any]) -> str | None:
     """Compare current implementation fingerprints before creating a new request."""
-    from .narrative_model_runtime import reading_model_boundary_identity
 
     boundary = _model_recipe(manifest)
     version = boundary.reading_projection_version
@@ -202,7 +207,6 @@ def _validate_model_software(manifest: Mapping[str, Any]) -> str | None:
         projected = manifest.get("schema_version") == "narrative-generation/2"
         if manifest.get("reading_model_boundary") != reading_model_boundary_identity(version, projected=projected):
             raise ModelResponseError("READING_MODEL_BOUNDARY_UNAVAILABLE")
-        from .narrative_summarize import reading_summary_validation_identity
 
         if manifest.get("summary_validation") != reading_summary_validation_identity():
             raise ModelResponseError("READING_SUMMARY_VALIDATION_UNAVAILABLE")
@@ -299,7 +303,6 @@ def _generation_resolver(run_store: NarrativeRunStore, run_id: str, base: Mappin
     def resolve(subject):
         final = run_store.final_generations(run_id).get(subject.item_key)
         if final is not None:
-            from .models import canonical_json_hash
 
             return canonical_json_hash(final)
         raise ValueError("NARRATIVE_RUN_SELECTION_NOT_FROZEN")
@@ -360,10 +363,8 @@ def create_runtime(spec: WorkerProcessSpec) -> WorkerRuntime:
             raise ValueError("NARRATIVE_MODEL_CONFIG_INVALID") from original_error
         _verify_effective_model(model, snapshot.frozen_models)
         paid_responses = None
-        from .narrative_model_runtime import supports_durable_paid_response
         if any(supports_durable_paid_response(version)
                for version in reading_projections.values()):
-            from .narrative_paid_response import PaidResponseArtifacts
             storage = options.get('response_storage')
             storage_fields = {'work_dir', 'baseline', 'max_persistent_bytes', 'max_scratch_bytes'}
             if not isinstance(storage, dict) or set(storage) != storage_fields:
@@ -385,7 +386,6 @@ def create_runtime(spec: WorkerProcessSpec) -> WorkerRuntime:
             final_output_bytes_bound=options.get("max_final_bytes", 2 * 1024 * 1024),
             paid_responses=paid_responses,
         )
-    from company_wiki.source_catalog.narrative_pdf_reading import PdfReading
     # The existing field is the batch's absolute execution deadline. Its
     # historical name is retained in the worker wire; it also bounds PDF work.
     pdf_reading = PdfReading(deadline=options.get("normalization_deadline"))

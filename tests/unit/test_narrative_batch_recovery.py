@@ -201,8 +201,11 @@ def _resume_harness(tmp_path, monkeypatch, *, status, completed, begin_publicati
     jobs = (SimpleNamespace(status=status, last_error_code=None),)
     db = tmp_path / "auto.db"
     db.touch()
-    monkeypatch.setattr(batch, "AutomationStore", lambda path: store)
-    monkeypatch.setattr(batch, "NarrativeRunStore", lambda path: runs)
+    store_ports = SimpleNamespace(
+        read_existing_run=lambda _run_id: run,
+        open_existing=lambda: SimpleNamespace(store=store, runs=runs),
+        open_new=lambda: pytest.fail("existing history must reuse the injected store ports"),
+    )
     monkeypatch.setattr(batch, "_resume_binding", lambda *args, **kwargs: (binding, batch._execution_versions(request), jobs))
     budget = SimpleNamespace(owned_accounting=True, object_write_policy=lambda _bytes: None)
     monkeypatch.setattr(batch, "build_batch_storage_budget", lambda *args, **kwargs: budget)
@@ -223,7 +226,7 @@ def _resume_harness(tmp_path, monkeypatch, *, status, completed, begin_publicati
     return lambda: batch._run_prepared(request, ports, tmp_path, tmp_path / "config.json", db, tmp_path / "work",
         deadline=None, prepared_sources=((), ()), manifests={}, legacy_owners={}, normalization=None,
         work_budget_factory=lambda: pytest.fail("read-only recovery must not start document work"),
-        effective_versions=batch._execution_versions(request))
+        effective_versions=batch._execution_versions(request), store_ports=store_ports)
 
 
 def test_completed_restore_does_not_require_current_recipe(tmp_path, monkeypatch):

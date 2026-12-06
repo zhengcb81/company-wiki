@@ -24,6 +24,19 @@ from company_wiki.document_model import (
 from company_wiki.narrative_subject import NarrativeSubject, SubjectBindingError
 
 from company_wiki.wire_json import canonical_json, canonical_json_hash, freeze_json, plain_json
+from company_wiki.wire_json import walk_json_context
+from company_wiki.wire_json import copy_json, walk_json
+from company_wiki.document_understanding.reading_context_contract import (
+        SOURCE_PROCESSING_DIAGNOSTIC_CODES, SOURCE_PROCESSING_DIMENSION,
+        SOURCE_PROCESSING_ID_SAMPLE_LIMIT,
+    )
+from company_wiki.document_understanding.reading_context_contract import (
+        ATTRIBUTED_READING_CONTEXT_SCHEMAS, READING_CONTEXT_SCHEMAS,
+        TRACED_READING_CONTEXT_SCHEMAS, SUMMARY_USE_CONTEXT_SCHEMAS,
+        SOURCE_PROCESSING_CONTEXT_SCHEMAS, validate_source_processing_complete,
+        validate_summary_support_use,
+    )
+from company_wiki.implementation_identity import code_sha256
 
 
 SOURCE_REVISION_EVENT_SCHEMA = "source-revision-event/2.0"
@@ -197,7 +210,6 @@ def assert_no_physical_paths(value: object) -> None:
 
 
 def _assert_physical_metadata(value: object, fields: object) -> None:
-    from company_wiki.wire_json import walk_json_context
 
     def child_context(state: object, key: str | int) -> object:
         return state.get("*" if isinstance(key, int) else key) if isinstance(state, Mapping) else None
@@ -765,7 +777,6 @@ def _assert_pathless_reading_wire(value: object) -> None:
 
 def _bounded_reading_json(value: object) -> Any:
     """Detach valid reading JSON; size/depth/count do not deny source material."""
-    from company_wiki.wire_json import copy_json, walk_json
     try:
         for item in walk_json(value):
             if isinstance(item, Mapping):
@@ -826,10 +837,6 @@ def parse_selection_diagnostic_target(value: object, *, code: str) -> Mapping[st
 
 
 def _selection_diagnostic(value: object) -> Mapping[str, Any]:
-    from company_wiki.document_understanding.reading_context_contract import (
-        SOURCE_PROCESSING_DIAGNOSTIC_CODES, SOURCE_PROCESSING_DIMENSION,
-        SOURCE_PROCESSING_ID_SAMPLE_LIMIT,
-    )
     item = _object(value, "selection_diagnostic")
     required = {"code", "count"}
     allowed = required | {
@@ -1133,12 +1140,6 @@ def parse_reading_context(
 ) -> Mapping[str, Any] | None:
     if value is None:
         return None
-    from company_wiki.document_understanding.reading_context_contract import (
-        ATTRIBUTED_READING_CONTEXT_SCHEMAS, READING_CONTEXT_SCHEMAS,
-        TRACED_READING_CONTEXT_SCHEMAS, SUMMARY_USE_CONTEXT_SCHEMAS,
-        SOURCE_PROCESSING_CONTEXT_SCHEMAS, validate_source_processing_complete,
-        validate_summary_support_use,
-    )
     plain = _bounded_reading_json(value)
     extra: set[str] = set()
     if isinstance(plain, Mapping) and "deferred_count" in plain:
@@ -2297,7 +2298,6 @@ class NarrativeBundle:
 
 
 def narrative_wire_sha256(*, universal_newlines: bool = False) -> str:
-    from company_wiki.implementation_identity import code_sha256
 
     return code_sha256(__file__, universal_newlines=universal_newlines)
 
