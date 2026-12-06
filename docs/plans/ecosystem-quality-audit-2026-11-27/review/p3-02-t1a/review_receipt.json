@@ -1,0 +1,25 @@
+{
+  "schema_version": "anti-trick-review-receipt/1",
+  "card_id": "P3-02-T1A",
+  "repo": "company-wiki",
+  "commit_sha": "d38e3739c153496b2cecef6279d3c25ca0ff9d3d",
+  "verdict": "ACCEPTED",
+  "blocking_findings": [],
+  "adversarial_probe_run": "Independent read-only review (Explore-1) rejected the prior revision for two concrete issues: stale `_pdf_text_blocks` test caller and incomplete AutomationStore Protocol, both corrected and independently rechecked. Final review against d97911d7e8c8 found no P0/P1; test-only delta at d38e3739c153 adds the two no-op NarrativeRunStore methods needed for structural protocol conformance. Local RT-01 valid: config_doctor OK, verify-manifest valid, baseline-diff valid, ci-contract valid; anti-trick + layer boundaries 116 passed. Base-only wheel acceptance 10 passed. B-01/B-02/native-ranges/recovery 86 passed; dispatcher compatibility 53 passed; final B-02 store-port test 3 passed. Ruff and compileall clean; mypy standard win/linux 5 errors, identical to base. Optional-SDK audit found only third-party lxml and pptx annotations, no internal annotations. Production config untouched; git diff --check clean; exact review delta from d97911d7e8c8 is the test-double protocol methods only.",
+  "file_sha256": {
+    "tests/contract/ratchet_baseline.json": "12ed2edfb35c664412001a2eaf3c96fc72568c09ecc01167509942e0880f1f54",
+    "src/company_wiki/automation/narrative_batch.py": "01fca8b933575be53684de087f63426815255ed5ee4618e54f3e5992790ece3a",
+    "src/company_wiki/automation/narrative_batch_ports.py": "977fc9d37a01e42db26d49c2b13fcf11be73c6e912827cbd5df5cef170839fed",
+    "src/company_wiki/automation/store_port.py": "c31eb9bcf87323f856e57b02639196836bd446581be1ec6eb74f47fb2c56089b",
+    "src/company_wiki/automation/narrative_batch_store_host.py": "c7059d0afec62b996a47d4bd3727a8f731cdfd5141fb7f042d0ebc9ca0078039",
+    "src/company_wiki/automation/narrative_projection.py": "c9006e38248c58d1bc2e8d9e74599579877872f66afb016495656fcd9b274b64",
+    "src/company_wiki/automation/scheduler.py": "a1ec957ac73f0099f9a2dafc405ce48584ddda2b99aa697feeb20ec9ca1150e6",
+    "src/company_wiki/runtime_config.py": "216c11a7e8fdb36863e08174dfa4eff621d5e9e85cc9d433f0cf307bc71b2aa2",
+    "src/company_wiki/model_config.py": "efdf0961189fa9e3fc50663824ae1ccc4b4962b4e7439b5a3c9fd754670dbe6e",
+    "src/company_wiki/resource_budget.py": "bb49a5425b87e68a854a678416245f232e8ff58f31fb69473ef1ae25a7772670",
+    "tests/unit/test_source_contract_reader_port.py": "53ce1f80bef84ac0fda6780245d77b50050abd437243d2b27d869d7529950083",
+    "tests/unit/test_narrative_batch_store_ports.py": "e8dd97b075bb1e74f234f26268a0457b8399240afe26c628801836debaa60349",
+    "tests/unit/test_narrative_native_ranges.py": "e42fad2b2654d4f3558e798a503eed33dcb56fafc85e0dd2699d3b61b7c63a36",
+    "tests/contract/test_installed_package_acceptance.py": "d264d3c8815f2527eb15f97965f85d4dc1c181aac5d8b51d92d0b53d9808e029"
+  }
+}
