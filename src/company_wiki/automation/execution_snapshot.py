@@ -8,13 +8,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from company_wiki.catalog_storage import (
-    select_attempt_row,
     select_attempts_before,
+    select_claimed_attempt_row,
+    select_claimed_gate,
+    select_claimed_job_row,
     select_dependency_job_rows,
-    select_job_row,
     select_latest_attempt_row,
     select_max_attempt_no,
-    select_runtime_gate,
 )
 
 from .event_repo import get_event
@@ -87,7 +87,7 @@ class ExecutionSnapshot:
 def _active_claim(
     connection: sqlite3.Connection, claimed: ClaimedWork, now: str
 ) -> tuple[Job, Attempt]:
-    gate_row = select_runtime_gate(connection)
+    gate_row = select_claimed_gate(connection)
     if gate_row is None:
         raise ExecutionSnapshotError("runtime gate is missing")
     gate = RuntimeGate.from_dict(dict(gate_row))
@@ -95,12 +95,12 @@ def _active_claim(
         raise ExecutionSnapshotError("runtime gate is paused")
     if gate.control_generation != claimed.attempt.runtime_generation:
         raise ExecutionSnapshotError("runtime generation differs from claim")
-    attempt_row = select_attempt_row(connection, claimed.attempt.attempt_id)
+    attempt_row = select_claimed_attempt_row(connection, claimed.attempt.attempt_id)
     if attempt_row is None:
         raise ExecutionSnapshotError("claimed attempt is missing")
     attempt = Attempt.from_dict(dict(attempt_row))
     _validate_attempt(connection, claimed, attempt, now)
-    job_row = select_job_row(connection, attempt.job_id)
+    job_row = select_claimed_job_row(connection, attempt.job_id)
     if job_row is None:
         raise ExecutionSnapshotError("claimed job is missing")
     job = Job.from_dict(dict(job_row))

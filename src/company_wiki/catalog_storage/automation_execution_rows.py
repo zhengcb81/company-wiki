@@ -19,6 +19,9 @@ __all__ = [
     "insert_job_dependency",
     "insert_materialized_job",
     "select_attempts_before",
+    "select_claimed_attempt_row",
+    "select_claimed_gate",
+    "select_claimed_job_row",
     "select_dependency_job_rows",
     "select_dependency_required_status",
     "select_job_by_id_or_key",
@@ -136,6 +139,33 @@ def select_max_attempt_no(connection: sqlite3.Connection, job_id: str) -> int:
     return connection.execute(
         "SELECT MAX(attempt_no) FROM attempts WHERE job_id=?", (job_id,)
     ).fetchone()[0]
+
+
+def select_claimed_gate(connection: sqlite3.Connection) -> Any | None:
+    """Return the gate row that fences one claimed execution view."""
+    return connection.execute(
+        "SELECT desired_state, control_generation, updated_at "
+        "FROM runtime_gate WHERE singleton_id=1"
+    ).fetchone()
+
+
+def select_claimed_attempt_row(
+    connection: sqlite3.Connection, attempt_id: str,
+) -> Any | None:
+    """Return the full attempt row of a claimed execution view."""
+    return connection.execute(
+        f"SELECT {ATTEMPT_COLUMNS} FROM attempts WHERE attempt_id=?",
+        (attempt_id,),
+    ).fetchone()
+
+
+def select_claimed_job_row(
+    connection: sqlite3.Connection, job_id: str,
+) -> Any | None:
+    """Return the full job row of a claimed execution view."""
+    return connection.execute(
+        f"SELECT {JOB_COLUMNS} FROM jobs WHERE job_id=?", (job_id,)
+    ).fetchone()
 
 
 def select_dependency_job_rows(
