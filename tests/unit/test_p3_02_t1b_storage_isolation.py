@@ -188,7 +188,13 @@ def test_b01_statements_actually_landed_in_declared_storage_owners() -> None:
         f"{ {k: v for k, v in per_owner.items() if v != EXPECTED_STORAGE_STATEMENTS.get(k)} }"
     )
     total = sum(per_owner.values())
-    # The pre-migration inventory was 129 literal statements across 12 files.
+    # Pinned at 134 because this is the AST-measured inventory of these 11 owners,
+    # not the card's 129.  Two of the owners predate the card and already held
+    # literals (17 in narrative_run_transactions, 3 in unit_of_work), and several
+    # baseline statements were consolidated into one parameterised helper (the
+    # eight PRAGMA user_version writes, and the duplicated allocation and
+    # run-job-binding reads), so the counts are not expected to add up to 129.
+    # Do not "correct" 134 downwards: the exact map above is the guard.
     assert total == 134, total
 
 
