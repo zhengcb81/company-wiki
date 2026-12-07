@@ -129,3 +129,24 @@ def test_run_module_excludes_p4_directory_before_conftest_loads(tmp_path, monkey
     monkeypatch.setenv("CWP_TARGETS", json.dumps([p4_test]))
     assert ci_batch.run_module() == 0
     assert "All 1 selected cases belong to a release fixture" in capsys.readouterr().out
+
+
+def test_p4_lane_excluded_evaluates_real_ci_mark_expressions():
+    from types import SimpleNamespace
+
+    from integration.test_p4_contract import conftest as p4_conftest
+
+    policy = json.loads(
+        (Path(__file__).resolve().parents[2] / ".github/ci-test-policy.json").read_text(encoding="utf-8")
+    )
+    special = " or ".join(policy["suites"].values())
+    for platform in ("linux", "windows"):
+        native = policy["platforms"][platform]["markexpr"]
+        ci_p4_expr = f"({native}) and ({policy['suites']['p4']})"
+        ci_module_expr = f"({native}) and not ({special})"
+        assert p4_conftest._p4_lane_excluded(SimpleNamespace(option=SimpleNamespace(markexpr=ci_p4_expr))) is False
+        assert p4_conftest._p4_lane_excluded(SimpleNamespace(option=SimpleNamespace(markexpr=ci_module_expr))) is True
+    for keep_expr in ("", "p4_fixture", "p4_fixture and not slow", "not (unclosed"):
+        assert p4_conftest._p4_lane_excluded(SimpleNamespace(option=SimpleNamespace(markexpr=keep_expr))) is False
+    for drop_expr in ("not p4_fixture", "not (live or p4_fixture)"):
+        assert p4_conftest._p4_lane_excluded(SimpleNamespace(option=SimpleNamespace(markexpr=drop_expr))) is True
