@@ -56,6 +56,11 @@ from .narrative_source_guard import (
     NarrativeSourceReader,
     open_verified_source,
 )
+from .narrative_summary_execution import read_summary_job_result
+from .narrative_model_runtime import resolve_model_boundary
+from .narrative_summary_protocols import summary_bundle_format, scoped_protocol_for_projection, scoped_protocol_for_prompt
+from .narrative_model_scoped import compile_scoped_model_view
+from .narrative_summary_assessment import assess_summary
 
 
 BUNDLE_PRODUCER_VERSION = "1.0.0"
@@ -124,7 +129,6 @@ def _dependencies(
         )
     try:
         selected = NarrativeSelectResult.from_dict(selected_raw.result)
-        from .narrative_summary_execution import read_summary_job_result
         summary, assessment = read_summary_job_result(summary_raw.result, selected=selected)
     except NarrativeContractError as exc:
         raise _VerifyFailure(
@@ -163,7 +167,6 @@ def _validate_dependency_identity(
             pdf_reading=pdf_reading,
         )
         parser_current = selected.parser.name == parser_name and selected.parser.version == parser_version
-    from .narrative_model_runtime import resolve_model_boundary
     active_prompt = resolve_model_boundary(reading_projection_version, projected=projected).prompt_version
     if (
         not parser_current
@@ -366,7 +369,6 @@ class NarrativeVerifyHandler:
         summary_assessment: dict[str, Any] | None = None,
     ) -> NarrativeBundle:
         summary_raw = summary.to_dict()
-        from .narrative_summary_protocols import summary_bundle_format, scoped_protocol_for_projection, scoped_protocol_for_prompt
         declared = scoped_protocol_for_projection(reading_projection_version)
         declared_prompt=(declared.prompt if declared is not None and declared.assess_fidelity
                          else summary.model.prompt_version if summary.model else None)
@@ -434,8 +436,6 @@ class NarrativeVerifyHandler:
         elif recipe.assessed and summary.draft is not None:
             assert declared_prompt is not None
             protocol = scoped_protocol_for_prompt(declared_prompt)
-            from .narrative_model_scoped import compile_scoped_model_view
-            from .narrative_summary_assessment import assess_summary
             view=compile_scoped_model_view(selected,max_claims=protocol.plan_max_claims)
             raw['summary_assessment']=assess_summary(selected,summary_raw['draft']['claims'],
                 requested_task_keys=[task.key for task in view.model_tasks],

@@ -10,7 +10,7 @@ import httpx
 
 from .bounded_http import ProviderBudgetStop
 from .config import load_catalog_config
-from .service import SourceCatalog
+from .catalog_facade import SourceCatalog
 from .official_source_flow import (
     import_official_source, OfficialSourceError, capture_official_source,
     recover_official_source, list_retained_official_captures,

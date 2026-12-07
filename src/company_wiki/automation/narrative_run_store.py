@@ -57,6 +57,11 @@ from .narrative_run_transactions import (
 from .store_errors import ConcurrentUpdateError, LeaseLostError
 from .store_transactions import read_runtime_gate, require_active_attempt, set_runtime_gate
 from .unit_of_work import UnitOfWork
+from .narrative_paid_response import PaidResponsePin
+from .terminal_receipt_contracts import FinalArtifactPin
+from .terminal_receipt_contracts import is_terminal_receipt
+from .narrative_summary_execution import parse_summary_job_result
+from .narrative_paid_response import PaidResponseError
 
 
 if TYPE_CHECKING:
@@ -329,7 +334,6 @@ class NarrativeRunStore:
         Token/generation identify the original reservation. This method does not
         finish a job or create an effect and never grants a current lease.
         """
-        from .narrative_paid_response import PaidResponsePin
         require_utc_timestamp(recorded_at)
         pin = PaidResponsePin.from_json(paid_response_json)
         def write(connection):
@@ -356,7 +360,6 @@ class NarrativeRunStore:
                            lease_token: str, runtime_generation: int, request_sha256: str,
                            verified_response_sha256: str, now: str) -> ReservationRecord:
         """Re-reserve the same failed output slot after verified paid-byte recovery."""
-        from .narrative_paid_response import PaidResponsePin
         require_utc_timestamp(now)
         def write(connection):
             run = _required_run(connection, run_id)
@@ -777,7 +780,6 @@ class NarrativeRunStore:
         A retry's failed zero output is immutable; it is never another final
         output owner merely because the provider call had no transport error.
         """
-        from .terminal_receipt_contracts import FinalArtifactPin
         if not isinstance(final_artifact, FinalArtifactPin):
             raise TypeError("final_artifact must be FinalArtifactPin")
         require_utc_timestamp(settled_at)
@@ -831,7 +833,6 @@ class NarrativeRunStore:
                 results[job_id] = (row["attempt_id"], result)
             summary_attempt_id, summary_result = results[summary_job_id]
             _, verified = results[verify_job_id]
-            from .terminal_receipt_contracts import is_terminal_receipt
             compacted = is_terminal_receipt(verified.result)
             if compacted != is_terminal_receipt(summary_result.result):
                 raise RunConflictError("published DAG compaction is incomplete")
@@ -860,7 +861,6 @@ class NarrativeRunStore:
                 if len(matching) != 1:
                     raise FinalOutputOwnerUnresolved("compacted output has no unique durable final owner")
                 return matching[0]
-            from .narrative_summary_execution import parse_summary_job_result
             try:
                 summary = parse_summary_job_result(summary_result.result)
             except (TypeError, ValueError) as exc:
@@ -886,7 +886,6 @@ class NarrativeRunStore:
                 # Ordinary paid recovery admits exactly one prior paid pin.
                 # Multiple historical operations are deliberately not guessed
                 # from a coincidentally equal response SHA.
-                from .narrative_paid_response import PaidResponsePin, PaidResponseError
                 charged = [r for r in records if not (
                     r.usage_status == "known" and r.input_tokens == r.output_tokens == 0
                     and r.paid_response_json is None and r.response_sha256 is None)]

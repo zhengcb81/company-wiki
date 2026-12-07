@@ -402,7 +402,7 @@ def test_snapshot_is_not_read_again_for_native_view(monkeypatch):
                 ]
             }
 
-    blocks = module._pdf_text_blocks(Page())
+    blocks = module.pdf_text_blocks(Page())
     view = api().build_native_page_view(blocks)
     assert view["text"] == blocks[0][2] and calls == ["dict"]
 

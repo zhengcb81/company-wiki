@@ -15,7 +15,7 @@ TopicClassifier = Callable[[str], tuple[str, ...]]
 FinancialClassifier = Callable[[NarrativeUnit, Sequence[str]], bool]
 OperatingFactDetector = Callable[[str], OperatingFact]
 TextRejector = Callable[[str], bool]
-_NEVER = re.compile(r"(?!x)x")
+NEVER = re.compile(r"(?!x)x")
 _EXCLUDED_ROLES = frozenset(
     {"analyst", "investor_question", "operator", "editorial", "qa_text_shadow"}
 )
@@ -31,44 +31,44 @@ _CURRENT_BUSINESS_TOPICS = frozenset(
 )
 
 
-def _no_topics(_text: str) -> tuple[str, ...]:
+def no_topics(_text: str) -> tuple[str, ...]:
     return ()
 
 
-def _keep_text(_text: str) -> bool:
+def keep_text(_text: str) -> bool:
     return False
 
 
-def _not_financial(_unit: NarrativeUnit, _topics: Sequence[str]) -> bool:
+def not_financial(_unit: NarrativeUnit, _topics: Sequence[str]) -> bool:
     return False
 
 
 @dataclass(frozen=True)
 class CandidateRules:
-    topics: TopicClassifier = _no_topics
-    financial_table: FinancialClassifier = _not_financial
+    topics: TopicClassifier = no_topics
+    financial_table: FinancialClassifier = not_financial
     operating_facts: OperatingFactDetector = detect_operating_fact
-    high_value_event: re.Pattern[str] = _NEVER
-    project_plan: re.Pattern[str] = _NEVER
-    strategic_plan: re.Pattern[str] = _NEVER
-    downstream_extension: re.Pattern[str] = _NEVER
-    positioning: re.Pattern[str] = _NEVER
-    business_risk: re.Pattern[str] = _NEVER
-    project_rationale: re.Pattern[str] = _NEVER
-    progress: re.Pattern[str] = _NEVER
-    business_progress_action: re.Pattern[str] = _NEVER
-    direct_capacity_constraint: re.Pattern[str] = _NEVER
-    long_customer_qualification: re.Pattern[str] = _NEVER
-    project_certification_timeline: re.Pattern[str] = _NEVER
-    permit_milestone: re.Pattern[str] = _NEVER
-    new_product_milestone: re.Pattern[str] = _NEVER
+    high_value_event: re.Pattern[str] = NEVER
+    project_plan: re.Pattern[str] = NEVER
+    strategic_plan: re.Pattern[str] = NEVER
+    downstream_extension: re.Pattern[str] = NEVER
+    positioning: re.Pattern[str] = NEVER
+    business_risk: re.Pattern[str] = NEVER
+    project_rationale: re.Pattern[str] = NEVER
+    progress: re.Pattern[str] = NEVER
+    business_progress_action: re.Pattern[str] = NEVER
+    direct_capacity_constraint: re.Pattern[str] = NEVER
+    long_customer_qualification: re.Pattern[str] = NEVER
+    project_certification_timeline: re.Pattern[str] = NEVER
+    permit_milestone: re.Pattern[str] = NEVER
+    new_product_milestone: re.Pattern[str] = NEVER
     new_product_detector: Callable[[str], bool] | None = None
-    recency: re.Pattern[str] = _NEVER
-    table_of_contents: re.Pattern[str] = _NEVER
-    accounting_context: re.Pattern[str] = _NEVER
-    heading_only: re.Pattern[str] = _NEVER
-    static_definition: re.Pattern[str] = _NEVER
-    reject_text: TextRejector = _keep_text
+    recency: re.Pattern[str] = NEVER
+    table_of_contents: re.Pattern[str] = NEVER
+    accounting_context: re.Pattern[str] = NEVER
+    heading_only: re.Pattern[str] = NEVER
+    static_definition: re.Pattern[str] = NEVER
+    reject_text: TextRejector = keep_text
 
 
 @dataclass(frozen=True)

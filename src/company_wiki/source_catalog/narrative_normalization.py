@@ -21,6 +21,7 @@ from company_wiki.document_normalization.units import (
 from company_wiki.document_normalization.isolated_ocr import IsolatedOCRAdapter
 from company_wiki.source_contract import EvidenceSpan
 from company_wiki.source_contract.source_version import VerifiedContent
+from company_wiki.document_normalization.local_ocr import image_dimensions
 
 PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 
@@ -331,7 +332,6 @@ class NarrativeNormalization:
         seen: set[str] = set()
         total_pixels = 0
         limits = dn.OCRLimits(max_images=max_images, deadline=self.deadline)
-        from company_wiki.document_normalization.local_ocr import image_dimensions
 
         for asset in document.opaque_assets:
             media_sha256 = asset.media_sha256

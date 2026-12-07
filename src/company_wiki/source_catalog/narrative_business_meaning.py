@@ -16,7 +16,7 @@ from .n6_candidate_operating_facts import (
 )
 from .n6_candidate_completion import BUSINESS_CHARACTER_WINDOW
 
-_OBJECT = re.compile(
+BUSINESS_OBJECT_PATTERN = re.compile(
     r"\b(?:products?|services?|platforms?|solutions?|(?:multi[- ]?)?models?|agents?|"
     r"workloads?|workflows?|systems?|tokens?|silicon|performance|components?|production|capacity|"
     r"assembly|manufacturing|equipment|deliver(?:y|ies)|shipments?|customers?|pricing|subscriptions?|distributors?|"
@@ -37,7 +37,7 @@ _MECHANISM = re.compile(
     r"通过.{0,50}(?:提高|减少|降低|提升|实现)|因(?:为|此)|取决于|"
     r"模块化|先组装|生产流程.{0,30}(?:按照|采用|通过|分为)|供货能力|人工.{0,25}(?:安排|调整)|"
     r"降低.{0,30}(?:成本|能耗|风险)|提升.{0,30}(?:效率|转化率|价格)", re.IGNORECASE)
-_STRUCTURE = re.compile(
+BUSINESS_STRUCTURE_PATTERN = re.compile(
     r"\b(?:consist\w*|compris\w*|divided into|made up of|"
     r"direct sales|mix of the portfolio|supplied through)\b|"
     r"\b(?:through|via|using)\b[^。.!?;]{0,50}\b(?:distributors?|distribution networks?|supply channels?)\b|"
@@ -64,7 +64,7 @@ _GENERIC_COMPONENT = re.compile(
     r"解决方案|方案)+")
 
 
-def _component_structure(clause: str) -> bool:
+def is_component_structure(clause: str) -> bool:
     for match in _COMPONENT_LIST.finditer(clause):
         parts = tuple(_COMPONENT_ENUMERATION_SUFFIX.sub("", part.strip()).strip()
             for part in _COMPONENT_SEPARATOR.split(match.group("components")))
@@ -96,12 +96,12 @@ _STRATEGY = re.compile(r"\b(?:plan|intend|aim|will)\b[^。.!?;]{0,100}"
     r"\b(?:markets?|networks?|products?|services?|manufacturing|countries|customers?)\b|"
     r"(?:拟|计划|将|致力于)[^。；]{0,45}(?:建设|拓展|进入|开发|形成)[^。；]{0,40}"
     r"(?:市场|网络|产品|服务|客户|研发平台)", re.IGNORECASE)
-_CLAUSES = re.compile(r"[。！？!?;；\n]|\.(?:\s|$)")
-_FINANCE = re.compile(r"^\s*(?:(?:our|the|total)\s+)?"
+BUSINESS_CLAUSE_BOUNDARY_PATTERN = re.compile(r"[。！？!?;；\n]|\.(?:\s|$)")
+FINANCIAL_ONLY_PATTERN = re.compile(r"^\s*(?:(?:our|the|total)\s+)?"
     r"(?:revenue|sales|earnings|profits?|income|dividends?|cash flow|EPS)\b"
     r"[^。.!?;]{0,70}\b(?:increas\w*|grew|grow\w*|rose|declin\w*)\b", re.IGNORECASE)
-_GENERIC_DEFINITION = re.compile(r"是指|定义为|\bis defined as\b", re.IGNORECASE)
-_COMPANY_ANCHOR = re.compile(r"公司|本企业|我们|\b(?:our|we|this company)\b", re.IGNORECASE)
+GENERIC_DEFINITION_PATTERN = re.compile(r"是指|定义为|\bis defined as\b", re.IGNORECASE)
+COMPANY_ANCHOR_PATTERN = re.compile(r"公司|本企业|我们|\b(?:our|we|this company)\b", re.IGNORECASE)
 _QUALIFIER = re.compile(
     r"\b(?:return calculation|investment framework|my math|our math|"
     r"return framework)\b[^。.!?;]{0,100}\b(?:changed|unchanged|remains?|same)\b|"
@@ -135,7 +135,7 @@ _PASSIVE_GAP = re.compile(r"\s*(?:(?:has|have|had|been|being|was|were|is|are|wil
 def _business_event(clause: str) -> bool:
     """An action targets an operating object within a finite clause window."""
     for event in _EVENT.finditer(clause):
-        for obj in _OBJECT.finditer(clause):
+        for obj in BUSINESS_OBJECT_PATTERN.finditer(clause):
             if event.end() <= obj.start():
                 gap = clause[event.end():obj.start()]
                 if len(gap) <= 160 and not _EVENT_FINANCE.search(gap):
@@ -148,12 +148,12 @@ def _business_event(clause: str) -> bool:
     return False
 
 
-def _business_fact(text: str, *, specific_observations: list[bool] | None = None) -> OperatingFact:
+def classify_operating_fact(text: str, *, specific_observations: list[bool] | None = None) -> OperatingFact:
     reasons: list[str] = []
-    for clause in _CLAUSES.split(text):
+    for clause in BUSINESS_CLAUSE_BOUNDARY_PATTERN.split(text):
         if not clause or len(clause) > BUSINESS_CHARACTER_WINDOW:
             continue
-        if _GENERIC_DEFINITION.search(clause) and not _COMPANY_ANCHOR.search(clause):
+        if GENERIC_DEFINITION_PATTERN.search(clause) and not COMPANY_ANCHOR_PATTERN.search(clause):
             continue
         # An industry operating-policy/supply/demand change is source meaning
         # without requiring an invented company product or customer noun.
@@ -162,7 +162,7 @@ def _business_fact(text: str, *, specific_observations: list[bool] | None = None
             reasons.append("current_industry_context")
             if specific_observations is not None:
                 specific_observations.append(True)
-        if not _OBJECT.search(clause):
+        if not BUSINESS_OBJECT_PATTERN.search(clause):
             continue
         # Relations must occur in the same bounded clause, unlike a finance
         # growth statement followed by an unrelated operating noun far away.
@@ -222,7 +222,7 @@ def prepare_business_observation(text: str,
     """Keep actual finite signal evidence before its descriptive union."""
     observed: list[bool] = []
     operating = operating_detector(text)
-    description = _business_fact(text, specific_observations=observed)
+    description = classify_operating_fact(text, specific_observations=observed)
     return BusinessObservation(operating, description, any(observed))
 
 
@@ -238,13 +238,13 @@ def detect_legacy_business_fact(text: str) -> OperatingFact:
 
 def reject_finance_only_text(text: str) -> bool:
     """Reject a financial-growth subject without concrete operating meaning."""
-    return (_FINANCE.search(text) is not None and not _business_fact(text).eligible
+    return (FINANCIAL_ONLY_PATTERN.search(text) is not None and not classify_operating_fact(text).eligible
         and not detect_operating_fact(text).eligible)
 
 
 def reject_legacy_finance_only_text(text: str) -> bool:
     """Preserve finance-only rejection for explicitly pinned legacy selectors."""
-    return (_FINANCE.search(text) is not None and not _business_fact(text).eligible
+    return (FINANCIAL_ONLY_PATTERN.search(text) is not None and not classify_operating_fact(text).eligible
         and not detect_legacy_operating_fact(text).eligible)
 
 
@@ -252,7 +252,7 @@ def reject_legacy_finance_only_text(text: str) -> bool:
 # This finite event projection supplements the existing meaning grammar with
 # delivered/acquired/hired forms. Reuse its object vocabulary rather than a
 # second product/customer list in source-purpose classification.
-_SOURCE_EVENT_OBJECT = re.compile(_OBJECT.pattern +
+_SOURCE_EVENT_OBJECT = re.compile(BUSINESS_OBJECT_PATTERN.pattern +
     r"|工厂|工廠|反应釜|反應釜|\b(?:factor(?:y|ies)|reactors?|engineers?)\b", re.I)
 _SOURCE_DIRECT_EVENT = re.compile(_EVENT.pattern +
     r"|投产|量产|交付|客户认证|客户验证|重复订单|收购|并购|招聘|聘用|"
@@ -291,25 +291,17 @@ def concrete_operating_event(clause: str) -> bool:
 
 def describes_business(clause: str) -> bool:
     """Retain independently meaningful descriptions, not only dynamic events."""
-    return _business_fact(clause).eligible
+    return classify_operating_fact(clause).eligible
 
 
 def describes_business_structure(clause: str) -> bool:
     """An explicit product use, channel or composition, not a generic benefit."""
-    return bool(_OBJECT.search(clause)
-                and (_STRUCTURE.search(clause) or _component_structure(clause)))
+    return bool(BUSINESS_OBJECT_PATTERN.search(clause)
+                and (BUSINESS_STRUCTURE_PATTERN.search(clause) or is_component_structure(clause)))
 
 
-# Explicit module ports shared by the narrative readers. Keep the regex
-# definitions private while exposing their source-classification meaning.
-BUSINESS_OBJECT_PATTERN = _OBJECT
-BUSINESS_STRUCTURE_PATTERN = _STRUCTURE
-BUSINESS_CLAUSE_BOUNDARY_PATTERN = _CLAUSES
-FINANCIAL_ONLY_PATTERN = _FINANCE
-GENERIC_DEFINITION_PATTERN = _GENERIC_DEFINITION
-COMPANY_ANCHOR_PATTERN = _COMPANY_ANCHOR
-is_component_structure = _component_structure
-classify_operating_fact = _business_fact
+# Explicit module ports shared by the narrative readers, defined with their
+# public names directly.
 
 __all__ = [
     "BUSINESS_CLAUSE_BOUNDARY_PATTERN",

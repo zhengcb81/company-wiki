@@ -358,13 +358,13 @@ def test_job_memory_limit_is_enforced_on_child_commit():
     if str(REPO) not in sys.path:
         sys.path.insert(0, str(REPO))
     from tools.ocr_comparison.job_limit import JobMemoryLimit
-    from company_wiki._bounded_process import _WINDOWS_BOOTSTRAP
+    from company_wiki._bounded_process import WINDOWS_WAIT_BOOTSTRAP
 
     limit = 120 * 1024 * 1024
     job = JobMemoryLimit(limit)
     try:
         proc = subprocess.Popen(
-            [sys.executable, "-B", "-S", "-c", _WINDOWS_BOOTSTRAP, sys.executable, "-c",
+            [sys.executable, "-B", "-S", "-c", WINDOWS_WAIT_BOOTSTRAP, sys.executable, "-c",
              "import sys\n"
              "try:\n"
              "    chunks = []\n"

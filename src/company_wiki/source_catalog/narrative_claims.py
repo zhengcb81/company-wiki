@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from company_wiki.source_contract import EvidenceSpan
+from company_wiki.implementation_identity import code_sha256
 
 
 @dataclass(frozen=True)
@@ -182,7 +183,6 @@ def project_summary_claim_quality(
 
 def summary_claims_sha256(*, universal_newlines: bool = False) -> str:
     """Identify the installed citation, role and quality rules."""
-    from company_wiki.implementation_identity import code_sha256
 
     return code_sha256(__file__, universal_newlines=universal_newlines)
 

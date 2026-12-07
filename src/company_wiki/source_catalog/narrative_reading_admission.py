@@ -8,9 +8,12 @@ from .narrative_business_policy import detect_reading_business_fact, reading_fin
 from .narrative_pdf_turns import printed_turn_is_context
 from .narrative_source_purpose import NON_OPERATING_PURPOSES
 from .narrative_support_use import source_support_use, source_narrative_relevance
+from company_wiki.resource_budget import new_document_work_budget
+from .narrative_operating_relations import SourceOperatingSession
+from .narrative_business_policy import prepare_reading_business_assessment
 
 CONTEXT_ROLES = frozenset({"operator", "analyst", "investor_question", "qa_text_shadow"})
-def _financial_only(text: str, fact: Any = None) -> bool:
+def is_financial_only(text: str, fact: Any = None) -> bool:
     fact = fact or detect_reading_business_fact(text)
     # A source-bound billing/scope/operating-driver/contract-conversion relation
     # can contain revenue words. It is not a routine accounting total; the
@@ -18,7 +21,7 @@ def _financial_only(text: str, fact: Any = None) -> bool:
     return reading_financial_only(text, fact)
 
 
-def _admitted(unit: Any, reading: Mapping[str, Any], kind: str, *, fact: Any = None,
+def is_admitted(unit: Any, reading: Mapping[str, Any], kind: str, *, fact: Any = None,
               is_heading: bool = False, table_qualified: bool = False,
               financial_only: bool | None = None,
               trace: dict[str, Any] | None = None, package_id: str | None = None,
@@ -76,12 +79,9 @@ def _admitted(unit: Any, reading: Mapping[str, Any], kind: str, *, fact: Any = N
         # Standalone compatibility calls use the identical source owner, not
         # an old fact union plus a separate new role preparation. Production
         # always supplies both cached axes and never enters this branch.
-        from company_wiki.resource_budget import new_document_work_budget
-        from .narrative_operating_relations import SourceOperatingSession
         if getattr(unit, "unit_id", None) is None:
             # Text-only compatibility has no canonical source references. Use
             # the same prepared reading owner without inventing identifiers.
-            from .narrative_business_policy import prepare_reading_business_assessment
             assessment = prepare_reading_business_assessment(unit.raw_text, {"relations": []})
             fact, prepared_roles = assessment.fact, assessment.source_roles
             prepared_passage = assessment.passage
@@ -105,7 +105,7 @@ def _admitted(unit: Any, reading: Mapping[str, Any], kind: str, *, fact: Any = N
     if unit.source_role in CONTEXT_ROLES or printed_turn_is_context(unit):
         return decision(False, "source_context_role")
     if not closed_assessment and not table_qualified and (
-        financial_only if financial_only is not None else _financial_only(unit.raw_text, fact)
+        financial_only if financial_only is not None else is_financial_only(unit.raw_text, fact)
     ):
         return decision(False, "financial_only")
     if (is_heading or unit.unit_kind.endswith("_heading")) and not fact.eligible:
@@ -113,7 +113,7 @@ def _admitted(unit: Any, reading: Mapping[str, Any], kind: str, *, fact: Any = N
     # Reading intent is not proof of independent support. Descriptive business
     # material can still qualify without a known stage, number or duration.
     use, reason = support_use or source_support_use(unit.raw_text, fact=fact,
-        financial_only=financial_only if financial_only is not None else _financial_only(unit.raw_text, fact),
+        financial_only=financial_only if financial_only is not None else is_financial_only(unit.raw_text, fact),
         table_qualified=table_qualified, source_roles=prepared_roles, passage=prepared_passage)
     if assessment_complete is False and use != 'support':
         return decision(False, reason)
@@ -126,7 +126,5 @@ def _admitted(unit: Any, reading: Mapping[str, Any], kind: str, *, fact: Any = N
     return decision(readable_business, None if readable_business else reason)
 
 
-is_financial_only = _financial_only
-is_admitted = _admitted
 
 __all__ = ["CONTEXT_ROLES", "is_admitted", "is_financial_only"]

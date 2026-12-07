@@ -46,7 +46,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from company_wiki._bounded_process import (  # noqa: E402
+from company_wiki.bounded_process import (  # noqa: E402
     ChildFailed, ChildTimeout, TransportError, run_bounded,
 )
 from tools.changed_unit_tests import changed_paths  # noqa: E402

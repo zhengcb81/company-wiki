@@ -19,7 +19,7 @@ from company_wiki.source_catalog.security_code import (
     canonical_security_code,
     security_codes_equivalent,
 )
-from company_wiki.source_catalog.service import SourceCatalog
+from company_wiki.source_catalog import SourceCatalog
 from company_wiki.source_catalog.source_reader import SourceRef
 from company_wiki.source_contract.evidence_span import EvidenceSpan
 

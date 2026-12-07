@@ -17,6 +17,8 @@ from company_wiki.resource_budget import WorkBudget
 from company_wiki.document_model import table_shapes
 from company_wiki.document_model.reading_identity import table_shapes_sha256
 from .narrative_document import DocumentStructure, NarrativeUnit
+from company_wiki.document_understanding.observation_adapter import build_observation
+from company_wiki.document_understanding.narrative_continuity import build_native_continuity
 
 PARAGRAPH_ALIGNMENT_VERSION = "pdf-paragraph-membership/1"
 _FRAMES = {"dict", "rawdict", "text", "words", "span"}
@@ -87,8 +89,6 @@ def triage_paragraph_gaps(parsed: DocumentStructure, *, work_budget: WorkBudget,
     if type(max_pages) is not int or max_pages < 0:
         raise ValueError("paragraph page limit must be a nonnegative integer")
     work_budget.charge(1 + len(parsed.units))
-    from company_wiki.document_understanding.observation_adapter import build_observation
-    from company_wiki.document_understanding.narrative_continuity import build_native_continuity
     observation = build_observation(parsed.units, source_id=parsed.source_id, source_sha256=parsed.source_sha256)
     provenance = {u.unit_id: {"source_id": u.source_id, "paragraph_index": u.coordinates.paragraph_index,
         **{key: u.metadata.get(key) for key in ("pdf_block", "block_sha256", "block_char_start", "block_char_end")}}

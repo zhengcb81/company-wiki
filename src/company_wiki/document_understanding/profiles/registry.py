@@ -35,6 +35,7 @@ from .observation import (
     primary_scope,
     reprobe_observation,
 )
+from .observation import _bounded_probe_texts
 
 _CATALOG = json.loads(files(__package__).joinpath("reading_catalog.json").read_text(encoding="utf-8"))
 if _CATALOG.get("schema_version") != "du-reading-catalog/1":
@@ -414,7 +415,6 @@ def select_business_facets(material: Sequence[Mapping], *, max_facets: int = 4, 
         originals.append(UnitRef(str(member.get("unit_id") or index), index, member.get("locator"), None,
                                  text, None, None, None, None))
     # Fair bounded materialization reuses the source probe allocator, not a new selector.
-    from .observation import _bounded_probe_texts
     probed, _, _ = _bounded_probe_texts(tuple(originals), budget)
     folded_probes = [(unit, _fold(unit.text)) for unit in probed]
     ranked = []

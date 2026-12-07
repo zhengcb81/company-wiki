@@ -14,7 +14,7 @@ import yaml
 
 from company_wiki.source_catalog.models import CatalogConfig, RootSpec
 from company_wiki.source_catalog.resolver import SourceRequest
-from company_wiki.source_catalog.service import SourceCatalog
+from company_wiki.source_catalog import SourceCatalog
 from company_wiki.source_catalog.source_reader import SourceReadError, SourceVersionReader
 from company_wiki.source_catalog.store import retire_document, restore_document
 

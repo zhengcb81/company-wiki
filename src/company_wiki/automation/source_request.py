@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from .narrative_batch_request import NarrativeBatchRequest
+from .narrative_model_extractive import EXTRACTIVE_MODEL_PROJECTION_VERSION
 
 
 def prepare_official_narrative_request(
@@ -22,7 +23,6 @@ def prepare_official_narrative_request(
     if (value.get("selector_version") == "0.9.0"
             and "reading_model_projection" not in value
             and not {"sources", "items"}.intersection(value)):
-        from .narrative_model_extractive import EXTRACTIVE_MODEL_PROJECTION_VERSION
 
         value["reading_model_projection"] = EXTRACTIVE_MODEL_PROJECTION_VERSION
     value["sources"] = [item["source_ref"] for item in imports]

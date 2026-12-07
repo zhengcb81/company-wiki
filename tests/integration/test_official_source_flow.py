@@ -15,7 +15,7 @@ from support import narrative_batch_fixtures as batch_fixtures
 # socket pair even for an httpx MockTransport; only that local pair is allowed.
 import pytest
 from company_wiki.source_catalog.models import CatalogConfig, RootSpec
-from company_wiki.source_catalog.service import SourceCatalog
+from company_wiki.source_catalog import SourceCatalog
 from company_wiki.source_catalog.source_reader import SourceRef, SourceVersionReader
 from company_wiki.source_catalog.canonical_writer import CanonicalSourceWriter
 from company_wiki.source_catalog.official_source_flow import (

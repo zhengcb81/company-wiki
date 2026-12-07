@@ -12,6 +12,7 @@ Design (card sections 5-8):
 
 from __future__ import annotations
 
+import ast
 import runpy
 import shutil
 from pathlib import Path
@@ -38,8 +39,38 @@ def pytest_collection_modifyitems(items) -> None:
             item.add_marker(pytest.mark.p4_fixture)
 
 
+def _eval_mark_ast(node: ast.AST, active: frozenset[str]) -> bool:
+    if isinstance(node, ast.Expression):
+        return _eval_mark_ast(node.body, active)
+    if isinstance(node, ast.Name):
+        return node.id in active
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return not _eval_mark_ast(node.operand, active)
+    if isinstance(node, ast.BoolOp):
+        if isinstance(node.op, ast.And):
+            return all(_eval_mark_ast(v, active) for v in node.values)
+        if isinstance(node.op, ast.Or):
+            return any(_eval_mark_ast(v, active) for v in node.values)
+    raise ValueError("unsupported mark expression")
+
+
+def _p4_lane_excluded(config) -> bool:
+    markexpr = str(getattr(config.option, "markexpr", "") or "").strip()
+    if not markexpr or "p4_fixture" not in markexpr:
+        return False
+    try:
+        tree = ast.parse(markexpr, mode="eval")
+        with_p4 = _eval_mark_ast(tree, frozenset({"p4_fixture"}))
+        without_p4 = _eval_mark_ast(tree, frozenset())
+    except (SyntaxError, ValueError):
+        return False
+    return (not with_p4) and without_p4
+
+
 def pytest_sessionstart(session) -> None:  # noqa: ARG001 - pytest hook
     """Install the network guard before any collection-time import can dial out."""
+    if _p4_lane_excluded(session.config):
+        return
     from .support import readonly
 
     netguard.reset_for_test()

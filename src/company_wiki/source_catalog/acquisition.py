@@ -33,6 +33,16 @@ from .resolver import (
     SourceResolver,
 )
 from .service import SourceCatalog
+from .local_inventory import LocalPrepareLimits
+from .local_reconcile import prepare_local_source_operation
+from .security_identity import (
+            SecurityIdentityError,
+            SecurityMasterStore,
+            SecurityMasterUnavailableError,
+        )
+from .acquisition_validation import candidate_scope_problem
+from .acquisition_failure import attach_acquisition_failure, published_acquisition_failure
+from .acquisition_validation import receipt_binding_problem
 
 if TYPE_CHECKING:
     from .source_reader import FilingReuseObservation
@@ -384,8 +394,6 @@ class AcquisitionCoordinator:
     def _prepare_local(self, request: SourceRequest, *, budget: AcquisitionBudget | None,
                        verified_reuse: FilingReuseObservation | None = None,
                        verified_original_url: str | None = None) -> dict[str, Any]:
-        from .local_inventory import LocalPrepareLimits
-        from .local_reconcile import prepare_local_source_operation
 
         limits = LocalPrepareLimits(timeout_seconds=min(30.0, budget.remaining_seconds)) if budget is not None else None
         result = prepare_local_source_operation(
@@ -428,11 +436,6 @@ class AcquisitionCoordinator:
         """
         if request.identity_scope != "issuer":
             return request, None
-        from .security_identity import (
-            SecurityIdentityError,
-            SecurityMasterStore,
-            SecurityMasterUnavailableError,
-        )
 
         try:
             store = SecurityMasterStore(
@@ -458,8 +461,6 @@ class AcquisitionCoordinator:
         *,
         catalog: SourceCatalog | None = None,
     ) -> None:
-        from .acquisition_validation import candidate_scope_problem
-        from .security_identity import SecurityMasterStore
 
         link_store = (
             SecurityMasterStore(catalog.config.catalog_dir / "security_master")
@@ -677,7 +678,6 @@ class AcquisitionCoordinator:
         except Exception as exc:  # offline / rate-limit / adapter failure
             _logger.debug("acquisition discovery adapter failed", exc_info=True)
             provider_error = f"{type(exc).__name__}: {exc}"
-            from .acquisition_failure import attach_acquisition_failure, published_acquisition_failure
             attach_acquisition_failure(exc, budget=budget, code="acquisition_validation_failed")
             acquisition_failure = published_acquisition_failure(exc)
             discovered = ()
@@ -748,7 +748,6 @@ class AcquisitionCoordinator:
     ) -> None:
         if not isinstance(receipt, DownloadReceipt):
             raise AcquisitionError("adapter returned a non-DownloadReceipt value")
-        from .acquisition_validation import receipt_binding_problem
         problem = receipt_binding_problem(candidate, receipt)
         if problem is not None:
             raise AcquisitionError(f"receipt {problem} does not match candidate")

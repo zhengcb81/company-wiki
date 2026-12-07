@@ -17,6 +17,8 @@ from .filing_scope_qualification import (
 )
 from .source_request import SourceRequest
 from .store import canonical_json
+from .document_kinds import document_kind_matches
+from .document_kinds import sec_primary_document_kind
 
 
 class ScopeRelation(str, Enum):
@@ -62,7 +64,6 @@ def scope_relatedness(scope: SourceScope, request: SourceRequest) -> ScopeRelati
                 "provider", "provider_document_id", "language"):
         expected = getattr(request, key)
         actual = facts.get(key)
-        from .document_kinds import document_kind_matches
         matches=document_kind_matches(expected,actual) if key == 'document_kind' and expected is not None and actual is not None else _same(expected,actual)
         if expected is not None and actual is not None and not matches:
             return ScopeRelation.NOT_RELEVANT
@@ -169,7 +170,6 @@ def source_scope_from_verified_assertion(ref, prior, *, market=None) -> SourceSc
                 if proved_sec_identity(ref,facts,facts,evidence) is None:
                     return SourceScope({}, {}, "primary-original-required")
                 return SourceScope(observed_sec_scope_fields(ref,facts,evidence),evidence,'source-facts-partial')
-            from .document_kinds import sec_primary_document_kind
             facts={**facts,'document_kind':sec_primary_document_kind(facts['form_type'])}
         commit = payload.get("canonical_commit")
         if commit is not None:

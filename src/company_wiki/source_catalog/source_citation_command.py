@@ -13,7 +13,7 @@ from ..wire_json import parse_json
 from .config import CatalogConfigError, load_catalog_config
 from .public_source_citation import RESPONSE_SCHEMA, resolve_source_citation
 from .reader import CatalogReaderUnavailable
-from .service import SourceCatalog
+from .catalog_facade import SourceCatalog
 
 _REQUEST_BYTES = 65_536
 

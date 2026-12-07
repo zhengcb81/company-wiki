@@ -6,11 +6,13 @@ from dataclasses import replace
 import hashlib
 import json
 
+import company_wiki.document_normalization.isolated_ocr as isolated_ocr
 from company_wiki.source_contract import EvidenceCoordinates
 from .document import NormalizedDocument
 from .local_ocr import (
     OCR_REGION_RECOVERY_SCHEMA,
     ImageOCRResult,
+    LocalOCRAdapter,
     LocalOCRError,
     OCRAdapter,
     OCRLimits,
@@ -53,10 +55,8 @@ def enrich_pptx(
     preflight, full images and ROI attempts, closed before this call returns.
     Protocol adapters and already-isolated clients retain their own boundary.
     """
-    from .local_ocr import LocalOCRAdapter
 
     if type(ocr) is LocalOCRAdapter:
-        from .isolated_ocr import IsolatedOCRAdapter
 
         deadlines = [
             value for value in (
@@ -65,7 +65,7 @@ def enrich_pptx(
             ) if value is not None
         ]
         deadline = min(deadlines) if deadlines else None
-        with IsolatedOCRAdapter(ocr.config, deadline=deadline) as bounded:
+        with isolated_ocr.IsolatedOCRAdapter(ocr.config, deadline=deadline) as bounded:
             return _enrich_pptx(
                 document, ocr=bounded, limits=limits, ocr_limits=ocr_limits,
                 selected_images=selected_images,

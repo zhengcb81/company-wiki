@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 
 from company_wiki.source_catalog.narrative_business_groups import (
-    _commercialization_milestone,
-    _operating_fact,
+    extract_commercialization_milestone,
+    evaluate_operating_fact,
 )
 from company_wiki.source_catalog.narrative_evidence import _candidate_rules
 
@@ -26,8 +26,8 @@ from company_wiki.source_catalog.narrative_evidence import _candidate_rules
     "The equipment was not shipped to customers.",
 ])
 def test_negated_stage_is_not_a_realized_milestone(text: str) -> None:
-    assert not _commercialization_milestone(text)
-    assert "new_product_commercialization_milestone" not in _operating_fact(
+    assert not extract_commercialization_milestone(text)
+    assert "new_product_commercialization_milestone" not in evaluate_operating_fact(
         text, _candidate_rules(selector_version="0.8.0")
     ).reasons
 
@@ -44,7 +44,7 @@ def test_negated_stage_is_not_a_realized_milestone(text: str) -> None:
     "Our new equipment without defects has successfully passed customer qualification.",
 ])
 def test_unrelated_negation_does_not_erase_a_realized_stage(text: str) -> None:
-    assert _commercialization_milestone(text)
+    assert extract_commercialization_milestone(text)
 
 
 @pytest.mark.parametrize("text", [
@@ -53,7 +53,7 @@ def test_unrelated_negation_does_not_erase_a_realized_stage(text: str) -> None:
     "The product will be shipped after validation.",
 ])
 def test_conditional_or_future_stage_remains_unrealized(text: str) -> None:
-    assert not _commercialization_milestone(text)
+    assert not extract_commercialization_milestone(text)
 
 
 @pytest.mark.parametrize("text", [
@@ -68,8 +68,8 @@ def test_conditional_or_future_stage_remains_unrealized(text: str) -> None:
     "Products were launched in 2022, and have now been delivered to customers.",
 ])
 def test_current_elided_subject_stage_survives_historical_launch(text):
-    assert _commercialization_milestone(text)
-    assert "new_product_commercialization_milestone" in _operating_fact(
+    assert extract_commercialization_milestone(text)
+    assert "new_product_commercialization_milestone" in evaluate_operating_fact(
         text, _candidate_rules(selector_version="0.8.0")
     ).reasons
 
@@ -87,4 +87,4 @@ def test_current_elided_subject_stage_survives_historical_launch(text):
     "Products were launched in 2022, and will be delivered to customers.",
 ])
 def test_elided_reference_does_not_cross_polarity_money_or_sentence_boundary(text):
-    assert not _commercialization_milestone(text)
+    assert not extract_commercialization_milestone(text)

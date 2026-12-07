@@ -117,9 +117,11 @@ def test_summary_wire_and_assessment_need_only_selected_source_material():
 def test_legacy_catalog_and_claim_imports_preserve_owner_objects():
     from company_wiki import source_catalog
     from company_wiki.source_catalog import narrative_claims, narrative_evidence
-    from company_wiki.source_catalog.service import SourceCatalog
+    from company_wiki.source_catalog.catalog_facade import SourceCatalog
+    from company_wiki.source_catalog.service import SourceCatalog as CatalogStorageOwner
 
     assert source_catalog.SourceCatalog is SourceCatalog
+    assert issubclass(source_catalog.SourceCatalog, CatalogStorageOwner)
     assert source_catalog.narrative_evidence is narrative_evidence
     for name in narrative_claims.__all__:
         if name != "summary_claims_sha256":

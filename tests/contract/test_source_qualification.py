@@ -208,7 +208,7 @@ def test_wrong_local_candidate_does_not_prohibit_fetching_correct_target(lake):
 def test_real_query_cli_emits_pathless_exclusion(tmp_path):
     config, _, row = cli_fixture(tmp_path)
     from company_wiki.source_catalog.config import load_catalog_config
-    from company_wiki.source_catalog.service import SourceCatalog
+    from company_wiki.source_catalog import SourceCatalog
 
     catalog = SourceCatalog(load_catalog_config(config))
     try:

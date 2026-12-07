@@ -51,7 +51,8 @@ from .narrative_artifact_store import (
     LocalNarrativeObjectStore, NarrativeArtifactNotVisibleError, NarrativeArtifactReader,
 )
 from .reader import CatalogReaderUnavailable
-from .service import SourceCatalog
+from .catalog_facade import SourceCatalog
+from .incremental_discovery import DiscoveryIdentity, bind_discovery_identity
 
 
 INCREMENTAL_READ_RESUME_REQUEST_SCHEMA = "cwp-incremental-read-resume-request/1"
@@ -142,7 +143,6 @@ def _run_discovery(args: argparse.Namespace, request: dict) -> dict:
 
 def _scheduled_backlog(catalog: SourceCatalog, service: IncrementalReadService,
                        request: dict) -> dict:
-    from .incremental_discovery import DiscoveryIdentity, bind_discovery_identity
 
     identity = DiscoveryIdentity.from_dict(request.get("identity"))
     market = request["identity"]["market"]

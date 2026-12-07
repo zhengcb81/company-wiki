@@ -25,6 +25,15 @@ from .canonical_writer import (
 from .resolver import ResolutionResult, ResolutionStatus, SourceRequest, SourceResolver
 from .lock import acquisition_mutex
 from .service import SourceCatalog
+from .acquisition_observation import observation_from_budget
+from .acquisition_failure import attach_acquisition_failure
+from .catalog_repair import (
+            CatalogRepairJournal,
+            plan_undated_group_repairs,
+        )
+from .resolver import UNKNOWN_PUBLISHED_DATE_REASONS
+from .registration_scope import register_groups
+from .adapter_process import AdapterProcessError
 
 _logger = logging.getLogger(__name__)
 
@@ -87,7 +96,6 @@ def _observation_outcome(status: SourceEnsureStatus, *, candidate, gap_plan) -> 
 
 
 def _observed(budget, *, status: SourceEnsureStatus, candidate, gap_plan) -> dict[str, Any] | None:
-    from .acquisition_observation import observation_from_budget
     if budget is None:
         return None
     return observation_from_budget(
@@ -194,7 +202,6 @@ class SourceAcquisitionService:
                     return result
             return self._finish(request, decision, budget=budget)
         except Exception as exc:
-            from .acquisition_failure import attach_acquisition_failure
             attach_acquisition_failure(exc, budget=budget, code="acquisition_validation_failed")
             try:
                 self.journal.record(
@@ -232,12 +239,6 @@ class SourceAcquisitionService:
         call this (ensure-only self-heal; reuse_only callers see no writes
         unless the declared-sidecar repair actually applies).
         """
-        from .acquisition import AcquisitionStatus
-        from .catalog_repair import (
-            CatalogRepairJournal,
-            plan_undated_group_repairs,
-        )
-        from .resolver import UNKNOWN_PUBLISHED_DATE_REASONS
 
         result = decision.result
         resolution = getattr(result, "resolution", None)
@@ -251,7 +252,6 @@ class SourceAcquisitionService:
         if not repairs:
             # No sidecar declares a date: fail with the named reason directly.
             return decision
-        from .registration_scope import register_groups
 
         by_root: dict[str, set[str]] = {}
         for repair in repairs:
@@ -285,7 +285,6 @@ class SourceAcquisitionService:
         )
 
     def _stage_with_retry(self, request, selected, *, budget=None):
-        from .adapter_process import AdapterProcessError
 
         for attempt in range(3):
             try:

@@ -30,6 +30,7 @@ from typing import Any
 
 from .lock import acquisition_mutex
 from .store import canonical_json
+from .scanner import declared_group_publication_date
 
 
 CATALOG_REPAIR_JOURNAL_SCHEMA_VERSION = "catalog-repair/1"
@@ -65,7 +66,6 @@ def plan_undated_group_repairs(catalog: Any, resolution: Any) -> tuple[GroupRepa
     ``original_primary`` location, so the directed registration selects
     exactly that group (``SourceRegistrationScope``).
     """
-    from .scanner import declared_group_publication_date
 
     roots = {root.root_id: root for root in catalog.config.roots}
     planned: dict[tuple[str, str], GroupRepair] = {}

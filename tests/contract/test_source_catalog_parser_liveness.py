@@ -18,7 +18,7 @@ from company_wiki.source_catalog.normalizer import (
     ParserProcessError,
     ParserResultProtocolError,
     ParserResultTooLargeError,
-    _Normalized,
+    NormalizedDocument,
     _normalized_from_payload,
     _normalized_to_payload,
     _parser_result,
@@ -31,8 +31,8 @@ from support.legacy_source_artifact_fixture import legacy_normalize
 PROJECT = Path(__file__).resolve().parents[2]
 
 
-def _normalized(manifest: SourceManifest, body: str = "parsed text") -> _Normalized:
-    return _Normalized(
+def _normalized(manifest: SourceManifest, body: str = "parsed text") -> NormalizedDocument:
+    return NormalizedDocument(
         body=body,
         parser_results=(
             _parser_result(
@@ -52,12 +52,12 @@ def _normalized(manifest: SourceManifest, body: str = "parsed text") -> _Normali
 
 def _fast_parser(
     path: Path, manifest: SourceManifest, docling_path: Path | None
-) -> _Normalized:
+) -> NormalizedDocument:
     del path, docling_path
     return _normalized(manifest)
 
 
-def _noisy_parser(path: Path, manifest: SourceManifest, docling_path: Path | None) -> _Normalized:
+def _noisy_parser(path: Path, manifest: SourceManifest, docling_path: Path | None) -> NormalizedDocument:
     del path, docling_path
     print("parser Python diagnostic", flush=True)
     os.write(1, b"parser native diagnostic\n")
@@ -82,7 +82,7 @@ def test_parser_diagnostics_cannot_pollute_machine_readable_stdout(tmp_path, cap
 
 def _slow_parser(
     path: Path, manifest: SourceManifest, docling_path: Path | None
-) -> _Normalized:
+) -> NormalizedDocument:
     del path, docling_path
     time.sleep(0.35)
     return _normalized(manifest)
@@ -90,7 +90,7 @@ def _slow_parser(
 
 def _hung_parser(
     path: Path, manifest: SourceManifest, docling_path: Path | None
-) -> _Normalized:
+) -> NormalizedDocument:
     del path, manifest, docling_path
     while True:
         time.sleep(1)
@@ -98,7 +98,7 @@ def _hung_parser(
 
 def _parser_with_descendant(
     path: Path, manifest: SourceManifest, docling_path: Path | None
-) -> _Normalized:
+) -> NormalizedDocument:
     del manifest, docling_path
     creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     descendant = subprocess.Popen(
@@ -117,14 +117,14 @@ def _parser_with_descendant(
 
 def _raising_parser(
     path: Path, manifest: SourceManifest, docling_path: Path | None
-) -> _Normalized:
+) -> NormalizedDocument:
     del path, manifest, docling_path
     raise ValueError("fixture parser failed")
 
 
 def _oversized_parser(
     path: Path, manifest: SourceManifest, docling_path: Path | None
-) -> _Normalized:
+) -> NormalizedDocument:
     del path, docling_path
     return _normalized(manifest, "x" * 16_384)
 
@@ -157,7 +157,7 @@ def _run(
     result_max_bytes: int = 1_000_000,
     progress=None,
     should_stop=None,
-) -> _Normalized:
+) -> NormalizedDocument:
     return _run_parser_isolated(
         path,
         _manifest(path),
@@ -746,7 +746,7 @@ _run_parser_isolated(
 
 def _canary_slow_parser(
     path: Path, manifest: SourceManifest, docling_path: Path | None
-) -> _Normalized:
+) -> NormalizedDocument:
     del path, docling_path
     time.sleep(45)
     return _normalized(manifest)

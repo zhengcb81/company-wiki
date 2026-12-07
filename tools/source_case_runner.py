@@ -335,7 +335,7 @@ def selected_members(span):
 
 def execute(case, *, checkpoint_sink=None):
     from company_wiki.source_catalog.config import load_catalog_config
-    from company_wiki.source_catalog.service import SourceCatalog
+    from company_wiki.source_catalog import SourceCatalog
     from company_wiki.source_catalog.source_reader import SourceVersionReader
     from company_wiki.automation.narrative_contracts import SourceRevisionEventPayload
     from company_wiki.automation.narrative_select import NarrativeSelectHandler

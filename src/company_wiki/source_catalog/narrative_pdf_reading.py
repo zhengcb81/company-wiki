@@ -23,6 +23,9 @@ from company_wiki.source_contract.source_version import VerifiedContent
 
 from . import narrative_evidence as native
 from .narrative_document import NarrativeEvidencePackage, NarrativeParseResult
+from company_wiki.document_understanding.geometry_intent.reading import PdfReadingContext
+from .narrative_replay import verify_replayed_pdf_spans
+from .narrative_pdf_enhancement import configured_paragraph_runtime
 
 
 class PdfReadingError(RuntimeError):
@@ -102,7 +105,6 @@ class NativePdfBackend:
             "language": request.language, "full_table_scan": full_table_scan,
         }
         if selector_version == "0.9.0":
-            from company_wiki.document_understanding.geometry_intent.reading import PdfReadingContext
             arguments.update(
                 selector_version=selector_version, work_budget=work_budget,
                 layout_max_seconds=(15 if deadline is None else
@@ -122,7 +124,6 @@ class NativePdfBackend:
 
     def verify_material(self, parsed: NarrativeParseResult,
                         evidence_spans: Sequence[EvidenceSpan]) -> None:
-        from .narrative_replay import verify_replayed_pdf_spans
         verified, failed = verify_replayed_pdf_spans(evidence_spans, parsed.units)
         if failed or len(verified) != len(evidence_spans):
             raise ValueError("selected evidence differs from parsed PDF material")
@@ -154,7 +155,6 @@ class PdfReading:
             raise ValueError("provide a complete backend or native-compatible callbacks")
         self._native_backend: NativePdfBackend | None = None
         if backend is None:
-            from .narrative_pdf_enhancement import configured_paragraph_runtime
             self._native_backend = NativePdfBackend(parser=parser, replayer=replayer,
                 paragraph_enhancement=configured_paragraph_runtime())
             backend = self._native_backend

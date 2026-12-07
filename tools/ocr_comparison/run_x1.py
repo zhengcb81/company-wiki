@@ -129,12 +129,12 @@ def run_x1_batch(
                 (work / "child_stderr.log").open("w", encoding="utf-8") as se:
             started = time.perf_counter()
             watchdog_started = time.monotonic()
-            from company_wiki._bounded_process import _WINDOWS_BOOTSTRAP
+            from company_wiki.bounded_process import WINDOWS_WAIT_BOOTSTRAP
 
             command = [sys.executable, "-B", "-X", "utf8", "-m",
                        "tools.ocr_comparison.x1_child", str(cfg_path)]
             proc = subprocess.Popen(
-                [sys.executable, "-B", "-S", "-c", _WINDOWS_BOOTSTRAP, *command],
+                [sys.executable, "-B", "-S", "-c", WINDOWS_WAIT_BOOTSTRAP, *command],
                 cwd=str(REPO), stdin=subprocess.PIPE, stdout=so, stderr=se, env=env,
                 bufsize=0,
             )

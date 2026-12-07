@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import re
 
 from company_wiki.document_model.text_matching import matching_reading_text
+from company_wiki.implementation_identity import code_sha256
 
 
 _SENTENCE_END = re.compile(r"([。！？!?；;]|(?<!\d)\.|\.(?!\d))")
@@ -162,7 +163,6 @@ def assess_business_scope(sources: Sequence[str], claim: str) -> BusinessScopeAs
 
 
 def business_scope_sha256() -> str:
-    from company_wiki.implementation_identity import code_sha256
 
     return code_sha256(__file__)
 

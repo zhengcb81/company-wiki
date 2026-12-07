@@ -18,7 +18,7 @@ from .config import load_catalog_config
 from .models import COMPANY_RAW_ROOT_KIND
 from .security_code import security_codes_equivalent
 from .security_identity import SecurityMasterStore
-from .service import SourceCatalog
+from .catalog_facade import SourceCatalog
 from .source_reader import SourceVersionReader
 from .source_request import SourceRequest
 

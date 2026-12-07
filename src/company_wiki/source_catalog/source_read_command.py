@@ -24,7 +24,7 @@ from company_wiki.source_contract.source_version import SOURCE_READ_RECEIPT_SCHE
 from .config import CatalogConfigError, load_catalog_config
 from .reader import CatalogReaderUnavailable
 from .security_code import canonical_security_code
-from .service import SourceCatalog
+from .catalog_facade import SourceCatalog
 from .source_availability import AVAILABILITY_RECEIPT_SCHEMA_VERSION, verified_availability_evidence
 from .source_reader import SourceVersionReader
 

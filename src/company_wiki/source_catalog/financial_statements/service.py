@@ -24,6 +24,7 @@ from ..security_identity import (
     IdentityStatus,
 )
 from ...source_contract.source_manifest import SOURCE_ID_PREFIX
+from ..catalog_facade import SourceCatalog as ComposedSourceCatalog
 from ..service import SourceCatalog
 from . import normalize
 from .contracts import (
@@ -42,6 +43,9 @@ from .provider_contracts import (
     StatementFetchResult,
 )
 from .sina_captures import matches_replay_source, read_captured_pages
+from ..source_reader import SourceVersionReader
+from ..source_reader import SourceReadError
+from ..reader import CatalogReaderUnavailable
 
 _STATEMENT_BY_PROVIDER_SOURCE = {key: name for name, key in STATEMENT_PROVIDER_SOURCES.items()}
 
@@ -100,7 +104,6 @@ class FinancialStatementsService:
         self.max_pages = max_pages
         self.page_size = page_size
         self._repository = repository
-        from ..source_reader import SourceVersionReader
         self.reader = SourceVersionReader(catalog)
         self._refs: dict[str, Any] = {}
 
@@ -653,7 +656,6 @@ class FinancialStatementsService:
         The statement type is detected from the provider's own ``item_source``
         marker inside the committed bytes (lrb/fzb/llb); no caller guess.
         """
-        from ..source_reader import SourceReadError
 
         prefix = SOURCE_ID_PREFIX
         if not isinstance(source_id, str) or not source_id.startswith(prefix):
@@ -860,8 +862,7 @@ def handle_reuse_only_request(request: StatementsRequest, config) -> dict[str, A
     the read-only query helper that reports named gaps instead of creating
     or migrating anything.
     """
-    from ..reader import CatalogReaderUnavailable
-    catalog = SourceCatalog(config)
+    catalog = ComposedSourceCatalog(config)
     try:
         service = FinancialStatementsService(catalog=catalog, writer=None, provider=None)
         return service.handle_request(request)

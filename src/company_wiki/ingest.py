@@ -10,6 +10,7 @@ from .canonical_ingest import (
     IngestSourceMismatchError,
     ParserResult,
 )
+from . import legacy_research_ingest
 
 
 _LEGACY_EXPORTS = frozenset(
@@ -27,7 +28,6 @@ def __getattr__(name: str) -> Any:
 
     if name not in _LEGACY_EXPORTS:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    from . import legacy_research_ingest
 
     return getattr(legacy_research_ingest, name)
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 
-from company_wiki.source_catalog.normalizer import (_Normalized)
+from company_wiki.source_catalog.normalizer import (NormalizedDocument)
 from support.legacy_catalog.normalizer import (_frontmatter)
 
 SECURITY_ID = "601899"
@@ -45,8 +45,8 @@ def _document(metadata_json: object, *, as_row: bool) -> object:
     return _Row(**fields) if as_row else fields
 
 
-def _normalized() -> _Normalized:
-    return _Normalized(
+def _normalized() -> NormalizedDocument:
+    return NormalizedDocument(
         body="# heading\n\nbody text\n",
         parser_results=(),
         parser_name="test-parser",

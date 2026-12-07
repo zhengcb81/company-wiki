@@ -8,7 +8,8 @@ from .models import Event, Job, JobStatus, MaterializedDAG, make_job_key
 from .planner import PlannedDAG, plan_jobs
 from .policy import PolicyConfig
 from .registry import HandlerRegistry
-from .store import AutomationStore, DAGPutResult
+from .store import DAGPutResult
+from .store_port import AutomationStorePort
 
 
 def materialize_plan(event: Event, plan: PlannedDAG) -> MaterializedDAG:
@@ -62,7 +63,7 @@ class AutomationScheduler:
 
     def __init__(
         self,
-        store: AutomationStore,
+        store: AutomationStorePort,
         registry: HandlerRegistry,
         config: PolicyConfig | None = None,
     ) -> None:

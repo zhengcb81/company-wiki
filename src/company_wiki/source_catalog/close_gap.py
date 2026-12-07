@@ -18,6 +18,10 @@ from .acquisition_journal import AcquisitionJournal
 from .download_budget import AcquisitionBudget
 from .canonical_writer import CanonicalSourceWriter
 from .resolver import SourceRequest, build_resolution_envelope
+from .download_budget import AcquisitionBudgetExceeded
+from .acquisition_service import SourceAcquisitionService, SourceEnsureStatus
+from .resolver import ResolutionStatus
+from .acquisition_failure import published_acquisition_failure
 
 _logger = logging.getLogger(__name__)
 
@@ -71,7 +75,6 @@ class CloseGapBinding:
             raise ValueError("request scope allows no items or bytes")
         budget.max_response_bytes = min(budget.max_response_bytes, self.max_bytes)
         if budget.response_bytes_used > budget.max_response_bytes:
-            from .download_budget import AcquisitionBudgetExceeded
             raise AcquisitionBudgetExceeded("request byte scope already exceeded")
         budget.ensure_open()
         return lambda candidate: (
@@ -144,8 +147,6 @@ class CloseGapTransaction:
 
     def execute(self, binding: CloseGapBinding | None, request: SourceRequest, *,
                 budget: AcquisitionBudget | None = None) -> CloseGapResult:
-        from .acquisition_service import SourceAcquisitionService, SourceEnsureStatus
-        from .resolver import ResolutionStatus
 
         if binding is not None and not isinstance(binding, CloseGapBinding):
             raise TypeError("binding must be CloseGapBinding or None")
@@ -172,7 +173,6 @@ class CloseGapTransaction:
             ensured = service.ensure(request, budget=budget, candidate_scope=scope)
         except Exception as exc:
             _logger.debug("close_gap acquisition failed", exc_info=True)
-            from .acquisition_failure import published_acquisition_failure
             return CloseGapResult(CLOSE_GAP_SCHEMA_VERSION, txn, "failed",
                 f"acquisition_failed:{type(exc).__name__}:{exc}", 0, None, None, None,
                 acquisition_failure=published_acquisition_failure(exc))

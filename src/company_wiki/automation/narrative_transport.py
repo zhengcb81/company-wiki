@@ -10,7 +10,7 @@ import sqlite3
 from typing import Any, Protocol
 
 from company_wiki.narrative_subject import NarrativeSubject, NarrativeSubjectRef
-from company_wiki.source_catalog.official_json_projection import ProjectionError
+from company_wiki.source_catalog.official_json_errors import ProjectionError
 from company_wiki.source_catalog.narrative_artifact_store import (
     NarrativeArtifactError,
     NarrativeArtifactConflictError,
@@ -42,7 +42,7 @@ from .narrative_contracts import (
     SourceRefValue,
     assert_no_physical_paths,
 )
-from company_wiki.source_catalog.narrative_official_json import (
+from company_wiki.source_catalog.narrative_official_json_view import (
     OfficialProjectionAdapterError,
     VerifiedProjectionView,
 )

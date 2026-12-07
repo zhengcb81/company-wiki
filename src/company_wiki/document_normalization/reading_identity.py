@@ -11,6 +11,9 @@ from company_wiki.document_model.reading_identity import (
     text_matching_sha256 as text_matching_sha256,
 )
 from company_wiki.implementation_identity import code_sha256, owned_algorithm_hashes
+from . import replay
+from . import docx_parser, html_parser, pptx_parser
+from .errors import UnsupportedFormatError
 
 
 _OWNER = "company_wiki.document_normalization"
@@ -47,15 +50,12 @@ def pdf_projection_feature_version() -> str:
 
 
 def normalized_replay_sha256() -> str:
-    from . import replay
 
     return code_sha256(replay.__file__)
 
 
 def normalized_parser_sha256(mime_type: str) -> str:
     """Identify the parser implementation for one known normalized carrier."""
-    from . import docx_parser, html_parser, pptx_parser
-    from .errors import UnsupportedFormatError
 
     mime_main = mime_type.partition(";")[0].strip().lower()
     for parser in (html_parser, docx_parser, pptx_parser):

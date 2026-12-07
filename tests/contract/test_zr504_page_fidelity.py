@@ -33,7 +33,7 @@ from company_wiki.parser_adapters.pdf_page_aware import (  # noqa: E402
     PageAwarePDFAdapterError,
     adapt_pdf_pages,
 )
-from company_wiki.source_catalog.normalizer import (_Normalized, _render_page_aware_markdown)
+from company_wiki.source_catalog.normalizer import (NormalizedDocument, _render_page_aware_markdown)
 from support.legacy_catalog.normalizer import (_frontmatter)
 from company_wiki.source_contract.source_manifest import (  # noqa: E402
     ImmutableStatus,
@@ -198,7 +198,7 @@ def test_c3_frontmatter_page_count_matches_parser():
         pages=[_page(1, "一"), _page(2, "二")],
         parser_version="1.0.0",
     )
-    normalized = _Normalized(
+    normalized = NormalizedDocument(
         body=_render_page_aware_markdown(result),
         parser_results=result.parser_results,
         parser_name=PAGE_AWARE_PDF_PARSER_NAME,

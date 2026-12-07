@@ -152,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         raw_ref = json.loads(args.ref_json.read_text(encoding="utf-8"))
         from company_wiki.source_catalog.config import load_catalog_config
-        from company_wiki.source_catalog.service import SourceCatalog
+        from company_wiki.source_catalog import SourceCatalog
         from company_wiki.source_catalog.source_reader import (
             SourceRef,
             SourceVersionReader,

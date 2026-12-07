@@ -8,6 +8,7 @@ from .models import CatalogConfig, ScanReport
 from .source_group_scope import SourceRegistrationScope
 from .scanner import scan_catalog
 from .store import CatalogStore
+from .lock import CatalogOperationLock
 
 
 def register_catalog_sources(config: CatalogConfig, store: CatalogStore,
@@ -39,7 +40,6 @@ def register_groups(catalog: Any, root_id: str, relative_paths: set[str], *,
     while calling (ADR-008 lock ordering — end the current lock segment,
     register, then re-enter).
     """
-    from .lock import CatalogOperationLock
 
     scope = SourceRegistrationScope(root_id, frozenset(relative_paths))
     top_dirs = {p.replace("\\", "/").split("/", 1)[0] for p in relative_paths if p}

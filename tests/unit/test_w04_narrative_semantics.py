@@ -2452,8 +2452,8 @@ def test_actual_commercialization_milestones_get_existing_budget_reason():
 # W04 stage-classification amendment: proof of operating progress is distinct
 # from a contractual step. Business meaning stays original in both categories.
 def stage_fact(text):
-    from company_wiki.source_catalog.narrative_business_groups import _operating_fact
-    return _operating_fact(text, _candidate_rules(selector_version="0.8.0"))
+    from company_wiki.source_catalog.narrative_business_groups import evaluate_operating_fact
+    return evaluate_operating_fact(text, _candidate_rules(selector_version="0.8.0"))
 
 
 @pytest.mark.parametrize("text", [

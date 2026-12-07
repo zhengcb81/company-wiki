@@ -25,6 +25,7 @@ from typing import Any, Callable
 from .adapters.parity import ParityDiff, ParityReport, run_parity
 from .models import RootSpec
 from .scanner import scan_root_strategy
+from .adapter_dispatch import adapter_for
 
 _logger = logging.getLogger(__name__)
 
@@ -82,7 +83,6 @@ def _v2_candidates(root: RootSpec, company_names: tuple[str, ...]):
 def _v2_adapter_candidates(root: RootSpec):
     """Raw adapter candidates (NormalizedCandidate) carrying the DECLARED
     content_sha256 — the SPI-03 hash-accuracy comparison source."""
-    from .adapter_dispatch import adapter_for
 
     return adapter_for(root).enumerate(root.path)
 

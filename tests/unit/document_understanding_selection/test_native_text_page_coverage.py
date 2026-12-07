@@ -107,7 +107,7 @@ def test_exhausted_caller_budget_stops_before_native_read_or_duplicate_page_appe
         reads.append(kwargs["page_number"])
         return [(0, (90, 100, 550, 120), "Positive source text.")]
 
-    monkeypatch.setattr(parser, "_pdf_text_blocks", read)
+    monkeypatch.setattr(parser, "pdf_text_blocks", read)
     monkeypatch.setattr(intent, "SourceGeometrySession", lambda *_args, **_kwargs:
                         SimpleNamespace(request=lambda *_args: (False, False)))
     try:
@@ -137,7 +137,7 @@ def test_parser_records_text_and_emission_in_existing_single_page_walk(monkeypat
     data = doc.tobytes()
     digest = sha256(data).hexdigest()
     source_id = source_id_for_sha256(digest)
-    actual_read, actual_emit = parser._pdf_text_blocks, parser._emit_pdf_text_units
+    actual_read, actual_emit = parser.pdf_text_blocks, parser.emit_pdf_text_units
     read_pages = []
 
     def read(page, **kwargs):
@@ -152,11 +152,11 @@ def test_parser_records_text_and_emission_in_existing_single_page_walk(monkeypat
             return False
         return actual_emit(state, number, blocks)
 
-    monkeypatch.setattr(parser, "_pdf_text_blocks", read)
+    monkeypatch.setattr(parser, "pdf_text_blocks", read)
     # Planned scanning uses the public alias imported by narrative_pdf_intent;
     # patch both names so the test observes the shared native read boundary.
     monkeypatch.setattr(parser, "pdf_text_blocks", read)
-    monkeypatch.setattr(parser, "_emit_pdf_text_units", emit)
+    monkeypatch.setattr(parser, "emit_pdf_text_units", emit)
     budget = new_document_work_budget()
     try:
         parsed = parser._parse_pdf_document(doc, source_id=source_id, source_sha256=digest,

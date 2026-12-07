@@ -147,6 +147,102 @@ def test_pure_source_identity_import_probe_rejects_catalog_dependency():
     assert "pure source contract imported catalog runtime: company_wiki.source_catalog" in result.stderr
 
 
+# ---------------------------------------------------------------------------
+# B-01: the three source-side layers stay free of the catalog runtime.
+#
+# The probe is a fresh ``-I -B`` interpreter with a ``MetaPathFinder`` that
+# refuses the storage layer, the catalog, the automation layer, the app layer
+# and ``sqlite3`` itself.  Each layer is imported on its own, so a layer that
+# reached sideways into another layer would fail the import rather than pass
+# quietly.
+# ---------------------------------------------------------------------------
+
+#: Modules every source-side layer must never reach.
+_B01_BLOCKED_ROOTS = (
+    "sqlite3",
+    "company_wiki.catalog_storage",
+    "company_wiki.source_catalog",
+    "company_wiki.automation",
+    "company_wiki.app",
+)
+
+#: The layer under test and the layers it must not pull in.
+_B01_LAYER_CASES = (
+    (
+        "company_wiki.source_contract",
+        (
+            "company_wiki.document_model",
+            "company_wiki.document_understanding",
+        ),
+    ),
+    (
+        "company_wiki.document_model",
+        ("company_wiki.document_understanding",),
+    ),
+    (
+        "company_wiki.document_understanding",
+        (),
+    ),
+)
+
+
+def _pure_layer_probe(*, target: str, forbidden: tuple[str, ...], extra_import: str = ""):
+    """Import one layer in a fresh interpreter that refuses ``forbidden``."""
+    source_root = Path(__file__).resolve().parents[2] / "src"
+    code = f'''
+import importlib.abc
+from pathlib import Path
+import sys
+
+FORBIDDEN = {list(forbidden)!r}
+
+class NoForbiddenRuntime(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        for name in FORBIDDEN:
+            if fullname == name or fullname.startswith(name + "."):
+                raise AssertionError("pure layer imported forbidden runtime: " + fullname)
+        return None
+
+source_root = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(source_root))
+sys.meta_path.insert(0, NoForbiddenRuntime())
+{extra_import}
+import {target}
+loaded = [name for name in sys.modules
+          if any(name == blocked or name.startswith(blocked + ".") for blocked in FORBIDDEN)]
+assert not loaded, loaded
+module_file = Path(sys.modules[{target!r}].__file__).resolve()
+assert module_file.is_relative_to(source_root), module_file
+'''
+    # ``-I`` keeps an inherited PYTHONPATH and an installed copy of this
+    # package out of the probe; the candidate tree is bound explicitly above.
+    return subprocess.run(
+        [sys.executable, "-I", "-B", "-c", code, str(source_root)],
+        capture_output=True, text=True, timeout=60,
+    )
+
+
+@pytest.mark.parametrize("target,layer_blocklist", _B01_LAYER_CASES)
+def test_source_side_layers_import_without_the_catalog_runtime(target, layer_blocklist):
+    """``source_contract``, ``document_model`` and ``document_understanding`` are pure."""
+    forbidden = tuple(dict.fromkeys(_B01_BLOCKED_ROOTS + layer_blocklist))
+    result = _pure_layer_probe(target=target, forbidden=forbidden)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("target,layer_blocklist", _B01_LAYER_CASES)
+def test_purity_probe_really_blocks_the_catalog_runtime(target, layer_blocklist):
+    """The refusal is real: the same probe fails when the blocked layer is imported."""
+    forbidden = tuple(dict.fromkeys(_B01_BLOCKED_ROOTS + layer_blocklist))
+    result = _pure_layer_probe(
+        target=target,
+        forbidden=forbidden,
+        extra_import="\nimport company_wiki.source_catalog\n",
+    )
+    assert result.returncode != 0
+    assert "pure layer imported forbidden runtime: company_wiki.source_catalog" in result.stderr
+
+
 def test_public_backend_cannot_attest_forged_bytes_using_correct_identity_fields(tmp_path):
     catalog, _, _, ref, span = _fixture(tmp_path, text_mode=True)
     reader = SourceVersionReader(catalog)

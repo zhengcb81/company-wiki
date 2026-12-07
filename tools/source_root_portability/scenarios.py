@@ -102,7 +102,7 @@ class Harness:
     def open_catalog(self, config_path: Path) -> Any:
         self.close_catalog()
         from company_wiki.source_catalog.config import load_catalog_config
-        from company_wiki.source_catalog.service import SourceCatalog
+        from company_wiki.source_catalog import SourceCatalog
         from company_wiki.source_catalog.source_reader import SourceVersionReader
 
         with synthetic_environment(self.environment):

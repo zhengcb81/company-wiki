@@ -266,7 +266,7 @@ class Suite:
 
     def catalog_case(self, spec, directory, sources):
         from company_wiki.source_catalog.config import load_catalog_config
-        from company_wiki.source_catalog.service import SourceCatalog
+        from company_wiki.source_catalog import SourceCatalog
         from company_wiki.source_catalog.source_reader import SourceVersionReader
         case, primary = spec["case"], sources[0]
         source, data = primary

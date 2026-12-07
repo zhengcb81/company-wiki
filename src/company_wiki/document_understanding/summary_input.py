@@ -34,6 +34,7 @@ import json
 
 from .observation_adapter import is_selectable
 from .selection_bridge import build_context_graph, dependency_closure
+from .profiles import select_business_facets
 
 SCHEMA_VERSION = "du-summary-input/1"
 SUMMARY_FEATURE_VERSION = "1.1.0"
@@ -180,7 +181,6 @@ def sent_policies(
     Deduplication here bounds *probing*; it does not claim that the existing
     package transport sends shared text once. chars_used measures actual output.
     """
-    from .profiles import select_business_facets
 
     material = {member["unit_id"]: member for entry in entries for member in entry["members"]}
     per_unit = (pipeline.get("reading_plan") or {}).get("unit_profiles") or {}

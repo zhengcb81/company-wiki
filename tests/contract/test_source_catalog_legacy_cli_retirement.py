@@ -75,18 +75,21 @@ def test_normalized_section_writer_is_not_a_catalog_api(tmp_path):
 
 def test_legacy_automatic_worker_and_full_document_writers_are_retired():
     import company_wiki.source_catalog as public
+    from company_wiki.source_catalog.catalog_facade import SourceCatalog as PublicCatalog
     from company_wiki.source_catalog.service import SourceCatalog
 
     assert importlib.util.find_spec("company_wiki.source_catalog.worker") is None
     assert (
         importlib.util.find_spec("company_wiki.source_catalog.scheduler_policy") is None
     )
-    assert public.SourceCatalog is SourceCatalog
+    assert public.SourceCatalog is PublicCatalog
+    assert issubclass(public.SourceCatalog, SourceCatalog)
     assert not hasattr(public, "SourceOnlySchedulerPolicy")
-    for name in ("normalize", "summarize", "summarize_with_llm", "extract_sections"):
-        assert not hasattr(SourceCatalog, name)
-    for name in ("scan", "backfill_text_fingerprints", "query_filing_candidates"):
-        assert callable(getattr(SourceCatalog, name))
+    for cls in (SourceCatalog, public.SourceCatalog):
+        for name in ("normalize", "summarize", "summarize_with_llm", "extract_sections"):
+            assert not hasattr(cls, name)
+        for name in ("scan", "backfill_text_fingerprints", "query_filing_candidates"):
+            assert callable(getattr(cls, name))
 
 
 @pytest.mark.parametrize("method", ["normalize", "summarize", "summarize_with_llm"])

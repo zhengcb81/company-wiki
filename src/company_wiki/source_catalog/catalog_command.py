@@ -38,7 +38,7 @@ from .portfolio_promoter import (
     promote_all_for_entity,
     promote_from_portfolio,
 )
-from .service import SourceCatalog
+from .catalog_facade import SourceCatalog
 from .source_read_policy import source_read_policy_sha256
 from .resolver import (
     SOURCE_QUERY_REQUEST_SCHEMA_VERSION,

@@ -28,7 +28,7 @@ from company_wiki.source_catalog.entity_detection import (  # noqa: E402
     detect_entities,
     multi_entity_quality_flag,
 )
-from company_wiki.source_catalog.normalizer import (_Normalized)
+from company_wiki.source_catalog.normalizer import (NormalizedDocument)
 from support.legacy_catalog.normalizer import (_frontmatter)
 
 _CHANGJIANG_SHA256 = (
@@ -151,8 +151,8 @@ def _doc(title: str, *, entity: str | None, security_ids: tuple[str, ...] = ()) 
     }
 
 
-def _norm(body: str, first_page_text: str | None = None) -> _Normalized:
-    return _Normalized(
+def _norm(body: str, first_page_text: str | None = None) -> NormalizedDocument:
+    return NormalizedDocument(
         body=body,
         parser_results=(),
         parser_name="pdf_page_aware_core",

@@ -37,7 +37,7 @@ from company_wiki.source_catalog.official_json_projection import (
     build_projection_from_refs,
     persist_projection,
 )
-from company_wiki.source_catalog.service import SourceCatalog
+from company_wiki.source_catalog import SourceCatalog
 from company_wiki.source_catalog.source_reader import SourceVersionReader
 from company_wiki.source_contract import EvidenceSpan
 

@@ -19,6 +19,7 @@ from .native_source_citation import read_native_citation
 from .service import SourceCatalog
 from .source_location import relative_segments
 from .source_reader import SourceReadError, SourceRef
+from .local_inventory import metadata_retirement, observe_document
 
 REQUEST_SCHEMA = "company-wiki-legacy-source-link-request/1"
 RESPONSE_SCHEMA = "company-wiki-legacy-source-link/1"
@@ -70,7 +71,6 @@ def _result(key: str, state: str, reason: str, **payload: Any) -> dict[str, Any]
 
 def retirement_diagnostics(catalog: SourceCatalog, ref: SourceRef) -> dict[str, Any]:
     """Read the existing bounded recovery gate; never restore or read inactive bytes."""
-    from .local_inventory import metadata_retirement, observe_document
 
     observation = observe_document(catalog, ref.document_id)
     reader_store: Any = catalog.reader

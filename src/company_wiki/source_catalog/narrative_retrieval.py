@@ -15,6 +15,17 @@ import math
 from pathlib import Path
 import unicodedata
 from typing import Any, Mapping, Sequence
+from company_wiki.source_contract import source_id_for_sha256
+from . import narrative_evidence
+from company_wiki.source_catalog.narrative_evidence import (
+    NARRATIVE_PARSER_NAME, NARRATIVE_SELECTOR_NAME, NarrativeSelectorVersionError,
+    resolve_narrative_selector_version, parse_pdf, select_narrative_evidence,
+    transcript_parser_contract,
+)
+from .transcript_text_extract import (
+                    TranscriptMaterialError,
+                    extract_transcript_material,
+                )
 
 
 NARRATIVE_EVIDENCE_BUNDLE_SCHEMA_VERSION = "narrative-evidence-selection-bundle/0.2.0"
@@ -444,7 +455,6 @@ class NarrativeEvidenceResolver:
         actual_sha256 = _sha256_file(resolved_path)
         if actual_sha256 != source_sha256:
             raise NarrativeEvidenceResolveError("raw source SHA-256 differs from bundle")
-        from company_wiki.source_contract import source_id_for_sha256
 
         if source_id_for_sha256(actual_sha256) != source_id:
             raise NarrativeEvidenceResolveError("source ID does not match raw source hash")
@@ -501,16 +511,6 @@ class NarrativeEvidenceResolver:
         source_id: str,
         source_sha256: str,
     ) -> dict[tuple[tuple[str, ...], tuple[str, ...]], Mapping[str, Any]]:
-        from company_wiki.source_catalog.narrative_evidence import (
-            NARRATIVE_PARSER_NAME,
-            NARRATIVE_SELECTOR_NAME,
-            NarrativeSelectorVersionError,
-            resolve_narrative_selector_version,
-            parse_pdf,
-            parse_transcript_text,
-            select_narrative_evidence,
-            transcript_parser_contract,
-        )
 
         summary = record["summary_input"]
         contract = record.get("replay_contract")
@@ -596,10 +596,6 @@ class NarrativeEvidenceResolver:
             else:
                 if suffix not in {".html", ".htm"}:
                     raise NarrativeEvidenceResolveError("raw file extension differs from replay format")
-                from .transcript_text_extract import (
-                    TranscriptMaterialError,
-                    extract_transcript_material,
-                )
                 try:
                     original_bytes = raw_path.read_bytes()
                     material = extract_transcript_material(original_bytes, mime_type="text/html")
@@ -607,7 +603,7 @@ class NarrativeEvidenceResolver:
                 except TranscriptMaterialError as exc:
                     raise NarrativeEvidenceResolveError("transcript HTML byte lineage does not replay") from exc
                 raw_text = material.text_utf8
-            parsed = parse_transcript_text(
+            parsed = narrative_evidence.parse_transcript_text(
                 raw_text,
                 source_id=source_id,
                 source_sha256=source_sha256,

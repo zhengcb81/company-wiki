@@ -29,7 +29,7 @@ from company_wiki.source_catalog.homepage_identity import (  # noqa: E402
     assess_homepage_identity,
     homepage_identity_quality_flag,
 )
-from company_wiki.source_catalog.normalizer import (_Normalized)
+from company_wiki.source_catalog.normalizer import (NormalizedDocument)
 from support.legacy_catalog.normalizer import (_frontmatter)
 
 
@@ -217,8 +217,8 @@ def _doc(title: str, publisher: str | None) -> dict:
     }
 
 
-def _norm(first_page_text: str | None) -> _Normalized:
-    return _Normalized(
+def _norm(first_page_text: str | None) -> NormalizedDocument:
+    return NormalizedDocument(
         body="# b",
         parser_results=(),
         parser_name="pdf_page_aware_core",

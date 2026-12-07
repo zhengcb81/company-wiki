@@ -26,6 +26,12 @@ from .narrative_contracts import (
     subject_draft_from_dict, subject_draft_to_dict, validate_subject_summary_identity,
     _reading_context,
 )
+from company_wiki.document_understanding.reading_context_contract import SUMMARY_USE_CONTEXT_SCHEMAS
+from company_wiki.document_understanding.reading_identity import assertion_frames_sha256
+from company_wiki.implementation_identity import code_sha256
+from company_wiki.source_catalog.narrative_summary_assessment import assessment_sha256
+from company_wiki.document_understanding.reading_context_contract import ATTRIBUTED_READING_CONTEXT_SCHEMAS
+from .narrative_summary_assessment import claim_qualifier_diagnostics
 
 
 MODEL_REQUEST_SCHEMA = "narrative-model-request/1.4"
@@ -49,7 +55,6 @@ def _require_legacy_support_contract(selected: NarrativeSelectResult) -> None:
     Keep historical source contracts reproducible; current /4 and /5 dispatch
     to the scoped/source-card implementations which consume the new contract.
     """
-    from company_wiki.document_understanding.reading_context_contract import SUMMARY_USE_CONTEXT_SCHEMAS
 
     if selected.reading_context is not None and selected.reading_context['schema_version'] in SUMMARY_USE_CONTEXT_SCHEMAS:
         raise ModelResponseError('READING_MODEL_SUPPORT_USE_UNSUPPORTED')
@@ -418,9 +423,6 @@ def reading_model_boundary_identity(version: str | None, *, projected: bool = Fa
         draft["required"] = ["subject_id", "subject_sha256", "language", "claims"]
         draft["properties"]["subject_id"] = draft["properties"].pop("source_id")
         draft["properties"]["subject_sha256"] = draft["properties"].pop("source_sha256")
-    from company_wiki.document_understanding.reading_identity import assertion_frames_sha256
-    from company_wiki.implementation_identity import code_sha256
-    from company_wiki.source_catalog.narrative_summary_assessment import assessment_sha256
 
     source_quality_identity = {
         "decoder": code_sha256(__file__, universal_newlines=True),
@@ -497,7 +499,6 @@ def _compile_citation_units(
     selected: NarrativeSelectResult, groups: dict[str, tuple[str, tuple[str, ...]]],
 ) -> CitationUnits:
     try:
-        from company_wiki.document_understanding.reading_context_contract import ATTRIBUTED_READING_CONTEXT_SCHEMAS
         context = selected.reading_context
         views = (tuple(tuple(tuple(view["support_evidence_ids"]) for view in group["citation_views"])
                        for group in context["groups"])
@@ -885,7 +886,6 @@ def decode_model_draft(
         typed_draft.claims, evidence_spans=selected.evidence_spans,
         discarded_claims=len(retained) != len(claims),
     )
-    from .narrative_summary_assessment import claim_qualifier_diagnostics
     qualifier_risk_ids = {
         claim.claim_id for claim in quality_claims
         if claim_qualifier_diagnostics(

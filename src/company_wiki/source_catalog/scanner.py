@@ -46,6 +46,10 @@ from .source_group_scope import SourceRegistrationScope, filing_group_key
 from .source_location import relative_source_path
 from .scan_contract import ScanCandidate as _Candidate
 from .scan_contract import infer_company_name as _infer_company
+from company_wiki.source_contract.source_manifest import (
+                SOURCE_MANIFEST_SCHEMA_VERSION, ImmutableStatus, source_id_for_sha256,
+            )
+from .adapter_dispatch import AdapterDispatchError, scan_root_via_adapter
 
 
 _DATE_RE = re.compile(r"(?<!\d)(20\d{2})[-_.年](0[1-9]|1[0-2]|[1-9])[-_.月](0[1-9]|[12]\d|3[01]|[1-9])")
@@ -104,6 +108,7 @@ class _ObservedGroup:
 
 
 _SCAN_WRITE_BATCH_SIZE = 250
+
 
 
 class _ScanPublication:
@@ -821,9 +826,6 @@ def _observe_file(
             )
         else:
             # Budget-mode registration must hash actual bytes, not trust stat/cache.
-            from company_wiki.source_contract.source_manifest import (
-                SOURCE_MANIFEST_SCHEMA_VERSION, ImmutableStatus, source_id_for_sha256,
-            )
             digest, actual_size = budget.hash_file(candidate.path, root=candidate.root.path,
                                                    original=candidate.role == "original_primary")
             manifest = SourceManifest(schema_version=SOURCE_MANIFEST_SCHEMA_VERSION,
@@ -2296,7 +2298,6 @@ def scan_root_strategy(
     (adapter_dispatch) and fails closed on unresolvable routes or any
     adapter runtime failure (FC-303 EX-08: never fall back to v1)."""
     if v2_scan_shadow:
-        from .adapter_dispatch import AdapterDispatchError, scan_root_via_adapter
 
         options = {}
         if metadata_reader is not None:

@@ -7,6 +7,7 @@ runtimes remain participants in the recipe without being entered by tracing.
 from __future__ import annotations
 
 from importlib import import_module
+from pathlib import Path
 
 import company_wiki.document_understanding.geometry_intent.reading as geometry_reading
 import company_wiki.source_catalog.narrative_native_ranges as native_ranges
@@ -16,7 +17,6 @@ from company_wiki.document_normalization.reading_identity import (
 )
 from company_wiki.document_understanding.reading_identity import pdf_reading_algorithm_hashes
 from company_wiki.implementation_identity import code_sha256, installed_source_sha256
-from company_wiki.resource_budget import budget_algorithm_sha256
 from company_wiki.wire_json import canonical_json_hash
 
 from .narrative_carriers import NORMALIZED_MIME_TYPES
@@ -64,7 +64,8 @@ def pdf_dependency_versions() -> dict[str, str]:
         "company_wiki.source_catalog.narrative_pdf_candidates": pdf_candidate_algorithm_sha256(),
         "company_wiki.source_catalog.narrative_pdf_intent": pdf_intent.pdf_intent_algorithm_sha256(),
     })
-    algorithms["company_wiki.resource_budget"] = budget_algorithm_sha256()
+    # The budget owner is hashed from its file: a read never needs its config.
+    algorithms["company_wiki.resource_budget"] = budget_source_sha256()
     return {
         "pdf_reading_bridge": geometry_reading.BRIDGE_VERSION,
         "pdf_reading_algorithms": canonical_json_hash(algorithms),
@@ -76,6 +77,13 @@ def pdf_dependency_versions() -> dict[str, str]:
         "pdf_native_range_parser": native_ranges.NATIVE_RANGE_CURRENT_PARSER_VERSION,
         "pdf_page_intent": pdf_intent.PDF_INTENT_EXECUTION_VERSION,
     }
+
+
+def budget_source_sha256() -> str:
+    """Hash the budget owner's source without loading its policy file."""
+    source = Path(__file__).resolve().parents[1] / "resource_budget.py"
+
+    return code_sha256(source)
 
 
 def reading_provenance_sha256() -> str:

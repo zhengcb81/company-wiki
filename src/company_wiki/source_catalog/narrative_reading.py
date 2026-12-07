@@ -46,6 +46,14 @@ from .narrative_reading_admission import (
     CONTEXT_ROLES, is_admitted,
 )
 from .narrative_business_policy import detect_reading_business_fact as detect_reading_business_fact
+from company_wiki.document_understanding.structure.table_purpose import TablePurpose, qualify_package_table
+from .narrative_native_materials import prepare_native_materials
+from .narrative_native_ranges import native_range_unit
+from .narrative_operating_relations import SourceOperatingSession
+from .narrative_qa_scopes import close_qa_packages
+from .narrative_parent_composition import compose_parent_pipelines
+from company_wiki.resource_budget import new_document_work_budget
+from .narrative_decision_inventory import build_decision_trace
 
 if TYPE_CHECKING:
     from .narrative_operating_relations import SourceOperatingSession
@@ -141,7 +149,6 @@ def _citation_support_views(entry, originals):
 
 def _qualified_table(package: Mapping[str, Any], units: Mapping[str, Any]):
     """Use the structure owner's one semantic service over actual table members."""
-    from company_wiki.document_understanding.structure.table_purpose import TablePurpose, qualify_package_table
 
     prepared = package.get('table_purpose')
     if prepared is not None:
@@ -157,7 +164,6 @@ def _prose_reading_packages(parsed: DocumentStructure, pipeline: Mapping[str, An
                            work_budget: WorkBudget | None = None,
                            _native_contexts: Mapping[str, NativeSourceContext] | None = None):
     """Compatibility facade over the source-material preparation phase."""
-    from .narrative_native_materials import prepare_native_materials
     return prepare_native_materials(parsed, pipeline, classify, work_budget=work_budget,
         _native_contexts=_native_contexts, continuity_builder=build_native_continuity)
 
@@ -168,8 +174,6 @@ def _candidates(parsed: DocumentStructure, pipeline: Mapping[str, Any], *,
                 _native_contexts: Mapping[str, NativeSourceContext] | None = None):
     from typing import cast
 
-    from .narrative_native_ranges import native_range_unit
-    from .narrative_operating_relations import SourceOperatingSession
 
     mutable_pipeline = cast(dict[str, Any], pipeline)
     mutable_pipeline.pop("_material_units", None)
@@ -402,7 +406,6 @@ def _candidates(parsed: DocumentStructure, pipeline: Mapping[str, Any], *,
                 explicit_reference_sections[uid] = section_id
     session = SourceOperatingSession(units, work_budget=work_budget, contexts={},
         groups=analysis_groups, antecedents=antecedents, originals=original_units)
-    from .narrative_qa_scopes import close_qa_packages
     packages, budget_packages, qa_withheld = close_qa_packages(packages, budget_packages, session)
     withheld.extend(qa_withheld)
     # Readiness precedes both the graph and any fact/cache work: a product
@@ -1148,7 +1151,6 @@ def _understand(parsed: DocumentStructure, *, title: str, kind: str, mime_type: 
         return parts[0]
     # Each parent owns its structure and native evidence. Compose graph shells
     # once; copying only the first graph silently loses later parent headings.
-    from .narrative_parent_composition import compose_parent_pipelines
 
     budget.charge(len(parents))
     return compose_parent_pipelines(parts, list(parents), work_budget=budget)
@@ -1214,7 +1216,6 @@ def select_reading_evidence(parsed: DocumentStructure, *, title: str,
     route = route_document(title, existing_kind=existing_kind, max_selected=max_selected)
     mime_type = parsed.mime_type or ("text/plain" if route.document_kind == "investor_call_transcript" else
                                     "application/pdf" if parsed.page_count else "text/html")
-    from company_wiki.resource_budget import new_document_work_budget
     budget = work_budget if work_budget is not None else new_document_work_budget()
     native_contexts: dict[str, NativeSourceContext] = {}
     try:
@@ -1370,7 +1371,6 @@ def select_reading_evidence(parsed: DocumentStructure, *, title: str,
             raise
         context["selection_diagnostics"].append({"code": "DECISION_DEPENDENCIES_UNAVAILABLE", "count": 1})
     else:
-        from .narrative_decision_inventory import build_decision_trace
         trace = build_decision_trace(
             pipeline, used_facet_ids=[facet["id"] for facet in context["business_facets"]],
             source_parser_names=tuple({unit.parser_name for unit in parsed.units}),

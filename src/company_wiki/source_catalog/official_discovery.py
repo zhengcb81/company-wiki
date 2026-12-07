@@ -10,6 +10,8 @@ from typing import Any
 from bs4 import BeautifulSoup, Comment
 from ..document_normalization.html_parser import decode_html_bytes
 from .narrative_routing import classify_document_kind
+from .download_budget import AcquisitionBudget
+from .bounded_http import BudgetedAsyncHTTPTransport, ProviderBudgetStop
 
 DISCOVERY_RESULT_SCHEMA = "official-discovery-result/1"
 DEFAULT_INDEX_MAX_ITEMS = 30
@@ -653,8 +655,6 @@ def fetch_official_indexes(
     from datetime import datetime, timezone
     import uuid
     import httpx
-    from .download_budget import AcquisitionBudget
-    from .bounded_http import BudgetedAsyncHTTPTransport, ProviderBudgetStop
 
     if not isinstance(urls, list) or not urls:
         raise ValueError("invalid_index_urls")

@@ -79,7 +79,7 @@ def test_real_pdf_scan_preserves_actual_fonts_sizes_and_source_identity(monkeypa
     )
     assert legacy.unit_id == title.unit_id
     with fitz.open(stream=data, filetype="pdf") as doc:
-        blocks = pdf._pdf_text_blocks(doc[0])
+        blocks = pdf.pdf_text_blocks(doc[0])
         assert all(len(row) == 3 for row in blocks)
         by_no = {no: text for no, _bbox, text in blocks}
         for unit in parsed.units:

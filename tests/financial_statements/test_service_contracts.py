@@ -19,7 +19,7 @@ from company_wiki.source_catalog.security_identity import (
     SecurityMasterStore,
     SecurityRecord,
 )
-from company_wiki.source_catalog.service import SourceCatalog
+from company_wiki.source_catalog import SourceCatalog
 
 from . import fixtures
 
@@ -297,7 +297,7 @@ class TestServiceOrchestration:
             SecurityMasterStore,
             SecurityRecord,
         )
-        from company_wiki.source_catalog.service import SourceCatalog
+        from company_wiki.source_catalog import SourceCatalog
 
         project = tmp_path / "amb"
         companies = project / "companies"

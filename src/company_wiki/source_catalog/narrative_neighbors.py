@@ -18,23 +18,23 @@ from .narrative_document import NarrativeUnit
 
 
 TopicClassifier = Callable[[str], tuple[str, ...]]
-_NEVER = re.compile(r"(?!x)x")
+NEVER = re.compile(r"(?!x)x")
 _REFERENTIAL_EVENT = re.compile(r"^(?:其中|上述|该(?:款|项|类|产品|设备)|其(?:中)?|这些|此(?:类|项)|"
                                 r"(?:this|these|it|they)\b)", re.IGNORECASE)
 
 
-def _no_topics(_text: str) -> tuple[str, ...]:
+def no_topics(_text: str) -> tuple[str, ...]:
     return ()
 
 
 @dataclass(frozen=True)
 class NeighborRules:
-    topics: TopicClassifier = _no_topics
-    high_value_event: re.Pattern[str] = _NEVER
-    named_product_context: re.Pattern[str] = _NEVER
-    accounting_context: re.Pattern[str] = _NEVER
-    project_rationale: re.Pattern[str] = _NEVER
-    table_of_contents: re.Pattern[str] = _NEVER
+    topics: TopicClassifier = no_topics
+    high_value_event: re.Pattern[str] = NEVER
+    named_product_context: re.Pattern[str] = NEVER
+    accounting_context: re.Pattern[str] = NEVER
+    project_rationale: re.Pattern[str] = NEVER
+    table_of_contents: re.Pattern[str] = NEVER
 
 
 @dataclass(frozen=True)

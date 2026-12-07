@@ -11,7 +11,7 @@ import pytest
 from company_wiki.source_contract import EvidenceCoordinates
 from company_wiki.source_catalog.narrative_document import DocumentStructure
 from company_wiki.source_catalog.narrative_evidence import _make_unit, select_narrative_evidence
-from company_wiki.source_catalog.narrative_business_groups import _commercialization_milestone
+from company_wiki.source_catalog.narrative_business_groups import extract_commercialization_milestone
 
 MILESTONE = "new_product_commercialization_milestone"
 CASES = [
@@ -57,7 +57,7 @@ def document(text, kind):
 
 @pytest.mark.parametrize("text,expected", CASES)
 def test_assertion_polarity_object_and_complement(text, expected):
-    assert _commercialization_milestone(text) is expected
+    assert extract_commercialization_milestone(text) is expected
 
 
 @pytest.mark.parametrize("kind", ["transcript_sentence", "pdf_text_block"])
@@ -95,8 +95,8 @@ def test_unrealized_stage_can_remain_useful_evidence_without_false_completion(te
     ("新型设备累计出货量突破三百个反应台。", True),
 ])
 def test_operating_quantity_is_attached_to_metric_not_any_date(text, expected):
-    from company_wiki.source_catalog.narrative_business_groups import _operating_fact
-    assert ("quantified_operating_status" in _operating_fact(text).reasons) is expected
+    from company_wiki.source_catalog.narrative_business_groups import evaluate_operating_fact
+    assert ("quantified_operating_status" in evaluate_operating_fact(text).reasons) is expected
 
 
 @pytest.mark.parametrize("text", [
@@ -104,10 +104,10 @@ def test_operating_quantity_is_attached_to_metric_not_any_date(text, expected):
     "Our cloud services remain compute constrained and GPU shortages delay customer deployments.",
 ])
 def test_explicit_operating_constraint_preserves_causal_qualifications(text):
-    from company_wiki.source_catalog.narrative_business_groups import _operating_fact
-    assert "specific_operating_constraint" in _operating_fact(text).reasons
+    from company_wiki.source_catalog.narrative_business_groups import evaluate_operating_fact
+    assert "specific_operating_constraint" in evaluate_operating_fact(text).reasons
 
 
 def test_generic_technical_limit_is_not_an_operating_supply_constraint():
-    from company_wiki.source_catalog.narrative_business_groups import _operating_fact
-    assert "specific_operating_constraint" not in _operating_fact("光刻设备受到波长限制，新工艺步骤增多。").reasons
+    from company_wiki.source_catalog.narrative_business_groups import evaluate_operating_fact
+    assert "specific_operating_constraint" not in evaluate_operating_fact("光刻设备受到波长限制，新工艺步骤增多。").reasons

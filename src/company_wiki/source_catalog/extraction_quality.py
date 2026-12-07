@@ -33,12 +33,15 @@ from .narrative_artifact_store import (
     NarrativeArtifactNotVisibleError,
 )
 from .reader import CatalogReaderUnavailable
+from .narrative_bundle_reader import (
+            NarrativeBundleReader, NarrativeProjectionError,
+        )
 
 
 EXTRACTION_QUALITY_SCHEMA_VERSION = "2.0.0"
 MAX_QUALITY_LOCATOR_REFERENCES = 500
 
-_NORMALIZER_NAME = "source_catalog_normalizer"
+NORMALIZER_NAME = "source_catalog_normalizer"
 _SOURCE_ID_RE = re.compile(rf"^{re.escape(SOURCE_ID_PREFIX)}[0-9a-f]{{64}}$")
 _DOCUMENT_ID_RE = re.compile(r"^urn:company-wiki:document:sha256:[0-9a-f]{64}$")
 _SEMVER_RE = re.compile(
@@ -136,7 +139,7 @@ class ExtractionQualityReport:
     locator_limit: int
     locator_references: tuple[ExtractionLocatorReference, ...]
     extraction_basis: str = "legacy_normalization"
-    generator_name: str | None = _NORMALIZER_NAME
+    generator_name: str | None = NORMALIZER_NAME
     generator_version: str | None = NORMALIZER_VERSION
     artifact_version_id: str | None = None
     selection_status: str | None = None
@@ -326,7 +329,7 @@ class ExtractionQualityService:
         connection: ReadOnlyCatalogSession, *, document_id: str, source_id: str | None
     ) -> tuple[str | None, dict[str, Any] | None]:
         rows = current_normalized_artifacts(
-            connection, document_id, normalizer=_NORMALIZER_NAME, version=NORMALIZER_VERSION,
+            connection, document_id, normalizer=NORMALIZER_NAME, version=NORMALIZER_VERSION,
         )
         if not rows:
             return None, None
@@ -349,9 +352,6 @@ class ExtractionQualityService:
 
     def _narrative(self, connection: ReadOnlyCatalogSession, document: dict[str, Any]):
         """Use the shared bounded bundle contract, never the legacy span table."""
-        from .narrative_bundle_reader import (
-            NarrativeBundleReader, NarrativeProjectionError,
-        )
 
         if not has_narrative_artifacts(connection):
             return None
@@ -627,7 +627,7 @@ class ExtractionQualityService:
             locator_references=references,
             extraction_basis=basis,
             generator_name=(narrative.artifact.producer_name if narrative is not None else
-                            _NORMALIZER_NAME if basis == "legacy_normalization" else None),
+                            NORMALIZER_NAME if basis == "legacy_normalization" else None),
             generator_version=(narrative.artifact.producer_version if narrative is not None else
                                NORMALIZER_VERSION if basis == "legacy_normalization" else None),
             artifact_version_id=narrative.artifact.artifact_version_id if narrative is not None else None,

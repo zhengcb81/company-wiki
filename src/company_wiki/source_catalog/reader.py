@@ -43,6 +43,7 @@ from company_wiki.catalog_storage import (
 from .assertion_records import AssertionRecords
 from .error_taxonomy import CatalogReaderUnavailable as CatalogReaderUnavailable
 from .models import CATALOG_SCHEMA_VERSION
+from .source_bundle import build_source_bundle  # local import: read path
 
 SUPPORTED_SCHEMA_VERSIONS = frozenset({CATALOG_SCHEMA_VERSION})
 
@@ -504,7 +505,6 @@ class ReadOnlyCatalogReader:
                 return None  # fail closed: stale/forged derivation
             source["source_sha256"] = content_sha or ""
         artifacts = [dict(row) for row in self.artifacts_for(document_id)]
-        from .source_bundle import build_source_bundle  # local import: read path
 
         return build_source_bundle(
             source=source,

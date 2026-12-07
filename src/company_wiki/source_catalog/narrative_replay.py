@@ -15,6 +15,7 @@ from .narrative_pdf_turns import printed_pdf_turns
 from .narrative_native_ranges import (
     NATIVE_RANGE_BASE_VERSIONS, NATIVE_RANGE_PARSER_NAME, verify_native_range_span,
 )
+from company_wiki.implementation_identity import code_sha256
 
 
 RoundtripKey = tuple[str, str, str, str]
@@ -230,7 +231,6 @@ def verify_replayed_pdf_spans(
 
 def replay_algorithm_sha256() -> str:
     """Return this owner's stable implementation fingerprint."""
-    from company_wiki.implementation_identity import code_sha256
 
     return code_sha256(__file__)
 

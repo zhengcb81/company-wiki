@@ -28,7 +28,7 @@ if TYPE_CHECKING:
         SECTION_EXTRACTOR_VERSION,
         SourceVersionIdentity,
     )
-    from .service import SourceCatalog
+    from .catalog_facade import SourceCatalog
     from .resolver import (
         ResolutionResult,
         ResolutionStatus,
@@ -162,7 +162,7 @@ _EXPORTS_BY_MODULE = {
         "SECTION_EXTRACTOR_VERSION",
         "SourceVersionIdentity",
     ),
-    ".service": ("SourceCatalog",),
+    ".catalog_facade": ("SourceCatalog",),
     ".resolver": (
         "ResolutionResult",
         "ResolutionStatus",

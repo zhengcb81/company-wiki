@@ -16,7 +16,7 @@ from company_wiki.source_catalog.canonical_writer import CanonicalSourceWriter
 from company_wiki.source_catalog.download_budget import AcquisitionBudget
 from company_wiki.source_catalog.models import CatalogConfig, RootSpec
 from company_wiki.source_catalog.resolver import SourceRequest
-from company_wiki.source_catalog.service import SourceCatalog
+from company_wiki.source_catalog import SourceCatalog
 from company_wiki.source_catalog.source_operation import project_operation_result
 from company_wiki.source_catalog.source_reader import SourceVersionReader
 

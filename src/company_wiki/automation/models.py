@@ -15,6 +15,7 @@ from typing import Any, ClassVar, Mapping
 
 from company_wiki.wire_json import canonical_json, require_canonical_json
 from company_wiki.wire_json import canonical_json_hash as canonical_json_hash
+from .json_tree import copy_json
 
 
 UTC_TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
@@ -186,7 +187,6 @@ def validate_job_transition(current: JobStatus, target: JobStatus) -> None:
 
 
 def _to_plain(value: Any) -> Any:
-    from .json_tree import copy_json
     def transform(item):
         if isinstance(item, Enum):
             return item.value
@@ -198,7 +198,6 @@ def _to_plain(value: Any) -> Any:
 
 def _freeze_json(value: Any) -> Any:
     """Freeze an already valid JSON tree without an arbitrary recursion cap."""
-    from .json_tree import copy_json
     return copy_json(value, freeze=True)
 
 

@@ -37,6 +37,25 @@ WIKI_ROOT = repository_models_path().parents[1]
 
 logger = logging.getLogger(__name__)
 
+
+def project_config_path() -> Path:
+    """The project configuration file that belongs to this installation.
+
+    A checkout carries ``config.yaml`` beside the package, so that copy is
+    used exactly as it is.  An installed package has no checkout beside it:
+    the published ``WIKI_ROOT`` environment variable then selects the
+    deployment's project root, and the missing configuration is reported
+    with that variable named instead of a bare path.
+    """
+    default = WIKI_ROOT / "config.yaml"
+    if default.is_file():
+        return default
+    selected = os.environ.get("WIKI_ROOT")
+    if selected:
+        return Path(selected).expanduser() / "config.yaml"
+    return default
+
+
 def _legacy_downloader_directory() -> Path | None:
     profile = Path(os.path.expanduser("~"))
     if profile.is_absolute():
@@ -99,6 +118,9 @@ def _load_model_profiles(base_dir: Optional[Path] = None) -> Dict[str, Dict[str,
     candidates = []
     if base_dir is not None:
         candidates.append(Path(base_dir) / "config" / "models.yaml")
+    selected_root = os.environ.get("WIKI_ROOT")
+    if selected_root:
+        candidates.append(Path(selected_root).expanduser() / "config" / "models.yaml")
     candidates.append(repository_models_path())
     for path in candidates:
         if not path.is_file():
@@ -124,7 +146,13 @@ def _load_model_profiles(base_dir: Optional[Path] = None) -> Dict[str, Dict[str,
             values["base_url"] = values["base_url"].rstrip("/")
             profiles[str(provider)] = values
         return profiles
-    raise ValueError("config/models.yaml not found; model configuration is required")
+    raise ValueError(
+        "config/models.yaml not found; model configuration is required. "
+        "Searched: "
+        + ", ".join(str(candidate) for candidate in candidates)
+        + ". Set WIKI_ROOT to the project root that holds config/models.yaml, "
+        "or place the model configuration next to the project configuration."
+    )
 
 
 @dataclass
@@ -292,7 +320,8 @@ class Config:
 
         # 同一项目配置无论省略、绝对或相对路径，均使用同一凭证策略。
         # 真正的外部/自定义配置仍保持隔离，不自动加载项目 .env。
-        project_config = WIKI_ROOT / "config.yaml"
+        explicit_config = config_path is not None
+        project_config = project_config_path()
         config_path = Path(config_path) if config_path is not None else project_config
         if config_path.resolve() == project_config.resolve():
             _ensure_dotenv()
@@ -302,6 +331,16 @@ class Config:
         if config_path.exists():
             with open(config_path, "r", encoding="utf-8") as f:
                 raw_config = yaml.safe_load(f) or {}
+        elif not explicit_config:
+            # An installed package carries no deployment configuration; name
+            # the published environment variable rather than a bare path.
+            raise ValueError(
+                "project configuration is missing: "
+                f"{project_config}. The installed package does not carry "
+                "deployment configuration: set WIKI_ROOT to the project root "
+                "that holds config.yaml and config/models.yaml, or select the "
+                "configuration file explicitly."
+            )
         else:
             logger.warning(f"配置文件不存在: {config_path}，使用默认值")
 

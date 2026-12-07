@@ -13,6 +13,7 @@ import json
 import math
 from types import MappingProxyType
 from typing import Any, NoReturn
+from .implementation_identity import code_sha256
 
 
 def _scalar(value: Any) -> None:
@@ -178,7 +179,6 @@ def plain_json(value: Any) -> Any:
 
 
 def encoding_sha256(*, universal_newlines: bool = False) -> str:
-    from .implementation_identity import code_sha256
 
     return code_sha256(__file__, universal_newlines=universal_newlines)
 

@@ -96,7 +96,7 @@ def test_policy_fingerprint_changes_with_used_configuration():
 
 
 def test_same_profile_children_are_resolved_only_from_each_read_range(monkeypatch):
-    from company_wiki.document_understanding import profiles
+    from company_wiki.document_understanding import pipeline, profiles
     from company_wiki.document_understanding.observation_adapter import build_observation
     units = [SimpleNamespace(unit_id=uid, raw_text=text, unit_kind='pdf_text_block',
                               source_role='company_filing', language='en',
@@ -120,8 +120,8 @@ def test_same_profile_children_are_resolved_only_from_each_read_range(monkeypatc
         value['profile_version'] = '/'.join(ids)
         return value
 
-    monkeypatch.setattr(profiles, 'route_document', lambda obs, **kwargs: deepcopy(route))
-    monkeypatch.setattr(profiles, 'resolve_reading_profile', resolve, raising=False)
+    monkeypatch.setattr(pipeline, 'route_document', lambda obs, **kwargs: deepcopy(route))
+    monkeypatch.setattr(pipeline, 'resolve_reading_profile', resolve)
     result = understand_units(units, source_id='s', source_sha256='d')
     assert ('one',) in seen and ('two',) in seen
     chosen = result['reading_plan']['unit_profiles']

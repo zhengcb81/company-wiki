@@ -18,6 +18,7 @@ from .identity import (
     normalize_frame,
     resolve_limits,
 )
+from .identity import _is_number
 
 SNAPSHOT_SCHEMA = "du-layout-snapshot/1"
 PROJECTION_SCHEMA = "du-layout-projection/1"
@@ -51,7 +52,6 @@ def _require(condition: bool, message: str) -> None:
 
 
 def _optional_size(value: Any) -> float | None:
-    from .identity import _is_number
 
     return float(value) if _is_number(value) and float(value) > 0 else None
 

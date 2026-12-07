@@ -6,13 +6,11 @@ from ._bounded_process import (
     ChildTimeout,
     OutputLimitExceeded,
     TransportError,
-    _WINDOWS_BOOTSTRAP,
+    WINDOWS_WAIT_BOOTSTRAP,
     run_bounded,
     run_bounded_json,
     run_json_process,
 )
-
-WINDOWS_WAIT_BOOTSTRAP = _WINDOWS_BOOTSTRAP
 
 __all__ = [
     "MAX_JSON_OUTPUT_BYTES",

@@ -14,7 +14,7 @@ from integration import test_narrative_generation_reuse as reuse  # noqa: E402
 from company_wiki.source_catalog.source_location import resolve_source_location  # noqa: E402
 from company_wiki.source_catalog.source_reader import SourceVersionReader  # noqa: E402
 from company_wiki.source_catalog.config import load_catalog_config  # noqa: E402
-from company_wiki.source_catalog.service import SourceCatalog  # noqa: E402
+from company_wiki.source_catalog import SourceCatalog  # noqa: E402
 
 
 def _fingerprint(path):
