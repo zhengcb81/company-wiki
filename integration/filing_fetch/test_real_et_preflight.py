@@ -65,8 +65,8 @@ def _failure(error_code="provider_entitlement_required"):
     return json.dumps(result).encode(), json.dumps(usage).encode(), 0
 
 
-@pytest.mark.parametrize("exchange,reason", [("HKEX", "unsupported_market"),
-    ("NASDAQ", "provider_credentials_missing"), ("TOKYO", "unsupported_exchange")])
+@pytest.mark.parametrize("exchange,reason", [("HKEX", "provider_credentials_missing"),
+    ("NASDAQ", "provider_credentials_missing"), ("TOKYO", "provider_credentials_missing")])
 def test_ff_real_et_cli_preserves_filing_and_measured_pre_http_zero(tmp_path, monkeypatch, exchange, reason):
     from transcript_companion import resolve_companion_transcript
     from ff_v2_envelope import success_envelope

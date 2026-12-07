@@ -176,7 +176,7 @@ import sys
 entry = Path(os.environ["ET_CODE_ROOT"]) / "transcript_tool.py"
 data = sys.stdin.buffer.read()
 request = json.loads(data)
-assert request["provider"] == "fmp" and request["download_authorized"] is True
+assert request["provider"] == "fmp" and "download_authorized" not in request
 assert request["fiscal_year"] == 2026 and request["fiscal_quarter"] == 3
 assert "--include-source-payload" in sys.argv
 assert "--allow-download" not in sys.argv

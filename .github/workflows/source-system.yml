@@ -7,17 +7,17 @@ on:
         description: 'RF release commit SHA'
         required: true
         type: string
-        default: '01a710d0a79968f81b097a17c4327037d1b7c208'
+        default: '4e22a8943cda3742c3485389207c506a4507e786'
       ff:
         description: 'FF release commit SHA'
         required: true
         type: string
-        default: 'd9b4d68dfd80ed74d78043a108809831919c4f38'
+        default: '90711a1b6fcf20ac4d67c37e32599a2090429637'
       et:
         description: 'ET release commit SHA'
         required: true
         type: string
-        default: '569528fa0b34bcfd5bb82e07a4b58b4873533b3d'
+        default: 'a0e83b5c39f3ee3b08361315c55340296e14f516'
 
 permissions:
   contents: read
@@ -29,6 +29,10 @@ concurrency:
 
 env:
   PIP_PREFER_BINARY: "1"
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: core.longpaths
+  GIT_CONFIG_VALUE_0: "true"
+  PYTHONUTF8: "1"
 
 jobs:
   release-plan:
