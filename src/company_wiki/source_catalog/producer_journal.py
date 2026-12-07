@@ -21,6 +21,12 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from company_wiki.catalog_storage import (
+    insert_producer_attempt,
+    select_attempt_outcome_counts,
+    select_producer_attempts,
+)
+
 ATTEMPT_OUTCOMES = frozenset({"succeeded", "failed"})
 
 PRODUCER_ATTEMPTS_DDL = """
@@ -100,14 +106,16 @@ def record_attempt(
         created_at=created_at,
     )
     attempt_id = f"pa-{uuid.uuid4().hex}"
-    connection.execute(
-        "INSERT INTO producer_attempts(attempt_id, document_id, artifact_role, "
-        "producer_name, producer_version, outcome, request_id, created_at) "
-        "VALUES (?,?,?,?,?,?,?,?)",
-        (
-            attempt_id, document_id, artifact_role, producer_name,
-            producer_version, outcome, request_id, created_at,
-        ),
+    insert_producer_attempt(
+        connection,
+        attempt_id=attempt_id,
+        document_id=document_id,
+        artifact_role=artifact_role,
+        producer_name=producer_name,
+        producer_version=producer_version,
+        outcome=outcome,
+        request_id=request_id,
+        created_at=created_at,
     )
     return {
         "attempt_id": attempt_id,
@@ -128,18 +136,7 @@ def attempts_for(
     request_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Read attempt rows for the document (optionally one request)."""
-    if request_id is None:
-        rows = store.fetchall(
-            "SELECT * FROM producer_attempts WHERE document_id=? "
-            "ORDER BY created_at, attempt_id",
-            (document_id,),
-        )
-    else:
-        rows = store.fetchall(
-            "SELECT * FROM producer_attempts WHERE document_id=? "
-            "AND request_id=? ORDER BY created_at, attempt_id",
-            (document_id, request_id),
-        )
+    rows = select_producer_attempts(store, document_id, request_id=request_id)
     return [dict(row) for row in rows]
 
 
@@ -153,11 +150,7 @@ def calls_this_request(
     Counts attempt rows tagged with the request_id, by outcome.  Zero is
     honest (no attempt recorded for this request), never an absence claim.
     """
-    rows = store.fetchall(
-        "SELECT outcome, COUNT(*) AS n FROM producer_attempts "
-        "WHERE document_id=? AND request_id=? GROUP BY outcome",
-        (document_id, request_id),
-    )
+    rows = select_attempt_outcome_counts(store, document_id, request_id)
     counts = {outcome: 0 for outcome in ATTEMPT_OUTCOMES}
     for row in rows:
         outcome = str(row["outcome"])

@@ -91,6 +91,11 @@
     "src/company_wiki/automation/registry.py:_KNOWN_SPECS": "b694839cff4167afc170bc291b4e950446945d085cd2ee1818dcb091b24129e3",
     "src/company_wiki/automation/store.py:T": "2a2c71573f617bc4014886371b28622e839c30531359dc2cc039eb1ba8c733ba",
     "src/company_wiki/automation/unit_of_work.py:T": "2a2c71573f617bc4014886371b28622e839c30531359dc2cc039eb1ba8c733ba",
+    "src/company_wiki/catalog_storage/assertion_records.py:_ASSERTION_COLUMNS": "fbd22d406ea84ff15474b797d48d3bef2d80528505e3994deabc7402495789ae",
+    "src/company_wiki/catalog_storage/assertion_records.py:_PROJECTED_FIELDS": "5616f217b1f4571e39366148e18693b8131e3be7bb400b7113ac05612c1cb71c",
+    "src/company_wiki/catalog_storage/automation_execution_rows.py:_INSERT_JOB_COLUMNS": "7aca7acaf44a31ea489547cf66f6bacf31289ef67dac7b9b5e381afa3a388f78",
+    "src/company_wiki/catalog_storage/automation_execution_rows.py:_PARENT_JOB_COLUMNS": "2182d81c8274e34949d600b7595eb5a38543caa1f1afb3d677294a82b706d3a0",
+    "src/company_wiki/catalog_storage/financial_statement_writes.py:_STATEMENT_VERSION_COLUMNS": "168880967b2c3063709ec8e6e2c01cb31c6dbe25476826f26418cdd200b63c5d",
     "src/company_wiki/catalog_storage/identity_projection.py:_IDENTITY_FIELDS": "a6e904f855fba4f329e995a5b556354d3d91d04ae85d88c046f40418e4bcbe01",
     "src/company_wiki/config.py:VALID_INTERVALS": "96be7f0f91b4de76fafb624d5ae572034ef92c0519d5f7879b4f23bf2badecc3",
     "src/company_wiki/diagnostic_logging.py:_DEFAULT_FORMATTER": "2917d09cc1b1525237aa404043f744eeaaf1542372bee2e05f8a71626cbc78ce",
@@ -770,8 +775,6 @@
     "src/company_wiki/source_catalog/artifact_dag.py:PRODUCER_KEYS": "2d73634e5a9ebf978e6b48c9ee84a495ab287bd147d5313f1019b0d7020c1686",
     "src/company_wiki/source_catalog/artifact_dag.py:ROLE_DEPENDENCIES": "16afce8fabd1d0368b24b9a61294af93f15f63ed9af603e245a14a1831ab0290",
     "src/company_wiki/source_catalog/artifact_handle.py:_UTC_RE": "9a0945f3676299f2d7e6ebf6252d2238770b91a1983769afccf793ab11725c5b",
-    "src/company_wiki/source_catalog/assertion_records.py:_ASSERTION_COLUMNS": "fbd22d406ea84ff15474b797d48d3bef2d80528505e3994deabc7402495789ae",
-    "src/company_wiki/source_catalog/assertion_records.py:_PROJECTED_FIELDS": "5616f217b1f4571e39366148e18693b8131e3be7bb400b7113ac05612c1cb71c",
     "src/company_wiki/source_catalog/assertion_values.py:SOURCE_FACT_FIELDS": "00a67081a4eae27d93752e51b581053acc68df94ac27ee3523d8bad9da23293d",
     "src/company_wiki/source_catalog/assertion_values.py:_LISTING_FACT_IDENTIFIERS": "e51cc6757818f030d0c64989746bd330d0b5c85e9f23d1ab5920db59a89398c2",
     "src/company_wiki/source_catalog/assertion_writes.py:ASSERTION_REQUIRED_FIELDS": "d736522c039137a82531c373a15ba68380eb2d10a1695906da09777bc954c777",
@@ -1667,78 +1670,6 @@
       "signal": "shared-context-variable:_current"
     },
     {
-      "count": 6,
-      "path": "src/company_wiki/automation/dag_persistence.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 7,
-      "path": "src/company_wiki/automation/execution_snapshot.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 20,
-      "path": "src/company_wiki/automation/migrations.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 38,
-      "path": "src/company_wiki/automation/narrative_run_store.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 5,
-      "path": "src/company_wiki/automation/store_transactions.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 6,
-      "path": "src/company_wiki/source_catalog/activation.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 6,
-      "path": "src/company_wiki/source_catalog/assertion_records.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 13,
-      "path": "src/company_wiki/source_catalog/financial_statements/repository.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 5,
-      "path": "src/company_wiki/source_catalog/narrative_artifact_store.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/company_wiki/source_catalog/producer_journal.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 3,
-      "path": "src/company_wiki/source_catalog/prompt_injection.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 19,
-      "path": "src/company_wiki/source_catalog/scanner.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
       "count": 1,
       "path": "pyproject.toml",
       "rule": "AT-10",
@@ -1865,7 +1796,7 @@
       "signal": "allowance:_CHILD_ENV_ALLOWLIST"
     }
   ],
-  "internal_import_edges": 2391,
+  "internal_import_edges": 2411,
   "schema": "s6-static-baseline/2",
   "source_files": [
     "src/company_wiki/__init__.py",
@@ -1975,7 +1906,12 @@
     "src/company_wiki/canonical_ingest.py",
     "src/company_wiki/catalog_metadata.py",
     "src/company_wiki/catalog_storage/__init__.py",
+    "src/company_wiki/catalog_storage/activation_journal.py",
+    "src/company_wiki/catalog_storage/assertion_records.py",
     "src/company_wiki/catalog_storage/automation_database.py",
+    "src/company_wiki/catalog_storage/automation_execution_rows.py",
+    "src/company_wiki/catalog_storage/automation_migrations.py",
+    "src/company_wiki/catalog_storage/automation_runtime_state.py",
     "src/company_wiki/catalog_storage/candidate_reads.py",
     "src/company_wiki/catalog_storage/catalog_database.py",
     "src/company_wiki/catalog_storage/catalog_evidence.py",
@@ -1984,6 +1920,7 @@
     "src/company_wiki/catalog_storage/catalog_quality_reads.py",
     "src/company_wiki/catalog_storage/encoding.py",
     "src/company_wiki/catalog_storage/financial_statement_reads.py",
+    "src/company_wiki/catalog_storage/financial_statement_writes.py",
     "src/company_wiki/catalog_storage/historical_maintenance.py",
     "src/company_wiki/catalog_storage/identity_projection.py",
     "src/company_wiki/catalog_storage/legacy_database.py",
@@ -1991,11 +1928,16 @@
     "src/company_wiki/catalog_storage/legacy_run_store.py",
     "src/company_wiki/catalog_storage/legacy_scheduler.py",
     "src/company_wiki/catalog_storage/legacy_source_registry.py",
+    "src/company_wiki/catalog_storage/narrative_artifact_writes.py",
     "src/company_wiki/catalog_storage/narrative_bundle_versions.py",
     "src/company_wiki/catalog_storage/narrative_local_reads.py",
     "src/company_wiki/catalog_storage/pipeline_inventory.py",
+    "src/company_wiki/catalog_storage/producer_attempts.py",
+    "src/company_wiki/catalog_storage/prompt_injection_metadata.py",
     "src/company_wiki/catalog_storage/reader.py",
     "src/company_wiki/catalog_storage/retirement_history.py",
+    "src/company_wiki/catalog_storage/scanner_writes.py",
+    "src/company_wiki/catalog_storage/storage_errors.py",
     "src/company_wiki/cli_streams.py",
     "src/company_wiki/config.py",
     "src/company_wiki/diagnostic_logging.py",

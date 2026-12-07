@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import fields
 import json
 import sqlite3
+from typing import Any
 
 from .models import Attempt, HandlerOutcome, HandlerResult, Job, canonical_json, canonical_json_hash
 from .models import require_canonical_json, require_sha256, require_utc_timestamp
@@ -411,3 +413,418 @@ def block_run(connection: sqlite3.Connection, run_id: str, reason: str, now: str
         "UPDATE narrative_runs SET state='blocked',block_reason=?,updated_at=? WHERE run_id=? AND state='open'",
         (reason, now, run_id),
     )
+
+
+# --------------------------------------------------------------------------- #
+# Owned row statements for the immutable run, its storage budget and its
+# conservative attempt accounting.  The store keeps the admission, fencing and
+# failure taxonomy; every literal statement lives here.
+# --------------------------------------------------------------------------- #
+def read_storage_bytes(connection: sqlite3.Connection, run_id: str) -> int:
+    """Sum the owned immutable bytes of a run (unfinished puts keep their bound)."""
+    return int(connection.execute(
+        "SELECT COALESCE(SUM(COALESCE(created_bytes,byte_size)),0) "
+        "FROM narrative_storage_allocations WHERE run_id=?", (run_id,)
+    ).fetchone()[0])
+
+
+def read_legacy_storage_floor(connection: sqlite3.Connection, run_id: str) -> int | None:
+    """Read the frozen legacy shared-baseline observation, if one was adopted."""
+    row = connection.execute(
+        "SELECT byte_size FROM narrative_storage_allocations "
+        "WHERE run_id=? AND store_id='legacy-baseline' AND object_key='shared-history'",
+        (run_id,),
+    ).fetchone()
+    return None if row is None else int(row[0])
+
+
+def insert_legacy_storage_floor(
+    connection: sqlite3.Connection, *, run_id: str, byte_size: int,
+) -> None:
+    """Freeze the legacy shared-baseline observation once."""
+    connection.execute(
+        "INSERT OR IGNORE INTO narrative_storage_allocations "
+        "(run_id,store_id,object_key,byte_size,created_bytes) "
+        "VALUES (?,'legacy-baseline','shared-history',?,?)",
+        (run_id, byte_size, byte_size),
+    )
+
+
+def read_storage_allocation(
+    connection: sqlite3.Connection, *, run_id: str, store_id: str, object_key: str,
+) -> Any | None:
+    """Read one allocation's declared size and already-created bytes."""
+    return connection.execute(
+        "SELECT byte_size,created_bytes FROM narrative_storage_allocations "
+        "WHERE run_id=? AND store_id=? AND object_key=?",
+        (run_id, store_id, object_key),
+    ).fetchone()
+
+
+def admit_storage_allocation(
+    connection: sqlite3.Connection,
+    *,
+    run_id: str,
+    store_id: str,
+    object_key: str,
+    byte_size: int,
+) -> None:
+    """Reserve the bounded put before any filesystem write."""
+    connection.execute(
+        "INSERT INTO narrative_storage_allocations "
+        "(run_id,store_id,object_key,byte_size,created_bytes) VALUES (?,?,?,?,NULL) "
+        "ON CONFLICT(run_id,store_id,object_key) DO UPDATE SET created_bytes=NULL",
+        (run_id, store_id, object_key, byte_size),
+    )
+
+
+def settle_storage_allocation(
+    connection: sqlite3.Connection,
+    *,
+    settled_bytes: int,
+    run_id: str,
+    store_id: str,
+    object_key: str,
+) -> None:
+    """Record the durable created-byte settlement of one allocation."""
+    connection.execute(
+        "UPDATE narrative_storage_allocations SET created_bytes=? "
+        "WHERE run_id=? AND store_id=? AND object_key=?",
+        (settled_bytes, run_id, store_id, object_key),
+    )
+
+
+def update_run_runtime_generation(
+    connection: sqlite3.Connection,
+    *,
+    run_id: str,
+    runtime_generation: int,
+    updated_at: str,
+) -> None:
+    """Bind the enabled runtime generation to its owning run."""
+    connection.execute(
+        "UPDATE narrative_runs SET last_runtime_generation=?,updated_at=? WHERE run_id=?",
+        (runtime_generation, updated_at, run_id),
+    )
+
+
+def read_job_bindings(
+    connection: sqlite3.Connection, run_id: str,
+) -> dict[str, tuple[str, str]]:
+    """Read the immutable job membership captured when the run was created."""
+    return {row["job_id"]: (row["input_hash"], row["handler_version"])
+            for row in connection.execute(
+                "SELECT job_id,input_hash,handler_version FROM narrative_run_jobs WHERE run_id=?",
+                (run_id,),
+            )}
+
+
+def read_run_item_for_job(connection: sqlite3.Connection, job_id: str) -> Any | None:
+    """Resolve a job to its run and source item."""
+    return connection.execute(
+        "SELECT r.run_id,j.subject_id FROM narrative_run_jobs r "
+        "JOIN jobs j ON j.job_id=r.job_id WHERE r.job_id=?", (job_id,),
+    ).fetchone()
+
+
+def read_run_id_for_job(connection: sqlite3.Connection, job_id: str) -> Any | None:
+    """Read the run a job belongs to."""
+    return connection.execute(
+        "SELECT run_id FROM narrative_run_jobs WHERE job_id=?", (job_id,)
+    ).fetchone()
+
+
+def read_run_job_binding(
+    connection: sqlite3.Connection, *, run_id: str, job_id: str,
+) -> Any | None:
+    """Read one frozen run/job input and handler binding."""
+    return connection.execute(
+        "SELECT input_hash,handler_version FROM narrative_run_jobs WHERE run_id=? AND job_id=?",
+        (run_id, job_id),
+    ).fetchone()
+
+
+def read_job_binding(connection: sqlite3.Connection, job_id: str) -> Any | None:
+    """Read one job's current input hash and handler version."""
+    return connection.execute(
+        "SELECT input_hash,handler_version FROM jobs WHERE job_id=?", (job_id,)
+    ).fetchone()
+
+
+def read_run_job_reservations(
+    connection: sqlite3.Connection, *, run_id: str, job_id: str,
+) -> list[Any]:
+    """Read one operation's paid history inside a run."""
+    return connection.execute(
+        f"SELECT {RESERVATION_COLUMNS} FROM narrative_model_reservations WHERE run_id=? AND job_id=? ORDER BY reserved_at,attempt_id",
+        (run_id, job_id)).fetchall()
+
+
+def read_run_reservations(
+    connection: sqlite3.Connection, *, run_id: str,
+) -> list[Any]:
+    """Read every reservation of a run ordered by attempt id."""
+    return connection.execute(
+        f"SELECT {RESERVATION_COLUMNS} FROM narrative_model_reservations WHERE run_id=? ORDER BY attempt_id",
+        (run_id,),
+    ).fetchall()
+
+
+def read_run_job_reservation_rows(
+    connection: sqlite3.Connection, *, run_id: str, job_id: str,
+) -> list[Any]:
+    """Read every reservation of one run job without an ordering claim."""
+    return connection.execute(
+        f"SELECT {RESERVATION_COLUMNS} FROM narrative_model_reservations WHERE run_id=? AND job_id=?",
+        (run_id, job_id)).fetchall()
+
+
+def read_attempt_row(connection: sqlite3.Connection, attempt_id: str) -> Any | None:
+    """Read the complete attempt row that owns a paid response pin."""
+    return connection.execute(
+        "SELECT * FROM attempts WHERE attempt_id=?", (attempt_id,)
+    ).fetchone()
+
+
+def update_paid_response_json(
+    connection: sqlite3.Connection,
+    *,
+    run_id: str,
+    attempt_id: str,
+    paid_response_json: str,
+) -> None:
+    """Attach the original paid response bytes to their reservation."""
+    connection.execute(
+        "UPDATE narrative_model_reservations SET paid_response_json=? WHERE run_id=? AND attempt_id=?",
+        (paid_response_json, run_id, attempt_id),
+    )
+
+
+def read_effect_for_job(connection: sqlite3.Connection, job_id: str) -> Any | None:
+    """Return any effect row of the job (a successful output exists)."""
+    return connection.execute(
+        "SELECT 1 FROM effects WHERE job_id=? LIMIT 1", (job_id,)
+    ).fetchone()
+
+
+def read_succeeded_attempt_for_job(
+    connection: sqlite3.Connection, job_id: str,
+) -> Any | None:
+    """Return any succeeded attempt of the job."""
+    return connection.execute(
+        "SELECT 1 FROM attempts WHERE job_id=? AND outcome='succeeded' LIMIT 1",
+        (job_id,),
+    ).fetchone()
+
+
+def clear_reservation_output(
+    connection: sqlite3.Connection, *, run_id: str, attempt_id: str,
+) -> None:
+    """Reopen the failed output slot of a reservation after paid-byte recovery."""
+    connection.execute(
+        "UPDATE narrative_model_reservations SET output_bytes=NULL,output_sha256=NULL,output_settled_at=NULL WHERE run_id=? AND attempt_id=?",
+        (run_id, attempt_id),
+    )
+
+
+def read_reserved_finished_attempts(
+    connection: sqlite3.Connection, run_id: str,
+) -> list[Any]:
+    """Return reservations still marked reserved whose attempt already finished."""
+    return connection.execute(
+        """SELECT r.attempt_id FROM narrative_model_reservations r
+           JOIN attempts a ON a.attempt_id=r.attempt_id
+           WHERE r.run_id=? AND r.usage_status='reserved'
+             AND a.finished_at IS NOT NULL ORDER BY r.attempt_id""",
+        (run_id,),
+    ).fetchall()
+
+
+def mark_reservation_worker_lost(
+    connection: sqlite3.Connection,
+    *,
+    settled_at: str,
+    run_id: str,
+    attempt_id: str,
+) -> int:
+    """Settle one finished-attempt reservation as unknown; the row count proves it."""
+    cursor = connection.execute(
+        """UPDATE narrative_model_reservations
+           SET usage_status='unknown',error_code='MODEL_WORKER_LOST',usage_settled_at=?
+           WHERE run_id=? AND attempt_id=? AND usage_status='reserved'
+             AND EXISTS (SELECT 1 FROM attempts a
+                         WHERE a.attempt_id=? AND a.finished_at IS NOT NULL)""",
+        (settled_at, run_id, attempt_id, attempt_id),
+    )
+    return cursor.rowcount
+
+
+def read_scoped_jobs(
+    connection: sqlite3.Connection, job_ids: tuple[str, ...],
+) -> list[Any]:
+    """Read the identity columns of every job in the new run scope."""
+    placeholders = ",".join("?" for _ in job_ids)
+    return connection.execute(
+        f"SELECT job_id,input_hash,handler_version,job_type FROM jobs WHERE job_id IN ({placeholders})",
+        job_ids,
+    ).fetchall()
+
+
+def read_job_in_another_run(
+    connection: sqlite3.Connection, job_ids: tuple[str, ...],
+) -> Any | None:
+    """Return a row when any scoped job already belongs to another run."""
+    placeholders = ",".join("?" for _ in job_ids)
+    return connection.execute(
+        f"SELECT 1 FROM narrative_run_jobs WHERE job_id IN ({placeholders}) LIMIT 1",
+        job_ids,
+    ).fetchone()
+
+
+def insert_narrative_run(
+    connection: sqlite3.Connection,
+    values: Mapping[str, Any],
+    *,
+    created_at: str,
+) -> None:
+    """Insert the immutable run row from its declared identity and limits."""
+    columns = tuple(values)
+    connection.execute(
+        f"INSERT INTO narrative_runs ({','.join(columns)},state,created_at,updated_at) VALUES ({','.join('?' for _ in columns)},'open',?,?)",
+        tuple(values.values()) + (created_at, created_at),
+    )
+
+
+def insert_narrative_run_job(
+    connection: sqlite3.Connection,
+    *,
+    run_id: str,
+    job_id: str,
+    input_hash: str,
+    handler_version: str,
+) -> None:
+    """Record one job's frozen membership in the run."""
+    connection.execute(
+        "INSERT INTO narrative_run_jobs (run_id,job_id,input_hash,handler_version) VALUES (?,?,?,?)",
+        (run_id, job_id, input_hash, handler_version),
+    )
+
+
+def read_attempt_lease_identity(
+    connection: sqlite3.Connection, attempt_id: str,
+) -> Any | None:
+    """Read the job, lease token and generation of a reserving attempt."""
+    return connection.execute(
+        "SELECT job_id,lease_token,runtime_generation FROM attempts WHERE attempt_id=?",
+        (attempt_id,),
+    ).fetchone()
+
+
+def insert_model_reservation(
+    connection: sqlite3.Connection,
+    *,
+    attempt_id: str,
+    run_id: str,
+    job_id: str,
+    request_sha256: str,
+    input_tokens_bound: int,
+    max_output_tokens: int,
+    output_bytes_bound: int,
+    reserved_micro_usd: int,
+    reserved_at: str,
+) -> None:
+    """Reserve one model request against the run budget."""
+    connection.execute(
+        """INSERT INTO narrative_model_reservations
+        (attempt_id,run_id,job_id,request_sha256,input_tokens_bound,max_output_tokens,output_bytes_bound,reserved_micro_usd,usage_status,reserved_at)
+        VALUES (?,?,?,?,?,?,?,?,'reserved',?)""",
+        (
+            attempt_id,
+            run_id,
+            job_id,
+            request_sha256,
+            input_tokens_bound,
+            max_output_tokens,
+            output_bytes_bound,
+            reserved_micro_usd,
+            reserved_at,
+        ),
+    )
+
+
+def update_reservation_usage(
+    connection: sqlite3.Connection,
+    *,
+    run_id: str,
+    attempt_id: str,
+    usage_status: str,
+    input_tokens: int | None,
+    output_tokens: int | None,
+    estimated_micro_usd: int | None,
+    response_sha256: str | None,
+    error_code: str | None,
+    settled_at: str,
+) -> None:
+    """Settle one reservation's provider usage receipt."""
+    connection.execute(
+        "UPDATE narrative_model_reservations SET usage_status=?,input_tokens=?,output_tokens=?,estimated_micro_usd=?,response_sha256=?,error_code=?,usage_settled_at=? WHERE run_id=? AND attempt_id=?",
+        (
+            usage_status,
+            input_tokens,
+            output_tokens,
+            estimated_micro_usd,
+            response_sha256,
+            error_code,
+            settled_at,
+            run_id,
+            attempt_id,
+        ),
+    )
+
+
+def read_published_job_row(
+    connection: sqlite3.Connection, *, run_id: str, job_id: str,
+) -> Any | None:
+    """Read one published job's frozen run binding and current state."""
+    return connection.execute(
+        "SELECT j.job_id,j.job_type,j.status,j.created_from_event_id,j.input_hash,"
+        "j.handler_version,r.input_hash AS frozen_input,r.handler_version AS frozen_handler "
+        "FROM jobs j JOIN narrative_run_jobs r ON r.job_id=j.job_id "
+        "WHERE r.run_id=? AND j.job_id=?", (run_id, job_id),
+    ).fetchone()
+
+
+def read_succeeded_dependency(
+    connection: sqlite3.Connection, *, job_id: str, depends_on_job_id: str,
+) -> Any | None:
+    """Return the satisfied edge proving one job depended on another."""
+    return connection.execute(
+        "SELECT 1 FROM job_dependencies WHERE job_id=? AND depends_on_job_id=? "
+        "AND required_status='succeeded'", (job_id, depends_on_job_id)).fetchone()
+
+
+def read_effect_row(connection: sqlite3.Connection, effect_id: str) -> Any | None:
+    """Read the effect a final artifact pin claims."""
+    return connection.execute(
+        "SELECT job_id,effect_type,target,status,intended_after_hash,actual_after_hash,verified_at "
+        "FROM effects WHERE effect_id=?", (effect_id,),
+    ).fetchone()
+
+
+def read_delivered_outbox(
+    connection: sqlite3.Connection, effect_id: str,
+) -> Any | None:
+    """Return the acknowledgement proving the effect's outbox row was delivered."""
+    return connection.execute(
+        "SELECT 1 FROM outbox WHERE effect_id=? AND status='delivered' "
+        "AND lease_token IS NULL AND lease_until IS NULL", (effect_id,)).fetchone()
+
+
+def read_final_attempt_row(
+    connection: sqlite3.Connection, job_id: str,
+) -> Any | None:
+    """Read the latest attempt of a published job."""
+    return connection.execute(
+        "SELECT attempt_id,outcome,finished_at,result_json FROM attempts WHERE job_id=? "
+        "ORDER BY attempt_no DESC,attempt_id DESC LIMIT 1", (job_id,),
+    ).fetchone()

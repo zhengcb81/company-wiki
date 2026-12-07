@@ -20,6 +20,17 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Sequence
 
+from company_wiki.catalog_storage import (
+    insert_activation_journal_receipt,
+    mark_assertions_active,
+    mark_assertions_shadow,
+    read_assertion_row,
+    retag_assertions_activation,
+    select_activation_journal,
+    select_activation_journal_apply,
+    select_activation_rollback_exists,
+)
+
 from .store import CatalogStore
 from .operation_actor import operation_actor
 
@@ -56,10 +67,7 @@ def _validate_assertions(
         if assertion_id in seen:
             raise ActivationError(f"duplicate assertion_id {assertion_id}")
         seen.add(assertion_id)
-        row = store.fetchone(
-            "SELECT * FROM source_metadata_assertions WHERE assertion_id=?",
-            (assertion_id,),
-        )
+        row = read_assertion_row(store, assertion_id)
         if row is None:
             raise ActivationError(f"unknown assertion_id {assertion_id}")
         record = dict(row)
@@ -139,25 +147,27 @@ def apply_activation(
     receipt_id = _receipt_id(epoch, cohort, reason)
     created_at = _utc_iso()
     with store.transaction() as conn:
-        for record in rows:
-            conn.execute(
-                "UPDATE source_metadata_assertions "
-                "SET visibility_state='active', activation_epoch=?, cohort=? "
-                "WHERE assertion_id=?",
-                (epoch, cohort, record["assertion_id"]),
-            )
-        conn.execute(
-            "INSERT INTO activation_journal "
-            "(receipt_id, schema_version, kind, epoch, cohort, "
-            " assertion_ids_json, policy_hash, reviewer, reason, created_at, "
-            " applies_receipt_id) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                receipt_id, RECEIPT_SCHEMA_VERSION, "apply", epoch, cohort,
-                json.dumps([r["assertion_id"] for r in rows],
-                           ensure_ascii=False),
-                policy_hash, reviewer, reason, created_at, None,
+        mark_assertions_active(
+            conn,
+            [record["assertion_id"] for record in rows],
+            epoch=epoch,
+            cohort=cohort,
+        )
+        insert_activation_journal_receipt(
+            conn,
+            receipt_id=receipt_id,
+            schema_version=RECEIPT_SCHEMA_VERSION,
+            kind="apply",
+            epoch=epoch,
+            cohort=cohort,
+            assertion_ids_json=json.dumps(
+                [r["assertion_id"] for r in rows], ensure_ascii=False
             ),
+            policy_hash=policy_hash,
+            reviewer=reviewer,
+            reason=reason,
+            created_at=created_at,
+            applies_receipt_id=None,
         )
     return {
         "schema_version": RECEIPT_SCHEMA_VERSION,
@@ -191,10 +201,7 @@ def rollback_activation(
     reviewer = operation_actor(reviewer)
     if not (isinstance(reason, str) and reason.strip()):
         raise ActivationError("reason required")
-    apply_row = store.fetchone(
-        "SELECT * FROM activation_journal WHERE receipt_id=? AND kind='apply'",
-        (receipt_id,),
-    )
+    apply_row = select_activation_journal_apply(store, receipt_id)
     if apply_row is None:
         raise ActivationError(f"unknown apply receipt {receipt_id}")
     apply_record = dict(apply_row)
@@ -203,11 +210,7 @@ def rollback_activation(
             f"cohort mismatch: receipt cohort {apply_record['cohort']!r} "
             f"!= {cohort!r}"
         )
-    already_rolled = store.fetchone(
-        "SELECT 1 FROM activation_journal "
-        "WHERE applies_receipt_id=? AND kind='rollback' LIMIT 1",
-        (receipt_id,),
-    )
+    already_rolled = select_activation_rollback_exists(store, receipt_id)
     if already_rolled is not None:
         raise ActivationError(f"receipt {receipt_id} already rolled back")
 
@@ -233,25 +236,20 @@ def rollback_activation(
     )
     created_at = _utc_iso()
     with store.transaction() as conn:
-        for assertion_id in assertion_ids:
-            conn.execute(
-                "UPDATE source_metadata_assertions "
-                "SET visibility_state='shadow' WHERE assertion_id=?",
-                (assertion_id,),
-            )
-        conn.execute(
-            "INSERT INTO activation_journal "
-            "(receipt_id, schema_version, kind, epoch, cohort, "
-            " assertion_ids_json, policy_hash, reviewer, reason, created_at, "
-            " applies_receipt_id) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                rollback_id, RECEIPT_SCHEMA_VERSION, "rollback",
-                apply_record["epoch"], apply_record["cohort"],
-                apply_record["assertion_ids_json"],
-                apply_record["policy_hash"], reviewer, reason, created_at,
-                receipt_id,
-            ),
+        mark_assertions_shadow(conn, assertion_ids)
+        insert_activation_journal_receipt(
+            conn,
+            receipt_id=rollback_id,
+            schema_version=RECEIPT_SCHEMA_VERSION,
+            kind="rollback",
+            epoch=apply_record["epoch"],
+            cohort=apply_record["cohort"],
+            assertion_ids_json=apply_record["assertion_ids_json"],
+            policy_hash=apply_record["policy_hash"],
+            reviewer=reviewer,
+            reason=reason,
+            created_at=created_at,
+            applies_receipt_id=receipt_id,
         )
     return {
         "schema_version": RECEIPT_SCHEMA_VERSION,
@@ -315,24 +313,27 @@ def map_existing_activation(
     receipt_id = _receipt_id(epoch, cohort, reason)
     created_at = _utc_iso()
     with store.transaction() as conn:
-        for record in rows:
-            conn.execute(
-                "UPDATE source_metadata_assertions "
-                "SET activation_epoch=?, cohort=? WHERE assertion_id=?",
-                (epoch, cohort, record["assertion_id"]),
-            )
-        conn.execute(
-            "INSERT INTO activation_journal "
-            "(receipt_id, schema_version, kind, epoch, cohort, "
-            " assertion_ids_json, policy_hash, reviewer, reason, created_at, "
-            " applies_receipt_id) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                receipt_id, RECEIPT_SCHEMA_VERSION, "apply", epoch, cohort,
-                json.dumps([r["assertion_id"] for r in rows],
-                           ensure_ascii=False),
-                policy_hash, reviewer, reason, created_at, None,
+        retag_assertions_activation(
+            conn,
+            [record["assertion_id"] for record in rows],
+            epoch=epoch,
+            cohort=cohort,
+        )
+        insert_activation_journal_receipt(
+            conn,
+            receipt_id=receipt_id,
+            schema_version=RECEIPT_SCHEMA_VERSION,
+            kind="apply",
+            epoch=epoch,
+            cohort=cohort,
+            assertion_ids_json=json.dumps(
+                [r["assertion_id"] for r in rows], ensure_ascii=False
             ),
+            policy_hash=policy_hash,
+            reviewer=reviewer,
+            reason=reason,
+            created_at=created_at,
+            applies_receipt_id=None,
         )
     return {
         "schema_version": RECEIPT_SCHEMA_VERSION,
@@ -351,9 +352,7 @@ def map_existing_activation(
 
 def journal_rows(store: CatalogStore) -> list[dict[str, Any]]:
     """Append-only journal, oldest first."""
-    rows = store.fetchall(
-        "SELECT * FROM activation_journal ORDER BY created_at ASC"
-    )
+    rows = select_activation_journal(store)
     return [dict(r) for r in rows]
 
 

@@ -2,7 +2,17 @@
 
 from __future__ import annotations
 
-import sqlite3
+from typing import TYPE_CHECKING
+
+from company_wiki.catalog_storage import (
+    ATTEMPT_COLUMNS,
+    JOB_COLUMNS,
+    select_attempt_row,
+    select_job_row,
+    select_latest_attempt_no,
+    select_runtime_gate,
+    update_runtime_gate,
+)
 
 from .models import Attempt, Job, JobStatus, RuntimeGate, RuntimeState
 from .store_errors import (
@@ -13,6 +23,9 @@ from .store_errors import (
     RuntimeGateClosedError,
     RuntimeGenerationError,
 )
+
+if TYPE_CHECKING:
+    import sqlite3
 
 
 __all__ = [
@@ -31,21 +44,6 @@ __all__ = [
 ]
 
 
-JOB_COLUMNS = (
-    "job_id, job_key, job_type, subject_type, subject_id, input_hash, "
-    "policy_version, handler_version, risk_class, status, priority, "
-    "not_before, max_attempts, created_from_event_id, created_at, "
-    "updated_at, last_error_code, last_error_detail"
-)
-
-
-ATTEMPT_COLUMNS = (
-    "attempt_id, job_id, attempt_no, worker_id, lease_token, lease_until, "
-    "started_at, heartbeat_at, finished_at, outcome, result_json, "
-    "error_code, error_detail, runtime_generation"
-)
-
-
 def job_from_row(row: sqlite3.Row) -> Job:
     return Job.from_dict(dict(row))
 
@@ -59,10 +57,7 @@ def runtime_gate_from_row(row: sqlite3.Row) -> RuntimeGate:
 
 
 def read_runtime_gate(connection: sqlite3.Connection) -> RuntimeGate:
-    row = connection.execute(
-        "SELECT desired_state, control_generation, updated_at "
-        "FROM runtime_gate WHERE singleton_id = 1"
-    ).fetchone()
+    row = select_runtime_gate(connection)
     if row is None:
         raise RuntimeGateClosedError("runtime gate row is missing")
     return runtime_gate_from_row(row)
@@ -86,30 +81,27 @@ def set_runtime_gate(
     if updated_at < current.updated_at:
         raise IntegrityViolationError("runtime gate updated_at must not regress")
     generation = current.control_generation + 1
-    changed = connection.execute(
-        "UPDATE runtime_gate SET desired_state = ?, "
-        "control_generation = ?, updated_at = ? WHERE singleton_id = 1 "
-        "AND control_generation = ?",
-        (desired_state.value, generation, updated_at, current.control_generation),
+    changed = update_runtime_gate(
+        connection,
+        desired_state=desired_state.value,
+        control_generation=generation,
+        updated_at=updated_at,
+        expected_generation=current.control_generation,
     )
-    if changed.rowcount != 1:
+    if changed != 1:
         raise ConcurrentUpdateError("runtime gate generation changed")
     return RuntimeGate(desired_state, generation, updated_at)
 
 
 def job_row(connection: sqlite3.Connection, job_id: str) -> sqlite3.Row:
-    row = connection.execute(
-        f"SELECT {JOB_COLUMNS} FROM jobs WHERE job_id = ?", (job_id,)
-    ).fetchone()
+    row = select_job_row(connection, job_id)
     if row is None:
         raise RecordNotFoundError(f"job {job_id} not found")
     return row
 
 
 def attempt_row(connection: sqlite3.Connection, attempt_id: str) -> sqlite3.Row:
-    row = connection.execute(
-        f"SELECT {ATTEMPT_COLUMNS} FROM attempts WHERE attempt_id = ?", (attempt_id,)
-    ).fetchone()
+    row = select_attempt_row(connection, attempt_id)
     if row is None:
         raise RecordNotFoundError(f"attempt {attempt_id} not found")
     return row
@@ -133,10 +125,7 @@ def enabled_gate(
 
 
 def latest_attempt_no(connection: sqlite3.Connection, job_id: str) -> int:
-    return connection.execute(
-        "SELECT COALESCE(MAX(attempt_no), 0) FROM attempts WHERE job_id = ?",
-        (job_id,),
-    ).fetchone()[0]
+    return select_latest_attempt_no(connection, job_id)
 
 
 def require_active_attempt(

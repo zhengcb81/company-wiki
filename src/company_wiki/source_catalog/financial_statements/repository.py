@@ -11,21 +11,36 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence, Protocol
+from typing import TYPE_CHECKING, Any, Sequence, Protocol
 
 from company_wiki.catalog_storage import (
     FinancialStatementReads,
     StatementReadError as StatementReadError,
+    insert_observation_source,
+    insert_statement_observation,
+    insert_statement_observation_returning_id,
+    insert_statement_values,
+    insert_statement_version,
     query_financial_statements_readonly as query_financial_statements_readonly,
+    select_archived_observation,
+    select_observation_transition,
+    select_source_content,
+    select_statement_version_by_content,
+    select_statement_version_ids,
+    touch_statement_versions,
+    update_statement_last_checked,
+    upsert_coverage_observation,
 )
 
 from ..store import CatalogStore
 from .normalize import NormalizedReport
 from .contracts import SINA_PROVIDER_ID
 from .schema import FINANCIAL_STATEMENT_OBSERVATION_SOURCES_DDL
+
+if TYPE_CHECKING:
+    import sqlite3
 
 @dataclass(frozen=True)
 class StatementSecurity:
@@ -101,13 +116,11 @@ class FinancialStatementRepository(FinancialStatementReads):
         if not ids:
             return None
         with self._writable_store().transaction() as connection:
-            known = [connection.execute("SELECT statement_version_id FROM financial_statement_versions "
-                     "WHERE statement_version_id=?", (key,)).fetchone() for key in ids]
+            known = select_statement_version_ids(connection, ids)
             if not all(known):
                 return None
             if provider_observed:
-                connection.executemany("UPDATE financial_statement_versions SET last_checked_at=? "
-                                       "WHERE statement_version_id=?", [(retrieved_at,key) for key in ids])
+                touch_statement_versions(connection, ids, retrieved_at=retrieved_at)
                 for key in ids:
                     self._observe_transition(connection, key, retrieved_at)
         return PublishOutcome(reused_version_ids=tuple(ids))
@@ -121,20 +134,15 @@ class FinancialStatementRepository(FinancialStatementReads):
         mutation of that version's original source/capture. Row sequence makes
         same-second transitions deterministic without timestamp fabrication.
         """
-        current = connection.execute("""
-            SELECT o.statement_version_id, o.order_verified FROM financial_statement_observations o
-            JOIN financial_statement_versions v USING(statement_version_id)
-            JOIN financial_statement_versions wanted
-              ON wanted.statement_version_id=? AND v.security_id=wanted.security_id
-             AND v.provider=wanted.provider AND v.statement_type=wanted.statement_type
-             AND v.period_end=wanted.period_end AND v.consolidation=wanted.consolidation
-            ORDER BY rtrim(o.observed_at, 'Z') DESC, o.observation_id DESC LIMIT 1
-        """, (version_id,)).fetchone()
+        current = select_observation_transition(connection, version_id)
         if (current is None or current["statement_version_id"] != version_id
                 or order_verified and not current["order_verified"]):
-            connection.execute("INSERT INTO financial_statement_observations "
-                "(statement_version_id,observed_at,order_verified) VALUES (?,?,?)",
-                (version_id, observed_at, int(order_verified)))
+            insert_statement_observation(
+                connection,
+                version_id=version_id,
+                observed_at=observed_at,
+                order_verified=order_verified,
+            )
 
     # -- publish -----------------------------------------------------------
 
@@ -163,22 +171,15 @@ class FinancialStatementRepository(FinancialStatementReads):
                     provider=source.provider,
                     report=report,
                 )
-                existing = connection.execute(
-                    """
-                    SELECT statement_version_id FROM financial_statement_versions
-                    WHERE security_id=? AND provider=? AND statement_type=?
-                      AND period_end=? AND consolidation=?
-                      AND canonical_report_sha256=?
-                    """,
-                    (
-                        security.security_id,
-                        source.provider,
-                        report.statement_type,
-                        report.period_end,
-                        report.consolidation,
-                        report.report_hash,
-                    ),
-                ).fetchone()
+                existing = select_statement_version_by_content(
+                    connection,
+                    security_id=security.security_id,
+                    provider=source.provider,
+                    statement_type=report.statement_type,
+                    period_end=report.period_end,
+                    consolidation=report.consolidation,
+                    canonical_report_sha256=report.report_hash,
+                )
                 if existing is not None:
                     # Same business content: refresh provider observations only.
                     if archived_observation:
@@ -186,88 +187,66 @@ class FinancialStatementRepository(FinancialStatementReads):
                             connection, existing["statement_version_id"], retrieved_at, source, report,
                         )
                     elif provider_observed:
-                        connection.execute(
-                            "UPDATE financial_statement_versions SET last_checked_at=? "
-                            "WHERE statement_version_id=?",
-                            (retrieved_at, existing["statement_version_id"]),
+                        update_statement_last_checked(
+                            connection,
+                            existing["statement_version_id"],
+                            retrieved_at=retrieved_at,
                         )
                         self._observe_transition(connection, existing["statement_version_id"], retrieved_at)
                     reused_ids.append(existing["statement_version_id"])
                     continue
-                connection.execute(
-                    """
-                    INSERT INTO financial_statement_versions (
-                        statement_version_id, entity, market, security_id, exchange,
-                        code, provider, statement_type, period_end, period_kind,
-                        period_start, consolidation, currency, provider_rType,
-                        provider_publish_date, provider_update_time, provider_is_audit,
-                        provider_data_source, provider_date_description,
-                        provider_report_date_type, canonical_report_sha256,
-                        normalizer_version, source_id, document_id, source_url,
-                        row_count, quality_flags_json, captured_at, first_seen_at
-                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                    """,
+                insert_statement_version(connection, {
+                    "statement_version_id": version_id,
+                    "entity": security.entity,
+                    "market": security.market,
+                    "security_id": security.security_id,
+                    "exchange": security.exchange,
+                    "code": security.code,
+                    "provider": source.provider,
+                    "statement_type": report.statement_type,
+                    "period_end": report.period_end,
+                    "period_kind": report.period_kind,
+                    "period_start": report.period_start,
+                    "consolidation": report.consolidation,
+                    "currency": report.currency,
+                    "provider_rType": report.provider_rType,
+                    "provider_publish_date": report.provider_publish_date,
+                    "provider_update_time": report.provider_update_time,
+                    "provider_is_audit": report.provider_is_audit,
+                    "provider_data_source": report.provider_data_source,
+                    "provider_date_description": report.provider_date_description,
+                    "provider_report_date_type": report.provider_report_date_type,
+                    "canonical_report_sha256": report.report_hash,
+                    "normalizer_version": report.normalizer_version,
+                    "source_id": source.source_id,
+                    "document_id": source.document_id,
+                    "source_url": source.url,
+                    "row_count": len(report.rows),
+                    "quality_flags_json": canonical_json_bytes(
+                        list(report.quality_flags)
+                    ).decode("utf-8"),
+                    "captured_at": retrieved_at,
+                    "first_seen_at": retrieved_at,
+                })
+                insert_statement_values(connection, [
                     (
                         version_id,
-                        security.entity,
-                        security.market,
-                        security.security_id,
-                        security.exchange,
-                        security.code,
-                        source.provider,
-                        report.statement_type,
-                        report.period_end,
-                        report.period_kind,
-                        report.period_start,
-                        report.consolidation,
-                        report.currency,
-                        report.provider_rType,
-                        report.provider_publish_date,
-                        report.provider_update_time,
-                        report.provider_is_audit,
-                        report.provider_data_source,
-                        report.provider_date_description,
-                        report.provider_report_date_type,
-                        report.report_hash,
-                        report.normalizer_version,
-                        source.source_id,
-                        source.document_id,
-                        source.url,
-                        len(report.rows),
-                        canonical_json_bytes(list(report.quality_flags)).decode("utf-8"),
-                        retrieved_at,
-                        retrieved_at,
-                    ),
-                )
-                connection.executemany(
-                    """
-                    INSERT INTO financial_statement_values (
-                        statement_version_id, row_ordinal, provider_field, label,
-                        raw_value, value_decimal, value_kind, unit, scale,
-                        provider_precision, json_pointer, item_group_no,
-                        item_display_type, quality_flags_json
-                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                    """,
-                    [
-                        (
-                            version_id,
-                            row.row_ordinal,
-                            row.provider_field,
-                            row.label,
-                            row.raw_value,
-                            row.value_decimal,
-                            row.value_kind,
-                            row.unit,
-                            row.scale,
-                            row.provider_precision,
-                            row.json_pointer,
-                            row.item_group_no,
-                            row.item_display_type,
-                            canonical_json_bytes(list(row.quality_flags)).decode("utf-8"),
-                        )
-                        for row in report.rows
-                    ],
-                )
+                        row.row_ordinal,
+                        row.provider_field,
+                        row.label,
+                        row.raw_value,
+                        row.value_decimal,
+                        row.value_kind,
+                        row.unit,
+                        row.scale,
+                        row.provider_precision,
+                        row.json_pointer,
+                        row.item_group_no,
+                        row.item_display_type,
+                        canonical_json_bytes(list(row.quality_flags)).decode("utf-8"),
+                    )
+                    for row in report.rows
+                ])
                 new_ids.append(version_id)
                 if archived_observation:
                     self._record_archived_observation(connection, version_id, retrieved_at, source, report)
@@ -284,31 +263,30 @@ class FinancialStatementRepository(FinancialStatementReads):
     ) -> None:
         # An archive can corroborate the same normalized version from other
         # original bytes or at an earlier time. Keep this exact evidence pair.
-        known = connection.execute("""
-            SELECT 1 FROM financial_statement_observations AS o
-            JOIN financial_statement_observation_sources AS captured USING (observation_id)
-            WHERE o.statement_version_id=? AND o.observed_at=?
-              AND captured.source_id=? AND captured.document_id=?
-        """, (version_id, observed_at, source.source_id, source.document_id)).fetchone()
+        known = select_archived_observation(
+            connection,
+            version_id=version_id,
+            observed_at=observed_at,
+            source_id=source.source_id,
+            document_id=source.document_id,
+        )
         if known is not None:
             return
-        observation = connection.execute("""
-            INSERT INTO financial_statement_observations (statement_version_id, observed_at, order_verified)
-            VALUES (?, ?, 1)
-        """, (version_id, observed_at))
-        connection.execute("""
-            INSERT INTO financial_statement_observation_sources
-                (observation_id, source_id, document_id, provider_update_time, provider_rType)
-            VALUES (?, ?, ?, ?, ?)
-        """, (observation.lastrowid, source.source_id, source.document_id,
-              report.provider_update_time, report.provider_rType))
+        observation_id = insert_statement_observation_returning_id(
+            connection, version_id=version_id, observed_at=observed_at
+        )
+        insert_observation_source(
+            connection,
+            observation_id=observation_id,
+            source_id=source.source_id,
+            document_id=source.document_id,
+            provider_update_time=report.provider_update_time,
+            provider_rType=report.provider_rType,
+        )
 
     @staticmethod
     def _require_source(connection: sqlite3.Connection, source: StatementSource) -> None:
-        source_row = connection.execute(
-            "SELECT content_sha256, byte_size FROM sources WHERE source_id=?",
-            (source.source_id,),
-        ).fetchone()
+        source_row = select_source_content(connection, source.source_id)
         if source_row is None:
             raise ValueError(
                 "provider page source is not registered in the catalog"
@@ -341,41 +319,21 @@ class FinancialStatementRepository(FinancialStatementReads):
         exhausted envelope answered (W19-R10).
         """
         with self._writable_store().transaction() as connection:
-            connection.execute(
-                """
-                INSERT INTO financial_statement_coverage (
-                    security_id, provider, statement_type, advertised_report_count,
-                    observed_periods, first_period_end, last_period_end,
-                    terminal_reason, fetched_from, fetched_to,
-                    last_http_requests, last_response_bytes, observed_at
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-                ON CONFLICT(security_id, provider, statement_type) DO UPDATE SET
-                    advertised_report_count=excluded.advertised_report_count,
-                    observed_periods=excluded.observed_periods,
-                    first_period_end=excluded.first_period_end,
-                    last_period_end=excluded.last_period_end,
-                    terminal_reason=excluded.terminal_reason,
-                    fetched_from=excluded.fetched_from,
-                    fetched_to=excluded.fetched_to,
-                    last_http_requests=excluded.last_http_requests,
-                    last_response_bytes=excluded.last_response_bytes,
-                    observed_at=excluded.observed_at
-                """,
-                (
-                    security_id,
-                    provider,
-                    statement_type,
-                    advertised_report_count,
-                    observed_periods,
-                    first_period_end,
-                    last_period_end,
-                    terminal_reason,
-                    fetched_from,
-                    fetched_to,
-                    http_requests,
-                    response_bytes,
-                    observed_at,
-                ),
+            upsert_coverage_observation(
+                connection,
+                security_id=security_id,
+                provider=provider,
+                statement_type=statement_type,
+                advertised_report_count=advertised_report_count,
+                observed_periods=observed_periods,
+                first_period_end=first_period_end,
+                last_period_end=last_period_end,
+                terminal_reason=terminal_reason,
+                fetched_from=fetched_from,
+                fetched_to=fetched_to,
+                http_requests=http_requests,
+                response_bytes=response_bytes,
+                observed_at=observed_at,
             )
 
 __all__ = [

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from pathlib import Path
 import json
-import sqlite3
 from typing import Callable, TypeVar, TYPE_CHECKING
 
 from company_wiki.id_scope import normalize_id_scope
@@ -38,14 +37,42 @@ from .narrative_accounting_values import (
 )
 from .narrative_run_reader import NarrativeRunReader
 from .narrative_run_transactions import (
-    RESERVATION_COLUMNS as _RESERVATION_COLUMNS,
+    admit_storage_allocation as _admit_storage_allocation,
     base_generation as _base_generation,
     block_run as _block,
+    clear_reservation_output as _clear_reservation_output,
     final_generations as _final_generation_rows,
     freeze_select_generation_in_transaction as freeze_select_generation_in_transaction,
+    insert_legacy_storage_floor as _insert_legacy_storage_floor,
+    insert_model_reservation as _insert_model_reservation,
+    insert_narrative_run as _insert_narrative_run,
+    insert_narrative_run_job as _insert_narrative_run_job,
+    mark_reservation_worker_lost as _mark_reservation_worker_lost,
     price_usage as _price,
     published_model_request,
-    verified_model_publications,
+    read_attempt_lease_identity as _read_attempt_lease_identity,
+    read_attempt_row as _read_attempt_row,
+    read_delivered_outbox as _read_delivered_outbox,
+    read_effect_for_job as _read_effect_for_job,
+    read_effect_row as _read_effect_row,
+    read_final_attempt_row as _read_final_attempt_row,
+    read_job_binding as _read_job_binding,
+    read_job_bindings as _read_job_bindings,
+    read_job_in_another_run as _read_job_in_another_run,
+    read_legacy_storage_floor as _read_legacy_storage_floor,
+    read_published_job_row as _read_published_job_row,
+    read_reserved_finished_attempts as _read_reserved_finished_attempts,
+    read_run_id_for_job as _read_run_id_for_job,
+    read_run_item_for_job as _read_run_item_for_job,
+    read_run_job_binding as _read_run_job_binding,
+    read_run_job_reservation_rows as _read_run_job_reservation_rows,
+    read_run_job_reservations as _read_run_job_reservations,
+    read_run_reservations as _read_run_reservations,
+    read_scoped_jobs as _read_scoped_jobs,
+    read_storage_allocation as _read_storage_allocation,
+    read_storage_bytes as _read_storage_bytes,
+    read_succeeded_attempt_for_job as _read_succeeded_attempt_for_job,
+    read_succeeded_dependency as _read_succeeded_dependency,
     read_budget as _budget,
     read_reservation as _reservation,
     read_run as _run,
@@ -53,6 +80,11 @@ from .narrative_run_transactions import (
     require_run as _required_run,
     settle_failed_summary_output_in_transaction as settle_failed_summary_output_in_transaction,
     settle_output as _settle_output_in_transaction,
+    settle_storage_allocation as _settle_storage_allocation,
+    update_paid_response_json as _update_paid_response_json,
+    update_reservation_usage as _update_reservation_usage,
+    update_run_runtime_generation as _update_run_runtime_generation,
+    verified_model_publications,
 )
 from .store_errors import ConcurrentUpdateError, LeaseLostError
 from .store_transactions import read_runtime_gate, require_active_attempt, set_runtime_gate
@@ -65,6 +97,8 @@ from .narrative_paid_response import PaidResponseError
 
 
 if TYPE_CHECKING:
+    import sqlite3
+
     from .terminal_receipt_contracts import FinalArtifactPin
 
 
@@ -100,29 +134,16 @@ class NarrativeRunStore:
 
     def storage_bytes(self, run_id: str) -> int:
         """Owned immutable bytes; unfinished puts retain their conservative bound."""
-        return self._read(lambda connection: int(connection.execute(
-            "SELECT COALESCE(SUM(COALESCE(created_bytes,byte_size)),0) "
-            "FROM narrative_storage_allocations WHERE run_id=?", (run_id,)
-        ).fetchone()[0]))
+        return self._read(lambda connection: _read_storage_bytes(connection, run_id))
 
     def legacy_storage_floor(self, run_id: str) -> int | None:
-        def operation(connection):
-            row = connection.execute(
-                "SELECT byte_size FROM narrative_storage_allocations "
-                "WHERE run_id=? AND store_id='legacy-baseline' AND object_key='shared-history'",
-                (run_id,),
-            ).fetchone()
-            return None if row is None else int(row[0])
-        return self._read(operation)
+        return self._read(lambda connection: _read_legacy_storage_floor(connection, run_id))
 
     def adopt_legacy_storage_floor(self, run_id: str, byte_size: int) -> None:
         """Freeze an old shared-baseline observation once; never reinterpret it."""
         _integer(byte_size, "byte_size")
-        self._write(lambda connection: connection.execute(
-            "INSERT OR IGNORE INTO narrative_storage_allocations "
-            "(run_id,store_id,object_key,byte_size,created_bytes) "
-            "VALUES (?,'legacy-baseline','shared-history',?,?)",
-            (run_id, byte_size, byte_size),
+        self._write(lambda connection: _insert_legacy_storage_floor(
+            connection, run_id=run_id, byte_size=byte_size,
         ))
 
     def account_storage_write(self, *, run_id: str, store_id: str, max_bytes: int,
@@ -163,27 +184,23 @@ class NarrativeRunStore:
         _integer(byte_size, "byte_size")
         _integer(max_bytes, "max_bytes")
         def operation(connection):
-            existing = connection.execute(
-                "SELECT byte_size,created_bytes FROM narrative_storage_allocations "
-                "WHERE run_id=? AND store_id=? AND object_key=?",
-                (run_id, store_id, object_key),
-            ).fetchone()
+            existing = _read_storage_allocation(
+                connection, run_id=run_id, store_id=store_id, object_key=object_key,
+            )
             if existing is not None:
                 if existing[0] != byte_size:
                     raise RunConflictError("storage object changed size")
                 if existing[1] is None or existing[1] > 0:
                     return False
-            total = int(connection.execute(
-                "SELECT COALESCE(SUM(COALESCE(created_bytes,byte_size)),0) "
-                "FROM narrative_storage_allocations WHERE run_id=?", (run_id,)
-            ).fetchone()[0])
+            total = _read_storage_bytes(connection, run_id)
             if total + byte_size > max_bytes:
                 raise StorageBudgetExceeded("PERSISTENT_BYTES_EXCEEDED")
-            connection.execute(
-                "INSERT INTO narrative_storage_allocations "
-                "(run_id,store_id,object_key,byte_size,created_bytes) VALUES (?,?,?,?,NULL) "
-                "ON CONFLICT(run_id,store_id,object_key) DO UPDATE SET created_bytes=NULL",
-                (run_id, store_id, object_key, byte_size),
+            _admit_storage_allocation(
+                connection,
+                run_id=run_id,
+                store_id=store_id,
+                object_key=object_key,
+                byte_size=byte_size,
             )
             return True
         return self._write(operation)
@@ -192,32 +209,28 @@ class NarrativeRunStore:
                               created_bytes: int, new_allocation: bool) -> None:
         _integer(created_bytes, "created_bytes")
         def operation(connection):
-            row = connection.execute(
-                "SELECT byte_size,created_bytes FROM narrative_storage_allocations "
-                "WHERE run_id=? AND store_id=? AND object_key=?",
-                (run_id, store_id, object_key),
-            ).fetchone()
+            row = _read_storage_allocation(
+                connection, run_id=run_id, store_id=store_id, object_key=object_key,
+            )
             if row is None or created_bytes > row[0]:
                 raise RunConflictError("storage allocation is missing or invalid")
             # A previous writer may have created this object then crashed before
             # settlement. Finding it now cannot prove that run spent zero bytes.
             prior = (0 if new_allocation else row[0]) if row[1] is None else row[1]
             settled = max(prior, created_bytes)
-            connection.execute(
-                "UPDATE narrative_storage_allocations SET created_bytes=? "
-                "WHERE run_id=? AND store_id=? AND object_key=?",
-                (settled, run_id, store_id, object_key),
+            _settle_storage_allocation(
+                connection,
+                settled_bytes=settled,
+                run_id=run_id,
+                store_id=store_id,
+                object_key=object_key,
             )
         self._write(operation)
 
     def job_bindings(self, run_id: str) -> dict[str, tuple[str, str]]:
         """Read the immutable execution membership captured on first creation."""
         def read(connection):
-            return {row["job_id"]: (row["input_hash"], row["handler_version"])
-                    for row in connection.execute(
-                        "SELECT job_id,input_hash,handler_version FROM narrative_run_jobs WHERE run_id=?",
-                        (run_id,),
-                    )}
+            return _read_job_bindings(connection, run_id)
         return self._read(read)
 
     def final_generations(self, run_id: str) -> dict[str, dict]:
@@ -230,10 +243,7 @@ class NarrativeRunStore:
     def final_generation_for_job(self, job_id: str) -> dict | None:
         """Resolve select/summarize/verify through the same run and source item."""
         def read(connection):
-            row = connection.execute(
-                "SELECT r.run_id,j.subject_id FROM narrative_run_jobs r "
-                "JOIN jobs j ON j.job_id=r.job_id WHERE r.job_id=?", (job_id,),
-            ).fetchone()
+            row = _read_run_item_for_job(connection, job_id)
             if row is None:
                 return None
             return _final_generation_rows(connection, run_id=row["run_id"],
@@ -283,9 +293,11 @@ class NarrativeRunStore:
                 connection, RuntimeState.ENABLED, updated_at=updated_at,
                 expected_generation=expected_generation, advance_generation=True,
             )
-            connection.execute(
-                "UPDATE narrative_runs SET last_runtime_generation=?,updated_at=? WHERE run_id=?",
-                (gate.control_generation, updated_at, run_id),
+            _update_run_runtime_generation(
+                connection,
+                run_id=run_id,
+                runtime_generation=gate.control_generation,
+                updated_at=updated_at,
             )
             return gate
 
@@ -293,9 +305,7 @@ class NarrativeRunStore:
 
     def run_for_job(self, job_id: str) -> RunRecord | None:
         def read(connection):
-            row = connection.execute(
-                "SELECT run_id FROM narrative_run_jobs WHERE job_id=?", (job_id,)
-            ).fetchone()
+            row = _read_run_id_for_job(connection, job_id)
             return _run(connection, row["run_id"]) if row else None
 
         return self._read(read)
@@ -314,16 +324,14 @@ class NarrativeRunStore:
         """Read one immutable operation's paid history, never a cross-run cache."""
         def read(connection):
             _required_run(connection, run_id)
-            member = connection.execute("SELECT input_hash,handler_version FROM narrative_run_jobs WHERE run_id=? AND job_id=?",
-                                        (run_id, job_id)).fetchone()
+            member = _read_run_job_binding(connection, run_id=run_id, job_id=job_id)
             if member is None:
                 raise RunScopeError("job is outside this narrative run")
-            job = connection.execute("SELECT input_hash,handler_version FROM jobs WHERE job_id=?", (job_id,)).fetchone()
+            job = _read_job_binding(connection, job_id)
             if job is None or tuple(member) != tuple(job):
                 raise RunConflictError("paid recovery frozen job identity differs")
-            return tuple(ReservationRecord(**dict(row)) for row in connection.execute(
-                f"SELECT {_RESERVATION_COLUMNS} FROM narrative_model_reservations WHERE run_id=? AND job_id=? ORDER BY reserved_at,attempt_id",
-                (run_id, job_id)).fetchall())
+            return tuple(ReservationRecord(**dict(row)) for row in _read_run_job_reservations(
+                connection, run_id=run_id, job_id=job_id))
         return self._read(read)
 
     def attach_paid_response(self, *, run_id: str, attempt_id: str, lease_token: str,
@@ -339,7 +347,7 @@ class NarrativeRunStore:
         def write(connection):
             run = _required_run(connection, run_id)
             record = _required_reservation(connection, run_id, attempt_id)
-            attempt = connection.execute("SELECT * FROM attempts WHERE attempt_id=?", (attempt_id,)).fetchone()
+            attempt = _read_attempt_row(connection, attempt_id)
             if (attempt is None or attempt["job_id"] != record.job_id
                     or attempt["lease_token"] != lease_token or attempt["runtime_generation"] != runtime_generation):
                 raise RunScopeError("paid response original attempt identity differs")
@@ -351,8 +359,12 @@ class NarrativeRunStore:
                 if record.paid_response_json != paid_response_json:
                     raise ReservationConflictError("paid response cannot replace original bytes")
                 return record
-            connection.execute("UPDATE narrative_model_reservations SET paid_response_json=? WHERE run_id=? AND attempt_id=?",
-                               (paid_response_json, run_id, attempt_id))
+            _update_paid_response_json(
+                connection,
+                run_id=run_id,
+                attempt_id=attempt_id,
+                paid_response_json=paid_response_json,
+            )
             return _required_reservation(connection, run_id, attempt_id)
         return self._write(write)
 
@@ -366,8 +378,7 @@ class NarrativeRunStore:
             record = _required_reservation(connection, run_id, paid_attempt_id)
             _, job = require_active_attempt(connection, attempt_id=current_attempt_id,
                 lease_token=lease_token, runtime_generation=runtime_generation, now=now)
-            member = connection.execute("SELECT input_hash,handler_version FROM narrative_run_jobs WHERE run_id=? AND job_id=?",
-                                        (run_id, job.job_id)).fetchone()
+            member = _read_run_job_binding(connection, run_id=run_id, job_id=job.job_id)
             if (member is None or record.job_id != job.job_id or job.job_type != "source.narrative_summarize"
                     or (member["input_hash"], member["handler_version"]) != (job.input_hash, job.handler_version)):
                 raise RunScopeError("paid recovery job binding differs")
@@ -379,24 +390,22 @@ class NarrativeRunStore:
                     or pin.body_sha256 != verified_response_sha256):
                 raise ReservationConflictError("paid recovery verified byte binding differs")
             if (record.output_bytes != 0 or record.output_sha256 is not None
-                    or connection.execute("SELECT 1 FROM effects WHERE job_id=? LIMIT 1", (job.job_id,)).fetchone()
-                    or connection.execute("SELECT 1 FROM attempts WHERE job_id=? AND outcome='succeeded' LIMIT 1", (job.job_id,)).fetchone()):
+                    or _read_effect_for_job(connection, job.job_id)
+                    or _read_succeeded_attempt_for_job(connection, job.job_id)):
                 raise ReservationConflictError("paid recovery cannot reopen an active or successful output")
             budget = _budget(connection, run_id, output_reservation=(job.job_id, record.output_bytes_bound))
             if run.blocked or budget.charged_output_bytes > run.max_output_bytes:
                 raise RunBudgetExceededError("paid recovery output exceeds run bound")
-            connection.execute("UPDATE narrative_model_reservations SET output_bytes=NULL,output_sha256=NULL,output_settled_at=NULL WHERE run_id=? AND attempt_id=?",
-                               (run_id, paid_attempt_id))
+            _clear_reservation_output(
+                connection, run_id=run_id, attempt_id=paid_attempt_id,
+            )
             return _required_reservation(connection, run_id, paid_attempt_id)
         return self._write(write)
 
     def reservations_for_run(self, run_id: str) -> tuple[ReservationRecord, ...]:
         def read(connection):
             _required_run(connection, run_id)
-            rows = connection.execute(
-                f"SELECT {_RESERVATION_COLUMNS} FROM narrative_model_reservations WHERE run_id=? ORDER BY attempt_id",
-                (run_id,),
-            ).fetchall()
+            rows = _read_run_reservations(connection, run_id=run_id)
             return tuple(ReservationRecord(**dict(row)) for row in rows)
 
         return self._read(read)
@@ -416,24 +425,16 @@ class NarrativeRunStore:
 
         def write(connection):
             _required_run(connection, run_id)
-            rows = connection.execute(
-                """SELECT r.attempt_id FROM narrative_model_reservations r
-                   JOIN attempts a ON a.attempt_id=r.attempt_id
-                   WHERE r.run_id=? AND r.usage_status='reserved'
-                     AND a.finished_at IS NOT NULL ORDER BY r.attempt_id""",
-                (run_id,),
-            ).fetchall()
+            rows = _read_reserved_finished_attempts(connection, run_id)
             settled = []
             for row in rows:
-                changed = connection.execute(
-                    """UPDATE narrative_model_reservations
-                       SET usage_status='unknown',error_code='MODEL_WORKER_LOST',usage_settled_at=?
-                       WHERE run_id=? AND attempt_id=? AND usage_status='reserved'
-                         AND EXISTS (SELECT 1 FROM attempts a
-                                     WHERE a.attempt_id=? AND a.finished_at IS NOT NULL)""",
-                    (settled_at, run_id, row["attempt_id"], row["attempt_id"]),
+                changed = _mark_reservation_worker_lost(
+                    connection,
+                    settled_at=settled_at,
+                    run_id=run_id,
+                    attempt_id=row["attempt_id"],
                 )
-                if changed.rowcount == 1:
+                if changed == 1:
                     settled.append(row["attempt_id"])
             return tuple(settled)
 
@@ -517,17 +518,10 @@ class NarrativeRunStore:
                 return existing
             jobs = []
             if scope:
-                placeholders = ",".join("?" for _ in scope)
-                jobs = connection.execute(
-                    f"SELECT job_id,input_hash,handler_version,job_type FROM jobs WHERE job_id IN ({placeholders})",
-                    scope,
-                ).fetchall()
+                jobs = _read_scoped_jobs(connection, scope)
                 if len(jobs) != len(scope):
                     raise RunScopeError("run scope contains a missing job")
-                if connection.execute(
-                    f"SELECT 1 FROM narrative_run_jobs WHERE job_id IN ({placeholders}) LIMIT 1",
-                    scope,
-                ).fetchone():
+                if _read_job_in_another_run(connection, scope):
                     raise RunConflictError(
                         "a job already belongs to another budget run"
                     )
@@ -540,15 +534,14 @@ class NarrativeRunStore:
                     raise RunScopeError(
                         "job prompt binding must exactly cover scoped model jobs"
                     )
-            columns = tuple(values)
-            connection.execute(
-                f"INSERT INTO narrative_runs ({','.join(columns)},state,created_at,updated_at) VALUES ({','.join('?' for _ in columns)},'open',?,?)",
-                tuple(values.values()) + (created_at, created_at),
-            )
+            _insert_narrative_run(connection, values, created_at=created_at)
             for job in jobs:
-                connection.execute(
-                    "INSERT INTO narrative_run_jobs (run_id,job_id,input_hash,handler_version) VALUES (?,?,?,?)",
-                    (run_id, job["job_id"], job["input_hash"], job["handler_version"]),
+                _insert_narrative_run_job(
+                    connection,
+                    run_id=run_id,
+                    job_id=job["job_id"],
+                    input_hash=job["input_hash"],
+                    handler_version=job["handler_version"],
                 )
             return _required_run(connection, run_id)
 
@@ -594,16 +587,10 @@ class NarrativeRunStore:
                 raise RunConflictError(
                     "model, prompt or pricing differs from the immutable run"
                 )
-            membership = connection.execute(
-                "SELECT input_hash,handler_version FROM narrative_run_jobs WHERE run_id=? AND job_id=?",
-                (run_id, job_id),
-            ).fetchone()
+            membership = _read_run_job_binding(connection, run_id=run_id, job_id=job_id)
             if membership is None:
                 raise RunScopeError("job is outside the immutable run scope")
-            attempt = connection.execute(
-                "SELECT job_id,lease_token,runtime_generation FROM attempts WHERE attempt_id=?",
-                (attempt_id,),
-            ).fetchone()
+            attempt = _read_attempt_lease_identity(connection, attempt_id)
             if attempt is None or attempt["job_id"] != job_id:
                 raise RunScopeError("attempt and scoped job differ")
             if (
@@ -660,21 +647,17 @@ class NarrativeRunStore:
                 raise RunBudgetExceededError(
                     "run is blocked or this request exceeds its remaining budget"
                 )
-            connection.execute(
-                """INSERT INTO narrative_model_reservations
-                (attempt_id,run_id,job_id,request_sha256,input_tokens_bound,max_output_tokens,output_bytes_bound,reserved_micro_usd,usage_status,reserved_at)
-                VALUES (?,?,?,?,?,?,?,?,'reserved',?)""",
-                (
-                    attempt_id,
-                    run_id,
-                    job_id,
-                    request_sha256,
-                    input_tokens_bound,
-                    max_output_tokens,
-                    output_bytes_bound,
-                    cost,
-                    now,
-                ),
+            _insert_model_reservation(
+                connection,
+                attempt_id=attempt_id,
+                run_id=run_id,
+                job_id=job_id,
+                request_sha256=request_sha256,
+                input_tokens_bound=input_tokens_bound,
+                max_output_tokens=max_output_tokens,
+                output_bytes_bound=output_bytes_bound,
+                reserved_micro_usd=cost,
+                reserved_at=now,
             )
             return ReservationAdmission(
                 _required_reservation(connection, run_id, attempt_id), True, True
@@ -730,9 +713,17 @@ class NarrativeRunStore:
                         "attempt usage receipt conflicts with the durable receipt"
                     )
                 return record
-            connection.execute(
-                "UPDATE narrative_model_reservations SET usage_status=?,input_tokens=?,output_tokens=?,estimated_micro_usd=?,response_sha256=?,error_code=?,usage_settled_at=? WHERE run_id=? AND attempt_id=?",
-                values + (settled_at, run_id, attempt_id),
+            _update_reservation_usage(
+                connection,
+                run_id=run_id,
+                attempt_id=attempt_id,
+                usage_status=status,
+                input_tokens=counts[0],
+                output_tokens=counts[1],
+                estimated_micro_usd=counts[2],
+                response_sha256=response_sha256,
+                error_code=error_code,
+                settled_at=settled_at,
             )
             settled = _required_reservation(connection, run_id, attempt_id)
             if usage is not None and (
@@ -790,38 +781,25 @@ class NarrativeRunStore:
             jobs = {}
             for job_id, kind in ((summary_job_id, "source.narrative_summarize"),
                                  (verify_job_id, "source.narrative_verify")):
-                row = connection.execute(
-                    "SELECT j.job_id,j.job_type,j.status,j.created_from_event_id,j.input_hash,"
-                    "j.handler_version,r.input_hash AS frozen_input,r.handler_version AS frozen_handler "
-                    "FROM jobs j JOIN narrative_run_jobs r ON r.job_id=j.job_id "
-                    "WHERE r.run_id=? AND j.job_id=?", (run_id, job_id),
-                ).fetchone()
+                row = _read_published_job_row(connection, run_id=run_id, job_id=job_id)
                 if (row is None or row["job_type"] != kind or row["status"] != "succeeded"
                         or (row["input_hash"], row["handler_version"]) !=
                         (row["frozen_input"], row["frozen_handler"])):
                     raise RunScopeError("published output does not own its immutable run jobs")
                 jobs[kind] = row
             if (jobs["source.narrative_summarize"]["created_from_event_id"] !=
-                    jobs["source.narrative_verify"]["created_from_event_id"] or not connection.execute(
-                        "SELECT 1 FROM job_dependencies WHERE job_id=? AND depends_on_job_id=? "
-                        "AND required_status='succeeded'", (verify_job_id, summary_job_id)).fetchone()):
+                    jobs["source.narrative_verify"]["created_from_event_id"] or not _read_succeeded_dependency(
+                        connection, job_id=verify_job_id, depends_on_job_id=summary_job_id)):
                 raise RunScopeError("verification did not depend on this summary")
-            effect = connection.execute(
-                "SELECT job_id,effect_type,target,status,intended_after_hash,actual_after_hash,verified_at "
-                "FROM effects WHERE effect_id=?", (pin.effect_id,),
-            ).fetchone()
+            effect = _read_effect_row(connection, pin.effect_id)
             if (effect is None or tuple(effect)[:6] != (verify_job_id, "narrative_bundle.publish",
                     pin.effect_target, "verified", pin.artifact_sha256, pin.artifact_sha256)
-                    or effect["verified_at"] is None or not connection.execute(
-                        "SELECT 1 FROM outbox WHERE effect_id=? AND status='delivered' "
-                        "AND lease_token IS NULL AND lease_until IS NULL", (pin.effect_id,)).fetchone()):
+                    or effect["verified_at"] is None or not _read_delivered_outbox(
+                        connection, pin.effect_id)):
                 raise ReservationConflictError("published output does not match its acknowledged final effect")
             results = {}
             for job_id in (summary_job_id, verify_job_id):
-                row = connection.execute(
-                    "SELECT attempt_id,outcome,finished_at,result_json FROM attempts WHERE job_id=? "
-                    "ORDER BY attempt_no DESC,attempt_id DESC LIMIT 1", (job_id,),
-                ).fetchone()
+                row = _read_final_attempt_row(connection, job_id)
                 if row is None or row["outcome"] != "succeeded" or row["finished_at"] is None:
                     raise RunConflictError("published DAG has no final successful attempt")
                 try:
@@ -850,9 +828,8 @@ class NarrativeRunStore:
                     raise ReservationConflictError("verification result differs from exact final bytes")
                 if len(verified.effects) != 1 or verified.effects[0].effect_id != pin.effect_id:
                     raise RunConflictError("successful verification did not emit the final effect")
-            records = tuple(ReservationRecord(**dict(row)) for row in connection.execute(
-                f"SELECT {_RESERVATION_COLUMNS} FROM narrative_model_reservations WHERE run_id=? AND job_id=?",
-                (run_id, summary_job_id)).fetchall())
+            records = tuple(ReservationRecord(**dict(row)) for row in _read_run_job_reservation_rows(
+                connection, run_id=run_id, job_id=summary_job_id))
             if compacted:
                 if not records:
                     return None  # Source-only skip / historical unmetered handler.

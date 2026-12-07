@@ -25,17 +25,34 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
-import sqlite3
 from collections.abc import Callable
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from company_wiki.catalog_storage import (
     automation_schema_reference,
+    begin_immediate,
+    check_foreign_key_violations,
+    check_schema_integrity,
+    commit,
+    is_storage_operational_error,
     open_automation_readonly_connection as open_readonly_connection,
     open_automation_writable_connection as open_writable_connection,
+    rollback,
+    select_index_columns,
+    select_runtime_gate_rows,
+    select_table_columns,
+    select_table_foreign_keys,
+    select_table_indexes,
+    select_user_table_names,
+    select_user_version,
+    write_user_version,
 )
+
+if TYPE_CHECKING:
+    import sqlite3
 
 
 SCHEMA_VERSION = 8
@@ -423,15 +440,12 @@ _open_connection = open_writable_connection
 
 
 def _user_tables(connection: sqlite3.Connection) -> list[str]:
-    rows = connection.execute(
-        "SELECT name FROM sqlite_master "
-        "WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-    ).fetchall()
+    rows = select_user_table_names(connection)
     return [row[0] for row in rows]
 
 
 def _user_version(connection: sqlite3.Connection) -> int:
-    return connection.execute("PRAGMA user_version").fetchone()[0]
+    return select_user_version(connection)
 
 
 # --------------------------------------------------------------------------- #
@@ -442,7 +456,7 @@ def _read_structure(
 ) -> dict:
     structure: dict[str, dict] = {}
     for table in sorted(expected_tables):
-        columns = connection.execute(f'PRAGMA table_info("{table}")').fetchall()
+        columns = select_table_columns(connection, table)
         col_tuples = tuple(
             (
                 row["cid"],
@@ -456,10 +470,8 @@ def _read_structure(
         )
         unique_indexes: list[tuple] = []
         ordinary_indexes: list[tuple] = []
-        for index in connection.execute(f'PRAGMA index_list("{table}")').fetchall():
-            info = connection.execute(
-                f'PRAGMA index_xinfo("{index["name"]}")'
-            ).fetchall()
+        for index in select_table_indexes(connection, table):
+            info = select_index_columns(connection, index["name"])
             index_columns = tuple(
                 (row["name"], row["desc"])
                 for row in info
@@ -469,9 +481,7 @@ def _read_structure(
                 unique_indexes.append(tuple(name for name, _desc in index_columns))
             elif index["origin"] == "c":
                 ordinary_indexes.append((index["name"], index_columns))
-        foreign_keys = connection.execute(
-            f'PRAGMA foreign_key_list("{table}")'
-        ).fetchall()
+        foreign_keys = select_table_foreign_keys(connection, table)
         fk_tuples = tuple(
             (
                 row["seq"],
@@ -547,10 +557,7 @@ def _require_expected_structure(
     if differences:
         raise SchemaDriftError(f"schema structure drift in: {differences}")
     if version >= 2:
-        gate_rows = connection.execute(
-            "SELECT singleton_id, desired_state, control_generation, updated_at "
-            "FROM runtime_gate LIMIT 2"
-        ).fetchall()
+        gate_rows = select_runtime_gate_rows(connection)
         if len(gate_rows) != 1:
             raise SchemaDriftError("runtime_gate must contain exactly one row")
         gate = gate_rows[0]
@@ -568,10 +575,10 @@ def _require_expected_structure(
 
 def _require_database_integrity(connection: sqlite3.Connection) -> None:
     """Scan data once, at an explicit check or before a real migration commits."""
-    integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
+    integrity = check_schema_integrity(connection)
     if integrity != "ok":
         raise SchemaDriftError(f"integrity_check failed: {integrity}")
-    violations = connection.execute("PRAGMA foreign_key_check").fetchall()
+    violations = check_foreign_key_violations(connection)
     if violations:
         raise SchemaDriftError(
             f"foreign_key_check violations: {[tuple(row) for row in violations]}"
@@ -707,58 +714,60 @@ def _apply_write_migration(
                 )
             for statement in _DDL_V1_STATEMENTS:
                 _execute_statement(connection, statement)
-            connection.execute("PRAGMA user_version = 1")
+            write_user_version(connection, 1)
             version = 1
             applied_versions.append(1)
         if version == 1:
             _require_expected_structure(connection, version=1)
             for statement in _DDL_V2_STATEMENTS:
                 _execute_statement(connection, statement)
-            connection.execute("PRAGMA user_version = 2")
+            write_user_version(connection, 2)
             version = 2
             applied_versions.append(2)
         if version == 2:
             _require_expected_structure(connection, version=2)
             for statement in _DDL_V3_STATEMENTS:
                 _execute_statement(connection, statement)
-            connection.execute("PRAGMA user_version = 3")
+            write_user_version(connection, 3)
             version = 3
             applied_versions.append(3)
         if version == 3:
             _require_expected_structure(connection, version=3)
             for statement in _DDL_V4_STATEMENTS:
                 _execute_statement(connection, statement)
-            connection.execute("PRAGMA user_version = 4")
+            write_user_version(connection, 4)
             version = 4
             applied_versions.append(4)
         if version == 4:
             _require_expected_structure(connection, version=4)
             for statement in _DDL_V5_STATEMENTS:
                 _execute_statement(connection, statement)
-            connection.execute("PRAGMA user_version = 5")
+            write_user_version(connection, 5)
             version = 5
             applied_versions.append(5)
         if version == 5:
             _require_expected_structure(connection, version=5)
             for statement in _DDL_V6_STATEMENTS:
                 _execute_statement(connection, statement)
-            connection.execute("PRAGMA user_version = 6")
+            write_user_version(connection, 6)
             applied_versions.append(6)
             version = 6
         if version == 6:
             _require_expected_structure(connection, version=6)
             for statement in _DDL_V7_STATEMENTS:
                 _execute_statement(connection, statement)
-            connection.execute("PRAGMA user_version = 7")
+            write_user_version(connection, 7)
             applied_versions.append(7)
             version = 7
         if version == 7:
             _require_expected_structure(connection, version=7)
             for statement in _DDL_V8_STATEMENTS:
                 _execute_statement(connection, statement)
-            connection.execute("PRAGMA user_version = 8")
+            write_user_version(connection, 8)
             applied_versions.append(8)
-    except sqlite3.OperationalError as exc:
+    except Exception as exc:
+        if not is_storage_operational_error(exc):
+            raise
         raise MigrationExecutionError(
             f"DDL execution failed and was rolled back: {exc}"
         ) from exc
@@ -813,13 +822,13 @@ def migrate_database(
 
     connection = open_writable_connection(db_path, create=not pre_existing)
     try:
-        connection.execute("BEGIN IMMEDIATE")
+        begin_immediate(connection)
         try:
             report = _apply_write_migration(connection, backup_path_str)
         except BaseException:
-            connection.execute("ROLLBACK")
+            rollback(connection)
             raise
-        connection.execute("COMMIT")
+        commit(connection)
         return report
     finally:
         connection.close()
