@@ -102,6 +102,18 @@ def run_module() -> int:
     native = policy["platforms"]["windows" if os.name == "nt" else "linux"]["markexpr"]
     special = " or ".join(policy["suites"].values())
     marks = f"({native}) and not ({special})"
+    if "p4_fixture" in policy.get("suites", {}).values():
+        # P4's conftest installs a process-wide socket guard in pytest_sessionstart
+        # before -m filtering runs; skip its directory when p4_fixture is deferred.
+        non_p4 = [
+            path
+            for path in selected
+            if not path.replace("\\", "/").startswith("tests/integration/test_p4_contract/")
+        ]
+        if not non_p4:
+            print(f"All {len(selected)} selected cases belong to a release fixture or another platform.")
+            return 0
+        selected = non_p4
     class Deferred:
         count = 0
 

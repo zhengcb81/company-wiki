@@ -105,3 +105,27 @@ def test_affected_offline_cases_run_and_all_deferred_are_named(tmp_path, monkeyp
     simple = write(tmp_path, "tests/test_local.py", "def test_local(): assert False\n")
     monkeypatch.setenv("CWP_TARGETS", json.dumps([simple]))
     assert ci_batch.run_module() == 1
+
+
+def test_run_module_excludes_p4_directory_before_conftest_loads(tmp_path, monkeypatch, capsys):
+    write(tmp_path, ".github/ci-test-policy.json", json.dumps({
+        "platforms": {name: {"markexpr": "not live"} for name in ("linux", "windows")},
+        "suites": {"p4": "p4_fixture"}}))
+    write(
+        tmp_path,
+        "tests/integration/test_p4_contract/conftest.py",
+        "def pytest_sessionstart(session):\n    raise RuntimeError('p4 conftest must not load')\n",
+    )
+    p4_test = write(
+        tmp_path,
+        "tests/integration/test_p4_contract/test_p4_dummy.py",
+        "def test_p4(): assert False\n",
+    )
+    local = write(tmp_path, "tests/unit/test_plain.py", "def test_plain(): assert True\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.setenv("CWP_TARGETS", json.dumps([p4_test, local]))
+    assert ci_batch.run_module() == 0
+    monkeypatch.setenv("CWP_TARGETS", json.dumps([p4_test]))
+    assert ci_batch.run_module() == 0
+    assert "All 1 selected cases belong to a release fixture" in capsys.readouterr().out

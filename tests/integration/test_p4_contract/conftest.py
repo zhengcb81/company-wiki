@@ -38,8 +38,15 @@ def pytest_collection_modifyitems(items) -> None:
             item.add_marker(pytest.mark.p4_fixture)
 
 
+def _p4_lane_excluded(config) -> bool:
+    markexpr = str(getattr(config.option, "markexpr", "") or "")
+    return "not" in markexpr and "p4_fixture" in markexpr
+
+
 def pytest_sessionstart(session) -> None:  # noqa: ARG001 - pytest hook
     """Install the network guard before any collection-time import can dial out."""
+    if _p4_lane_excluded(session.config):
+        return
     from .support import readonly
 
     netguard.reset_for_test()
