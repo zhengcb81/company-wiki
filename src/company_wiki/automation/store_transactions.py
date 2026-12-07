@@ -4,15 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from company_wiki.catalog_storage import (
-    ATTEMPT_COLUMNS,
-    JOB_COLUMNS,
-    select_attempt_row,
-    select_job_row,
-    select_latest_attempt_no,
-    select_runtime_gate,
-    update_runtime_gate,
-)
+from company_wiki.catalog_storage import ATTEMPT_COLUMNS, JOB_COLUMNS
 
 from .models import Attempt, Job, JobStatus, RuntimeGate, RuntimeState
 from .store_errors import (
@@ -22,6 +14,13 @@ from .store_errors import (
     RecordNotFoundError,
     RuntimeGateClosedError,
     RuntimeGenerationError,
+)
+from .unit_of_work import (
+    select_attempt_row,
+    select_job_row,
+    select_latest_attempt_no,
+    select_runtime_gate,
+    update_runtime_gate,
 )
 
 if TYPE_CHECKING:

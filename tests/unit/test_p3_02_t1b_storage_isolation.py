@@ -27,6 +27,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from typing import Protocol, runtime_checkable
 
 import pytest
 
@@ -42,13 +43,13 @@ EXPECTED_STORAGE_STATEMENTS = {
     "src/company_wiki/catalog_storage/assertion_records.py": 6,
     "src/company_wiki/catalog_storage/automation_execution_rows.py": 13,
     "src/company_wiki/catalog_storage/automation_migrations.py": 13,
-    "src/company_wiki/catalog_storage/automation_runtime_state.py": 5,
     "src/company_wiki/catalog_storage/financial_statement_writes.py": 13,
     "src/company_wiki/catalog_storage/narrative_artifact_writes.py": 4,
     "src/company_wiki/catalog_storage/producer_attempts.py": 1,
     "src/company_wiki/catalog_storage/prompt_injection_metadata.py": 3,
     "src/company_wiki/catalog_storage/scanner_writes.py": 18,
     "src/company_wiki/automation/narrative_run_transactions.py": 51,
+    "src/company_wiki/automation/unit_of_work.py": 8,
 }
 
 # The twelve files that carried the 129 AT-07 literal statements.
@@ -73,13 +74,13 @@ STORAGE_OWNERS = (
     "src/company_wiki/catalog_storage/assertion_records.py",
     "src/company_wiki/catalog_storage/automation_execution_rows.py",
     "src/company_wiki/catalog_storage/automation_migrations.py",
-    "src/company_wiki/catalog_storage/automation_runtime_state.py",
     "src/company_wiki/catalog_storage/financial_statement_writes.py",
     "src/company_wiki/catalog_storage/narrative_artifact_writes.py",
     "src/company_wiki/catalog_storage/producer_attempts.py",
     "src/company_wiki/catalog_storage/prompt_injection_metadata.py",
     "src/company_wiki/catalog_storage/scanner_writes.py",
     "src/company_wiki/automation/narrative_run_transactions.py",
+    "src/company_wiki/automation/unit_of_work.py",
 )
 
 SQL_KEYWORD = re.compile(
@@ -188,7 +189,7 @@ def test_b01_statements_actually_landed_in_declared_storage_owners() -> None:
     )
     total = sum(per_owner.values())
     # The pre-migration inventory was 129 literal statements across 12 files.
-    assert total == 131, total
+    assert total == 134, total
 
 
 def _probe_environment() -> dict[str, str]:
@@ -308,10 +309,60 @@ class Store:
         return Transaction(self.connection)
 
 
+# --------------------------------------------------------------------------- #
+# The ports the business layer actually needs.  Declaring them as Protocols makes
+# the doubles structural substitutes for the storage seams rather than ad-hoc
+# stubs: the conformance test below proves at runtime that the in-memory objects
+# satisfy the same shape the production callers use.
+# --------------------------------------------------------------------------- #
+@runtime_checkable
+class QueryPort(Protocol):
+    """Read-only query port used by the assertion / producer-journal layer."""
+
+    def fetchone(self, sql: str, params: tuple = ()): ...
+
+    def fetchall(self, sql: str, params: tuple = ()) -> list: ...
+
+
+@runtime_checkable
+class TransactionalStorePort(Protocol):
+    """A catalog store that also opens one write transaction."""
+
+    def fetchone(self, sql: str, params: tuple = ()): ...
+
+    def fetchall(self, sql: str, params: tuple = ()) -> list: ...
+
+    def transaction(self): ...
+
+
+@runtime_checkable
+class StatementConnectionPort(Protocol):
+    """The statement surface the storage owners call on a live transaction."""
+
+    def execute(self, sql: str, params: tuple = ()): ...
+
+    def executemany(self, sql: str, rows) -> object: ...
+
+
 def test_b02_doubles_inherit_no_sqlite_type() -> None:
     for double in (Cursor, Row, Connection, Transaction, Store):
         modules = {base.__module__ for base in double.__mro__}
         assert not modules & BLOCKED_ROOTS, f"{double.__name__} inherits a driver type: {modules}"
+
+
+def test_b02_doubles_conform_to_the_declared_ports() -> None:
+    store = Store()
+    connection = Connection()
+    assert isinstance(store, QueryPort)
+    assert isinstance(store, TransactionalStorePort)
+    assert isinstance(connection, StatementConnectionPort)
+    # Conformance is structural, not inherited from a driver class.
+    for double, port in (
+        (Store, TransactionalStorePort),
+        (Store, QueryPort),
+        (Connection, StatementConnectionPort),
+    ):
+        assert port not in double.__mro__, f"{double.__name__} must not inherit {port.__name__}"
 
 
 def test_b02_producer_journal_records_and_counts_with_memory_doubles() -> None:

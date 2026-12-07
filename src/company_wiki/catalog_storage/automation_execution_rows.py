@@ -11,11 +11,11 @@ from collections.abc import Mapping, Sequence
 import sqlite3
 from typing import Any
 
-from .automation_runtime_state import ATTEMPT_COLUMNS, JOB_COLUMNS
-
 
 __all__ = [
+    "ATTEMPT_COLUMNS",
     "EVENT_COLUMNS",
+    "JOB_COLUMNS",
     "insert_job_dependency",
     "insert_materialized_job",
     "select_attempts_before",
@@ -31,6 +31,19 @@ __all__ = [
     "select_max_attempt_no",
 ]
 
+
+JOB_COLUMNS = (
+    "job_id, job_key, job_type, subject_type, subject_id, input_hash, "
+    "policy_version, handler_version, risk_class, status, priority, "
+    "not_before, max_attempts, created_from_event_id, created_at, "
+    "updated_at, last_error_code, last_error_detail"
+)
+
+ATTEMPT_COLUMNS = (
+    "attempt_id, job_id, attempt_no, worker_id, lease_token, lease_until, "
+    "started_at, heartbeat_at, finished_at, outcome, result_json, "
+    "error_code, error_detail, runtime_generation"
+)
 
 EVENT_COLUMNS = (
     "event_id, event_type, subject_type, subject_id, input_hash, "

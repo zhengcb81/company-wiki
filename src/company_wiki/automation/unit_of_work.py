@@ -1,17 +1,36 @@
-"""Own AUTO SQLite connection lifetime and immediate write transactions."""
+"""Own AUTO SQLite connection lifetime, immediate write transactions and the
+runtime-state row primitives used inside those transactions.
+
+``UnitOfWork`` owns opening, ``BEGIN IMMEDIATE``, rollback and close.  The
+functions below are the gate/job/attempt statements that a caller runs while
+holding that transaction, so they live with the transaction owner rather than in
+the runtime-state business module that used to issue them.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
 import sqlite3
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from company_wiki.catalog_storage import (
+    ATTEMPT_COLUMNS,
+    JOB_COLUMNS,
     open_automation_readonly_connection,
     open_automation_writable_connection,
 )
 from .store_errors import StoreBusyError
+
+
+__all__ = [
+    "UnitOfWork",
+    "select_attempt_row",
+    "select_job_row",
+    "select_latest_attempt_no",
+    "select_runtime_gate",
+    "update_runtime_gate",
+]
 
 
 T = TypeVar("T")
@@ -56,3 +75,51 @@ class UnitOfWork:
             raise
         finally:
             connection.close()
+
+
+def select_runtime_gate(connection: sqlite3.Connection) -> Any | None:
+    """Return the singleton runtime gate row, or ``None`` when absent."""
+    return connection.execute(
+        "SELECT desired_state, control_generation, updated_at "
+        "FROM runtime_gate WHERE singleton_id = 1"
+    ).fetchone()
+
+
+def update_runtime_gate(
+    connection: sqlite3.Connection,
+    *,
+    desired_state: str,
+    control_generation: int,
+    updated_at: str,
+    expected_generation: int,
+) -> int:
+    """Fence the gate to ``control_generation``; the row count proves it won."""
+    cursor = connection.execute(
+        "UPDATE runtime_gate SET desired_state = ?, "
+        "control_generation = ?, updated_at = ? WHERE singleton_id = 1 "
+        "AND control_generation = ?",
+        (desired_state, control_generation, updated_at, expected_generation),
+    )
+    return cursor.rowcount
+
+
+def select_job_row(connection: sqlite3.Connection, job_id: str) -> Any | None:
+    """Return the full job row, or ``None``."""
+    return connection.execute(
+        f"SELECT {JOB_COLUMNS} FROM jobs WHERE job_id = ?", (job_id,)
+    ).fetchone()
+
+
+def select_attempt_row(connection: sqlite3.Connection, attempt_id: str) -> Any | None:
+    """Return the full attempt row, or ``None``."""
+    return connection.execute(
+        f"SELECT {ATTEMPT_COLUMNS} FROM attempts WHERE attempt_id = ?", (attempt_id,)
+    ).fetchone()
+
+
+def select_latest_attempt_no(connection: sqlite3.Connection, job_id: str) -> int:
+    """Return the highest attempt number for the job (0 when it has none)."""
+    return connection.execute(
+        "SELECT COALESCE(MAX(attempt_no), 0) FROM attempts WHERE job_id = ?",
+        (job_id,),
+    ).fetchone()[0]

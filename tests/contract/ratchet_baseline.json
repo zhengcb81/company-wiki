@@ -1796,7 +1796,7 @@
       "signal": "allowance:_CHILD_ENV_ALLOWLIST"
     }
   ],
-  "internal_import_edges": 2411,
+  "internal_import_edges": 2410,
   "schema": "s6-static-baseline/2",
   "source_files": [
     "src/company_wiki/__init__.py",
@@ -1911,7 +1911,6 @@
     "src/company_wiki/catalog_storage/automation_database.py",
     "src/company_wiki/catalog_storage/automation_execution_rows.py",
     "src/company_wiki/catalog_storage/automation_migrations.py",
-    "src/company_wiki/catalog_storage/automation_runtime_state.py",
     "src/company_wiki/catalog_storage/candidate_reads.py",
     "src/company_wiki/catalog_storage/catalog_database.py",
     "src/company_wiki/catalog_storage/catalog_evidence.py",

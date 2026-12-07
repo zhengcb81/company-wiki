@@ -21,7 +21,9 @@ from .automation_database import (
     open_automation_writable_connection,
 )
 from .automation_execution_rows import (
+    ATTEMPT_COLUMNS,
     EVENT_COLUMNS,
+    JOB_COLUMNS,
     insert_job_dependency,
     insert_materialized_job,
     select_attempts_before,
@@ -50,15 +52,6 @@ from .automation_migrations import (
     select_user_table_names,
     select_user_version,
     write_user_version,
-)
-from .automation_runtime_state import (
-    ATTEMPT_COLUMNS,
-    JOB_COLUMNS,
-    select_attempt_row,
-    select_job_row,
-    select_latest_attempt_no,
-    select_runtime_gate,
-    update_runtime_gate,
 )
 from .candidate_reads import CatalogCandidateReads
 from .catalog_database import CatalogDatabase, CatalogDatabaseSchema
@@ -264,7 +257,6 @@ __all__ = [
     "select_artifact_version_by_effect",
     "select_artifact_version_by_work_or_effect",
     "select_attempt_outcome_counts",
-    "select_attempt_row",
     "select_attempts_before",
     "select_claimed_attempt_row",
     "select_claimed_gate",
@@ -274,8 +266,6 @@ __all__ = [
     "select_document_merge_row",
     "select_index_columns",
     "select_job_by_id_or_key",
-    "select_job_row",
-    "select_latest_attempt_no",
     "select_latest_attempt_row",
     "select_materialized_dependencies",
     "select_materialized_event",
@@ -283,7 +273,6 @@ __all__ = [
     "select_observation_transition",
     "select_producer_attempts",
     "select_removable_document",
-    "select_runtime_gate",
     "select_runtime_gate_rows",
     "select_source_content",
     "select_source_identity_for_document",
@@ -299,7 +288,6 @@ __all__ = [
     "touch_statement_versions",
     "update_document_merge_columns",
     "update_document_metadata_last_seen",
-    "update_runtime_gate",
     "update_statement_last_checked",
     "upsert_completed_scan_run",
     "upsert_coverage_observation",
