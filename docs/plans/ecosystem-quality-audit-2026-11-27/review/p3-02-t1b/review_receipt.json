@@ -1,0 +1,201 @@
+{
+  "adversarial_probe_run": "Two independent read-only review contexts were opened after the source commit was frozen and given disjoint scopes: (A) automation SQL/transactions/migration/paid-recovery, (B) source_catalog SQL/scanner/financial-statements/tests/architecture. Both ran with PYTHONPATH pinned to this worktree's src, used only git-object reads (git show a25483133:<path>), read-only file access and read-only pytest, and were told to return P0/P1/P2 findings. Both returned VERDICT: ACCEPTED with 0 P0 and 0 P1. Their P2 findings were then fixed (exact storage-owner statement inventory; probe subprocess PYTHONPATH pinning; no lastrowid NULL->0 coercion; import-group tidy) and the remaining P2s were recorded as deliberate, documented decisions. Reproduction: set PYTHONPATH=<worktree>/src, then `python -m pytest tests/unit/test_p3_02_t1b_storage_isolation.py -q` (35 passed) and `python tests/unit/_p3_02_t1b_blocked_probe.py` (prints engine_blocked=true after importing all twelve modules with sqlite3 refused).",
+  "baseline_commit": "a25483133317e5410d860f1d70395b6e69613208",
+  "before_after": {
+    "AT-01": {
+      "after": 0,
+      "before": 0
+    },
+    "AT-02": {
+      "after": 0,
+      "before": 0
+    },
+    "AT-05": {
+      "after": 1,
+      "before": 1
+    },
+    "AT-06": {
+      "after": 0,
+      "before": 0
+    },
+    "AT-07": {
+      "after": 0,
+      "before": 129,
+      "files": 12
+    },
+    "AT-08": {
+      "after": 0,
+      "before": 0
+    },
+    "AT-10": {
+      "after": 21,
+      "before": 21
+    },
+    "AT-11": {
+      "after": 0,
+      "before": 0
+    },
+    "AT-13": {
+      "after": 0,
+      "before": 0
+    },
+    "AT-14": {
+      "after": 0,
+      "before": 0
+    },
+    "baseline_diff": {
+      "errors": [],
+      "valid": true
+    },
+    "cycles": {
+      "after": "0/0/0",
+      "before": "0/0/0"
+    },
+    "slack": {
+      "after": 0,
+      "before": 0
+    }
+  },
+  "blocking_findings": [],
+  "card_id": "P3-02-T1B",
+  "checks_performed": [
+    "SQL text equivalence: a fragment audit over baseline a25483133 required every maximal constant fragment of all 129 baseline statements to survive verbatim in the storage owners; 120 matched fragment-by-fragment and the 9 generated-placeholder statements (8x PRAGMA user_version = N, 1x 29-column INSERT) were re-emitted through a recording connection and compared byte for byte at runtime; result 0 drift.",
+    "Independent per-reviewer statement diffs: reviewer A normalized 93 baseline automation statements against 82 owner statements and accounted for the 11-statement reduction as three mechanical consolidations it proved at runtime; reviewer B normalized 53 source_catalog statements and found 52 exact matches plus 1 generated 29-column INSERT verified by column-order and placeholder count.",
+    "Column-order vs parameter-order alignment machine-checked by both reviewers for the multi-column writers (upsert_location 14, insert_document 11, update_document_merge_columns 10, upsert_root with the trailing WHERE ? parameter, upsert_coverage_observation 13, insert_statement_values 14, insert_statement_version 29, insert_materialized_job 18, insert_model_reservation 9, update_reservation_usage 9).",
+    "Transaction and lock equivalence: BEGIN IMMEDIATE stays outside the inner try so a lock failure still propagates untranslated; ROLLBACK on BaseException and COMMIT then close in finally are unchanged; compare-and-swap row counts still gate set_runtime_gate, activation, prompt-injection metadata, artifact activation, worker-lost settlement and storage settlement.",
+    "Old-database migration compatibility: SCHEMA_VERSION stays 8, v1..v8 still apply in order with _require_expected_structure(n) before and write_user_version(n) after each step, and the frozen DDL tuples and EXPECTED_TABLES sets are untouched; _execute_statement remains the only path for DDL written to the real migration transaction.",
+    "Monkeypatch late binding: every suite setattr targeting these modules (migrations._execute_statement, migrations._classify_existing, migrations._user_version, narrative_run_transactions.settle_output, NarrativeRunStore, NarrativeRunStore._write) still resolves through a module attribute at call time; store_transactions.JOB_COLUMNS and ATTEMPT_COLUMNS remain re-exported.",
+    "Paid response, budget and batch recovery: attach_paid_response, reopen_paid_output, settle_finished_attempt_reservations, settle_model_usage, reserve_model_attempt and settle_published_summary_output keep their validation order, short-circuit order, row-count proofs and block-on-overspend tails; an AST scan found no write statement inside any read_/select_ helper in the new owners.",
+    "Exception classification: the three former exact clauses (2x IntegrityError in dag_persistence, 1x OperationalError in migrations) are reproduced by isinstance predicates in catalog_storage.storage_errors, so the catch set, the re-raised object and the BaseException behaviour are identical; sqlite3 in the twelve modules is annotation-only and the reviewer confirmed hasattr(module, 'sqlite3') is False at runtime.",
+    "Dependency direction: no catalog_storage module imports company_wiki.automation or company_wiki.source_catalog, and no storage function accepts SQL text or a SQL-returning callable from business code; test_layer_public_boundaries.py passes.",
+    "B-01 non-tautology: the static test reports 53 offenders on the baseline tree and 0 on the head tree, and the blocked-engine probe fails on the baseline tree with ImportError: sqlite3 is blocked at prompt_injection.py's module-level import, so the guard genuinely detects the pre-migration shape.",
+    "B-02 non-tautology: the doubles are plain classes with no SQLite type anywhere in their MRO, asserted at runtime; the tests assert exact statement text and exact parameter tuples for producer journal insert, prompt-injection compare-and-swap (both UPDATE variants), activation update plus journal insert, runtime-gate update, assertion visibility predicate and the claimed-execution reads, together with tampered/conflict negatives.",
+    "Allowlist integrity: .github/workflows/ci.yml, .github/workflows/source-system.yml, ci_contract.json, config/source_catalog.yaml, tests/contract/test_anti_trick_gates.py and all 21 files of tools/anti_trick_gate_spec/ are byte-identical to a25483133, so the --storage register was not widened."
+  ],
+  "commit_sha": "561c973da302108a6608e15f395a25d6c338bf48",
+  "file_sha256": {
+    "src/company_wiki/automation/dag_persistence.py": "385873bebc52a019e7f628a6aefe685ceab9217c101c36e953aa53ab4b561e2b",
+    "src/company_wiki/automation/execution_snapshot.py": "a5f1b658a8219c1545f05717467f8ad65d5a7b64e033b5cf71a7fc9a6facac85",
+    "src/company_wiki/automation/migrations.py": "df9d20952cd1a6ba2c7aef573ae118e31d07ee8100758f7c5f804694ffa1032b",
+    "src/company_wiki/automation/narrative_run_store.py": "dfde5e81e5676fda0532c9196bc042a7aac820d6866250a0d61ac3b1aa729adb",
+    "src/company_wiki/automation/narrative_run_transactions.py": "89bed547f772ae1722fc3e366e94b0ddee967804d0d88bc982d9e5f0cec456dc",
+    "src/company_wiki/automation/store_transactions.py": "1bc0fc7188987c98acb353a8193f452feb4387eadd758480272ee7a998329cf1",
+    "src/company_wiki/catalog_storage/__init__.py": "d9f8c464ae0df6668e0d7314878a873ee4ec8f7b283cad0e6a92fd8c4c6d570c",
+    "src/company_wiki/catalog_storage/activation_journal.py": "89003f873b281e9e7e1792cd2719e29dcb8e0d138e5a83d453bcae0acbf116f3",
+    "src/company_wiki/catalog_storage/assertion_records.py": "cb56133876dd69695dd9097ae2ecdf10f9a6771d15de6401cfe45963fc4ab0be",
+    "src/company_wiki/catalog_storage/automation_execution_rows.py": "5fe302dfb8eaa14a45e61bcd7c30bea693136f3af4749f73c2f1e59350de1ab0",
+    "src/company_wiki/catalog_storage/automation_migrations.py": "a0a35d381d882c62dd1d6a4925e4a0e5c2137e86ffd1f5b9db47f09f2316444a",
+    "src/company_wiki/catalog_storage/automation_runtime_state.py": "fc5adbe4c269dae904e61e59f1d1661ff0dc752a92eb4fd4ce326d8fc25334eb",
+    "src/company_wiki/catalog_storage/financial_statement_writes.py": "f0290a1c007d9ee4cfb91f412d382dc6540721bc5c4750e306de4a446215914c",
+    "src/company_wiki/catalog_storage/narrative_artifact_writes.py": "f6d623b44510daa6e30dd43cec014cfb080c3b07de9c34870bf3b5c4b26c3271",
+    "src/company_wiki/catalog_storage/producer_attempts.py": "efacec1f132729b04b2354196563379c7b2ad48eda0103281e458f114ceee03a",
+    "src/company_wiki/catalog_storage/prompt_injection_metadata.py": "0c7a5e00a66deba21bfc3b339ab21e75814f53f7b310c8a0188606a08ba7e5e7",
+    "src/company_wiki/catalog_storage/scanner_writes.py": "bfc2b23cb1607ecacf81c004bb1709712059978f6dcc8bb394d1f5a6e9ad7b1f",
+    "src/company_wiki/catalog_storage/storage_errors.py": "4521d739e876681b822062ebbc1606f8d049450b2caea91c96257bd4214c2843",
+    "src/company_wiki/source_catalog/activation.py": "75ba02007fa00ff6860e1549621639a50a79d992ba4ef147d6e7262bb3ebd89b",
+    "src/company_wiki/source_catalog/assertion_records.py": "b05bffe5aa21d39d5adae73f962d300658e80e60f27a27ea185bdd8440c8169e",
+    "src/company_wiki/source_catalog/financial_statements/repository.py": "1670fd678a9c81809ae2656dc4d56fb92d88b1db6737c0431fefad67ebbf4832",
+    "src/company_wiki/source_catalog/narrative_artifact_store.py": "77769b8c2f2ecc64157a5f0f9b877a889826302b8e91d42c0f4c7a1bc87e63a2",
+    "src/company_wiki/source_catalog/producer_journal.py": "4e12401d8ca28fd4b112193864b0a9cb73b8336bfadb728d2225da65f3d4d32c",
+    "src/company_wiki/source_catalog/prompt_injection.py": "ad51bc381f189491d92bdf4cb4618c3be45046c8679938fba3846e6c1204f5e2",
+    "src/company_wiki/source_catalog/scanner.py": "b4d8abd6bcc56fc35f95c005ae72ffd1a4086b9f1a30ad5f14d6294e912f08ea",
+    "tests/contract/ratchet_baseline.json": "13b31146166c9e2c0ee742aad8dadc581a0651cf4fad476499ea7de435fe71f7",
+    "tests/unit/_p3_02_t1b_blocked_probe.py": "225478efe3d4db7ca5ed4a9320ab1d5d71faa27e37f38c866f73d34511861644",
+    "tests/unit/test_p3_02_t1b_storage_isolation.py": "928d51f5e5160b687aca4496d1c3632b9dab5a4e6c38ff8f8bbf202d5af10c37"
+  },
+  "gate_evidence": {
+    "baseline_diff": {
+      "errors": [],
+      "new_cycle_metrics": {
+        "cycle_edge_count": 0,
+        "cycle_node_count": 0,
+        "scc_count": 0
+      },
+      "old_cycle_metrics": {
+        "cycle_edge_count": 0,
+        "cycle_node_count": 0,
+        "scc_count": 0
+      },
+      "valid": true
+    },
+    "ci_contract": {
+      "errors": [],
+      "schema": "s6-ci-contract/1",
+      "valid": true
+    },
+    "compileall": "exit 0",
+    "config_doctor": "OK (main worktree, unmodified production config/source_catalog.yaml)",
+    "diff_hygiene": "0 CRLF files among 28 changed files, 0 new '# type: ignore', git diff --check clean",
+    "github_actions": {
+      "pull_request": "https://github.com/zhengcb81/company-wiki/pull/64",
+      "pull_request_ci": "https://github.com/zhengcb81/company-wiki/actions/runs/47890840260",
+      "pull_request_result": "success: module-tests (ubuntu-latest) and module-tests (windows-latest) green",
+      "workflow_dispatch_ci": "https://github.com/zhengcb81/company-wiki/actions/runs/47890844464",
+      "workflow_dispatch_result": "success: 28 required jobs green, 2 path-gated jobs skipped, 0 failures"
+    },
+    "mypy_linux": "Success: no issues found in 643 source files",
+    "mypy_win32": "Success: no issues found in 643 source files",
+    "ruff": "All checks passed",
+    "verify_manifest": {
+      "errors": [],
+      "expected_version": "2.0.0",
+      "valid": true
+    }
+  },
+  "notes": [
+    "Deliberate decisions after review rather than defects: (1) source modules keep their own error taxonomy and classify driver failures through catalog_storage.is_storage_* inside `except Exception: if not is_storage_*(exc): raise`, because importing sqlite3 at runtime is exactly what this card removes; the predicate is a plain isinstance against the same driver classes, so the catch set is identical. (2) insert_narrative_run and insert_materialized_job walk a fixed caller-supplied mapping to build the column list -- byte-for-byte the baseline behaviour with a single call site that passes constant keys. (3) select_runtime_gate and select_claimed_gate are intentionally duplicated so each keeps the exact text of its own baseline origin. (4) migrations._expected_structure still writes the frozen DDL to a private in-memory reference connection outside _execute_statement, exactly as at baseline, because patching the seam must not break expected-structure evaluation. (5) narrative_run_transactions.py was already a registered allowlisted automation storage owner and the card explicitly directs narrative_run_store.py's statements into narrative_run_store_repo/narrative_run_transactions, so the 38 statements moved into an owner rather than into catalog_storage.",
+    "Pre-existing and out of this card's scope, recorded so the gate's reach is not overstated: AT-07 only detects literal SQL passed directly to execute/executemany/executescript, so two literal count queries in source_catalog/scanner.py that go through a read port (publisher.fetchone) and narrative_artifact_store.py's module-level SQL constants passed through self._fetchone remain outside the allowlist. Both predate this change; the card's definition of done (AT-07 = 129 -> 0) is met.",
+    "A pre-existing Windows-only teardown flake was observed and confirmed at the untouched baseline commit: the repo conftest raises PermissionError [WinError 32] while deleting the locked .cwpt-* basetemp, which makes an otherwise green pytest process exit 1. Separately, the frozen spec's own RolloverDurabilityTests.test_r04 failed once on a Windows CI runner with 'B-04 multiprocess rotation race left orphan PIDs' and passes 7/7 locally; the re-run of that shard on the final commit is recorded in the CI runs above."
+  ],
+  "repo": "zhengcb81/company-wiki",
+  "review_scope": {
+    "baseline_commit": "a25483133317e5410d860f1d70395b6e69613208",
+    "changed_files": 28,
+    "compared": "a25483133..561c973da302108a6608e15f395a25d6c338bf48",
+    "statement_inventory": {
+      "at07_after": 0,
+      "at07_before": 129,
+      "automation_statements_after_in_owners": 82,
+      "automation_statements_before": 93,
+      "reduction_explained_by_consolidation": 11,
+      "source_catalog_statements": 53
+    }
+  },
+  "reviewed_files": 28,
+  "reviewers": [
+    {
+      "blocking_findings": 0,
+      "id": "review-A-automation",
+      "p2_findings": 6,
+      "scope": "automation side: narrative_run_store.py, migrations.py, execution_snapshot.py, dag_persistence.py, store_transactions.py, narrative_run_transactions.py plus the storage owners that gained their statements",
+      "tests_failed": 0,
+      "tests_run": 410,
+      "verdict": "ACCEPTED"
+    },
+    {
+      "blocking_findings": 0,
+      "id": "review-B-source-catalog",
+      "p2_findings": 5,
+      "scope": "source_catalog side: scanner.py, financial_statements/repository.py, activation.py, assertion_records.py, narrative_artifact_store.py, prompt_injection.py, producer_journal.py, the new tests and the frozen allowlist/baseline rules",
+      "tests_failed": 0,
+      "tests_run": 159,
+      "verdict": "ACCEPTED"
+    }
+  ],
+  "schema_version": "anti-trick-review-receipt/1",
+  "test_evidence": {
+    "automation_store": "execution snapshot, store atomic/races, error semantics, runtime control, worker: 69 passed",
+    "blocked_engine_probe": "tests/unit/_p3_02_t1b_blocked_probe.py: imported=12, engine_blocked=true, producer_journal/prompt_injection/activation/assertion_records=executed",
+    "contract_gates": "test_anti_trick_gates + test_layer_public_boundaries: 116 passed",
+    "entrypoints": "all 11 [project.scripts] targets import and are callable",
+    "financial_statements": "tests/financial_statements + public regressions: 168 passed, 1 skipped",
+    "installed_package": "test_installed_package_acceptance + test_public_canonical_browser (CWP_SW_CHECKOUT) + test_installed_public_entrypoints: 77 passed",
+    "isolation_suite": "tests/unit/test_p3_02_t1b_storage_isolation.py: 35 passed",
+    "migrations": "test_automation_migrations{,_v2,_v3}.py: 79 passed (43 in the automation reviewer's run)",
+    "narrative_run_store": "13 targeted files: 245 passed",
+    "note": "Local runs pin PYTHONPATH to this worktree's src because an unrelated editable install in this container points at another checkout; verified company_wiki.__file__ resolves into this worktree. The local pytest process exits non-zero on green runs only because conftest.py rmtree hits a Windows PermissionError on the locked .cwpt-* basetemp; 'N passed' is the signal. Full-suite authority is the two-platform CI run recorded below.",
+    "post_fix_recheck": "financial + scanner + contract gates + isolation after the review fixes: 379 passed, 1 skipped",
+    "scanner": "10 targeted files: 98 passed"
+  },
+  "verdict": "ACCEPTED"
+}
