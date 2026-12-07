@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from company_wiki.automation import narrative_batch_host
+from company_wiki.automation import narrative_batch_host, narrative_batch_store_host
 from unit.test_narrative_batch import SparseMetadataReader, _module, _request
 from company_wiki.source_contract import source_id_for_sha256
 
@@ -68,12 +68,14 @@ def test_expired_preparation_never_starts_next_source_or_materializes_jobs(tmp_p
     monkeypatch.setattr(narrative_batch_host, 'load_catalog_config', load)
     monkeypatch.setattr(narrative_batch_host, 'SourceCatalog', catalog)
     monkeypatch.setattr(narrative_batch_host, 'SourceVersionReader', lambda _catalog: reader)
-    def local_ports(**kwargs):
-        if clock.now >= 100.0:
-            materialize(kwargs['project_root'])
-        raise AssertionError("expired preparation must not open batch ports")
+    class GuardedNarrativeRunStore:
+        read_existing_run = staticmethod(narrative_batch_store_host.NarrativeRunStore.read_existing_run)
 
-    monkeypatch.setattr(narrative_batch_host, 'open_local_batch_ports', local_ports)
+        def __new__(cls, path):
+            materialize(path)
+
+    monkeypatch.setattr(narrative_batch_store_host, 'AutomationStore', materialize)
+    monkeypatch.setattr(narrative_batch_store_host, 'NarrativeRunStore', GuardedNarrativeRunStore)
     with pytest.raises(TimeoutError, match='BATCH_PREPARATION_DEADLINE_EXCEEDED'):
         module.run_batch(replace(request, max_seconds=1), project_root=tmp_path,
                          catalog_config_path=tmp_path/'config.json', db_path=tmp_path/'auto.db',

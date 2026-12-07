@@ -77,6 +77,7 @@ def load_budget_policy(policy_path: str | Path | None = None) -> BudgetPolicy:
                 "<project>/config/resource_budget.yaml)."
             )
         raise FileNotFoundError(f"budget policy configuration not found: {path}")
+    # Kept local so -S pure probes can import WorkBudget without site-packages.
     import yaml
 
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))

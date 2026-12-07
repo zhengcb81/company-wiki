@@ -59,7 +59,7 @@ from .narrative_business_meaning import (
 )
 from company_wiki.document_understanding.operating_states.assertion_roles import prepare_source_assertions
 from company_wiki.document_understanding.structure.table_purpose import accounting_field
-from .narrative_operating_resources import operating_resource_relations
+from . import narrative_operating_resources
 from .narrative_support_use import source_support_use, source_narrative_relevance
 
 _ACTIVITY = re.compile(
@@ -1201,7 +1201,7 @@ def prepare_reading_business_assessment(text: str, source_relations: dict, *, re
         return resource_purposes[key]
 
     normalized = _reading_text(text)
-    resource_reasons = operating_resource_relations(
+    resource_reasons = narrative_operating_resources.operating_resource_relations(
         normalized, purpose_for=resource_purpose, work_budget=grammar_work_budget,
     )
     recognition_scope = named_recognition_scope(normalized)
@@ -1257,7 +1257,7 @@ def project_reading_business_fact(text: str, source_relations: dict, *,
     fact = (description if description is not None else detect_reading_business_fact(text)) if include_description else OperatingFact()
     if include_description:
         if resource_reasons is None:
-            resource_reasons = operating_resource_relations(_reading_text(text))
+            resource_reasons = narrative_operating_resources.operating_resource_relations(_reading_text(text))
         if resource_reasons:
             topic_for = {"operating_resource_stock": "operating_resources",
                          "operating_resource_allocation": "research_investment",

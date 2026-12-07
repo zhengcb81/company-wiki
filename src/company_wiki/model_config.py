@@ -56,11 +56,14 @@ def load_model_profiles(config_path: Path | None = None) -> dict[str, ModelProfi
         searched = []
         if config_path is not None:
             searched.append(Path(config_path).resolve().parent / "config" / "models.yaml")
+        selected_root = os.environ.get("WIKI_ROOT")
+        if selected_root:
+            searched.append(Path(selected_root).expanduser() / "config" / "models.yaml")
         searched.append(repository_models_path())
         raise ModelConfigError(
             "model config not found. The installed package does not carry "
             "deployment configuration: place config/models.yaml next to the "
-            "project configuration (searched: "
+            "project configuration or set WIKI_ROOT (searched: "
             + ", ".join(str(candidate) for candidate in searched)
             + ") or select it with the caller's configuration path."
         )
