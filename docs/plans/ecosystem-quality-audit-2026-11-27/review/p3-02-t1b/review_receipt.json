@@ -1,5 +1,5 @@
 {
-  "adversarial_probe_run": "Two independent read-only review contexts were opened after the source commit was frozen and given disjoint scopes: (A) automation SQL/transactions/migration/paid-recovery, (B) source_catalog SQL/scanner/financial-statements/tests/architecture. Both ran with PYTHONPATH pinned to this worktree's src, used only git-object reads (git show a25483133:<path>), read-only file access and read-only pytest, and were told to return P0/P1/P2 findings. Both returned VERDICT: ACCEPTED with 0 P0 and 0 P1. Their P2 findings were then fixed (exact storage-owner statement inventory; probe subprocess PYTHONPATH pinning; no lastrowid NULL->0 coercion; import-group tidy) and the remaining P2s were recorded as deliberate, documented decisions. Reproduction: set PYTHONPATH=<worktree>/src, then `python -m pytest tests/unit/test_p3_02_t1b_storage_isolation.py -q` (35 passed) and `python tests/unit/_p3_02_t1b_blocked_probe.py` (prints engine_blocked=true after importing all twelve modules with sqlite3 refused).",
+  "adversarial_probe_run": "Three independent read-only review contexts were opened after the source tree was frozen, each told to return P0/P1/P2 and forbidden to write files or run state-changing git. (A) automation SQL/transactions/migration/paid-recovery against 561c973da. (B) source_catalog SQL/scanner/financial-statements/tests/architecture against 561c973da. (C) a delta review of 561c973da..06d5da342 after the card-alignment move of the store_transactions primitives into unit_of_work. All three returned VERDICT: ACCEPTED with 0 P0 and 0 P1; every P2 they raised that weakened the proof was fixed before this receipt was signed, and the remainder are recorded as deliberate documented decisions. Reproduction: pin PYTHONPATH=<worktree>/src, then `python -m pytest tests/unit/test_p3_02_t1b_storage_isolation.py -q` (36 passed) and `python tests/unit/_p3_02_t1b_blocked_probe.py` (prints engine_blocked=true after importing all twelve modules with sqlite3 refused).",
   "baseline_commit": "a25483133317e5410d860f1d70395b6e69613208",
   "before_after": {
     "AT-01": {
@@ -54,38 +54,44 @@
     "slack": {
       "after": 0,
       "before": 0
+    },
+    "source_files": {
+      "after": 661,
+      "before": 651
     }
   },
   "blocking_findings": [],
   "card_id": "P3-02-T1B",
   "checks_performed": [
     "SQL text equivalence: a fragment audit over baseline a25483133 required every maximal constant fragment of all 129 baseline statements to survive verbatim in the storage owners; 120 matched fragment-by-fragment and the 9 generated-placeholder statements (8x PRAGMA user_version = N, 1x 29-column INSERT) were re-emitted through a recording connection and compared byte for byte at runtime; result 0 drift.",
-    "Independent per-reviewer statement diffs: reviewer A normalized 93 baseline automation statements against 82 owner statements and accounted for the 11-statement reduction as three mechanical consolidations it proved at runtime; reviewer B normalized 53 source_catalog statements and found 52 exact matches plus 1 generated 29-column INSERT verified by column-order and placeholder count.",
-    "Column-order vs parameter-order alignment machine-checked by both reviewers for the multi-column writers (upsert_location 14, insert_document 11, update_document_merge_columns 10, upsert_root with the trailing WHERE ? parameter, upsert_coverage_observation 13, insert_statement_values 14, insert_statement_version 29, insert_materialized_job 18, insert_model_reservation 9, update_reservation_usage 9).",
-    "Transaction and lock equivalence: BEGIN IMMEDIATE stays outside the inner try so a lock failure still propagates untranslated; ROLLBACK on BaseException and COMMIT then close in finally are unchanged; compare-and-swap row counts still gate set_runtime_gate, activation, prompt-injection metadata, artifact activation, worker-lost settlement and storage settlement.",
+    "Independent per-reviewer statement diffs: reviewer A normalized 93 baseline automation statements against 82 owner statements and accounted for the 11-statement reduction as mechanical consolidations proved at runtime; reviewer B normalized 53 source_catalog statements (52 exact, 1 generated 29-column INSERT verified by column order and placeholder count); reviewer C re-checked the five relocated store_transactions statements character by character against a25483133, including the 235-character JOB_COLUMNS and 174-character ATTEMPT_COLUMNS.",
+    "Card-directed destinations: every one of the twelve modules moved its statements to the file the card names for it. store_transactions.py's five statements live in automation/unit_of_work.py (the card names that file without a catalog_storage alternative); JOB_COLUMNS/ATTEMPT_COLUMNS live in catalog_storage/automation_execution_rows.py because catalog_storage may not import automation.",
+    "Transaction and lock equivalence: BEGIN IMMEDIATE stays outside the inner try so a lock failure still propagates untranslated; ROLLBACK on BaseException and COMMIT then close in finally are unchanged; compare-and-swap row counts still gate set_runtime_gate, activation, prompt-injection metadata, artifact activation, worker-lost settlement and storage settlement; update_runtime_gate still returns cursor.rowcount and the caller still treats != 1 as ConcurrentUpdateError.",
     "Old-database migration compatibility: SCHEMA_VERSION stays 8, v1..v8 still apply in order with _require_expected_structure(n) before and write_user_version(n) after each step, and the frozen DDL tuples and EXPECTED_TABLES sets are untouched; _execute_statement remains the only path for DDL written to the real migration transaction.",
-    "Monkeypatch late binding: every suite setattr targeting these modules (migrations._execute_statement, migrations._classify_existing, migrations._user_version, narrative_run_transactions.settle_output, NarrativeRunStore, NarrativeRunStore._write) still resolves through a module attribute at call time; store_transactions.JOB_COLUMNS and ATTEMPT_COLUMNS remain re-exported.",
+    "Monkeypatch late binding: every suite setattr targeting these modules (migrations._execute_statement, migrations._classify_existing, migrations._user_version, narrative_run_transactions.settle_output, NarrativeRunStore, NarrativeRunStore._write) still resolves through a module attribute at call time; store_transactions re-exports JOB_COLUMNS and ATTEMPT_COLUMNS, and the relocated primitives are looked up on unit_of_work at call time rather than bound by value.",
     "Paid response, budget and batch recovery: attach_paid_response, reopen_paid_output, settle_finished_attempt_reservations, settle_model_usage, reserve_model_attempt and settle_published_summary_output keep their validation order, short-circuit order, row-count proofs and block-on-overspend tails; an AST scan found no write statement inside any read_/select_ helper in the new owners.",
-    "Exception classification: the three former exact clauses (2x IntegrityError in dag_persistence, 1x OperationalError in migrations) are reproduced by isinstance predicates in catalog_storage.storage_errors, so the catch set, the re-raised object and the BaseException behaviour are identical; sqlite3 in the twelve modules is annotation-only and the reviewer confirmed hasattr(module, 'sqlite3') is False at runtime.",
-    "Dependency direction: no catalog_storage module imports company_wiki.automation or company_wiki.source_catalog, and no storage function accepts SQL text or a SQL-returning callable from business code; test_layer_public_boundaries.py passes.",
+    "Exception classification: the three former exact clauses (2x IntegrityError in dag_persistence, 1x OperationalError in migrations) are reproduced by isinstance predicates in catalog_storage.storage_errors, so the catch set, the re-raised object and the BaseException behaviour are identical; sqlite3 in the twelve modules is annotation-only and the reviewers confirmed hasattr(module, 'sqlite3') is False at runtime.",
+    "Dependency direction: no catalog_storage module imports company_wiki.automation or company_wiki.source_catalog; automation_execution_rows.py imports only stdlib; store_transactions -> unit_of_work -> catalog_storage has no path back; test_layer_public_boundaries.py passes.",
+    "Deleted-module hygiene: catalog_storage/automation_runtime_state.py is gone with no remaining reference in src, tests, scripts or tools; catalog_storage.__all__ no longer advertises the five relocated functions while still advertising JOB_COLUMNS/ATTEMPT_COLUMNS, and every __all__ name resolves.",
     "B-01 non-tautology: the static test reports 53 offenders on the baseline tree and 0 on the head tree, and the blocked-engine probe fails on the baseline tree with ImportError: sqlite3 is blocked at prompt_injection.py's module-level import, so the guard genuinely detects the pre-migration shape.",
-    "B-02 non-tautology: the doubles are plain classes with no SQLite type anywhere in their MRO, asserted at runtime; the tests assert exact statement text and exact parameter tuples for producer journal insert, prompt-injection compare-and-swap (both UPDATE variants), activation update plus journal insert, runtime-gate update, assertion visibility predicate and the claimed-execution reads, together with tampered/conflict negatives.",
+    "B-02 non-tautology: the doubles are plain classes with no SQLite type anywhere in their MRO, asserted at runtime; they are additionally declared against query/transaction/statement Protocol ports and asserted to conform structurally while inheriting none of them; the tests assert exact statement text and exact parameter tuples for producer journal insert, prompt-injection compare-and-swap (both UPDATE variants), activation update plus journal insert, runtime-gate update, assertion visibility predicate and the claimed-execution reads, together with tampered/conflict negatives.",
+    "Storage-owner inventory guard: the per-owner statement map is pinned exactly (134 across eleven owners) rather than floored, so deleting any single migrated statement fails the test; the comment states why 134 is not 129 so a future maintainer does not 'correct' it.",
     "Allowlist integrity: .github/workflows/ci.yml, .github/workflows/source-system.yml, ci_contract.json, config/source_catalog.yaml, tests/contract/test_anti_trick_gates.py and all 21 files of tools/anti_trick_gate_spec/ are byte-identical to a25483133, so the --storage register was not widened."
   ],
-  "commit_sha": "561c973da302108a6608e15f395a25d6c338bf48",
+  "commit_sha": "89f3024a482f38624468b5013169548c76b2fc57",
   "file_sha256": {
     "src/company_wiki/automation/dag_persistence.py": "385873bebc52a019e7f628a6aefe685ceab9217c101c36e953aa53ab4b561e2b",
     "src/company_wiki/automation/execution_snapshot.py": "a5f1b658a8219c1545f05717467f8ad65d5a7b64e033b5cf71a7fc9a6facac85",
     "src/company_wiki/automation/migrations.py": "df9d20952cd1a6ba2c7aef573ae118e31d07ee8100758f7c5f804694ffa1032b",
     "src/company_wiki/automation/narrative_run_store.py": "dfde5e81e5676fda0532c9196bc042a7aac820d6866250a0d61ac3b1aa729adb",
     "src/company_wiki/automation/narrative_run_transactions.py": "89bed547f772ae1722fc3e366e94b0ddee967804d0d88bc982d9e5f0cec456dc",
-    "src/company_wiki/automation/store_transactions.py": "1bc0fc7188987c98acb353a8193f452feb4387eadd758480272ee7a998329cf1",
-    "src/company_wiki/catalog_storage/__init__.py": "d9f8c464ae0df6668e0d7314878a873ee4ec8f7b283cad0e6a92fd8c4c6d570c",
+    "src/company_wiki/automation/store_transactions.py": "70d8baa310a05407d66141416cd4361a378a79dd6c31c9444bceeb074fb456bc",
+    "src/company_wiki/automation/unit_of_work.py": "bd1c9fe5d754f722b6738ea77f9fa25cf4240842864e8f94e349b98ede8de02a",
+    "src/company_wiki/catalog_storage/__init__.py": "6d4006b8dc864c45055c2f597fda1125a62479e698ffe10988bd172f8df0998d",
     "src/company_wiki/catalog_storage/activation_journal.py": "89003f873b281e9e7e1792cd2719e29dcb8e0d138e5a83d453bcae0acbf116f3",
     "src/company_wiki/catalog_storage/assertion_records.py": "cb56133876dd69695dd9097ae2ecdf10f9a6771d15de6401cfe45963fc4ab0be",
-    "src/company_wiki/catalog_storage/automation_execution_rows.py": "5fe302dfb8eaa14a45e61bcd7c30bea693136f3af4749f73c2f1e59350de1ab0",
+    "src/company_wiki/catalog_storage/automation_execution_rows.py": "bd7211760ec3dc45ca5a5fdb1741ca828db182c5b86484b9409e988dc4a8a8c7",
     "src/company_wiki/catalog_storage/automation_migrations.py": "a0a35d381d882c62dd1d6a4925e4a0e5c2137e86ffd1f5b9db47f09f2316444a",
-    "src/company_wiki/catalog_storage/automation_runtime_state.py": "fc5adbe4c269dae904e61e59f1d1661ff0dc752a92eb4fd4ce326d8fc25334eb",
     "src/company_wiki/catalog_storage/financial_statement_writes.py": "f0290a1c007d9ee4cfb91f412d382dc6540721bc5c4750e306de4a446215914c",
     "src/company_wiki/catalog_storage/narrative_artifact_writes.py": "f6d623b44510daa6e30dd43cec014cfb080c3b07de9c34870bf3b5c4b26c3271",
     "src/company_wiki/catalog_storage/producer_attempts.py": "efacec1f132729b04b2354196563379c7b2ad48eda0103281e458f114ceee03a",
@@ -99,9 +105,9 @@
     "src/company_wiki/source_catalog/producer_journal.py": "4e12401d8ca28fd4b112193864b0a9cb73b8336bfadb728d2225da65f3d4d32c",
     "src/company_wiki/source_catalog/prompt_injection.py": "ad51bc381f189491d92bdf4cb4618c3be45046c8679938fba3846e6c1204f5e2",
     "src/company_wiki/source_catalog/scanner.py": "b4d8abd6bcc56fc35f95c005ae72ffd1a4086b9f1a30ad5f14d6294e912f08ea",
-    "tests/contract/ratchet_baseline.json": "13b31146166c9e2c0ee742aad8dadc581a0651cf4fad476499ea7de435fe71f7",
+    "tests/contract/ratchet_baseline.json": "b33220ff2b35e08abdea5fa0f0c377fd681a219773f01a462a751cfea53adee9",
     "tests/unit/_p3_02_t1b_blocked_probe.py": "225478efe3d4db7ca5ed4a9320ab1d5d71faa27e37f38c866f73d34511861644",
-    "tests/unit/test_p3_02_t1b_storage_isolation.py": "928d51f5e5160b687aca4496d1c3632b9dab5a4e6c38ff8f8bbf202d5af10c37"
+    "tests/unit/test_p3_02_t1b_storage_isolation.py": "31e15dec4f1324704294904f165cd1a13d9891d9fd13907ece4bcf88675d805a"
   },
   "gate_evidence": {
     "baseline_diff": {
@@ -125,38 +131,38 @@
     },
     "compileall": "exit 0",
     "config_doctor": "OK (main worktree, unmodified production config/source_catalog.yaml)",
-    "diff_hygiene": "0 CRLF files among 28 changed files, 0 new '# type: ignore', git diff --check clean",
+    "diff_hygiene": "0 CRLF files among the changed files, 0 new '# type: ignore', git diff --check clean",
+    "frozen_paths_unchanged": 26,
     "github_actions": {
       "pull_request": "https://github.com/zhengcb81/company-wiki/pull/64",
-      "pull_request_ci": "https://github.com/zhengcb81/company-wiki/actions/runs/47890840260",
-      "pull_request_result": "success: module-tests (ubuntu-latest) and module-tests (windows-latest) green",
-      "workflow_dispatch_ci": "https://github.com/zhengcb81/company-wiki/actions/runs/47890844464",
-      "workflow_dispatch_result": "success: 28 required jobs green, 2 path-gated jobs skipped, 0 failures"
+      "pull_request_ci": "https://github.com/zhengcb81/company-wiki/actions/runs/47932765088",
+      "pull_request_result": "in progress at signing time (the author chose not to block on it); the same code line's PR CI already succeeded on 6e2098e57 (run 47904151372, ubuntu 45 min + windows 65 min) and on 561c973da (run 47890840260), and the only delta since 561c973da is the card-alignment move plus a test comment, both covered by review C and by the green dispatch run above",
+      "workflow_dispatch_ci": "https://github.com/zhengcb81/company-wiki/actions/runs/47932767935",
+      "workflow_dispatch_result": "success on the frozen commit: 28 required jobs green, 2 path-gated jobs skipped, 0 failures"
     },
-    "mypy_linux": "Success: no issues found in 643 source files",
-    "mypy_win32": "Success: no issues found in 643 source files",
+    "mypy_linux": "Success: no issues found in 642 source files",
+    "mypy_win32": "Success: no issues found in 642 source files",
     "ruff": "All checks passed",
-    "verify_manifest": {
-      "errors": [],
-      "expected_version": "2.0.0",
-      "valid": true
-    }
+    "spec_manifest": "tools/anti_trick_gate_spec/spec_manifest.json LF sha256 = 84568690e8b5d966dd87a63127b642cabe58a31f9bcb45a2680b698a9cd032e4, version 2.0.0, verify-manifest valid"
   },
   "notes": [
-    "Deliberate decisions after review rather than defects: (1) source modules keep their own error taxonomy and classify driver failures through catalog_storage.is_storage_* inside `except Exception: if not is_storage_*(exc): raise`, because importing sqlite3 at runtime is exactly what this card removes; the predicate is a plain isinstance against the same driver classes, so the catch set is identical. (2) insert_narrative_run and insert_materialized_job walk a fixed caller-supplied mapping to build the column list -- byte-for-byte the baseline behaviour with a single call site that passes constant keys. (3) select_runtime_gate and select_claimed_gate are intentionally duplicated so each keeps the exact text of its own baseline origin. (4) migrations._expected_structure still writes the frozen DDL to a private in-memory reference connection outside _execute_statement, exactly as at baseline, because patching the seam must not break expected-structure evaluation. (5) narrative_run_transactions.py was already a registered allowlisted automation storage owner and the card explicitly directs narrative_run_store.py's statements into narrative_run_store_repo/narrative_run_transactions, so the 38 statements moved into an owner rather than into catalog_storage.",
+    "Deliberate decisions after review rather than defects: (1) source modules keep their own error taxonomy and classify driver failures through catalog_storage.is_storage_* inside `except Exception: if not is_storage_*(exc): raise`, because importing sqlite3 at runtime is exactly what this card removes; the predicate is a plain isinstance against the same driver classes, so the catch set is identical. (2) insert_narrative_run and insert_materialized_job walk a fixed caller-supplied mapping to build the column list -- byte-for-byte the baseline behaviour with a single call site that passes constant keys. (3) select_runtime_gate and select_claimed_gate are intentionally duplicated so each keeps the exact text of its own baseline origin. (4) migrations._expected_structure still writes the frozen DDL to a private in-memory reference connection outside _execute_statement, exactly as at baseline, because patching the seam must not break expected-structure evaluation. (5) narrative_run_transactions.py was already a registered allowlisted automation storage owner and the card explicitly directs narrative_run_store.py's statements into it, so those 38 statements moved into an owner rather than into catalog_storage.",
     "Pre-existing and out of this card's scope, recorded so the gate's reach is not overstated: AT-07 only detects literal SQL passed directly to execute/executemany/executescript, so two literal count queries in source_catalog/scanner.py that go through a read port (publisher.fetchone) and narrative_artifact_store.py's module-level SQL constants passed through self._fetchone remain outside the allowlist. Both predate this change; the card's definition of done (AT-07 = 129 -> 0) is met.",
-    "A pre-existing Windows-only teardown flake was observed and confirmed at the untouched baseline commit: the repo conftest raises PermissionError [WinError 32] while deleting the locked .cwpt-* basetemp, which makes an otherwise green pytest process exit 1. Separately, the frozen spec's own RolloverDurabilityTests.test_r04 failed once on a Windows CI runner with 'B-04 multiprocess rotation race left orphan PIDs' and passes 7/7 locally; the re-run of that shard on the final commit is recorded in the CI runs above."
+    "A pre-existing Windows-only teardown flake was observed and confirmed at the untouched baseline commit: the repo conftest raises PermissionError [WinError 32] while deleting the locked .cwpt-* basetemp, which makes an otherwise green pytest process exit 1. Separately, the frozen spec's own RolloverDurabilityTests.test_r04 failed once on a Windows CI runner with 'B-04 multiprocess rotation race left orphan PIDs' and passes 7/7 locally; the re-runs of that shard on later commits are recorded in the CI runs above."
   ],
   "repo": "zhengcb81/company-wiki",
   "review_scope": {
     "baseline_commit": "a25483133317e5410d860f1d70395b6e69613208",
-    "changed_files": 28,
-    "compared": "a25483133..561c973da302108a6608e15f395a25d6c338bf48",
+    "changed_files": 29,
+    "changed_files_note": "net diff a25483133..89f3024a4: 29 files, all hashed. catalog_storage/automation_runtime_state.py does not appear because it was created and removed inside the range (its five statements ended up in automation/unit_of_work.py, which the card names), so the net tree never contains it.",
+    "compared": "a25483133..89f3024a482f38624468b5013169548c76b2fc57",
     "statement_inventory": {
       "at07_after": 0,
       "at07_before": 129,
       "automation_statements_after_in_owners": 82,
       "automation_statements_before": 93,
+      "pinned_inventory_note": "134 is the AST-measured inventory of the eleven declared owners, not the card's 129: narrative_run_transactions (17) and unit_of_work (3) already held literals at baseline, and several statements were consolidated into one parameterised helper (8x PRAGMA user_version, duplicated allocation read, duplicated run-job binding read).",
+      "pinned_owner_inventory": 134,
       "reduction_explained_by_consolidation": 11,
       "source_catalog_statements": 53
     }
@@ -180,22 +186,33 @@
       "tests_failed": 0,
       "tests_run": 159,
       "verdict": "ACCEPTED"
+    },
+    {
+      "blocking_findings": 0,
+      "id": "review-C-delta",
+      "p2_findings": 3,
+      "scope": "delta 561c973da..06d5da342: relocation of the five store_transactions primitives into unit_of_work.py, the JOB_COLUMNS/ATTEMPT_COLUMNS move, deletion of catalog_storage/automation_runtime_state.py, and the strengthened isolation test",
+      "tests_failed": 0,
+      "tests_run": 54,
+      "verdict": "ACCEPTED"
     }
   ],
   "schema_version": "anti-trick-review-receipt/1",
   "test_evidence": {
-    "automation_store": "execution snapshot, store atomic/races, error semantics, runtime control, worker: 69 passed",
+    "automation_store": "execution snapshot, store atomic/races, runtime races, multiprocess, error semantics, runtime control, worker, run store: 115 passed, 1 skipped",
+    "batch": "8 narrative batch unit/integration/contract files: 84 passed, 1 skipped",
     "blocked_engine_probe": "tests/unit/_p3_02_t1b_blocked_probe.py: imported=12, engine_blocked=true, producer_journal/prompt_injection/activation/assertion_records=executed",
+    "cold_recovery": "test_automation_feedback_recovery.py with the contract gates: 125 passed",
     "contract_gates": "test_anti_trick_gates + test_layer_public_boundaries: 116 passed",
     "entrypoints": "all 11 [project.scripts] targets import and are callable",
     "financial_statements": "tests/financial_statements + public regressions: 168 passed, 1 skipped",
     "installed_package": "test_installed_package_acceptance + test_public_canonical_browser (CWP_SW_CHECKOUT) + test_installed_public_entrypoints: 77 passed",
-    "isolation_suite": "tests/unit/test_p3_02_t1b_storage_isolation.py: 35 passed",
+    "isolation_suite": "tests/unit/test_p3_02_t1b_storage_isolation.py: 36 passed",
     "migrations": "test_automation_migrations{,_v2,_v3}.py: 79 passed (43 in the automation reviewer's run)",
     "narrative_run_store": "13 targeted files: 245 passed",
     "note": "Local runs pin PYTHONPATH to this worktree's src because an unrelated editable install in this container points at another checkout; verified company_wiki.__file__ resolves into this worktree. The local pytest process exits non-zero on green runs only because conftest.py rmtree hits a Windows PermissionError on the locked .cwpt-* basetemp; 'N passed' is the signal. Full-suite authority is the two-platform CI run recorded below.",
-    "post_fix_recheck": "financial + scanner + contract gates + isolation after the review fixes: 379 passed, 1 skipped",
-    "scanner": "10 targeted files: 98 passed"
+    "scanner": "10 targeted files: 98 passed",
+    "service_and_facade": "test_assertion_service + test_canonical_ingest_service + test_scanner_facade + test_source_metadata_storage_boundary: 27 passed"
   },
   "verdict": "ACCEPTED"
 }
