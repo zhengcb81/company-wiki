@@ -150,3 +150,21 @@ def test_p4_lane_excluded_evaluates_real_ci_mark_expressions():
         assert p4_conftest._p4_lane_excluded(SimpleNamespace(option=SimpleNamespace(markexpr=keep_expr))) is False
     for drop_expr in ("not p4_fixture", "not (live or p4_fixture)"):
         assert p4_conftest._p4_lane_excluded(SimpleNamespace(option=SimpleNamespace(markexpr=drop_expr))) is True
+
+
+def test_run_module_pops_cwp_targets_before_pytest_runs(tmp_path, monkeypatch):
+    import os
+
+    write(tmp_path, ".github/ci-test-policy.json", json.dumps({
+        "platforms": {name: {"markexpr": "not live"} for name in ("linux", "windows")},
+        "suites": {"p4": "p4_fixture"}}))
+    probe = write(
+        tmp_path,
+        "tests/unit/test_env_clean.py",
+        "import os\ndef test_cwp_targets_removed():\n    assert 'CWP_TARGETS' not in os.environ\n",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.setenv("CWP_TARGETS", json.dumps([probe]))
+    assert ci_batch.run_module() == 0
+    assert "CWP_TARGETS" not in os.environ

@@ -95,7 +95,10 @@ def prepare_module(base: str) -> None:
 def run_module() -> int:
     import pytest
 
-    selected = json.loads(os.environ["CWP_TARGETS"])
+    # Pop CWP_TARGETS before pytest runs: large PRs can exceed Windows'
+    # 32,767-char per-variable limit, which breaks tests that snapshot/restore
+    # os.environ (e.g. synthetic_environment -> os.environ.update(original)).
+    selected = json.loads(os.environ.pop("CWP_TARGETS"))
     if not selected:
         return 0
     policy = json.loads(Path(".github/ci-test-policy.json").read_text(encoding="utf-8"))
