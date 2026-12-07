@@ -224,19 +224,24 @@ def insert_statement_observation_returning_id(
     *,
     version_id: str,
     observed_at: str,
-) -> int:
-    """Append an archived observation and return its new row id."""
+) -> int | None:
+    """Append an archived observation and return its new row id.
+
+    The driver's ``lastrowid`` is returned unchanged: a ``None`` therefore binds
+    as SQL NULL exactly as the pre-migration caller did, rather than being
+    silently coerced to ``0``.
+    """
     cursor = connection.execute("""
         INSERT INTO financial_statement_observations (statement_version_id, observed_at, order_verified)
         VALUES (?, ?, 1)
     """, (version_id, observed_at))
-    return int(cursor.lastrowid or 0)
+    return cursor.lastrowid
 
 
 def insert_observation_source(
     connection: sqlite3.Connection,
     *,
-    observation_id: int,
+    observation_id: int | None,
     source_id: str,
     document_id: str,
     provider_update_time: str | None,

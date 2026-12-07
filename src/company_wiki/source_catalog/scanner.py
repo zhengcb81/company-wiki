@@ -62,9 +62,6 @@ from .filesystem_discovery import SKIP_DIRS, walk_document_files
 from .models import CatalogConfig, DOCUMENT_EXTENSIONS, SCANNER_VERSION, RootSpec, ScanReport
 from .store import CatalogStore, canonical_json, metadata_object, metadata_state
 from .source_group_scope import SourceRegistrationScope, filing_group_key
-
-if TYPE_CHECKING:
-    import sqlite3
 from .source_location import relative_source_path
 from .scan_contract import ScanCandidate as _Candidate
 from .scan_contract import infer_company_name as _infer_company
@@ -72,6 +69,9 @@ from company_wiki.source_contract.source_manifest import (
                 SOURCE_MANIFEST_SCHEMA_VERSION, ImmutableStatus, source_id_for_sha256,
             )
 from .adapter_dispatch import AdapterDispatchError, scan_root_via_adapter
+
+if TYPE_CHECKING:
+    import sqlite3
 
 
 _DATE_RE = re.compile(r"(?<!\d)(20\d{2})[-_.年](0[1-9]|1[0-2]|[1-9])[-_.月](0[1-9]|[12]\d|3[01]|[1-9])")

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -32,6 +33,23 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src"
+
+# The exact statement inventory each owner must keep.  Asserting equality (not a
+# floor) is the point: a later edit that deletes a moved statement has to be a
+# deliberate, reviewed change to this table rather than a silent loss.
+EXPECTED_STORAGE_STATEMENTS = {
+    "src/company_wiki/catalog_storage/activation_journal.py": 4,
+    "src/company_wiki/catalog_storage/assertion_records.py": 6,
+    "src/company_wiki/catalog_storage/automation_execution_rows.py": 13,
+    "src/company_wiki/catalog_storage/automation_migrations.py": 13,
+    "src/company_wiki/catalog_storage/automation_runtime_state.py": 5,
+    "src/company_wiki/catalog_storage/financial_statement_writes.py": 13,
+    "src/company_wiki/catalog_storage/narrative_artifact_writes.py": 4,
+    "src/company_wiki/catalog_storage/producer_attempts.py": 1,
+    "src/company_wiki/catalog_storage/prompt_injection_metadata.py": 3,
+    "src/company_wiki/catalog_storage/scanner_writes.py": 18,
+    "src/company_wiki/automation/narrative_run_transactions.py": 51,
+}
 
 # The twelve files that carried the 129 AT-07 literal statements.
 MIGRATED_MODULES = (
@@ -164,11 +182,27 @@ def test_b01_statements_actually_landed_in_declared_storage_owners() -> None:
         relative: len(_literal_sql_calls(_parse(relative)))
         for relative in STORAGE_OWNERS
     }
-    empty = sorted(relative for relative, count in per_owner.items() if count == 0)
-    assert not empty, f"storage owners without the migrated SQL: {empty}"
+    assert per_owner == EXPECTED_STORAGE_STATEMENTS, (
+        "storage-owner statement inventory changed: "
+        f"{ {k: v for k, v in per_owner.items() if v != EXPECTED_STORAGE_STATEMENTS.get(k)} }"
+    )
     total = sum(per_owner.values())
     # The pre-migration inventory was 129 literal statements across 12 files.
-    assert total >= 100, f"only {total} literal statements remain in storage owners"
+    assert total == 131, total
+
+
+def _probe_environment() -> dict[str, str]:
+    """Pin the child to this checkout's ``src`` before any installed package.
+
+    The probe must exercise the tree under review.  ``tests/conftest.py`` puts
+    this checkout's ``src`` on the *parent's* ``sys.path`` only, which a child
+    process does not inherit, so the environment is set explicitly here.
+    """
+    env = dict(os.environ)
+    existing = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = str(SRC) + (os.pathsep + existing if existing else "")
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return env
 
 
 def test_b01_blocked_engine_probe_imports_and_executes_real_logic() -> None:
@@ -177,6 +211,7 @@ def test_b01_blocked_engine_probe_imports_and_executes_real_logic() -> None:
     completed = subprocess.run(
         [sys.executable, str(probe)],
         cwd=str(ROOT),
+        env=_probe_environment(),
         capture_output=True,
         text=True,
         timeout=600,
