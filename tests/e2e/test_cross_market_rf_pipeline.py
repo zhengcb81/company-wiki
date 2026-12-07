@@ -14,7 +14,7 @@ import pytest
 from company_wiki.automation.store import AutomationStore
 from company_wiki.automation.models import RuntimeState
 from company_wiki.source_catalog.config import load_catalog_config
-from company_wiki.source_catalog.service import SourceCatalog
+from company_wiki.source_catalog import SourceCatalog
 from company_wiki.source_catalog.source_reader import SourceVersionReader
 from company_wiki.source_contract import EvidenceSpan
 from support import narrative_batch_fixtures as fixtures

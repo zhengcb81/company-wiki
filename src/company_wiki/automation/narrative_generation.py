@@ -34,13 +34,13 @@ from .narrative_model_runtime import (
             reading_model_boundary_identity,
             resolve_model_boundary,
         )
-from .narrative_summarize import reading_summary_validation_identity
+from . import narrative_summarize
 from company_wiki.source_catalog.narrative_pdf_reading import PdfReading
 from .narrative_contracts import assert_no_physical_paths
 from .narrative_summary_protocols import summary_bundle_format
 from .narrative_contracts import SourceMetadataValue
 from .models import require_sha256
-from company_wiki.source_catalog.narrative_decision_inventory import current_decision_trace
+import company_wiki.source_catalog.narrative_decision_inventory as narrative_decision_inventory
 
 READING_PROJECTION_UNSET = object()
 READING_CONTEXT_PROJECTION_VERSION = "reading-context-projection/1"
@@ -98,7 +98,7 @@ def _bind_reading_projection(manifest, versions, reading_model_projection):
                 reading_model_projection, projected=projected,
             )
 
-            manifest["summary_validation"] = reading_summary_validation_identity()
+            manifest["summary_validation"] = narrative_summarize.reading_summary_validation_identity()
 
 
 def _effective_optional_generation(options: Mapping[str, Any]) -> dict[str, Any]:
@@ -672,7 +672,7 @@ def current_reading_decision_matches(manifest: Mapping[str, Any]) -> bool:
         if exc.name != "company_wiki.document_understanding.decision_dependencies":
             raise
         return False
-    current = current_decision_trace(dependencies)
+    current = narrative_decision_inventory.current_decision_trace(dependencies)
     if not current["inventory_complete"]:
         return False
     return port.compare_decision_dependencies(dependencies, current)["status"] == "same"

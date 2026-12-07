@@ -34,6 +34,7 @@ from .models import (
     RegisteredIssuerFacts,
     CatalogBrowseVersion,
     CatalogConfig,
+    CatalogOwner,
     ProcessingReport,
     RankedSourceLocation,
     ScanReport,
@@ -77,10 +78,8 @@ from .source_read_policy import source_read_policy_sha256
 from .canonical_scope import source_scope_from_verified_assertion
 from .security_identity import (SecurityMasterStore, SecurityIdentityResolver,
             SecurityMasterUnavailableError, IdentityResult, IdentityStatus, load_identity_master)
-from .source_reader import SourceVersionReader
 from .security_listing_evidence import build_sec_20f_listing_evidence
 from .registration_scope import register_groups
-from .assertion_service import record_source_facts
 from .source_bundle import build_source_bundle
 from .source_bundle import GENERATOR_REGISTRY
 
@@ -228,7 +227,7 @@ def _browse_document(row: Any) -> dict[str, Any]:
     }
 
 
-class SourceCatalog:
+class SourceCatalog(CatalogOwner):
     def duplicate_cleanup_journal(self) -> "DuplicateCleanupJournal":
         """Open the retired maintenance journal through its storage owner."""
 
@@ -813,8 +812,12 @@ class SourceCatalog:
         return SecurityIdentityResolver(master).identify(query, market=market)
 
     def _version_reader(self) -> SourceVersionReader:
-
-        return SourceVersionReader(self)
+        if self._version_reader_factory is None:
+            raise RuntimeError(
+                "SourceCatalog storage owner has no version reader bound; "
+                "construct company_wiki.source_catalog.SourceCatalog"
+            )
+        return self._version_reader_factory(self)
 
     def describe_source_version(self, ref: SourceRef) -> dict[str, str | int | None]:
         """Return existing source facts without exposing the read-side assembly."""
@@ -865,12 +868,20 @@ class SourceCatalog:
             "markets": sorted({item.market for item in evidence.listings}),
         }
 
-    def __init__(self, config: CatalogConfig):
+    def __init__(
+        self,
+        config: CatalogConfig,
+        *,
+        version_reader_factory: Callable[["SourceCatalog"], "SourceVersionReader"] | None = None,
+        source_fact_recorder: Callable[..., dict[str, Any]] | None = None,
+    ):
         if not isinstance(config, CatalogConfig):
             raise TypeError("config must be CatalogConfig")
         self.config = config
         self._store: CatalogStore | None = None
         self._reader: ReadOnlyCatalogReader | None = None
+        self._version_reader_factory = version_reader_factory
+        self._source_fact_recorder = source_fact_recorder
 
     @property
     def store(self) -> CatalogStore:
@@ -992,8 +1003,12 @@ class SourceCatalog:
     def record_source_facts(self, *, ref: Any, facts: dict[str, Any],
                             evidence: dict[str, Any]) -> dict[str, Any]:
         """Verify bytes and atomically append facts plus their query projection."""
-
-        return record_source_facts(self, ref=ref, facts=facts, evidence=evidence)
+        if self._source_fact_recorder is None:
+            raise RuntimeError(
+                "SourceCatalog storage owner has no source-fact writer bound; "
+                "construct company_wiki.source_catalog.SourceCatalog"
+            )
+        return self._source_fact_recorder(self, ref=ref, facts=facts, evidence=evidence)
 
     def backfill_text_fingerprints(
         self,

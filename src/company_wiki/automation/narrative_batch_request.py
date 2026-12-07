@@ -26,7 +26,7 @@ from company_wiki.document_normalization import (
 from .narrative_model_extractive import EXTRACTIVE_MODEL_PROJECTION_VERSION
 from .narrative_summary_protocols import SCOPED_PROJECTIONS
 from .narrative_model import PROJECTION_MODEL_REQUEST_SCHEMA, PROJECTION_NARRATIVE_PROMPT_VERSION
-from company_wiki.source_catalog.narrative_official_json import NARRATIVE_OFFICIAL_JSON_ADAPTER_VERSION
+from company_wiki.source_catalog.narrative_official_json_view import NARRATIVE_OFFICIAL_JSON_ADAPTER_VERSION
 
 
 class BatchResumeError(ValueError):

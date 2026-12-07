@@ -240,7 +240,7 @@ def test_sec_provider_canonical_writer_registers_verified_listing_link(
     )
     from company_wiki.source_catalog.models import CatalogConfig, RootSpec
     from company_wiki.source_catalog.security_identity import SecurityIdentityResolver
-    from company_wiki.source_catalog.service import SourceCatalog
+    from company_wiki.source_catalog import SourceCatalog
 
     tmp_path = tmp_path_factory.mktemp("sec")
     html = b"""<html><body>
@@ -582,7 +582,7 @@ def test_source_catalog_imports_only_exact_verified_ref_and_is_idempotent(tmp_pa
     from company_wiki.source_catalog.official_source_flow import import_official_source
     from company_wiki.source_catalog.models import CatalogConfig, RootSpec
     from company_wiki.source_catalog.security_identity import SecurityIdentityResolver
-    from company_wiki.source_catalog.service import SourceCatalog
+    from company_wiki.source_catalog import SourceCatalog
     from company_wiki.source_catalog.source_reader import SourceRef
 
     tmp_path = tmp_path_factory.mktemp("import")

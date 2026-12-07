@@ -33,7 +33,7 @@ from company_wiki.source_contract import (
 from .config import CatalogConfigError, load_catalog_config
 from .read_budget import ReadBudget
 from .reader import CatalogReaderUnavailable
-from .service import SourceCatalog
+from .catalog_facade import SourceCatalog
 from .source_reader import SourceVersionReader
 
 #: Stream receipts are their own additive protocol.  The 2.1 schema of the

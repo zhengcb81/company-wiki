@@ -36,7 +36,7 @@ def prepare_registered_source(
 ) -> dict:
     from company_wiki.source_catalog.config import load_catalog_config
     from company_wiki.source_catalog.resolver import SourceRequest
-    from company_wiki.source_catalog.service import SourceCatalog
+    from company_wiki.source_catalog import SourceCatalog
     from company_wiki.source_catalog.source_location import (
         inside_configured_roots,
         resolve_source_location,

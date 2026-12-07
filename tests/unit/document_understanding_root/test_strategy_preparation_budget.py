@@ -113,10 +113,9 @@ def test_preparation_is_not_a_global_cache_across_changed_profiles():
 
 def test_pipeline_passes_the_same_work_owner_and_keeps_source_on_strategy_exhaustion():
     from company_wiki.document_understanding import pipeline
-    from company_wiki.document_understanding import structure
 
     budget = WorkBudget(2_000_000)
-    original = structure.build_structure
+    original = pipeline.build_structure
     observed = []
 
     def build(payload, **kwargs):
@@ -127,7 +126,7 @@ def test_pipeline_passes_the_same_work_owner_and_keeps_source_on_strategy_exhaus
         observed.append(kwargs["work_budget"])
         budget.charge(budget.max_work_units + 1)
 
-    with patch.object(structure, "build_structure", side_effect=build), \
+    with patch.object(pipeline, "build_structure", side_effect=build), \
             patch.object(pipeline, "bind_reading_plan", side_effect=stop):
         result = pipeline.understand_units([], source_id="original", source_sha256="opaque",
                                           work_budget=budget)

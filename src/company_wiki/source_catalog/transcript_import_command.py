@@ -28,7 +28,7 @@ from .canonical_writer import CanonicalSourceWriter
 from .config import load_catalog_config
 from .read_budget import ReadBudget
 from .source_request import SourceRequest
-from .service import SourceCatalog
+from .catalog_facade import SourceCatalog
 from .transcript_import import (
     MAX_TOOL_RESULT_BYTES,
     MAX_PROVIDER_PAYLOAD_BYTES,

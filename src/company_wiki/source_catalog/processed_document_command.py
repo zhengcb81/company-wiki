@@ -27,7 +27,7 @@ from typing import Any, NoReturn, Sequence
 from .config import CatalogConfigError, load_catalog_config
 from .processed_document import PROCESSED_DOCUMENT_SCHEMA_VERSION, read_processed_document
 from .reader import CatalogReaderUnavailable
-from .service import SourceCatalog
+from .catalog_facade import SourceCatalog
 from .source_reader import SourceReadError, SourceVersionReader
 
 

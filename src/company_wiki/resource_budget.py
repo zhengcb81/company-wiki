@@ -10,7 +10,6 @@ import os
 from pathlib import Path
 from typing import Callable
 
-import yaml
 from company_wiki.implementation_identity import code_sha256
 
 # One composed PDF attempt includes source planning and several semantic
@@ -78,6 +77,8 @@ def load_budget_policy(policy_path: str | Path | None = None) -> BudgetPolicy:
                 "<project>/config/resource_budget.yaml)."
             )
         raise FileNotFoundError(f"budget policy configuration not found: {path}")
+    import yaml
+
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict) or raw.get("schema_version") != BUDGET_POLICY_SCHEMA:
         raise ValueError(f"budget config must declare {BUDGET_POLICY_SCHEMA}: {path}")

@@ -24,6 +24,7 @@ from ..security_identity import (
     IdentityStatus,
 )
 from ...source_contract.source_manifest import SOURCE_ID_PREFIX
+from ..catalog_facade import SourceCatalog as ComposedSourceCatalog
 from ..service import SourceCatalog
 from . import normalize
 from .contracts import (
@@ -861,7 +862,7 @@ def handle_reuse_only_request(request: StatementsRequest, config) -> dict[str, A
     the read-only query helper that reports named gaps instead of creating
     or migrating anything.
     """
-    catalog = SourceCatalog(config)
+    catalog = ComposedSourceCatalog(config)
     try:
         service = FinancialStatementsService(catalog=catalog, writer=None, provider=None)
         return service.handle_request(request)

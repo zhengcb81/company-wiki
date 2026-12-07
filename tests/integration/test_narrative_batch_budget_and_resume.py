@@ -94,6 +94,7 @@ import company_wiki.automation.registry as registry
 from company_wiki.automation.narrative_run_store import NarrativeRunStore
 from company_wiki.automation.narrative_batch_cli import main
 from company_wiki.source_catalog.store import CatalogStore
+from company_wiki.automation.store import AutomationStore
 request.NARRATIVE_PROMPT_VERSION = "9.0.0"
 request.MODEL_REQUEST_SCHEMA = "narrative-model-request/9"
 request.NARRATIVE_PARSER_VERSION = "9.0.0"
@@ -110,7 +111,7 @@ NarrativeRunStore.activate_run = forbidden
 NarrativeRunStore.settle_output = forbidden
 NarrativeRunStore.settle_finished_attempt_reservations = forbidden
 CatalogStore.__init__ = forbidden
-batch.AutomationStore.has_running_jobs_outside_scope = lambda *args, **kwargs: True
+AutomationStore.has_running_jobs_outside_scope = lambda *args, **kwargs: True
 raise SystemExit(main())
 ''', encoding="utf-8")
             process, resumed = _invoke(state, launcher)

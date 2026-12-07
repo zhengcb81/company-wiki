@@ -40,7 +40,7 @@ from .worker import HandlerExecutor
 from .worker_process import WorkerProcessSpec, WorkerRuntime, validate_runtime
 from .narrative_model_runtime import resolve_model_boundary
 from .narrative_model_runtime import reading_model_boundary_identity
-from .narrative_summarize import reading_summary_validation_identity
+from . import narrative_summarize
 from .models import canonical_json_hash
 from .narrative_model_runtime import supports_durable_paid_response
 from .narrative_paid_response import PaidResponseArtifacts
@@ -208,7 +208,7 @@ def _validate_model_software(manifest: Mapping[str, Any]) -> str | None:
         if manifest.get("reading_model_boundary") != reading_model_boundary_identity(version, projected=projected):
             raise ModelResponseError("READING_MODEL_BOUNDARY_UNAVAILABLE")
 
-        if manifest.get("summary_validation") != reading_summary_validation_identity():
+        if manifest.get("summary_validation") != narrative_summarize.reading_summary_validation_identity():
             raise ModelResponseError("READING_SUMMARY_VALIDATION_UNAVAILABLE")
     return version
 

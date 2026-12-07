@@ -29,7 +29,7 @@ from company_wiki.source_catalog.security_identity import (
     SecurityMasterStore,
     SecurityRecord,
 )
-from company_wiki.source_catalog.service import SourceCatalog
+from company_wiki.source_catalog import SourceCatalog
 
 from . import fixtures
 

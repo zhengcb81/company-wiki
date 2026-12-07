@@ -14,31 +14,36 @@ from pathlib import Path
 import re
 import shutil
 import unicodedata
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
 
 from company_wiki.atomic_file import atomic_output
 from company_wiki.source_contract import SourceReadError, SourceRef, source_id_for_sha256
 
 from .acquisition_contracts import DownloadCandidate, DownloadReceipt
-from .assertion_service import (
+from .assertion_records import get_verified_assertion
+from .assertion_values import (
     evidence_payload,
-    get_verified_assertion,
+    official_capture_facts,
+    validate_source_facts,
+)
+from .assertion_writes import (
     prepare_source_fact_write,
     require_capture_entity,
-    validate_source_facts,
     write_source_fact_projection,
 )
-from .assertion_values import official_capture_facts
 from .download_budget import AcquisitionBudget
 from .lock import CatalogOperationLock
+from .models import CatalogOwner
 from .source_request import SourceRequest
 from .registration_scope import SourceRegistrationScope, register_catalog_sources
-from .service import SourceCatalog
 from .store import CatalogStore, canonical_json
 from .source_location import SourceLocationError, resolve_source_location
 from .source_references import query_source_reference
 from .acquisition_validation import candidate_scope_problem, receipt_binding_problem
 from .security_identity import SecurityMasterStore
+
+if TYPE_CHECKING:
+    from .service import SourceCatalog
 
 _logger = logging.getLogger(__name__)
 
@@ -272,7 +277,7 @@ class CanonicalSourceWriter:
     """Own canonical paths, immutable provenance, hash reuse, and catalog registration."""
 
     def __init__(self, catalog: SourceCatalog, *, staging_root: Path | None = None):
-        if not isinstance(catalog, SourceCatalog):
+        if not isinstance(catalog, CatalogOwner):
             raise TypeError("catalog must be SourceCatalog")
         if staging_root is not None and not isinstance(staging_root, Path):
             raise TypeError("staging_root must be pathlib.Path or null")

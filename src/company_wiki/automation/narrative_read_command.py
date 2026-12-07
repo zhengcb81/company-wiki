@@ -41,7 +41,7 @@ from company_wiki.source_catalog.config import CatalogConfigError, load_catalog_
 from company_wiki.source_catalog.narrative_artifact_store import NarrativeArtifactReader
 from company_wiki.source_catalog.narrative_normalization import NarrativeNormalization
 from company_wiki.source_catalog.reader import CatalogReaderUnavailable
-from company_wiki.source_catalog.service import SourceCatalog
+from company_wiki.source_catalog.catalog_facade import SourceCatalog
 from company_wiki.source_contract import SourceReadError
 from company_wiki.source_catalog.source_reader import SourceVersionReader
 from company_wiki.source_catalog.narrative_official_json import bind_projection_loader

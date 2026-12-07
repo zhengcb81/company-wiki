@@ -51,7 +51,7 @@ from .narrative_artifact_store import (
     LocalNarrativeObjectStore, NarrativeArtifactNotVisibleError, NarrativeArtifactReader,
 )
 from .reader import CatalogReaderUnavailable
-from .service import SourceCatalog
+from .catalog_facade import SourceCatalog
 from .incremental_discovery import DiscoveryIdentity, bind_discovery_identity
 
 

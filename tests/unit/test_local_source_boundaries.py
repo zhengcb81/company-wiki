@@ -88,8 +88,8 @@ def test_current_open_byte_binding_clock_and_unknown_publication_controls():
 
 
 def cn_lake(tmp_path):
+    from company_wiki.source_catalog import SourceCatalog
     from company_wiki.source_catalog.models import CatalogConfig, RootSpec
-    from company_wiki.source_catalog.service import SourceCatalog
     from company_wiki.source_catalog.security_identity import SecurityMasterStore, SecurityRecord
     raw = tmp_path / "raw"
     raw.mkdir()

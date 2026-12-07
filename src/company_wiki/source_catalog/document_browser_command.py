@@ -29,7 +29,7 @@ from .public_document_browser import (
     PublicDocumentBrowser,
 )
 from .reader import CatalogReaderUnavailable
-from .service import SourceCatalog
+from .catalog_facade import SourceCatalog
 
 
 _MAX_REQUEST_BYTES = 65_536

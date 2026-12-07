@@ -17,7 +17,7 @@ from company_wiki.wire_json import parse_json
 
 from .config import CatalogConfigError, load_catalog_config
 from .reader import CatalogReaderUnavailable
-from .service import SourceCatalog
+from .catalog_facade import SourceCatalog
 from .source_reader import (
     SOURCE_REF_SCHEMA_VERSION,
     SourceReadError,

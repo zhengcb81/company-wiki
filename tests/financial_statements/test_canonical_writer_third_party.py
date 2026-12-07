@@ -12,7 +12,7 @@ from company_wiki.source_catalog.canonical_writer import (
     ThirdPartyDatasetOriginal,
 )
 from company_wiki.source_catalog.models import CatalogConfig, RootSpec
-from company_wiki.source_catalog.service import SourceCatalog
+from company_wiki.source_catalog import SourceCatalog
 
 from . import fixtures
 

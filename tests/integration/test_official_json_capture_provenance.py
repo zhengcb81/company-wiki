@@ -21,7 +21,7 @@ from company_wiki.source_catalog import canonical_writer as writer_module
 from company_wiki.source_catalog.config import load_catalog_config
 from company_wiki.source_catalog.official_json_import import import_official_json_source
 from company_wiki.source_catalog.official_source_flow import recover_official_source
-from company_wiki.source_catalog.service import SourceCatalog
+from company_wiki.source_catalog import SourceCatalog
 from company_wiki.source_catalog.source_reader import SourceRef, SourceVersionReader
 
 REPO = Path(__file__).resolve().parents[2]

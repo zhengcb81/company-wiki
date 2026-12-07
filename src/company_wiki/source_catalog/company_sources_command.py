@@ -24,7 +24,7 @@ from .company_source_index import (
 )
 from .config import CatalogConfigError, load_catalog_config
 from .reader import CatalogReaderUnavailable
-from .service import SourceCatalog
+from .catalog_facade import SourceCatalog
 
 
 class _JsonArgumentParser(argparse.ArgumentParser):

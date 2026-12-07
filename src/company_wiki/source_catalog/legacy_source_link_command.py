@@ -16,7 +16,7 @@ from .public_legacy_source_link import (
     resolve_legacy_source,
 )
 from .reader import CatalogReaderUnavailable
-from .service import SourceCatalog
+from .catalog_facade import SourceCatalog
 
 MAX_REQUEST_BYTES = 8192
 

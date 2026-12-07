@@ -16,7 +16,7 @@ import sys
 import pytest
 
 from company_wiki.source_catalog.models import CatalogConfig, RootSpec
-from company_wiki.source_catalog.service import SourceCatalog
+from company_wiki.source_catalog import SourceCatalog
 from company_wiki.source_catalog.source_reader import (
     SourceRef,
     SourceVersionReader,

@@ -6,11 +6,13 @@ from dataclasses import replace
 import hashlib
 import json
 
+import company_wiki.document_normalization.isolated_ocr as isolated_ocr
 from company_wiki.source_contract import EvidenceCoordinates
 from .document import NormalizedDocument
 from .local_ocr import (
     OCR_REGION_RECOVERY_SCHEMA,
     ImageOCRResult,
+    LocalOCRAdapter,
     LocalOCRError,
     OCRAdapter,
     OCRLimits,
@@ -18,8 +20,6 @@ from .local_ocr import (
 )
 from .ocr_region_recovery import RecoveryBudget, recover_regions
 from .units import FORMAT_PPTX, PPTX_OCR_PARSER_VERSION, build_unit
-from .local_ocr import LocalOCRAdapter
-from .isolated_ocr import IsolatedOCRAdapter
 
 OCR_LOCATOR_SCHEMA = "cwp-pptx-image-ocr/1"
 ImageOccurrence = tuple[int, str, str]
@@ -65,7 +65,7 @@ def enrich_pptx(
             ) if value is not None
         ]
         deadline = min(deadlines) if deadlines else None
-        with IsolatedOCRAdapter(ocr.config, deadline=deadline) as bounded:
+        with isolated_ocr.IsolatedOCRAdapter(ocr.config, deadline=deadline) as bounded:
             return _enrich_pptx(
                 document, ocr=bounded, limits=limits, ocr_limits=ocr_limits,
                 selected_images=selected_images,

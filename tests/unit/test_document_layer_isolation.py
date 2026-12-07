@@ -53,10 +53,20 @@ MODEL_PREFIXES = (
     "company_wiki.resource_budget",
     "company_wiki.source_contract",
 )
-# The Office normalization owner may load its verified adapter. Package
+# The Office normalization owner may load its verified adapter, and the PPTX
+# OCR composition owner eagerly binds its sibling isolated-process OCR client
+# (bringing in shared process-tree and diagnostic logging leaves). Package
 # exports also load the pure PDF wire adapters, but importing a storage or
-# orchestration owner from that package must still fail the runtime block.
+# orchestration owner from any package must still fail the runtime block.
 MODEL_EXACT = (
+    "company_wiki._bounded_process",
+    "company_wiki._file_mutex",
+    "company_wiki._process_tree",
+    "company_wiki.bounded_process",
+    "company_wiki.diagnostic_logging",
+    "company_wiki.diagnostic_redaction",
+    "company_wiki.file_mutex",
+    "company_wiki.process_tree",
     "company_wiki.wire_json",
     "company_wiki.parser_adapters",
     "company_wiki.parser_adapters._pdf_values",

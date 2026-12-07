@@ -403,9 +403,14 @@ class FingerprintState:
     updated_at: str = ""
 
 
+class CatalogOwner:
+    """Base marker for the concrete SourceCatalog storage owner."""
+
+
 __all__ = [
     "CATALOG_SCHEMA_VERSION",
     "CatalogConfig",
+    "CatalogOwner",
     "DOCUMENT_EXTENSIONS",
     "FINGERPRINT_TERMINAL_STATUSES",
     "FingerprintState",

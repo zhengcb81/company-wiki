@@ -123,7 +123,7 @@ def test_legacy_capture_migration_preserves_sources_without_inventing_order(cata
 @pytest.mark.parametrize("intent", ["reuse_only", "fetch_if_missing"])
 def test_missing_identity_snapshot_is_named_and_does_not_create_catalog(tmp_path, intent):
     from company_wiki.source_catalog.models import CatalogConfig, RootSpec
-    from company_wiki.source_catalog.service import SourceCatalog
+    from company_wiki.source_catalog import SourceCatalog
     config = CatalogConfig(project_root=tmp_path, catalog_dir=tmp_path / "db",
         roots=(RootSpec("company_raw", tmp_path / "c", "company_raw", priority=10),))
     if intent == "reuse_only":

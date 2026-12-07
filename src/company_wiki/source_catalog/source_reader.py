@@ -52,9 +52,8 @@ from company_wiki.source_contract.source_version import (
 )
 from .source_references import query_source_reference
 from .source_references import query_exact_pair_reference
-from .source_availability import stored_availability_evidence
+from . import source_availability
 from .canonical_scope import qualified_source_scope
-from .source_availability import verified_availability_evidence
 from .security_identity import (
                     SecurityIdentityError,
                     SecurityMasterStore,
@@ -335,7 +334,7 @@ class SourceVersionReader:
                 ref = self.query_ref(document["document_id"], source_id, digest)
             except SourceReadError:
                 continue
-            availability = stored_availability_evidence(self.__catalog, ref) if not document["published_date"] else None
+            availability = source_availability.stored_availability_evidence(self.__catalog, ref) if not document["published_date"] else None
             qualification = qualify_source(document["published_date"], as_of_date=request.as_of_date,
                                            availability_evidence=availability, source_sha256=ref.content_sha256)
             if not qualification.historical_date_eligible and not (
@@ -450,7 +449,7 @@ class SourceVersionReader:
     def availability_evidence(self, ref: SourceRef) -> dict[str, str] | None:
         """Read recorded historical availability for the exact source reference."""
 
-        return verified_availability_evidence(self.__catalog, ref)
+        return source_availability.verified_availability_evidence(self.__catalog, ref)
 
     def open_described_version(
         self, ref: SourceRef, *, purpose: str = "source_export",

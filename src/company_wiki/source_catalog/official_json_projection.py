@@ -37,8 +37,9 @@ from .official_json_structure import (
     JsonStructureError,
     parse_json_structure,
 )
+from company_wiki.source_contract import SourceRef
+from .official_json_errors import ProjectionError
 from .source_reader import SourceVersionReader
-from .source_reader import SourceRef
 from company_wiki.source_contract.evidence_span import (
         EvidenceCoordinates,
         EvidenceSpan,
@@ -66,14 +67,6 @@ _ISSUER_FIELDS = frozenset({
     "provider_activity_company_id", "canonical_name", "entity_name",
 })
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-
-
-class ProjectionError(ValueError):
-    """A named projection refusal; the parent page stays untouched."""
-
-    def __init__(self, code: str):
-        super().__init__(code)
-        self.code = code
 
 
 class _FrozenDict(Mapping):

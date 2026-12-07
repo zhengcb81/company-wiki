@@ -41,7 +41,6 @@ from .narrative_http_model import ModelHTTPError
 from .narrative_failed_final import fit_failed_final_result
 from .narrative_model_caller import ModelGenerationUnavailable, NarrativeBudgetCallError, NarrativeModelCaller
 from . import narrative_output_language as observer
-from .narrative_output_language import observe_summary_language
 from .narrative_summary_execution import wrap_summary
 from .narrative_model_extractive import (
                 EXTRACTIVE_MODEL_PROJECTION_VERSION, decode_extractive_result,
@@ -79,7 +78,7 @@ def _observe_output_language(
     """Observe canonical claims against their own citations, without translating."""
 
     assert result.draft is not None
-    observation = observe_summary_language(result.draft.claims,
+    observation = observer.observe_summary_language(result.draft.claims,
         evidence_spans=selected.evidence_spans)
     if observation.state == "different":
         raise _SummaryFailure("SUMMARY_INVALID", HandlerOutcome.TERMINAL_FAILURE,

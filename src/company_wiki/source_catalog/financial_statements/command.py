@@ -24,7 +24,7 @@ import sys
 from typing import Any, Sequence
 
 from ..config import CatalogConfigError, load_catalog_config
-from ..service import SourceCatalog
+from ..catalog_facade import SourceCatalog
 from ..canonical_writer import CanonicalImportError, CanonicalSourceWriter
 from .contracts import (
     STATEMENTS_RESPONSE_SCHEMA_VERSION,

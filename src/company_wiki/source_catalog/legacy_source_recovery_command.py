@@ -17,7 +17,7 @@ from .public_legacy_source_recovery import (
     validate_request,
 )
 from .reader import CatalogReaderUnavailable
-from .service import SourceCatalog
+from .catalog_facade import SourceCatalog
 from .source_reader import SourceReadError
 
 

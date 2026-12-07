@@ -49,6 +49,7 @@ from .narrative_business_meaning import (
     reject_legacy_finance_only_text,
 )
 from .narrative_business_policy import detect_business_fact
+from . import narrative_business_groups
 from .narrative_business_groups import enrich_business_groups
 from .narrative_context import ContextRules, build_section_context
 from .narrative_document import (
@@ -103,10 +104,6 @@ from .transcript_layout import legacy_speaker_fields
 from .transcript_layout import body_start
 from .transcript_layout import AnonymousTurnObserver
 from .transcript_layout import END, QA_HEADING, speaker_fields
-from .narrative_business_groups import (
-            evaluate_operating_fact,
-            extract_commercialization_milestone,
-        )
 from .narrative_reading import select_reading_evidence
 from company_wiki.implementation_identity import code_sha256
 
@@ -2551,8 +2548,8 @@ def _candidate_rules(*, selector_version: str | None = None) -> CandidateRules:
 
         return replace(
             rules,
-            operating_facts=evaluate_operating_fact,
-            new_product_detector=extract_commercialization_milestone,
+            operating_facts=narrative_business_groups.evaluate_operating_fact,
+            new_product_detector=narrative_business_groups.extract_commercialization_milestone,
             reject_text=reject_finance_only_text,
         )
     if effective in {"0.7.0", "0.7.1"}:

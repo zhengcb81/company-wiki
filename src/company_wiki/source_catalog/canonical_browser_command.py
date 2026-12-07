@@ -36,7 +36,7 @@ from .public_canonical_browser import (
     StockWikiProofClient,
 )
 from .reader import CatalogReaderUnavailable
-from .service import SourceCatalog
+from .catalog_facade import SourceCatalog
 from .source_reader import SourceReadError
 
 

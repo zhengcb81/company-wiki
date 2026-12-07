@@ -11,7 +11,7 @@ import time
 import pytest
 
 from company_wiki.source_catalog.models import CatalogConfig, RootSpec
-from company_wiki.source_catalog.service import SourceCatalog
+from company_wiki.source_catalog import SourceCatalog
 from company_wiki.source_catalog import canonical_writer as writer_module
 from company_wiki.source_catalog import official_source_flow as flow
 

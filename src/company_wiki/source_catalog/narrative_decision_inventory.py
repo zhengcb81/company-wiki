@@ -26,18 +26,17 @@ from .reading_provenance import (
     source_usability_version,
 )
 from .reading_recipe import business_algorithm_hashes
-from .narrative_business_policy import READING_BUSINESS_POLICY_VERSION
-from .narrative_budget import READING_BUDGET_POLICY
-from company_wiki.document_understanding.strategy_binding import STRATEGY_BINDING_VERSION
-from company_wiki.document_understanding.observation_adapter import OBSERVATION_ADAPTER_VERSION
-from company_wiki.document_understanding.reading_context_contract import READING_CONTEXT_CONTRACT_FEATURE_VERSION
-from company_wiki.document_understanding.narrative_continuity import NARRATIVE_CONTINUITY_FEATURE_VERSION
-from company_wiki.document_understanding.structure import table_purpose
-from company_wiki.document_understanding.native_table_bridge import NATIVE_TABLE_BRIDGE_VERSION
+from . import narrative_business_policy, narrative_budget
+from company_wiki import resource_budget
+from company_wiki.document_model import text_matching
+import company_wiki.document_normalization.units as normalization_units
+import company_wiki.document_understanding.narrative_continuity as narrative_continuity
+import company_wiki.document_understanding.native_table_bridge as native_table_bridge
+import company_wiki.document_understanding.observation_adapter as observation_adapter
+import company_wiki.document_understanding.reading_context_contract as reading_context_contract
+import company_wiki.document_understanding.strategy_binding as strategy_binding
 from company_wiki.document_understanding.reading_identity import continuity_algorithm_hashes
-from company_wiki.document_model.text_matching import SCRIPT_MATCHING_VERSION
-from company_wiki.resource_budget import load_budget_policy
-from company_wiki.document_normalization.units import PARSER_NAME
+import company_wiki.document_understanding.structure.table_purpose as table_purpose
 
 
 def _digest(value: Any) -> str:
@@ -58,26 +57,26 @@ def _versions(*, pdf_frontend: bool = False, mime_type: str | None = None,
         "inventory_algorithm": _digest((code_sha256(__file__), reading_provenance_sha256())),
         "context_policy": _digest(registry.context_policy_config()),
         "selector": "0.9.0",
-        "budget": READING_BUDGET_POLICY,
+        "budget": narrative_budget.READING_BUDGET_POLICY,
         # The ceiling in force is an explicit input when the caller already
         # resolved it.  Only an unbound decision reads the policy file.
         "document_work_limit": str(
-            load_budget_policy().document_work_limit
+            resource_budget.load_budget_policy().document_work_limit
             if document_work_limit is None else document_work_limit
         ),
-        "native_table_bridge": NATIVE_TABLE_BRIDGE_VERSION,
+        "native_table_bridge": native_table_bridge.NATIVE_TABLE_BRIDGE_VERSION,
         "source_usability": usability,
-        "business_policy": READING_BUSINESS_POLICY_VERSION,
+        "business_policy": narrative_business_policy.READING_BUSINESS_POLICY_VERSION,
         "business_algorithms": _digest(business_algorithm_hashes(pdf_frontend=pdf_frontend)),
-        "strategy_binding": STRATEGY_BINDING_VERSION,
-        "observation_adapter": OBSERVATION_ADAPTER_VERSION,
-        "continuity": NARRATIVE_CONTINUITY_FEATURE_VERSION,
+        "strategy_binding": strategy_binding.STRATEGY_BINDING_VERSION,
+        "observation_adapter": observation_adapter.OBSERVATION_ADAPTER_VERSION,
+        "continuity": narrative_continuity.NARRATIVE_CONTINUITY_FEATURE_VERSION,
         "continuity_algorithms": _digest(continuity_algorithm_hashes()),
         "table_purpose": table_purpose.FEATURE_VERSION,
-        "script_matching": SCRIPT_MATCHING_VERSION,
+        "script_matching": text_matching.SCRIPT_MATCHING_VERSION,
         "pipeline": PIPELINE_FEATURE_VERSION,
         "summary": SUMMARY_FEATURE_VERSION,
-        "reading_context_contract": READING_CONTEXT_CONTRACT_FEATURE_VERSION,
+        "reading_context_contract": reading_context_contract.READING_CONTEXT_CONTRACT_FEATURE_VERSION,
         "layout": LAYOUT_HINTS_VERSION,
     }
     if pdf_frontend:
@@ -289,7 +288,7 @@ def build_decision_trace(pipeline: Mapping[str, Any], *, used_facet_ids: Sequenc
         # The source owner's material check uses this exact branch. HTML MIME,
         # document purpose and profile cannot distinguish DOM from call text.
         material_matcher = (NORMALIZED_MATERIAL_MATCHER
-                            if all(name == PARSER_NAME for name in source_parser_names)
+                            if all(name == normalization_units.PARSER_NAME for name in source_parser_names)
                             else NARRATIVE_MATERIAL_MATCHER)
     capture = (pipeline.get('native_layout_frontend') or {}).get('capture')
     planning = (pipeline.get('native_layout_frontend') or {}).get('planning')

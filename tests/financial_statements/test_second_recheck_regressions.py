@@ -29,7 +29,7 @@ from .test_service_contracts import (
 def statements_catalog(tmp_path):
     """Fresh catalog + CN security master, same shape as the service tests."""
     from company_wiki.source_catalog.models import CatalogConfig, RootSpec
-    from company_wiki.source_catalog.service import SourceCatalog
+    from company_wiki.source_catalog import SourceCatalog
 
     project = tmp_path / "project"
     companies = project / "companies"
@@ -233,7 +233,7 @@ class TestReplayOwnershipAndShape:
         from pathlib import Path
 
         from company_wiki.source_catalog.models import CatalogConfig, RootSpec
-        from company_wiki.source_catalog.service import SourceCatalog
+        from company_wiki.source_catalog import SourceCatalog
 
         repo_root = Path(__file__).resolve().parents[2]
         project = tmp_path / "wiki"

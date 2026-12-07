@@ -68,7 +68,12 @@ def test_expired_preparation_never_starts_next_source_or_materializes_jobs(tmp_p
     monkeypatch.setattr(narrative_batch_host, 'load_catalog_config', load)
     monkeypatch.setattr(narrative_batch_host, 'SourceCatalog', catalog)
     monkeypatch.setattr(narrative_batch_host, 'SourceVersionReader', lambda _catalog: reader)
-    monkeypatch.setattr(module, 'AutomationStore', materialize)
+    def local_ports(**kwargs):
+        if clock.now >= 100.0:
+            materialize(kwargs['project_root'])
+        raise AssertionError("expired preparation must not open batch ports")
+
+    monkeypatch.setattr(narrative_batch_host, 'open_local_batch_ports', local_ports)
     with pytest.raises(TimeoutError, match='BATCH_PREPARATION_DEADLINE_EXCEEDED'):
         module.run_batch(replace(request, max_seconds=1), project_root=tmp_path,
                          catalog_config_path=tmp_path/'config.json', db_path=tmp_path/'auto.db',

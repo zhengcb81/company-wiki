@@ -36,7 +36,7 @@ from company_wiki.source_catalog.resolver import (  # noqa: E402
     _source_metadata,
     resolver_visibility,
 )
-from company_wiki.source_catalog.service import SourceCatalog  # noqa: E402
+from company_wiki.source_catalog import SourceCatalog  # noqa: E402
 from company_wiki.source_catalog.store import metadata_object  # noqa: E402
 
 

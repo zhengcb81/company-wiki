@@ -29,7 +29,7 @@ from .public_source_readiness import (
     parse_public_source_ref,
 )
 from .reader import CatalogReaderUnavailable
-from .service import SourceCatalog
+from .catalog_facade import SourceCatalog
 from .source_reader import SourceVersionReader
 
 

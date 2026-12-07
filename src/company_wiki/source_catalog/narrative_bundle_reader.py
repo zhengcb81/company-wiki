@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 import json
-from typing import TYPE_CHECKING
 
 from company_wiki.narrative_subject import NarrativeSubject
 from company_wiki.wire_json import canonical_json_hash, parse_canonical_json
@@ -16,10 +15,7 @@ from .narrative_artifact_store import (
 from .narrative_contracts import NarrativeBundle, NarrativeContractError
 from .narrative_summary_protocols import ASSESSED_BUNDLE, LEGACY_BUNDLE
 from .narrative_material_replay import replay_verified_projection
-from .narrative_official_json import VerifiedProjectionView
-
-if TYPE_CHECKING:
-    from .narrative_official_json import VerifiedProjectionView
+from .narrative_official_json_view import VerifiedProjectionView
 
 
 @dataclass(frozen=True)

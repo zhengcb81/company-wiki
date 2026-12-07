@@ -86,11 +86,12 @@ from .models import CatalogBrowseVersion
 from .read_budget import ReadBudget
 from .security_code import canonical_security_code
 from .service import SourceCatalog
-from .source_reader import SourceVersionReader
+from . import cn_primary_issuer, source_reader
 from .cn_primary_issuer import (
-                    MAX_BYTES as CN_MAX_BYTES, PrimaryIssuerUnavailable,
-                    SUPPORTED_CN_FILING_KINDS, extract_cn_issuer,
-                    pdf_text_pages)
+    MAX_BYTES as CN_MAX_BYTES,
+    PrimaryIssuerUnavailable,
+    SUPPORTED_CN_FILING_KINDS,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -951,19 +952,19 @@ class _CanonicalBrowse:
             "source_id": source_id, "content_sha256": content_sha256,
             "assertion_id": assertion_id,
         }
-        source_reader = SourceVersionReader(self.catalog)
+        version_reader = source_reader.SourceVersionReader(self.catalog)
         original_verifier = "cn"
         try:
             hk_issuer = official_hk_source_issuer(facts.issuer_facts)
             if hk_issuer is not None:
-                if source_reader.query_exact_pair_ref(ref.document_id, ref.source_id, ref.content_sha256) != ref:
+                if version_reader.query_exact_pair_ref(ref.document_id, ref.source_id, ref.content_sha256) != ref:
                     return Binding(status="unknown", reason_codes=_reasons("source_ref_changed"),
                                    resolved_source=cwp_pin)
                 observed_hk = ResolvedIssuer(hk_issuer, ISSUER_VERIFIER_HK_SOURCE_FACTS,
                                              assertion_id, source_id, content_sha256), cwp_pin
                 self._original_verified[source_id] = observed_hk
                 return observed_hk
-            manifest = source_reader.describe_version(ref)
+            manifest = version_reader.describe_version(ref)
             if manifest.get("market") == "HK":
                 return Binding(status="unknown", reason_codes=_reasons("official_listing_source_unverified"),
                                resolved_source=cwp_pin)
@@ -987,10 +988,15 @@ class _CanonicalBrowse:
                     return Binding(status="unknown", reason_codes=_reasons("cn_unrelated_security_hint"),
                                    resolved_source=cwp_pin)
                 try:
-                    opened, metadata = source_reader.open_described_version(
+                    opened, metadata = version_reader.open_described_version(
                         ref, purpose="source_export", budget=self._original_read_budget,
                     )
-                    proof = extract_cn_issuer(self.catalog, ref, pages=pdf_text_pages(opened.data), metadata=metadata)
+                    proof = cn_primary_issuer.extract_cn_issuer(
+                        self.catalog,
+                        ref,
+                        pages=cn_primary_issuer.pdf_text_pages(opened.data),
+                        metadata=metadata,
+                    )
                 except PrimaryIssuerUnavailable as exc:
                     return Binding(status="unknown", reason_codes=_reasons(exc.reason), resolved_source=cwp_pin)
                 issuer = ResolvedIssuer(key=IssuerKey(ISSUER_NAMESPACE_CN_USCC, proof["key"]["value"]),
@@ -1018,7 +1024,7 @@ class _CanonicalBrowse:
                 if not issuer_anchor and cik != self._sec_target_cik:
                     return Binding(status="unknown", reason_codes=_reasons("sec_unrelated_issuer_hint"),
                                    resolved_source=cwp_pin)
-                opened, _ = source_reader.open_described_version(
+                opened, _ = version_reader.open_described_version(
                     ref, purpose="source_export", budget=self._original_read_budget,
                 )
                 qualification.verify_primary_scope(opened.data, budget=self._original_read_budget)

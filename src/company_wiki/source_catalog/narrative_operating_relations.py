@@ -34,7 +34,7 @@ from .narrative_business_policy import (
 )
 from .narrative_predicate_state import observe_metric_predicate
 from .narrative_actor_context import actor_context_closure
-from company_wiki.document_understanding.operating_states.assertion_roles import prepare_source_assertions
+import company_wiki.document_understanding.operating_states.assertion_roles as assertion_roles
 
 _MAX_EXPLICIT_GUIDANCE_SKIP_PARAGRAPHS = 1
 # Existing prepared source-scope contract, distinct from the bounded
@@ -961,7 +961,7 @@ class SourceOperatingSession:
         try:
             if result["status"] == "partial" and self.__work_budget.exhausted:
                 raise WorkBudgetExceeded("operating relation work exhausted")
-            roles = replace(prepare_source_assertions(text, work_budget=self.__work_budget),
+            roles = replace(assertion_roles.prepare_source_assertions(text, work_budget=self.__work_budget),
                 bound_operating=(self.__engine.complete_assertion(owner,self.context_for(owner))
                     or self.__engine.unknown_argument(owner,self.context_for(owner))))
             assessment = prepare_reading_business_assessment(text, result, ref_text=ref_text,

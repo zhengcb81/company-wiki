@@ -16,16 +16,12 @@ from pathlib import Path
 import unicodedata
 from typing import Any, Mapping, Sequence
 from company_wiki.source_contract import source_id_for_sha256
+from . import narrative_evidence
 from company_wiki.source_catalog.narrative_evidence import (
-            NARRATIVE_PARSER_NAME,
-            NARRATIVE_SELECTOR_NAME,
-            NarrativeSelectorVersionError,
-            resolve_narrative_selector_version,
-            parse_pdf,
-            parse_transcript_text,
-            select_narrative_evidence,
-            transcript_parser_contract,
-        )
+    NARRATIVE_PARSER_NAME, NARRATIVE_SELECTOR_NAME, NarrativeSelectorVersionError,
+    resolve_narrative_selector_version, parse_pdf, select_narrative_evidence,
+    transcript_parser_contract,
+)
 from .transcript_text_extract import (
                     TranscriptMaterialError,
                     extract_transcript_material,
@@ -607,7 +603,7 @@ class NarrativeEvidenceResolver:
                 except TranscriptMaterialError as exc:
                     raise NarrativeEvidenceResolveError("transcript HTML byte lineage does not replay") from exc
                 raw_text = material.text_utf8
-            parsed = parse_transcript_text(
+            parsed = narrative_evidence.parse_transcript_text(
                 raw_text,
                 source_id=source_id,
                 source_sha256=source_sha256,
