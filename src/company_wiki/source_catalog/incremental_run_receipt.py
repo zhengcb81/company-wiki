@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
+from company_wiki.atomic_file import atomic_output
 from company_wiki.file_mutex import FileMutexLockedError, os_file_mutex
 from typing import Protocol
 
@@ -33,18 +32,8 @@ def _read_json(path: Path) -> dict | None:
 
 
 def _publish_json(path: Path, payload: dict) -> None:
-    temp_path = None
-    try:
-        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
-                                prefix=".reading-", delete=False) as stream:
-            temp_path = Path(stream.name)
-            json.dump(payload, stream, ensure_ascii=False)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temp_path, path)
-    finally:
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
+    with atomic_output(path, mode="w", encoding="utf-8", sync=True) as stream:
+        json.dump(payload, stream, ensure_ascii=False)
 
 
 __all__ = ["IncrementalRunReceipts", "ReadingSummaryPort"]

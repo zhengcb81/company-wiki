@@ -1796,7 +1796,7 @@
       "signal": "allowance:_CHILD_ENV_ALLOWLIST"
     }
   ],
-  "internal_import_edges": 2410,
+  "internal_import_edges": 2431,
   "schema": "s6-static-baseline/2",
   "source_files": [
     "src/company_wiki/__init__.py",
@@ -2084,6 +2084,7 @@
     "src/company_wiki/id_scope.py",
     "src/company_wiki/implementation_identity.py",
     "src/company_wiki/ingest.py",
+    "src/company_wiki/json_cli.py",
     "src/company_wiki/legacy_research_ingest.py",
     "src/company_wiki/migration.py",
     "src/company_wiki/model_config.py",

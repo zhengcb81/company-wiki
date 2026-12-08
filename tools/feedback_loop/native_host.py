@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-from typing import Protocol
+from typing import Any, Protocol
 from company_wiki.diagnostic_logging import log_exception
 
 from . import codex_cli
@@ -118,7 +118,8 @@ def _observation_storage_request(request):
 
 def _codex_receipt(path: Path):
     """Extract recoverable native provenance and the terminal result, never tool output."""
-    native, message = {}, None
+    native: dict[str, Any] = {}
+    message: str | None = None
     try:
         with path.open("rb") as stream:
             for line in stream:
@@ -265,7 +266,7 @@ class LocalHost:
         return True
 
     def _recover_queued(self, workspace=None, *, owners=None):
-        keys = {}
+        keys: dict[str, str] = {}
         with self._ledger.queued_on_idle_workspaces(workspace) as rows:
             for row in rows:
                 if owners and json.loads(row["request"])["owner"] not in owners:
@@ -486,6 +487,7 @@ class LocalHost:
             self._unconfirmed(key, {"code": "native_capture_unavailable", "error_type": type(exc).__name__})
             return
         with stream:
+            receipt: dict[str, Any]
             try:
                 completed = subprocess.run(background_argv(route["argv"]), input=row["request"].encode("ascii"), cwd=route["cwd"],
                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -637,7 +639,7 @@ class LocalHost:
             route = self._route(owner, "reconcile-batch")
         except (KeyError, TypeError, ValueError):
             route = None
-        measurements = {"requests": len(requests), "batch_calls": 0, "fallback_calls": 0}
+        measurements: dict[str, int | float] = {"requests": len(requests), "batch_calls": 0, "fallback_calls": 0}
         replies = {}
         # Chunk the invocation rather than limiting which observations can be read.
         for offset in range(0, len(requests), 128):

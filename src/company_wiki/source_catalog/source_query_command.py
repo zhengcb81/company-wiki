@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from company_wiki import runtime_feedback
 
-import argparse
 from dataclasses import asdict
 import json
 import sqlite3
 import sys
 from pathlib import Path
-from typing import NoReturn, Sequence
+from typing import Sequence
+
+from company_wiki.json_cli import JsonArgumentParser
 
 from .config import CatalogConfigError, load_catalog_config
 from .reader import CatalogReaderUnavailable
@@ -20,11 +21,6 @@ from .source_reader import SOURCE_REF_SCHEMA_VERSION, SourceReadError, SourceVer
 
 
 _TRANSCRIPT_LOOKUP_SCHEMA = "company-wiki-transcript-import-lookup-request/1"
-
-
-class _JsonArgumentParser(argparse.ArgumentParser):
-    def error(self, message: str) -> NoReturn:
-        raise ValueError(message)
 
 
 def _emit(payload: dict[str, object]) -> None:
@@ -37,7 +33,7 @@ def _emit(payload: dict[str, object]) -> None:
 
 
 def execute(argv: Sequence[str] | None = None) -> int:
-    parser = _JsonArgumentParser(description=__doc__)
+    parser = JsonArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     catalog: SourceCatalog | None = None
     try:

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 import os
-from os import replace as atomic_replace
 import uuid
 
+from company_wiki.atomic_file import atomic_replace
 from company_wiki.catalog_storage import canonical_json
 
 from .acquisition_journal import AcquisitionJournal, record_acquisition_observation

@@ -108,7 +108,11 @@ def _expand(value: Any, *, project_root: Path) -> str:
 
 
 def _path(value: Any, *, project_root: Path) -> Path:
-    return project_path(_expand(value, project_root=project_root), project_root=project_root)
+    expanded = _expand(value, project_root=project_root)
+    try:
+        return project_path(expanded, project_root=project_root)
+    except ConfigPathTokenError as error:
+        raise AcquisitionConfigError(str(error)) from error
 
 
 def _adapter(value: Any, *, project_root: Path, name: str) -> AdapterCommandSpec:

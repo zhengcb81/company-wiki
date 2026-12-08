@@ -18,11 +18,12 @@ from .base import serialize_lines
 
 from company_wiki.document_normalization.local_ocr import LocalOCRConfig
 from company_wiki.document_normalization.isolated_ocr import IsolatedOCRAdapter
+from company_wiki.source_catalog.narrative_normalization import resolve_local_ocr_snapshot
 
 
 def load_production_config(config_path: str | Path) -> LocalOCRConfig:
     payload = json.loads(Path(config_path).read_text(encoding="utf-8"))
-    return LocalOCRConfig.from_dict(payload)
+    return LocalOCRConfig.from_dict(resolve_local_ocr_snapshot(payload))
 
 
 class RapidOCRR0:

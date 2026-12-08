@@ -12,12 +12,12 @@ from __future__ import annotations
 
 from company_wiki import runtime_feedback
 
-import argparse
-import json
 import sqlite3
 import sys
 from pathlib import Path
-from typing import Any, NoReturn, Sequence
+from typing import Any, Sequence
+
+from company_wiki.json_cli import JsonArgumentParser, write_json_line
 
 from ..wire_json import parse_json
 from .config import CatalogConfigError, load_catalog_config
@@ -35,11 +35,6 @@ from .catalog_facade import SourceCatalog
 _MAX_REQUEST_BYTES = 65_536
 
 
-class _JsonArgumentParser(argparse.ArgumentParser):
-    def error(self, message: str) -> NoReturn:
-        raise ValueError(message)
-
-
 def _read_request() -> dict[str, Any]:
     raw = sys.stdin.buffer.read(_MAX_REQUEST_BYTES + 1)
     if len(raw) > _MAX_REQUEST_BYTES:
@@ -54,23 +49,9 @@ def _read_request() -> dict[str, Any]:
     return request
 
 
-def _write_json_line(stream: Any, value: dict[str, Any]) -> None:
-    payload = (
-        json.dumps(
-            value, ensure_ascii=True, sort_keys=True, separators=(",", ":"),
-        ) + "\n"
-    ).encode("utf-8")
-    binary_stream = getattr(stream, "buffer", None)
-    if binary_stream is None:
-        stream.write(payload.decode("utf-8"))
-    else:
-        binary_stream.write(payload)
-    stream.flush()
-
-
 def _emit_error(state: str, reason: str) -> None:
     runtime_feedback.refusal(state, reason)
-    _write_json_line(
+    write_json_line(
         sys.stderr,
         {"schema_version": BROWSE_RESPONSE_SCHEMA,
          "state": state, "reason": reason},
@@ -78,7 +59,7 @@ def _emit_error(state: str, reason: str) -> None:
 
 
 def execute(argv: Sequence[str] | None = None) -> int:
-    parser = _JsonArgumentParser(description=__doc__)
+    parser = JsonArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     catalog: SourceCatalog | None = None
     try:
@@ -92,7 +73,7 @@ def execute(argv: Sequence[str] | None = None) -> int:
             response = browser.browse(request)
         else:
             response = browser.reopen_document_version(request)
-        _write_json_line(sys.stdout, response)
+        write_json_line(sys.stdout, response)
         return 0
     except PublicBrowseError as exc:
         _emit_error("blocked", exc.reason)

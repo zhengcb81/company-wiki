@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 from threading import Lock, Thread
-from typing import BinaryIO, TypeVar
+from typing import BinaryIO, TextIO, TypeVar
 
 from company_wiki.diagnostic_logging import append_diagnostic, append_diagnostic_routes, diagnostic_log
 from company_wiki.diagnostic_redaction import format_diagnostic_exception, redact_text
@@ -40,11 +40,11 @@ def _runtime_destinations(destination: Path) -> tuple[Path, ...]:
     return tuple(dict.fromkeys((destination, *diagnostic_paths("runtime_errors.log"))))
 
 
-def _write_terminal_line(stream: object | None, message: str) -> bool:
+def _write_terminal_line(stream: TextIO | None, message: str) -> bool:
     if stream is None:
         return False
     try:
-        print(message, file=stream)  # type: ignore[arg-type]
+        print(message, file=stream)
         return True
     except (OSError, ValueError):
         return False

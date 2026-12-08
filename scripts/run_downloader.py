@@ -30,6 +30,7 @@ run_downloader.py — 批量下载上市公司文档（封装 StockInfoDLSimple�
 """
 
 import argparse
+import os
 import subprocess
 import sys
 from datetime import datetime
@@ -198,20 +199,20 @@ TIER2_COMPANIES = {
 }
 
 
-def find_downloader_tool() -> Path:
-    """查找 StockInfoDLSimple 安装路径。"""
-    # 优先使用新版 v2-clean-rewrite
-    candidates = [
-        Path("C:/Users/郑曾波/Projects/StockInfoDLSimple/v2-clean-rewrite/main.py"),
-        Path.home() / "Projects/StockInfoDLSimple/v2-clean-rewrite/main.py",
-        Path("C:/StockInfoDLSimple/v2-clean-rewrite/main.py"),
-    ]
-    for p in candidates:
-        if p.exists():
-            return p
+def find_downloader_tool(tool_root: Path | None = None) -> Path:
+    """查找 StockInfoDLSimple 安装路径（来自 --tool-root 或 CWP_SID_ROOT）。"""
+    raw = tool_root
+    if raw is None:
+        configured = os.environ.get("CWP_SID_ROOT", "").strip()
+        if configured:
+            raw = Path(configured)
+    if raw is not None:
+        candidate = raw if raw.name == "main.py" else raw / "main.py"
+        if candidate.is_file():
+            return candidate
     raise FileNotFoundError(
         "StockInfoDLSimple main.py not found. "
-        "请确认已安装到 C:/Users/郑曾波/Projects/StockInfoDLSimple/v2-clean-rewrite/"
+        "请设置环境变量 CWP_SID_ROOT 或传入 --tool-root 指向 StockInfoDLSimple 目录。"
     )
 
 
@@ -269,10 +270,14 @@ def append_log(message: str):
 
 
 def run_downloader(
-    companies_file: Path, clean: bool = False, parallel: bool = False, workers: int = 3
+    companies_file: Path,
+    clean: bool = False,
+    parallel: bool = False,
+    workers: int = 3,
+    tool_root: Path | None = None,
 ):
     """调用 StockInfoDLSimple 下载。"""
-    main_py = find_downloader_tool()
+    main_py = find_downloader_tool(tool_root)
     tool_dir = main_py.parent
 
     cmd = [
@@ -325,6 +330,12 @@ def main():
     parser.add_argument(
         "--dry-run", action="store_true", help="只显示将要下载的公司列表，不执行"
     )
+    parser.add_argument(
+        "--tool-root",
+        type=Path,
+        default=None,
+        help="StockInfoDLSimple 目录或 main.py 路径（也可用环境变量 CWP_SID_ROOT）",
+    )
     args = parser.parse_args()
 
     print("=" * 60)
@@ -368,7 +379,9 @@ def main():
     try:
         # 执行下载
         print("\n开始下载...")
-        success = run_downloader(temp_file, args.clean, args.parallel, args.workers)
+        success = run_downloader(
+            temp_file, args.clean, args.parallel, args.workers, tool_root=args.tool_root
+        )
 
         # 记录日志
         status = "成功" if success else "失败"

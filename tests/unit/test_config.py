@@ -164,17 +164,35 @@ class TestConfigDefaults:
         assert load_config(actual_config).paths.wiki_root == tmp_path
         assert PathsConfig().wiki_root == repository_models_path().parents[1]
 
-    def test_downloader_paths_use_stockinfo_dl_simple(self, tmp_path):
-        """默认下载器路径指向当前选定的 StockInfoDLSimple。"""
+    def test_downloader_paths_use_explicit_config_or_env_without_sibling_guess(
+        self, tmp_path, monkeypatch
+    ):
+        """下载器路径仅来自显式配置或 CWP_SID_ROOT，未配置时为 None。"""
         from config import PathsConfig
 
-        expected_root = Path.home() / "Projects" / "StockInfoDLSimple" / "v2-clean-rewrite"
-        assert PathsConfig().downloader_dir == expected_root
-        assert PathsConfig().windows_downloads == expected_root / "downloads"
+        monkeypatch.delenv("CWP_SID_ROOT", raising=False)
+        assert PathsConfig().downloader_dir is None
+        assert PathsConfig().windows_downloads is None
 
-        loaded = Config._build_config({}, tmp_path)
-        assert loaded.paths.downloader_dir == expected_root
-        assert loaded.paths.windows_downloads == expected_root / "downloads"
+        loaded_default = Config._build_config({}, tmp_path)
+        assert loaded_default.paths.downloader_dir is None
+        assert loaded_default.paths.windows_downloads is None
+
+        env_root = tmp_path / "sid-env"
+        monkeypatch.setenv("CWP_SID_ROOT", str(env_root))
+        assert PathsConfig().downloader_dir == env_root
+        assert PathsConfig().windows_downloads == env_root / "downloads"
+
+        loaded_env = Config._build_config({}, tmp_path)
+        assert loaded_env.paths.downloader_dir == env_root
+        assert loaded_env.paths.windows_downloads == env_root / "downloads"
+
+        explicit_root = tmp_path / "sid-yaml"
+        loaded_explicit = Config._build_config(
+            {"paths": {"downloader_dir": str(explicit_root)}}, tmp_path
+        )
+        assert loaded_explicit.paths.downloader_dir == explicit_root
+        assert loaded_explicit.paths.windows_downloads == explicit_root / "downloads"
 
     def test_default_values(self):
         """测试默认值"""

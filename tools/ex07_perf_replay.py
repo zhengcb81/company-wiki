@@ -6,7 +6,9 @@ and reports p50/p95/p99 resolve latency plus candidate-slice sizes
 (OPS-03: no full-table Python scan; EX-07: deterministic).  Read-only:
 no catalog writes, no downloads.
 """
+import argparse
 import json
+import os
 import sqlite3
 import sys
 import time
@@ -46,7 +48,39 @@ def _percentile(values, pct: float) -> float:
     return values[idx]
 
 
-def main() -> int:
+def _resolve_required_root(cli_root: Path | None, env_var: str, label: str) -> Path:
+    if cli_root is not None:
+        return cli_root.resolve(strict=False)
+    env_value = os.environ.get(env_var, "").strip()
+    if env_value:
+        return Path(env_value).resolve(strict=False)
+    raise SystemExit(f"FAIL: {label} is required; pass CLI flag or set {env_var}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--dayu-portfolio-root",
+        type=Path,
+        default=None,
+        help="Dayu portfolio root (or set CWP_DAYU_PORTFOLIO_ROOT)",
+    )
+    parser.add_argument(
+        "--dropbox-stock-root",
+        type=Path,
+        default=None,
+        help="Optional Dropbox stock root (or set CWP_DROPBOX_STOCK_ROOT)",
+    )
+    args = parser.parse_args(argv)
+    dayu_root = _resolve_required_root(
+        args.dayu_portfolio_root, "CWP_DAYU_PORTFOLIO_ROOT", "Dayu portfolio root"
+    )
+    dropbox_env = os.environ.get("CWP_DROPBOX_STOCK_ROOT", "").strip()
+    dropbox_root = (
+        args.dropbox_stock_root.resolve(strict=False)
+        if args.dropbox_stock_root is not None
+        else (Path(dropbox_env).resolve(strict=False) if dropbox_env else None)
+    )
     catalog_dir = PROJECT_ROOT / ".source_catalog"
     db_path = catalog_dir / "catalog.sqlite3"
     if not db_path.exists():
@@ -57,19 +91,18 @@ def main() -> int:
                     "(or the catalog bootstrap) first",
         }, ensure_ascii=False, indent=1))
         return 2
+    roots = [
+        RootSpec("company_raw", PROJECT_ROOT / "companies", "company_raw"),
+        RootSpec("dayu_portfolio", dayu_root, "dayu_portfolio"),
+    ]
+    if dropbox_root is not None:
+        roots.append(RootSpec("dropbox_stock", dropbox_root, "directory"))
     catalog = SourceCatalog(
         CatalogConfig(
             project_root=PROJECT_ROOT,
             catalog_dir=catalog_dir,
             reusable_root_kinds=("company_raw", "dayu_portfolio", "directory"),
-            roots=(
-                RootSpec("company_raw", PROJECT_ROOT / "companies", "company_raw"),
-                RootSpec("dayu_portfolio",
-                         Path(r"C:/Users/郑曾波/Projects/dayu-agent/workspace/portfolio"),
-                         "dayu_portfolio"),
-                RootSpec("dropbox_stock", Path.home() / "Dropbox" / "Stock",
-                         "directory"),
-            ),
+            roots=tuple(roots),
         )
     )
     resolver = SourceResolver(catalog)

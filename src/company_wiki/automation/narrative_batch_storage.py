@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 
 from company_wiki import runtime_feedback
+from company_wiki.atomic_file import atomic_output
 from company_wiki.file_usage import database_file_sizes
 
 from .migrations import AutomationMigrationError
@@ -111,16 +111,9 @@ def write_generation_owner(pointer, db_path, run_id, *, storage_guard=None):
         created = not pointer.exists()
         if created:
             admit(pointer.name, size)
-        temporary = pointer.with_suffix(".partial")
-        try:
-            with temporary.open("w", encoding="utf-8") as stream:
-                stream.write(content)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, pointer)
-            return pointer.name, size if created else 0
-        finally:
-            temporary.unlink(missing_ok=True)
+        with atomic_output(pointer, mode="w", encoding="utf-8", sync=True) as stream:
+            stream.write(content)
+        return pointer.name, size if created else 0
     if storage_guard is not None and storage_guard.owned_accounting is not None:
         accounting = storage_guard.accounting_store()
         if accounting is None:

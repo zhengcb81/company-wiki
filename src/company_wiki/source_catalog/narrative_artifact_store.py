@@ -18,6 +18,7 @@ import tempfile
 import uuid
 from typing import TYPE_CHECKING, Callable, Iterator
 
+from company_wiki.atomic_file import atomic_replace
 from company_wiki.document_model import NARRATIVE_BUNDLE_ROLE, NARRATIVE_READ_RESULT_ROLE
 from company_wiki.id_scope import normalize_id_scope
 from company_wiki.narrative_artifact_contract import (
@@ -154,7 +155,7 @@ class LocalNarrativeObjectStore:
             if repair:
                 # Replacement is atomic. Concurrent writers for this address
                 # can only publish these same SHA-derived bytes.
-                os.replace(temporary_name, target)
+                atomic_replace(temporary_name, target)
                 return NarrativeObjectPut(key, len(data))
             created = True
             try:

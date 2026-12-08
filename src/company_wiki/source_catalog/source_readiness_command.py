@@ -14,11 +14,12 @@ from __future__ import annotations
 
 from company_wiki import runtime_feedback
 
-import argparse
 import json
 import sys
 from pathlib import Path
-from typing import NoReturn, Sequence
+from typing import Sequence
+
+from company_wiki.json_cli import JsonArgumentParser
 
 from .config import CatalogConfigError, load_catalog_config
 from .public_source_readiness import (
@@ -31,11 +32,6 @@ from .public_source_readiness import (
 from .reader import CatalogReaderUnavailable
 from .catalog_facade import SourceCatalog
 from .source_reader import SourceVersionReader
-
-
-class _JsonArgumentParser(argparse.ArgumentParser):
-    def error(self, message: str) -> NoReturn:
-        raise ValueError(message)
 
 
 def _load_request(raw: str) -> object:
@@ -95,7 +91,7 @@ def _float_option(raw: str | None, *, default: float) -> float:
 
 
 def execute(argv: Sequence[str] | None = None) -> int:
-    parser = _JsonArgumentParser(description=__doc__)
+    parser = JsonArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument(
         "--mode", required=True, choices=list(ASSESS_MODES),

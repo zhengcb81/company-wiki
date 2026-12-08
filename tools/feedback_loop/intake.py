@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import sqlite3
 import subprocess
+from typing import Any
 from uuid import uuid4
 
 from .coordinator import advance, settle
@@ -304,8 +305,8 @@ def _drain_once(settings: Path, hosts_file: Path, *, owner: str | list[str] | No
     diagnostics = host.flush_observations(owners=selected)
     woken = len(host.recover(owners=selected))
     processed = remaining = 0
-    unconfirmed = []
-    unsettled = []
+    unconfirmed: list[dict[str, Any]] = []
+    unsettled: list[dict[str, Any]] = []
     seen_processes = {}
     directories: dict[Path, set[str]] = {}
     native_owners: dict[Path, set[str]] = {}
@@ -621,12 +622,12 @@ def run_observed(settings: Path, hosts_file: Path, owner: str, command: list[str
     for key in ("RESEARCH_FEEDBACK_RUN_ID", "RESEARCH_FEEDBACK_ATTEMPT_ID"):
         if not env.get(key, "").strip():
             env[key] = token
-    context = {"owner": owner, "run_id": env["RESEARCH_FEEDBACK_RUN_ID"],
-               "attempt_id": env["RESEARCH_FEEDBACK_ATTEMPT_ID"], "step_id": "intake/" + token}
-    entry = {**context, "status": "unconfirmed", "started_at": utc_now(), "implementation": implementation()}
+    context: dict[str, Any] = {"owner": owner, "run_id": env["RESEARCH_FEEDBACK_RUN_ID"],
+                               "attempt_id": env["RESEARCH_FEEDBACK_ATTEMPT_ID"], "step_id": "intake/" + token}
+    entry: dict[str, Any] = {**context, "status": "unconfirmed", "started_at": utc_now(), "implementation": implementation()}
     env["RESEARCH_FEEDBACK_PROCESS_STEP_ID"] = context["step_id"]
     saved_start = history is not None and _save_history(history, entry)
-    marker_context = context if saved_start else {**context, "host_process": entry}
+    marker_context: dict[str, Any] = context if saved_start else {**context, "host_process": entry}
     recovery_dir = _recovery_dir(settings)
     if directory is not None:
         marker = _capture_path((directory, recovery_dir), token, marker_context)
@@ -639,7 +640,7 @@ def run_observed(settings: Path, hosts_file: Path, owner: str, command: list[str
     elif marker is None and (directory is not None or not saved_start):
         _logger.warning("Feedback capture inboxes unavailable before launch %s", _process_message(entry))
 
-    os_error = {}
+    os_error: dict[str, Any] = {}
     try:
         code = subprocess.run(
             command, cwd=cwd, env=env, check=False, **inherited_console_options(),
@@ -691,17 +692,9 @@ def main(argv=None):
     intake.add_argument("--pending-database", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     settings = args.settings.resolve()
-    if args.mode != "history" and args.hosts is None:
-        parser.error("--hosts is required for run and drain")
-    hosts_file = args.hosts.resolve() if args.hosts is not None else None
+    hosts_file: Path | None = args.hosts.resolve() if args.hosts is not None else None
     if args.wait_seconds < 0:
         parser.error("--wait-seconds must be nonnegative")
-    if args.mode == "run":
-        command = args.command[1:] if args.command and args.command[0] == "--" else args.command
-        if not command:
-            parser.error("run requires the original command")
-        runtime_feedback.checkpoint("run", input_path=settings)
-        return run_observed(settings, hosts_file, args.owner, command, args.wait_seconds)
     if args.mode == "history":
         try:
             database = settings.parent / read_hosts(settings)["state"]
@@ -710,6 +703,14 @@ def main(argv=None):
         except (OSError, sqlite3.Error, ValueError, TypeError, KeyError) as exc:
             runtime_feedback.refusal("unavailable", "history_read_unavailable")
             summary = {"status": "unavailable", "processes": [], "error_type": type(exc).__name__}
+    elif hosts_file is None:
+        parser.error("--hosts is required for run and drain")
+    elif args.mode == "run":
+        command = args.command[1:] if args.command and args.command[0] == "--" else args.command
+        if not command:
+            parser.error("run requires the original command")
+        runtime_feedback.checkpoint("run", input_path=settings)
+        return run_observed(settings, hosts_file, args.owner, command, args.wait_seconds)
     else:
         runtime_feedback.checkpoint("drain", input_path=settings)
         if args.pending_database is not None:

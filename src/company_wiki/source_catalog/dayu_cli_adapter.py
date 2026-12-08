@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 from typing import Any, Sequence
 
 from company_wiki import runtime_feedback
+from company_wiki.atomic_file import atomic_replace
 from company_wiki.bounded_process import ChildFailed, ChildTimeout, TransportError, run_bounded
 from company_wiki.diagnostic_stream import RedactedTextStream
 
@@ -147,7 +148,9 @@ def _stage_asset(asset: _DownloadedAsset, allocated: Path) -> None:
         shutil.copyfile(source, temporary)
         if _sha256_file(temporary) != asset.content_sha256:
             raise DayuCliAdapterError("staged exhibit copy hash differs from Dayu source")
-        os.replace(temporary, destination)
+        with temporary.open("r+b") as committed:
+            os.fsync(committed.fileno())
+        atomic_replace(temporary, destination)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -360,7 +363,9 @@ class DayuCliDownloadAdapter:
                 shutil.copyfile(source, temporary)
                 if _sha256_file(temporary) != digest:
                     raise DayuCliAdapterError("staged copy hash differs from Dayu source")
-                os.replace(temporary, destination)
+                with temporary.open("r+b") as committed:
+                    os.fsync(committed.fileno())
+                atomic_replace(temporary, destination)
             finally:
                 temporary.unlink(missing_ok=True)
             # §三十 B2：授权 form（8-K）的 exhibit 资产随 primary 一并复制到同一

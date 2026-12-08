@@ -29,4 +29,4 @@ def save_recovery(config: Path, result: dict) -> None:
 def save_recovery_error(config: Path, exc: Exception) -> None:
     with suppress(OSError):
         save_recovery(config, {"error_type": type(exc).__name__,
-                                "errno": OSError.errno.__get__(exc) if isinstance(exc, OSError) else None})
+                                "errno": exc.errno if isinstance(exc, OSError) else None})

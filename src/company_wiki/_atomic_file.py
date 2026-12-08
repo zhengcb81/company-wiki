@@ -13,6 +13,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
 import time
@@ -21,24 +22,43 @@ from typing import IO, Iterator, Literal
 from company_wiki._atomic_path import openable, stage_dir
 
 
-def _replace_closed_stage(source: str, destination: Path) -> None:
+def _is_existing_directory(path: str) -> bool:
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _replace_closed_stage(source: Path | str, destination: Path | str) -> None:
     """Windows can reject simultaneous renames even when all files are closed.
 
     Retry only known Windows contention codes, on this same owned staging file.
     Four attempts and 35ms total backoff bound persistent access/sharing errors;
-    ordinary permission failures propagate immediately. This does not arbitrate
-    immutable writes or change a caller's transaction/lock responsibility.
+    ordinary permission failures (including POSIX EACCES or WinError 5 targeting
+    an existing directory) propagate immediately without sleeping. This does not
+    arbitrate immutable writes or change a caller's transaction/lock
+    responsibility.
     """
     delays = (0.0, 0.005, 0.010, 0.020)
+    src = openable(source)
+    dst = openable(destination)
     for attempt, delay in enumerate(delays):
         if delay:
             time.sleep(delay)
         try:
-            os.replace(openable(source), openable(destination))
+            os.replace(src, dst)
             return
         except OSError as exc:
-            if getattr(exc, "winerror", None) not in {5, 32, 33} or attempt == len(delays) - 1:
+            winerror = getattr(exc, "winerror", None)
+            if winerror not in {5, 32, 33} or attempt == len(delays) - 1:
                 raise
+            if winerror == 5 and _is_existing_directory(dst):
+                raise
+
+
+def atomic_replace(source: Path | str, target: Path | str) -> None:
+    """Atomically replace target with a pre-staged, closed temporary file."""
+    _replace_closed_stage(source, target)
 
 
 @contextmanager
@@ -89,4 +109,4 @@ def atomic_output(
                         f"({type(cleanup_error).__name__}: {cleanup_error})")
 
 
-__all__ = ["atomic_output"]
+__all__ = ["atomic_output", "atomic_replace"]

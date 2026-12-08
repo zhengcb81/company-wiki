@@ -18,10 +18,10 @@ from pathlib import Path
 import re
 from typing import Any, Callable, Iterable
 import unicodedata
-from uuid import uuid4
 
 import requests
 
+from company_wiki.atomic_file import atomic_output
 from company_wiki.source_contract import normalize_identity_text as normalize_identity_text
 
 from .security_listing_evidence import (
@@ -657,21 +657,17 @@ class SecurityMasterStore:
                     "immutable issuer-link evidence conflicts for the same source SHA"
                 )
             matching_path_exists = True
-        temporary = path.with_name(f"tmp-{uuid4().hex[:16]}.json")
-        try:
-            if not matching_path_exists:
-                temporary.write_bytes(encoded)
-                # The public SourceCatalog writer holds the catalog operation
-                # lock while doing this check and rename; the temporary file keeps
-                # readers from seeing partial JSON. Replacing an invalid derived
-                # cache entry is safe because the verified filing bytes are the
-                # authority and the cache key binds those exact bytes.
-                os.replace(temporary, path)
-            for invalid_path in invalid_paths:
-                if invalid_path != path:
-                    invalid_path.unlink(missing_ok=True)
-        finally:
-            temporary.unlink(missing_ok=True)
+        if not matching_path_exists:
+            # The public SourceCatalog writer holds the catalog operation
+            # lock while doing this check and rename; the staging file keeps
+            # readers from seeing partial JSON. Replacing an invalid derived
+            # cache entry is safe because the verified filing bytes are the
+            # authority and the cache key binds those exact bytes.
+            with atomic_output(path, mode="wb", sync=True) as stream:
+                stream.write(encoded)
+        for invalid_path in invalid_paths:
+            if invalid_path != path:
+                invalid_path.unlink(missing_ok=True)
         return path
 
     def _load_issuer_link_evidence(self) -> tuple[IssuerListingEvidence, ...]:
@@ -911,16 +907,8 @@ class SecurityMasterStore:
         }
         path = self.path_for(selected_market)
         path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_name(f"{path.name}.{os.getpid()}.{uuid4().hex}.tmp")
-        try:
-            temporary.write_text(
-                json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n",
-                encoding="utf-8",
-                newline="\n",
-            )
-            os.replace(temporary, path)
-        finally:
-            temporary.unlink(missing_ok=True)
+        with atomic_output(path, mode="w", encoding="utf-8", newline="\n", sync=True) as stream:
+            stream.write(json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n")
         return path
 
     def load(

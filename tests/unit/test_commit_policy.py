@@ -40,9 +40,10 @@ def test_type_check_covers_runtime_and_local_dependency_signatures():
     for filename in ("src/company_wiki/automation/narrative_run_store.py",
                      "src/company_wiki/source_catalog/cli.py",
                      "src/company_wiki/source_catalog/local_reconcile.py",
-                     "src/company_wiki/new_runtime_module.py"):
+                     "src/company_wiki/new_runtime_module.py",
+                     "tools/feedback_loop/intake.py"):
         assert trigger.search(filename), filename
-    assert hook["entry"].split() == ["python", "-m", "mypy", "src"]
+    assert hook["entry"].split() == ["python", "-m", "mypy", "src", "tools/feedback_loop"]
     assert not hook.get("pass_filenames", True), "subset inputs lose local dependency types with follow_imports=skip"
     assert not trigger.search("docs/plans/current/progress.md")
 
@@ -52,4 +53,4 @@ def test_ci_runs_the_complete_source_type_check_once():
     config = yaml.safe_load(workflow.read_text(encoding="utf-8"))
     checks = [step["run"] for job in config["jobs"].values() for step in job["steps"]
               if "-m mypy" in step.get("run", "")]
-    assert checks == ["python -m mypy src"]
+    assert checks == ["python -m mypy src tools/feedback_loop"]

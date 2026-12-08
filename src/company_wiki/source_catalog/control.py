@@ -12,7 +12,8 @@ import subprocess
 import sys
 import time
 from typing import Any, Callable, cast
-from uuid import uuid4
+
+from company_wiki.atomic_file import atomic_output
 
 from .code_identity import source_bundle_fingerprint
 
@@ -377,23 +378,8 @@ def _scan_source_catalog_processes(
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f"{path.name}.{os.getpid()}.{uuid4().hex}.tmp")
-    try:
-        temporary.write_text(
-            json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n",
-            encoding="utf-8",
-            newline="\n",
-        )
-        for attempt in range(6):
-            try:
-                os.replace(temporary, path)
-                break
-            except PermissionError:
-                if attempt == 5:
-                    raise
-                time.sleep(0.02 * (attempt + 1))
-    finally:
-        temporary.unlink(missing_ok=True)
+    with atomic_output(path, mode="w", encoding="utf-8", newline="\n", sync=True) as stream:
+        stream.write(json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n")
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
