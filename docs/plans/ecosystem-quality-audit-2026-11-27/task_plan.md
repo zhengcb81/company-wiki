@@ -357,7 +357,7 @@ Phase 4（全生态 12/12 仓）及跨仓 `source-system.yml`（[Run 48073060883
 ---
 
 ### Phase 4 — 全 12 仓硬编码清零、强类型配置化、原子 I/O 统一与静态质量硬化
-- **Status:** pending
+- **Status:** COMPLETED ✅（2026-12-08 全生态 12/12 仓独立对抗审查 `ACCEPTED` + 双平台 CI 全绿 + `source-system.yml` [Run 48073060883](https://github.com/zhengcb81/company-wiki/actions/runs/48073060883) 双绿，详账见 [progress.md](progress.md)）
 - **施工内容（`P4-01` ~ `P4-12`）**：
   1. **零个人路径与邻仓猜测**：清零 StockWiki/IR/CWP/IQS/RF/Dashboard 全部硬编码 `C:\Users\郑曾波\...`、`C:/Miniconda`、`../StockWiki`、`.venv/Scripts/python.exe`，统一由 env / 部署配置注入，缺配即报错。
   2. **单一强校验 `Settings` 对象**：集中 URL、模型、端口（统一 IQS 8766 / Dashboard 48766）、超时/重试/退避、字节上限、锁超时、轮转参数、提示词与行业/市场资源表；剔除全部死配置与死代码（FF 3 个 `pause_worker`、SID 5 个死 config 键、IR 死 `--model`/死 `categories`、MC 死 `translate_batch_size`、ET 微软产品词与过时 v3 URL、RF W09/Q3-2026 与 `slo_probe` 假 bundle、CWP `narrative_business_meaning` 词典正则）。
@@ -369,7 +369,7 @@ Phase 4（全生态 12/12 仓）及跨仓 `source-system.yml`（[Run 48073060883
 ---
 
 ### Phase 5 — 全 12 仓七维真实端到端（E2E）测试重构与跨仓闭环验收
-- **Status:** pending
+- **Status:** ready（Wave 1 全 12 仓零冲突外包施工卡提示词总汇已就绪：[phase5-outsource-workcards-20261208.md](phase5-outsource-workcards-20261208.md)；总控暂停待命）
 - **施工内容（`P5-01` ~ `P5-12` + `P5-CROSS`）**：
   1. **每仓落地统一“七维离线真实 E2E 矩阵”**（真实安装 CLI/HTTP 子进程 + `127.0.0.1:0` `ThreadingHTTPServer` 替身 + 隔离 `tmp_path`，严禁用进程内 `monkeypatch`/`FakeStageRunner`/`runpy` 替代真实传输与配置加载）：
      - ① **主链正向与精确线协议**（含 FF **schema 2.0** + companion、IR `deepseek→report_generator→render/audit`、Audit 全 7 步链、Dashboard 真实编译 `apps/web/dist`）；
