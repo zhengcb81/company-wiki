@@ -1,23 +1,25 @@
 # S6 Stage 3 外包施工卡提示词总汇（2026-12-06 · Option A 范围裁定 + 升级版 Harness 强制红队自检）
 
-> **使用说明**：本文件汇总全部 **7 张 Stage 3 外包施工卡**（**Wave 1 共 5 张，跨 5 个不同仓库，零文件冲突，可直接同时复制粘贴发给 5 个外包 Harness**；**Wave 2 共 2 张，待同仓 Wave 1 并线后再发**）。
+> **✅ 2026-12-08 全部结案（ARCHIVED / CLOSED）**：本表全部 **7 张外包施工卡（Wave 1 五卡 + Wave 2 两卡）** 及 **总控自研切片（`StockQA` B3/C1/C2 + 跨仓公开接缝实证 + 全生态 CI 修护）** 均已通过总控机械验收、独立只读对抗审查（0 P0 / 0 P1）与双平台离线 CI，全部合入各自官方主线，**Stage 3 五仓 5/5 正式闭环**！下方原施工卡文本保留作为审计追溯存档。
+>
+> **使用说明（历史存档）**：本文件汇总全部 **7 张 Stage 3 外包施工卡**（Wave 1 共 5 张、Wave 2 共 2 张）。
 > - 每张施工卡均在独立 `~~~~text ... ~~~~` 块内完整自包含，直接全选该块内文字粘贴给外包 Harness 即可（无需额外附带其他文档）。
 > - **方案 A（Option A）正式范围裁定**：Stage 3 聚焦合拢 5 仓全部 **Track 1 实质架构/存储/隔离与 `B-01/B-02/B-03` 退出缺口** + 跨仓公开接缝联调后即结案 Phase 3 进入 Phase 4；**Track 2**（45+ 个 `>600/700L` 超长单文件纯拆分、`company-wiki` 290 文件 `source_catalog/` 目录大重组、`filing-fetch`/`invest-quick-scan` 是否迁移 `src/`）定性为 advisory / 后续增量重构，**严禁外包在本轮擅自扩面**。
 > - **升级版 Harness 内建防漏机制**：每张卡已内置 `RT-01 ~ RT-08` **强制可执行红队自检门禁** + 独立只读对抗审查回执门，把入口断链、跨平台 `mypy`、ReDoS/脱敏边界、事务关闭写守卫、`baseline-diff` 回退、CI `coverage` 遗漏等 P0/P1 全部左移拦在各外包 Harness 内部。
 
-## 派发总表
+## 派发与结案总表（7/7 外包卡 + 总控切片全部闭环 ✅）
 
-| 批次 | 卡号 | 目标仓库 | 基线分支与冻结 SHA | 核心任务 | 建议工作量 |
+| 批次 | 卡号 | 目标仓库 | 基线分支与冻结 SHA | 核心任务 | 收口状态（2026-12-08） |
 | --- | --- | --- | --- | --- | --- |
-| **Wave 1（可立即并发）** | **卡 1 `P3-07D`** | `filing-fetch` | `origin/main@77b8110cf6c0b8fcb28b9783b0ca3e3201fe5cc7` | `P3-07` 完整结案（B-03 全流程 wheel E2E + `mypy` 42→104 全 CLI + 20 `_private` 与 `adapters/__init__` + 2 文件 ≤500L + `host_assumption_guard` 纳管 + 终审收据） | 1.5–2.5d |
-| **Wave 1（可立即并发）** | **卡 2 `P3-06-T1`** | `invest-quick-scan` | `origin/master@6e0a2a601a18582fc5cfb9b7dd852e1d63636966` | `P3-06` Track 1 退出（`RequestPorts` 拆分 + `dispatch` 收敛 + 事务关闭写守卫 + 5 脚本真实空目录 `B-03` 同任务冷恢复 + `AT-02` 4→0 + 扩大边界扫描） | 1.5–2.5d |
-| **Wave 1（可立即并发）** | **卡 3 `P3-01-A+B1`** | `StockQAbyLLM` | `origin/master@7eed48eb509cb09e2c9d36928913f03cc6fb1974` | `P3-01` 切片 A+B1（`AT-02` 48→0 + `AT-08` 3→0 + `logger.py:49` `--log-context` + `service.bundle()` + Feedback 27 `AT-07` / 4 `sqlite3.connect` 归仓 `src/storage/feedback_repo.py`） | 1.5–2.0d |
-| **Wave 1（可立即并发）** | **卡 4 `P3-03-WP2+WP3`** | `StockWiki` *(本地单仓)* | `master@107fdcb531de937c08ee0815654315d825abee71` *(已含 WP-1 P0 修复)* | `P3-03` 行为实证与静态收尾（14 脚本入库版 `B-03` + 11 纯域 `B-01` + 4 服务 `B-02` + 移除 `test_f05` 3 域环豁免并扩至 322 文件 + 清 `AT-02`(8)/`AT-08`(2)/9 私名/`AT-06`(67)） | 2.0–2.5d |
-| **Wave 1（可立即并发）** | **卡 5 `P3-02-T1A`** | `company-wiki` | `origin/master@0fdbdcd4b4fb0b42a1ae05e0afc3d33421412f86` *(已含 PR #61 `cw-lr`)* | `P3-02` Track 1A（清 `AT-06` 355→0（保留 `# optional-sdk:`）、清 `AT-02` 75→0、修工具 `_bounded_process`、修 OI-1/OI-2/OI-3 安装期与基础包懒加载、补 `B-01`/`B-02` + 复跑 `B-03`） | 2.5–3.5d |
-| **Wave 2（待卡 5 并线后发）** | **卡 6 `P3-02-T1B`** | `company-wiki` | 待卡 5 并线后取 `origin/master` 最新 HEAD | `P3-02` Track 1B（清退剩余 119 处 `AT-07` SQL 到 `catalog_storage/` 与 `automation/*_repo.py` + 严守冷恢复与迁移不变量） | 2.5–3.5d |
-| **Wave 2（待卡 3 并线后发）** | **卡 7 `P3-01-B2`** | `StockQAbyLLM` | 待卡 3 并线后取 `origin/master` 最新 HEAD | `P3-01` 切片 B2（External Search & Continuation 35 处 `AT-07` SQL 归仓 `src/storage/` + B-01/B-02 + 付费续查冷恢复） | 1.5–2.0d |
+| **Wave 1** | **卡 1 `P3-07D`** | `filing-fetch` | `origin/main@77b8110cf6c0b8fcb28b9783b0ca3e3201fe5cc7` | `P3-07` 完整结案（B-03 全流程 wheel E2E + `mypy` 42→104 全 CLI + 20 `_private` 与 `adapters/__init__` + 2 文件 ≤500L + `host_assumption_guard` 纳管 + 终审收据） | ✅ [PR #33](https://github.com/zhengcb81/filing-fetch/pull/33) → `main@90711a1b` |
+| **Wave 1** | **卡 2 `P3-06-T1`** | `invest-quick-scan` | `origin/master@6e0a2a601a18582fc5cfb9b7dd852e1d63636966` | `P3-06` Track 1 退出（`RequestPorts` 拆分 + `dispatch` 收敛 + 事务关闭写守卫 + 5 脚本真实空目录 `B-03` 同任务冷恢复 + `AT-02` 4→0 + 扩大边界扫描） | ✅ [PR #40](https://github.com/zhengcb81/invest-quick-scan/pull/40) → `master@71ae0cc2` |
+| **Wave 1** | **卡 3 `P3-01-A+B1`** | `StockQAbyLLM` | `origin/master@7eed48eb509cb09e2c9d36928913f03cc6fb1974` | `P3-01` 切片 A+B1（`AT-02` 48→0 + `AT-08` 3→0 + `logger.py:49` `--log-context` + `service.bundle()` + Feedback 27 `AT-07` / 4 `sqlite3.connect` 归仓 `src/storage/feedback_repo.py`） | ✅ [PR #33](https://github.com/zhengcb81/StockQAbyLLM/pull/33) → `d4c29a21` |
+| **Wave 1** | **卡 4 `P3-03-WP2+WP3`** | `StockWiki` *(本地单仓)* | `master@107fdcb531de937c08ee0815654315d825abee71` *(已含 WP-1 P0 修复)* | `P3-03` 行为实证与静态收尾（14 脚本入库版 `B-03` + 11 纯域 `B-01` + 4 服务 `B-02` + 移除 `test_f05` 3 域环豁免并扩至 322 文件 + 清 `AT-02`(8)/`AT-08`(2)/9 私名/`AT-06`(67)） | ✅ 本地 `master@a8481d03`（含后续 G2b 对齐 `3466b90`） |
+| **Wave 1** | **卡 5 `P3-02-T1A`** | `company-wiki` | `origin/master@0fdbdcd4b4fb0b42a1ae05e0afc3d33421412f86` *(已含 PR #61 `cw-lr`)* | `P3-02` Track 1A（清 `AT-06` 355→0（保留 `# optional-sdk:`）、清 `AT-02` 75→0、修工具 `_bounded_process`、修 OI-1/OI-2/OI-3 安装期与基础包懒加载、补 `B-01`/`B-02` + 复跑 `B-03`） | ✅ [PR #62](https://github.com/zhengcb81/company-wiki/pull/62) → `46b49fc07`（+ CI 修护 [PR #63](https://github.com/zhengcb81/company-wiki/pull/63) `a25483133`） |
+| **Wave 2** | **卡 6 `P3-02-T1B`** | `company-wiki` | `origin/master@a25483133317e5410d860f1d70395b6e69613208` | `P3-02` Track 1B（清退剩余 129 处 `AT-07` SQL 到 `catalog_storage/` 与 `automation/{narrative_run_transactions,unit_of_work}.py` + 严守冷恢复与迁移不变量） | ✅ [PR #64](https://github.com/zhengcb81/company-wiki/pull/64) → `master@9a6d24070`（一次零返工 `ACCEPTED`） |
+| **Wave 2** | **卡 7 `P3-01-B2`** | `StockQAbyLLM` | `origin/master@d4c29a21` *(卡 3 并线后)* | `P3-01` 切片 B2（External Search & Continuation 35 处 `AT-07` SQL 归仓 `src/storage/` + B-01/B-02 + 付费续查冷恢复） | ✅ [PR #34](https://github.com/zhengcb81/StockQAbyLLM/pull/34) → `17cc5b71`（一次零返工 `ACCEPTED`） |
 
-> **总控保留自做（不外包）**：`StockQAbyLLM` 切片 B3（`quick_scan_work_store.py` 48 处 SQL + `question_pack`/`saved_publication`/`refresh_admission`）+ 切片 C（13 业务 `ContextVar` → `DispatchContext` + `AT-06` 255→0）+ 最终 12 仓跨仓公开接缝联调（`source-system.yml` + `GR-01` / `ET→FF→CWP`）。
+> **总控自研保留项全部结案 ✅**：`StockQAbyLLM` 切片 B3 [PR #35](https://github.com/zhengcb81/StockQAbyLLM/pull/35)（`b4a6d3db`）+ 切片 C1 [PR #36](https://github.com/zhengcb81/StockQAbyLLM/pull/36)（`7d08f1a1`）+ 切片 C2 [PR #37](https://github.com/zhengcb81/StockQAbyLLM/pull/37)（`35af93ca`，全仓反作弊 0 项）+ CI 加固 [PR #38](https://github.com/zhengcb81/StockQAbyLLM/pull/38)（`master@c7d9e163`）；最终跨仓接缝联调 `source-system.yml` [Run 48014348246](https://github.com/zhengcb81/company-wiki/actions/runs/48014348246)（Ubuntu+Windows `Verified release` 全绿）、`CWP@9a6d24070↔StockWiki@3466b90` 61/61、`StockWiki@3466b90↔IQS@71ae0cc2` 19/19 全部通过。
 
 ---
 
@@ -591,43 +593,116 @@ StockQAbyLLM 是付费执行账本核心仓，本卡严格限定在 **Slice A + 
 
 ---
 
-## 卡 6（Wave 2 — 待卡 5 `P3-02-T1A` 并线后再发）：`P3-02-T1B` — `company-wiki` 剩余 119 处 `AT-07` SQL 归仓卡
+## 卡 6（Wave 2 — 已定稿可发，Stage-3 最后一张外包卡）：`P3-02-T1B` — `company-wiki` 剩余 129 处 `AT-07` SQL 归仓卡
 
-> **⚠️ 派发时机**：务必等 **卡 5（`P3-02-T1A`）合并入 `company-wiki@master` 后**，将下方 `<POST_T1A_MASTER_SHA>` 替换为最新 `origin/master` HEAD 再复制粘贴给外包 Harness（避免与卡 5 在 `ratchet_baseline.json` 与 `automation/` 上产生合并冲突）。
+> **✅ 已定稿可立即派发**：卡 5（`P3-02-T1A`，PR #62）与 CI 双平台修复（PR #63）均已合入 `company-wiki@master`，下方基线已填入最新 `origin/master` SHA **`a25483133317e5410d860f1d70395b6e69613208`**，并校准为实仓精确的 **12 个文件共 129 处 `AT-07` SQL**，直接复制下方代码块给外包 Harness 即可。
 
 ~~~~text
-# S6 Stage 3 施工卡（Wave 2）：P3-02-T1B（`company-wiki` 剩余 119 处 `AT-07` SQL 归仓）
+# S6 Stage 3 施工卡（Wave 2，Stage-3 最后一张外包卡）：P3-02-T1B（`company-wiki` 剩余 129 处 `AT-07` SQL 归仓）
 
 ## 0. 身份、仓位与冻结基线（开工前必验）
 - **目标仓库**：`C:\Users\郑曾波\Projects\company-wiki`（远端 `https://github.com/zhengcb81/company-wiki.git`）
-- **官方主线与冻结基线**：`origin/master` @ `<POST_T1A_MASTER_SHA>`（已合入 PR #61 `cw-lr` 与卡 5 `P3-02-T1A`）
-- **工作方式**：必须在**独立 git worktree + 新分支**（建议分支名 `codex/p3-02-t1b-cwp-sql-20261206`，worktree 如 `C:\Temp\s6a\p3-02-t1b-cwp`）中开发，严禁触碰 `config/source_catalog.yaml`（交接前必跑 `python scripts/config_doctor.py` 返回 `OK`）。
-- **冻结共享规范**：`tools/anti_trick_gate_spec/`（`v2.0.0`，`spec_manifest.json` LF SHA-256 `84568690e8b5d966dd87a63127b642cabe58a31f9bcb45a2680b698a9cd032e4`）**只读禁止修改**。
+- **官方主线与冻结基线**：`origin/master` @ **`a25483133317e5410d860f1d70395b6e69613208`**（已合入 PR #61 `cw-lr`、PR #62 卡 5 `P3-02-T1A` 及 PR #63 CI 双平台修复；当前 `ratchet_baseline.json` 精确计数：`AT-01=0, AT-02=0, AT-05=1, AT-06=0, AT-07=129 [12 文件], AT-08=0, AT-10=21, AT-11/13/14=0`，`cycles=0/0/0`）
+- **工作方式（务必严格遵守防 CRLF 坑）**：
+  - 必须在**独立干净 LF git worktree + 新分支**中开发：
+    ```powershell
+    git -C C:\Users\郑曾波\Projects\company-wiki -c core.autocrlf=false worktree add -b codex/p3-02-t1b-cwp-sql-20261207 C:\Temp\s6a\p3-02-t1b-cwp a25483133317e5410d860f1d70395b6e69613208
+    git -C C:\Temp\s6a\p3-02-t1b-cwp config core.autocrlf false
+    ```
+  - **严禁触碰主工作区 `C:\Users\郑曾波\Projects\company-wiki` 与生产配置 `config/source_catalog.yaml`**（交接前必跑 `python scripts/config_doctor.py` 返回 `OK`）。
+  - **Windows 本地测试运行时注意事项**：请使用系统 `python`（Python 3.13，勿用主目录 `.venv\Scripts\python.exe` 以免 uv 3.14 `_ssl` DLL 报错），并始终设置：
+    `PYTHONPATH=C:\Temp\s6a\p3-02-t1b-cwp\src`（防 user site-packages `.pth` 串读主仓 `src`）、`COMPANY_WIKI_NETWORK=blocked`、`COMPANY_WIKI_REAL_LLM=0`、`PYTHONUTF8=1`、`PYTHONDONTWRITEBYTECODE=1`（跑 `test_public_canonical_browser.py` 时加 `CWP_SW_CHECKOUT=C:\Users\郑曾波\Projects\StockWiki`）。
+- **冻结只读文件（严禁修改）**：
+  - `tools/anti_trick_gate_spec/`（`v2.0.0`，`spec_manifest.json` LF SHA-256 `84568690e8b5d966dd87a63127b642cabe58a31f9bcb45a2680b698a9cd032e4`）
+  - `ci_contract.json`
+  - `config/source_catalog.yaml`
+  - **`.github/workflows/ci.yml` 与 `tests/contract/test_anti_trick_gates.py` 中的 `STORAGE` / `--storage` 列表**（当前已登记的存储层目录与仓储文件已完全够用，**严禁扩加业务模块进 `--storage` 作弊消零！**）
 
 ## 1. 范围裁定（Option A）与严禁越界项
-- **明确不做**：不重组 `source_catalog/` 290 文件平铺目录、不强拆 `> 700 LOC` 文件、不搬移 `scripts/` 历史脚本、**严禁通过将业务文件胡乱加入 `--storage` 白名单来作弊消零 `AT-07`**（仅真正的纯存储/迁移/Repository 属主模块才允许位于 `catalog_storage/` 或 `automation/*_repo.py`）、严禁新增无理运行时拒绝门禁（`IR-11`）。
+- **聚焦目标**：将全仓剩余 **12 个文件共 129 处 `AT-07` SQL** 全部迁入**已登记的单一存储属主层**，使 **`AT-07: 129 -> 0`**，且 `AT-01/02/06/08/11/13/14` 保持 `0`、`cycles == 0/0/0`、`0 slack`。
+- **明确不做**：
+  - 不重组 `src/company_wiki/source_catalog/` 平铺目录、不强拆无关 `> 700 LOC` 大文件、不搬移 `scripts/` 历史脚本；
+  - 不新增任何无理运行时拒绝门禁（`IR-11`）；
+  - 不改变 `service.SourceCatalog`（纯存储属主）与 `catalog_facade.SourceCatalog`（组合公开入口）的既有契约，不破坏跨仓消费方（`StockWiki`/`filing-fetch`/`revenue-forecast`/`investment-dashboard`）；
+  - 不允许任何上层业务模块在抽离后保留运行态 `sqlite3` 导入或拼接 SQL 字符串走私进仓储层。
 
-## 2. 必须完成的施工任务：将全部剩余 119 处 `AT-07` SQL 归口到单一存储属主层
-精确清单（11 个文件共 119 处 `AT-07`）：
-1. `src/company_wiki/automation/narrative_run_store.py`（38 处）→ 迁入 `src/company_wiki/automation/narrative_run_repo.py` / `narrative_run_transactions.py`；
-2. `src/company_wiki/automation/migrations.py`（20 处）→ 评估与 `catalog_storage/automation_database.py` 合并或由纯存储迁移模块统一承载；
-3. `src/company_wiki/source_catalog/scanner.py`（19 处）→ 迁入 `src/company_wiki/catalog_storage/` 扫描仓储；
-4. `src/company_wiki/source_catalog/financial_statements/repository.py`（13 处）→ 迁入 `src/company_wiki/catalog_storage/` 财报仓储；
-5. `src/company_wiki/automation/execution_snapshot.py`（7 处）、`src/company_wiki/automation/dag_persistence.py`（6 处）、`src/company_wiki/automation/store_transactions.py`（5 处）→ 迁入 `automation/*_repo.py` / `unit_of_work.py`；
-6. `src/company_wiki/source_catalog/activation.py`（6 处）、`src/company_wiki/source_catalog/assertion_records.py`（6 处）、`src/company_wiki/source_catalog/narrative_artifact_store.py`（剩余 5 处）、`src/company_wiki/source_catalog/prompt_injection.py`（3 处）、`src/company_wiki/source_catalog/producer_journal.py`（1 处）→ 全部迁入 `src/company_wiki/catalog_storage/` 对应仓储。
+## 2. 必须完成的施工任务：12 个文件共 129 处 `AT-07` SQL 全量归仓
 
-要求：
-- 保持 100% SQLite 表结构、旧库升级迁移、WAL/只读语义、事务原子性、已付费响应与批处理冷恢复向后兼容；
-- 同步单调收紧 `tests/contract/ratchet_baseline.json`（`AT-07` 显著清零，0 回退，0 slack，0 新增 `AT-01`/`AT-02`/`AT-06`/`AT-11`/`AT-13`/`AT-14`）。
+当前 `a25483133` 已在 `.github/workflows/ci.yml` 与 `tests/contract/test_anti_trick_gates.py` 中正式登记的 `--storage` 属主位置为：
+- `src/company_wiki/catalog_storage/`（整个目录）
+- `src/company_wiki/source_catalog/store.py`
+- `src/company_wiki/automation/{attempt_repo,effect_repo,event_repo,idempotency,job_repo,narrative_run_repo,narrative_run_transactions,unit_of_work}.py`
+
+请将以下 **12 个文件共 129 处 `AT-07` SQL** 全部迁入上述既有存储属主层（无需改动 `--storage` 白名单）：
+
+### A. `automation/` 组（5 个文件，76 处 `AT-07`）
+1. `src/company_wiki/automation/narrative_run_store.py`（**38** 处）→ 迁入 `src/company_wiki/automation/narrative_run_repo.py` 与 `narrative_run_transactions.py`；
+2. `src/company_wiki/automation/migrations.py`（**20** 处）→ 迁入 `src/company_wiki/catalog_storage/` 纯存储迁移模块（例如 `catalog_storage/automation_migrations.py` 或合并至 `catalog_storage/automation_database.py`）；`automation/migrations.py` 仅保留薄门面/兼容导出（如测试或调用方需要）；
+3. `src/company_wiki/automation/execution_snapshot.py`（**7** 处）→ 迁入 `src/company_wiki/automation/job_repo.py` / `attempt_repo.py` / `unit_of_work.py`（或 `catalog_storage/`）；
+4. `src/company_wiki/automation/dag_persistence.py`（**6** 处）→ 迁入 `src/company_wiki/automation/job_repo.py` / `unit_of_work.py`（或 `catalog_storage/`）；
+5. `src/company_wiki/automation/store_transactions.py`（**5** 处）→ 迁入 `src/company_wiki/automation/unit_of_work.py`。
+
+### B. `source_catalog/` 组（7 个文件，53 处 `AT-07`）
+6. `src/company_wiki/source_catalog/scanner.py`（**19** 处）→ 迁入 `src/company_wiki/catalog_storage/` 扫描仓储；
+7. `src/company_wiki/source_catalog/financial_statements/repository.py`（**13** 处）→ 迁入 `src/company_wiki/catalog_storage/` 财报仓储（保留 `financial_statements/repository.py` 公开兼容入口与既有 monkeypatch/异常语义）；
+8. `src/company_wiki/source_catalog/activation.py`（**6** 处）→ 迁入 `src/company_wiki/catalog_storage/`；
+9. `src/company_wiki/source_catalog/assertion_records.py`（**6** 处）→ 迁入 `src/company_wiki/catalog_storage/`；
+10. `src/company_wiki/source_catalog/narrative_artifact_store.py`（**5** 处）→ 迁入 `src/company_wiki/catalog_storage/`；
+11. `src/company_wiki/source_catalog/prompt_injection.py`（**3** 处）→ 迁入 `src/company_wiki/catalog_storage/`；
+12. `src/company_wiki/source_catalog/producer_journal.py`（**1** 处）→ 迁入 `src/company_wiki/catalog_storage/`。
+
+### 关键架构与不变量约束（铁红线）
+1. **依赖方向严守单向（`test_layer_public_boundaries.py` 113/113 全绿）**：
+   - `src/company_wiki/catalog_storage/` 属于下层纯存储模块，**禁止向上导入 `source_catalog` / `automation` 业务编排模块**；每个新建模块必须声明显式 `__all__`；
+   - 保持 `0 / 0 / 0` 环依赖（`AT-01 == 0`）、`0` 新增延迟导入（`AT-06 == 0`）、`0` 新增私有别名（`AT-02 == 0`）。
+2. **4 条铁红线零回退**：
+   - SQLite 表结构、旧库多版本升级迁移（`migrations.py`）、`PRAGMA`（`WAL`/`foreign_keys`/`busy_timeout`/`query_only`）、事务边界（`BEGIN IMMEDIATE`/savepoint/rollback）与锁粒度 100% 等价；
+   - 付费响应、预算控制、单次 `uncertain` 封口防重发、批处理冷恢复与 `readonly` 零写语义 100% 保持；
+   - 异常分类（如捕获 `sqlite3.Error` / `IntegrityError` / `OperationalError`）可在存储层通过 `is_storage_error` 或存储层异常转换保持精确等价，避免上层保留运行态 `import sqlite3`；
+   - **严防破坏测试 monkeypatch 晚绑定**：若测试对某模块函数打桩，引用处使用模块属性访问（`mod.func(...)`）而非按值提升绑定，严禁让既有负例回归守卫沉默失效！
+3. **实质性 B-01 / B-02 隔离证明**：
+   - 新增专门测试文件（例如 `tests/unit/test_p3_02_t1b_storage_isolation.py`）：
+     - **B-01**：在新鲜子进程中用 `MetaPathFinder` 阻断 `sqlite3` 与存储引擎实现，**真正导入并执行**被抽离的上层业务模块逻辑（不得提前短路、不得跳过执行，配合 AST 检查证实上层无运行态 `sqlite3` 与字面 SQL）；
+     - **B-02**：用不继承具体 SQLite 类的**纯内存 `Protocol` 替身**驱动关键上层逻辑（含正向路径 + 篡改/冲突负例），禁止 `<3.11 skipif`、禁止宽泛 `pytest.raises(Exception)`。
+4. **单调收紧 `tests/contract/ratchet_baseline.json`**：
+   - 重新生成基线：`AT-07: 129 -> 0`、`AT-01/02/06/08/11/13/14 == 0`、`AT-05 == 1`、`AT-10 == 21`、所有新文件登记入 `source_files`、`0 slack`、`0/0/0` 环。
 
 ## 3. 【强制】Harness 内部红队自检门禁（`RT-01 ~ RT-07`）
-- **`RT-01`**：`config_doctor.py` OK；`verify-manifest v2.0.0` `valid: true`；`baseline-diff --old <POST_T1A_MASTER_SHA> --new tests/contract/ratchet_baseline.json` `valid: true, errors: []`；`scan --strict --no-slack --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14` 通过且 `AT-01/02/06/07/08/11/13/14 == 0`、`cycles == []`、`slack == []`；`test_layer_public_boundaries.py` 全绿；`ci-contract` `valid: true`。
-- **`RT-02`**：11/11 `[project.scripts]` 模块级可导入 + 跑通 `tests/contract/test_installed_package_acceptance.py` 与全部历史库迁移/冷恢复测试。
-- **`RT-03`**：`ruff` + `compileall` + 双平台 `mypy --platform win32 --warn-unused-ignores src` & `mypy --platform linux --warn-unused-ignores src` 全 0 error、0 新增 `# type: ignore`。
-- **`RT-04`**：核查 `.github/workflows/ci.yml` 与 `tests/contract/test_anti_trick_gates.py` 的 `--storage` 列表，**严禁把业务编排文件（如 `scanner.py`/`activation.py`/`narrative_run_store.py`）塞进 `--storage` 作弊**！
-- **`RT-05`**：推送分支、创建 PR、`workflow_dispatch` 触发 `ci.yml` 全部 28 个 Job（Win + Linux + `coverage`）全绿。
-- **`RT-06`**：冻结源码后新开独立只读对抗审查，严查 SQL 事务边界/锁粒度/旧库迁移/付费响应冷恢复/伪白名单作弊，0 P0/P1 后签署 `docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02-t1b/review_receipt.json`（`anti_trick_gate_spec review` exit 0）单独提交。
-- **`RT-07`**：提交完整交接包（分支/PR/源码 SHA/回执 SHA/CI Run URL/Before→After 量化表/已拦截修复清单）。
+- **`RT-01` 配置卫生 + 反作弊 v2 零松弛门**：
+  ```powershell
+  python scripts/config_doctor.py
+  python -m tools.anti_trick_gate_spec verify-manifest --spec-dir tools/anti_trick_gate_spec --expected-version 2.0.0
+  python -m tools.anti_trick_gate_spec ci-contract --root . --config ci_contract.json
+  python -m pytest tests/contract/test_anti_trick_gates.py tests/contract/test_layer_public_boundaries.py -q
+  ```
+  并用 `baseline-diff` 对照 `a25483133317e5410d860f1d70395b6e69613208` 验证 `valid: true, errors: []`（`AT-07: 129 -> 0`，`AT-02/06 == 0`，`cycles == 0/0/0`，`slack == []`）。
+- **`RT-02` 11/11 `[project.scripts]` + 安装态 Wheel + 旧库迁移/冷恢复全绿**：
+  - 验证全部 11 个 `[project.scripts]` 模块级可导入可调用；
+  - 跑通 `tests/contract/test_installed_package_acceptance.py`、`tests/contract/test_public_canonical_browser.py`（带 `CWP_SW_CHECKOUT`）、新建 B-01/B-02 隔离测试，以及全部迁移/冷恢复/扫描/财报/批处理单测与集成测试。
+- **`RT-03` 双平台 `mypy` + `ruff` + `compileall` + LF 洁净门**：
+  ```powershell
+  python -m ruff check src tests/unit tests/contract tools/feedback_loop tools/pre_push_gate.py tools/run_source_system_tests.py
+  python -m compileall -q src tools/feedback_loop scripts tests
+  python -m mypy --platform win32 src
+  python -m mypy --platform linux src
+  ```
+  要求：两平台标准 `mypy src` 均 **0 error**；`git diff a25483133..HEAD` 中 **0 新增 `# type: ignore`**、**0 CRLF 文件**、`git diff --check` 洁净。
+- **`RT-04` 严查伪白名单与 SQL 等价性**：
+  - 确认 `.github/workflows/ci.yml`、`tests/contract/test_anti_trick_gates.py`、`ci_contract.json`、`tools/anti_trick_gate_spec/`、`config/source_catalog.yaml` 相对 `a25483133` **全部零修改**；
+  - 逐条核对抽离出的 129 处 SQL 文本、参数顺序、事务/回滚边界与旧库迁移兼容性无漂移。
+- **`RT-05` 真实双平台全量离线 CI 门（含 `workflow_dispatch`）**：
+  - 推送分支、创建指向 `master` 的 PR，并用 `workflow_dispatch` 触发 `.github/workflows/ci.yml`；
+  - **必须等到 `workflow_dispatch` 全部 28 个 Job（双平台 16 分片 + 8 fixtures + `Verified release`）与 `PR CI`（Ubuntu + Windows `module-tests`）全部全绿**，记录精确 Run URL。
+- **`RT-06` 独立只读对抗审查 + 规范 LF 回执验签门**：
+  - 在最终源码提交冻结后，**新开独立只读审查上下文**（禁止写文件）逐文件对抗审查 `a25483133317e5410d860f1d70395b6e69613208..HEAD`：核查 129 处 SQL 等价性、事务原子性与锁、旧库迁移、付费/批处理冷恢复、无反向 `storage -> business` 走私、B-01 不短路、B-02 纯内存不继承、无被破坏的 monkeypatch 回归守卫；
+  - 有任何 P0/P1 必须打回修复并重跑 `RT-01..RT-06`；
+  - 0 P0/0 P1 后，用**纯 LF 字节**（`b"\r\n" not in raw`）计算所有修改/新增文件的 `file_sha256`，签署 `docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02-t1b/review_receipt.json`（`schema_version: "anti-trick-review-receipt/1"`, `verdict: "ACCEPTED"`），运行：
+    ```powershell
+    python -m tools.anti_trick_gate_spec review docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02-t1b/review_receipt.json --revision <FROZEN_SOURCE_SHA> --root .
+    ```
+    确认返回 `{"errors": [], "valid": true}`（exit 0）后单独提交并推入 PR。
+- **`RT-07` 交接清单**：
+  回复必须提供：分支名、PR URL、冻结源码 SHA、回执提交 SHA、`review_receipt.json` 路径、`workflow_dispatch` + `PR CI` Run URL、Before → After 量化对照表（`AT-07: 129 -> 0`、`AT-02/06: 0`、环依赖 `0/0/0`、Win/Linux `mypy` 0 error、`config_doctor.py` OK、B-01/B-02 实证）以及独立审查已拦截修复项。
 ~~~~
 
 ---

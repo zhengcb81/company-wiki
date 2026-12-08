@@ -55,12 +55,34 @@
     "resume_f4_after_s3_s4_acceptance": "../feedback-loop-2026-11-17/task_plan.md#s3s4-收口后的-f4-接续",
     "s6_ecosystem_quality_audit": {
       "plan_id": "ecosystem-quality-audit-2026-11-27",
-      "mainline_position": "phase_3_after_published_failure_replay_before_w12",
+      "mainline_position": "phase_3_completed_ready_for_phase_4_before_w12",
       "predecessor": "../feedback-loop-2026-11-17/deployment-acceptance-20261126.md",
       "precedes": "W12 business summary and company-pool mainline resumption",
-      "status": "PHASE_2_AND_FAILURE_REPLAY_RELEASED_PHASE_3_ACTIVE",
+      "status": "PHASE_3_STAGE_1_2_3_CLOSED_READY_FOR_PHASE_4",
       "phase_1_active_cards": [],
       "phase_2_active_cards": [],
+      "stage_3_closed_20261208": {
+        "scope_ruling": "Option A (Track 1 substantive exit gaps + cross-repo public seam verification; Track 2 deferred advisory)",
+        "five_repos_closed": {
+          "invest-quick-scan": {"branch": "master", "head": "71ae0cc2ba1f3c0f814ed18897e7916172a5f0e6", "pr": 40},
+          "filing-fetch": {"branch": "main", "head": "90711a1b6fcf20ac4d67c37e32599a2090429637", "pr": 33},
+          "StockWiki_local": {"branch": "master", "head": "3466b901b5f3226d9508788082ee05b31a989763", "stage3_head": "a8481d03e618e178724720c718ae832963e79b0a"},
+          "StockQAbyLLM": {"branch": "master", "head": "c7d9e163308760f3706242b084bf039d2f41d889", "prs": [33, 34, 35, 36, 37, 38], "anti_trick_findings": 0},
+          "company-wiki": {"branch": "master", "head": "9a6d24070163828a8eb1b0cae20e538bea594031", "prs": [61, 62, 63, 64], "at02": 0, "at06": 0, "at07": 0, "cycles": "0/0/0"}
+        },
+        "cross_repo_seams_verified": {
+          "source_system_integration_run": 48014348246,
+          "source_system_url": "https://github.com/zhengcb81/company-wiki/actions/runs/48014348246",
+          "source_system_platforms": ["ubuntu-latest", "windows-latest"],
+          "cwp_stockwiki_public_canonical_browser": "61 passed",
+          "stockwiki_iqs_g2b_cli": "19 passed"
+        },
+        "stale_prs_closed": [
+          "zhengcb81/invest-quick-scan#16",
+          "zhengcb81/earnings-transcripts#6",
+          "zhengcb81/earnings-transcripts#14"
+        ]
+      },
       "phase_2_published": {"company-wiki":"26c392edfe376af52c5310e63df2df5be70616f1","filing-fetch":"19a031b35e18bf88f468a5b6d586e0ad547a0e1c","earnings-transcripts":"8001a41528768d32cb61f17a36e27b41b1b0bea0","StockInfoDLSimple":"65f58708642857d8a520c130d17bbf8273ddb955","revenue-forecast":"ac3b9a45c5fd5ec4e33a884de0f650b752d4842d","revenue-forecast-audit_local":"242de27774d94b7beabf765b2fda664c1e94971b","MeetingConverter":"f1d90c4f774343247c71de47142f93ae55004c69","industry-research":"244bf4009f38261adad96999b54307fa721f52d0","StockQAbyLLM":"52296988042bd076a7987d376b354440227ba9ee","invest-quick-scan":"325c02d7e3770d1d2ab60bfa1047eddb8164abaf","investment-dashboard":"69678ed3ae4c4d8078aff8b389f7931fad63110b","StockWiki_local":"c8ff3bc514c5e4fd81c2fa76f3758ddf54b7b1dc"},
       "failure_replay_released": {
         "StockWiki_local": "615dcc5110a14d1fe1699e35ef8fa6769ecec651",
@@ -77,8 +99,8 @@
         "revenue-forecast": "7e0305696ec4c1a97d3dff532b8bea5f54c1095c"
       },
       "failure_replay_progress": "../ecosystem-quality-audit-2026-11-27/progress.md#当前验收与发布",
-      "phase_3_active_cards": ["P3-01", "P3-02", "P3-03", "P3-06", "P3-07"],
-      "phase_3_coordinator_state": "ACTIVE_RUNTIME_GATES_FIRST",
+      "phase_3_active_cards": [],
+      "phase_3_coordinator_state": "PHASE_3_CLOSED_READY_FOR_PHASE_4",
       "phase_3_execution_hold": null,
       "phase_3_priority_20261202": {
         "order": ["runtime_gate_cleanup_G8", "phase_1_2_remediation_G1_G7", "original_phase_3_closure"],

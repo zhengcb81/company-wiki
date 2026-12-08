@@ -2,6 +2,15 @@
 
 本文件与 CURRENT_STATUS.json 记录现状，按 [task_plan.md](task_plan.md) 实施，复验见 [HANDOFF.md](HANDOFF.md)，长期循环见 [MAINLINE_LOOP_GOAL.md](MAINLINE_LOOP_GOAL.md)。
 
+## 2026-12-08　S6 Phase 3（Stage 1–3）全生态 100% 闭环，跨仓接缝验证全绿，待进入 Phase 4
+
+S6 全生态 **Stage 1（12/12 G8）**、**Stage 2（12/12 `P3-00 v2` + `G1–G7`）** 与 **Stage 3（Option A 原 Phase 3 五仓全部 Track 1 实质缺口 5/5）** 已全部完成独立只读对抗审查（0 P0 / 0 P1）、双平台离线 CI 绿证并合入各自官方主线：
+
+- **Stage 3 五仓最终主线**：`invest-quick-scan` `master@71ae0cc2`（PR #40）、`filing-fetch` `main@90711a1b`（PR #33）、`StockWiki` 本地 `master@3466b90`（WP1–3 + G2b `IQS-G15` 对齐，保留 8 项在途改动）、`StockQAbyLLM` `master@c7d9e163`（PR #33–#38，全仓反作弊 0 项）、`company-wiki` `master@9a6d24070`（PR #61–#64，`AT-02/06/07` 全部清零、`0/0/0` 环、`config_doctor.py` OK）。
+- **跨仓公开接缝最终实证**：`source-system.yml` [Run 48014348246](https://github.com/zhengcb81/company-wiki/actions/runs/48014348246)（`company-wiki@9a6d24070` + `revenue-forecast@4e22a894` + `filing-fetch@90711a1b` + `earnings-transcripts@a0e83b5c`，Ubuntu + Windows `Verified release` 双绿）、`CWP@9a6d24070 ↔ StockWiki@3466b90`（`test_public_canonical_browser.py` **61/61**）、`StockWiki@3466b90 ↔ IQS@71ae0cc2`（`test_g2b_iqs_cli.py` **19/19**）。
+- **CI 与 PR 卫生**：全生态 14 仓远端主线 CI 均为 100% GREEN；已关闭 3 个历史过期未合 PR（`invest-quick-scan#16`、`earnings-transcripts#6/#14`）。
+- **下一步**：依次进入 **Phase 4**（全 12 仓硬编码清零/配置/原子 I/O/技能同步，静态预检仅剩 5 处命中）→ **Phase 5** → 从原检查点恢复 **W12 药明康德**业务循环（继续保留原 `/8` 未知费用与作业号）。详细总账见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。
+
 ## 2026-12-06　S6 Stage 1–2（12/12）全部收口，进入 Stage 3（原 Phase 3 五仓合拢）
 
 S6 全生态 **Stage 1（12 仓 G8 运行时业务门禁清零，12/12）** 与 **Stage 2（`P3-00 v2.0.0` + `P3-R01 ~ P3-R12` 全部 `G1–G7` 机械机检、ReDoS/脱敏/轮转加固、独立对抗审查与双平台全量离线验证，12/12）** 已全部合并入各自官方主线并完成本地同步与一键总账核验（12/12 `verify-manifest v2.0.0` + `ci-contract` + `review_receipt.json` `ACCEPTED`）。

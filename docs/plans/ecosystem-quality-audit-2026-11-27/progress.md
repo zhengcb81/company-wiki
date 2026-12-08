@@ -1,5 +1,34 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
+## 2026-12-08　S6 Stage 3 五仓全闭环（5/5）+ 跨仓公开接缝实证 + 全生态 CI 修复收口
+
+按 **Option A**（5 仓全部 Track 1 实质缺口清零 + 跨仓公开接缝实证结案 Phase 3；Track 2 超长文件拆分 / `source_catalog` 平铺重组 / `scripts/` 迁 `src/` 定性为 advisory），**原 Phase 3 剩余 5 仓已 5/5 全部通过总控独立机械验收、独立只读对抗审查（0 P0 / 0 P1）与双平台全量离线验证，合入各自正式主线并完成本地同步与工区清理**。
+
+### 1. Stage 3 五仓总收口总账（5 / 5 ✅）
+
+| 仓 | 交付切片 / PR | 正式主线 HEAD | 核心退出指标（Before → After） | 双平台全量离线验证 & 独立审查 |
+| --- | --- | --- | --- | --- |
+| **P3-06 `invest-quick-scan`** | 卡 2 `P3-06-T1` [PR #40](https://github.com/zhengcb81/invest-quick-scan/pull/40) | `master@71ae0cc2` | `RequestPorts` 拆分 + `dispatch` 收敛 + 事务关闭写守卫 + 5 脚本空目录 `B-03` 同任务冷恢复 + `AT-02: 4→0` | Win+Linux 全绿；总控独审 `ACCEPTED`（0 P0/0 P1） |
+| **P3-07 `filing-fetch`** | 卡 1 `P3-07D` [PR #33](https://github.com/zhengcb81/filing-fetch/pull/33) | `main@90711a1b` | `B-03` 全流程 wheel E2E + `mypy: 42→104` + `_private: 20→0` + 2 文件 ≤500L + `host_assumption_guard` 纳管 + `AT-00..14` 全 `0` | Win+Linux 全绿；总控独审 `ACCEPTED`（0 P0/0 P1） |
+| **P3-03 `StockWiki`** *(本地单仓)* | WP-1（`107fdcb5`）+ 卡 4 `P3-03-WP2+WP3`（`a8481d03`）+ G2b 对齐（`3466b90`） | 本地 `master@3466b90` | 写前校验 P0 修复 + 14 脚本 `B-03` / `B-01` / `B-02` + 移除 `test_f05` 3 域环豁免 + `AT-02/06/08` 清零（8 项既有在途改动完整保留） | Win 2,557/2,557 + WSL Linux ext4 2,551/2,551 + `C06` 58/58；总控独审 `ACCEPTED` |
+| **P3-01 `StockQAbyLLM`** | 卡 3 `A+B1` [PR #33](https://github.com/zhengcb81/StockQAbyLLM/pull/33) + 卡 7 `B2` [PR #34](https://github.com/zhengcb81/StockQAbyLLM/pull/34) + 总控 `B3/C1/C2` [PR #35](https://github.com/zhengcb81/StockQAbyLLM/pull/35)/[#36](https://github.com/zhengcb81/StockQAbyLLM/pull/36)/[#37](https://github.com/zhengcb81/StockQAbyLLM/pull/37) + CI 加固 [PR #38](https://github.com/zhengcb81/StockQAbyLLM/pull/38) | `master@c7d9e163` | `AT-02: 48→0`、`AT-05: 13→0`（冻结 `DispatchContext`）、`AT-06: 245→0`、`AT-07: 147→0`、`STORE_SQL_ADAPTERS: 11→0`、**全仓反作弊 `findings: []` 零项**、环 `0/0/0` + 上层 `B-01/B-02` 实证 | B3 [47753665433](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47753665433) / C1 [47768405590](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47768405590) / C2 [47786658699](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47786658699) + `Installed wheel` 全绿；各切片独审 `ACCEPTED` |
+| **P3-02 `company-wiki`** | `cw-lr` [PR #61](https://github.com/zhengcb81/company-wiki/pull/61) + 卡 5 `P3-02-T1A` [PR #62](https://github.com/zhengcb81/company-wiki/pull/62) + CI 修护 [PR #63](https://github.com/zhengcb81/company-wiki/pull/63) + 卡 6 `P3-02-T1B` [PR #64](https://github.com/zhengcb81/company-wiki/pull/64) | `master@9a6d24070` | `AT-02: 75→0`、`AT-06: 355→0`、`AT-07: 129→0`（12 文件全部归仓既有存储属主，`--storage` 白名单 0 扩张）、环 `0/0/0`、`mypy` 双平台 0 error (642 files)、`B-01/B-02/B-03` 全绿、`config_doctor.py` OK | T1A [47791690116](https://github.com/zhengcb81/company-wiki/actions/runs/47791690116)（28/28）+ T1B [47932767935](https://github.com/zhengcb81/company-wiki/actions/runs/47932767935)（28/28 含 `Verified release`）+ PR CI [47940523673](https://github.com/zhengcb81/company-wiki/actions/runs/47940523673)（Win+Ubuntu 双绿）；总控独审一次 `ACCEPTED`（0 P0/0 P1，7 条非阻塞 P2 留档） |
+
+### 2. 跨仓公开接缝最终实证（全部基于最新主线 ✅）
+
+- **`Source system integration`（`.github/workflows/source-system.yml`）**：[Run 48014348246](https://github.com/zhengcb81/company-wiki/actions/runs/48014348246) 在最新主线组合（`company-wiki@9a6d24070` + `revenue-forecast@4e22a894` + `filing-fetch@90711a1b` + `earnings-transcripts@a0e83b5c`）上 **Ubuntu + Windows 双平台 `Verified release ccdd0d5d3b108d45...` 全部通过**。
+- **`company-wiki@9a6d24070 ↔ StockWiki@3466b90` 公开规范浏览器接缝**：`tests/contract/test_public_canonical_browser.py`（`CWP_SW_CHECKOUT`）本地实跑 **61 passed**（exit 0，临时目录已清理）。
+- **`StockWiki@3466b90 ↔ invest-quick-scan@71ae0cc2` G2b 身份协议 CLI 接缝**：对齐 `tests/e2e/test_g2b_iqs_cli.py` 最后一处 pre-G8 旧断言（`IQS-G15` `74bb07d` 放宽未注册市场回退；以 `registry_market_entry_empty` 维持非法注册表拒收，新增 `test_unregistered_market_is_accepted_under_iqs_g15` 锁定放宽语义），实跑 **19 passed**（exit 0），定点提交 `StockWiki@3466b90`。
+
+### 3. 全生态远端 CI 根因修护与历史 PR 清理
+
+- **3 类系统性远端 CI 根因已全部根修并线**：
+  1. `company-wiki` PR CI `test_p4_contract/conftest.py` 无条件挂 `netguard` 误杀非 P4 环回测试 + Windows 大 PR `CWP_TARGETS` 超 32,767 字符破坏 `os.environ.update`（[PR #62](https://github.com/zhengcb81/company-wiki/pull/62) + [PR #63](https://github.com/zhengcb81/company-wiki/pull/63)）；
+  2. `company-wiki` `.github/workflows/source-system.yml` 缺 `core.longpaths`/`PYTHONUTF8` 与 2 处 pre-G8 断言失配（[PR #63](https://github.com/zhengcb81/company-wiki/pull/63)，Run [47802090151](https://github.com/zhengcb81/company-wiki/actions/runs/47802090151) 双绿）；
+  3. `StockQAbyLLM` `.github/workflows/ci.yml` Windows CP1252 与 `offline` 25 分钟超时（[PR #38](https://github.com/zhengcb81/StockQAbyLLM/pull/38)）。
+- **过期历史 PR 清理**：已附关闭说明正式关闭 3 个已被后续版本取代的历史未合 PR（`invest-quick-scan#16`、`earnings-transcripts#6`、`earnings-transcripts#14`）；全生态 14 个远端 GitHub 仓库主线 CI 均为 100% GREEN。
+- **下一阶段入口**：**Phase 3（Stage 1–3）全部正式结案**，现已具备立即转入 **Phase 4**（预检 12 仓已有 10/12 仓静态干净，仅剩 5 处静态命中：`company-wiki` 工具脚本 4 处个人路径 + `MeetingConverter/src/meeting_converter/translation/translator.py:54` 1 处非确定性 `hash()`）→ **Phase 5** → 恢复 **W12 药明康德**业务循环（继续保留原 `/8` 未知费用与作业号）。
+
 ## 2026-12-06　S6 Stage 2 全生态 12 仓 G1–G7 机械机检与治本收口（12/12）+ Stage 3 五仓摸底
 
 ### 1. Stage 2 全生态 12/12 机械终审总账

@@ -3,7 +3,7 @@
 **2026-12-05 执行口径升级（SSOT 单源 + 整仓一卡 + 分级独审）**：三批 16 张外包卡（含 12/04 五张 G8 卡）与 `GR-01` 服务端（`StockQA PR #25` `master@e74c8890` + `StockWiki` 本地 `17f7b6b7`）均已验收并线；`IQS`/`Dashboard` 候选已推送。即日起全面启用[2026-12-05 极速清理规则（SSOT）](priority-and-dispatch-20261202.md#模块提交与批次发布)：**主线 A 立刻合流 `GR-01` 与 `FF→ET`、主线 B 按“1 仓 1 卡 1 PR”全仓并行清零剩余单仓门禁**，纯 `REMOVE` 免独审、`RELAX` 最多 1 轮 P0/P1 独审、PR 即回执不再另开文档 PR，死守资金/安全/落盘历史数据与合并前 1 次完整双平台全绿四条底线。[总进度](progress.md) · [施工卡模板](harness_lanes/CARD_TEMPLATE.md)
 
 > **主线位置：`S6`（已接入 PWF 主线，作为 `feedback-loop-2026-11-17` S5-10 / F4 收尾线的直接后续，排在 W12 业务摘要恢复之前）**
-> **当前状态（2026-12-06）**　**S6 Stage 1（12 仓 G8 运行时门禁清零，12/12）与 Stage 2（`P3-00 v2` + `P3-R01 ~ P3-R12` 全部 `G1–G7` 机械机检与独立对抗审查，12/12）均已 100% 完成并合入各自官方主线**；已按用户拍板 **Option A**（5 仓 Track 1 实质缺口 + 跨仓公开接缝联调结案 Phase 3；Track 2 超长文件纯拆分 / `source_catalog` 大搬迁 / `src/` 迁移定性为 advisory）完成两项总控前置并线（`company-wiki` PR #61 `cw-lr` `0fdbdcd4b` + `StockWiki` WP-1 `107fdcb5`），正式进入 **S6 Stage 3 并发执行**。升级版外包施工卡总汇见 [stage3-outsource-workcards-20261206.md](stage3-outsource-workcards-20261206.md)，最新总账见 [progress.md](progress.md)，唯一执行规则源见 [priority-and-dispatch-20261202.md](priority-and-dispatch-20261202.md#模块提交与批次发布)。
+> **当前状态（2026-12-08）**　**S6 Phase 3（Stage 1 全 12 仓 G8 运行时门禁清零 12/12 + Stage 2 `P3-00 v2` 与 `P3-R01 ~ P3-R12` 全部 `G1–G7` 机械机检 12/12 + Stage 3 Option A 原 Phase 3 五仓全部 Track 1 实质缺口 5/5 + 跨仓公开接缝最终实证）已 100% 完成并合入各自官方主线**（`invest-quick-scan@71ae0cc2`、`filing-fetch@90711a1b`、`StockWiki@3466b90`、`StockQAbyLLM@c7d9e163`、`company-wiki@9a6d24070`；跨仓 `source-system.yml` [Run 48014348246](https://github.com/zhengcb81/company-wiki/actions/runs/48014348246) 双平台全绿、`CWP↔StockWiki` 61/61、`StockWiki↔IQS` 19/19；全生态 14 仓远端主线 CI 全部 GREEN）。下一步进入 **Phase 4 → Phase 5**，再恢复 W12 药明康德业务循环。收口总账见 [progress.md](progress.md)，外包卡结案台账见 [stage3-outsource-workcards-20261206.md](stage3-outsource-workcards-20261206.md)。
 > [前序 F4 正式回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [后续 W12 业务检查点](../du11-source-closure-2026-10-18/CURRENT_STATUS.md)
 > **配套核心文档**：
 > - **审查发现与逐仓 `file:line` 证据**：[findings.md](findings.md)
@@ -62,7 +62,7 @@ flowchart TD
 
 ## Next Step
 
-等待用户恢复业务施工。恢复后按[原暂停点](progress.md#正式发布与在验收版本)衔接；各仓按[模块提交与批次发布](priority-and-dispatch-20261202.md#模块提交与批次发布)交付。
+Phase 3（Stage 1–3）及跨仓公开接缝最终实证已全部完成。待用户确认后启动 **Phase 4**（硬编码清零、统一配置/原子 I/O、4 套技能同步复核）→ **Phase 5**（七维离线真实 E2E 与跨仓闭环），随后恢复 **W12 药明康德**业务循环（继续保留原 `/8` 未知费用与作业号）。最新收口总账见 [progress.md](progress.md)。
 
 ---
 
@@ -119,7 +119,7 @@ flowchart TD
 增量复验要校验可直接重现的原因。原调用方收到失败但原号查不到证据、或只有模糊的结束状态，都要从正常入口复现。进程来不及写日志时，验收恢复入口按原作业保留已观察的终止状态、最后实际阶段与不确定的副作用。可选日志损坏不能遮住另一份有效的原始证据。
 
 ### Phase 3 — 架构级真正解耦、封装收口与 PEP 621 标准化打包（清零 AP-01..AP-10）
-- **当前状态** Phase 3 已验收并线 7 张，剩余 5 张。ET P3-08、IR P3-11、MeetingConverter P3-12 已推各自远端主线，StockInfoDLSimple P3-09 已发布到 `v2-clean-rewrite`。Audit P3-10 已快进本地主线（本仓无远端）。RF P3-04 已推 main。六张都通过双平台、洁净安装和独立核查。Dashboard P3-05 已完成，远端 main c7a4faf。P3-01、P3-02、P3-03、P3-06、P3-07 继续。已按分片验收并线 StockQA e596620、CWP 02d00a573、StockWiki 本地 3e0c0f3、IQS e2aa992、FF cfcfbb9e。五张按各自完整出口继续。总控 12 月 1 日恢复并行验收。P3-03B 已通过独审与组合验收并并入本地主线，P3-02B 已随 #25 正式并线。[逐仓进度与发布证据](progress.md#2026-11-29phase-3-逐仓收口)。
+- **当前状态（2026-12-08 — COMPLETED ✅）**　**12/12 仓全部完成**：前 7 仓（ET / IR / MC / SID / Audit / RF / Dashboard）早已验收并线；Stage 1（12/12 G8）与 Stage 2（12/12 `P3-00 v2` + `G1–G7`）已全部并线；Stage 3（Option A）剩余 5 仓（`invest-quick-scan` PR #40、`filing-fetch` PR #33、`StockWiki` WP1–3 + G2b `3466b90`、`StockQAbyLLM` PR #33–#38、`company-wiki` PR #61–#64）及跨仓接缝（`source-system.yml` [Run 48014348246](https://github.com/zhengcb81/company-wiki/actions/runs/48014348246) 双绿、`CWP↔StockWiki` 61/61、`StockWiki↔IQS` 19/19）均已正式收口。[最新总账](progress.md) · [外包卡结案台账](stage3-outsource-workcards-20261206.md)。
 - **核心纪律**：以逐仓蓝图约束职责、公开协议和允许的依赖。涉及边界取舍时由相关 owner 在动工前评审接口；在模块交付时做独立审查，按实际变化选择阻断导入、纯端口替身或洁净安装测试。
 
 | 批次与卡号 | 目标模块 | 核心架构重构摘要（详图见 [module-blueprints.md](module-blueprints.md)） | 不可伪造的退出硬指标 |
