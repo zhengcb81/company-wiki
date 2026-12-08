@@ -26,12 +26,12 @@ repos:
       - id: mypy-contract
         stages: [manual]
         name: mypy runtime source (same command as CI)
-        entry: python -m mypy src
+        entry: python -m mypy src tools/feedback_loop
         language: system
         pass_filenames: false
         # follow_imports=skip loses cross-module signatures for a subset input.
         # One cached source check replaces the fixed list; no behavior tests.
-        files: ^src/.*\.py$
+        files: ^(src|tools/feedback_loop)/.*\.py$
       - id: config-doctor
         name: config doctor (WU-7.1, mirrors CI)
         entry: >-
