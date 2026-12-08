@@ -148,6 +148,17 @@ def test_the_announcement_wire_contract_requires_https_on_the_default_port(tmp_p
     assert "default HTTPS port" in decode(odd_port.stderr)
     assert snapshot_tree(root) == {}
 
+    # The collector refuses any host outside the official exchange allowlist
+    # before a byte is transferred, so truncation cannot be driven through it;
+    # the truncated-body axis is covered above through the bounded transport.
+    foreign = run_module(
+        ANNOUNCEMENT_COLLECT, [*argv, "--url", "https://127.0.0.1/notice.pdf"],
+        cwd=tmp_path, environment=environment,
+    )
+    assert foreign.returncode == 2, decode(foreign.stderr)
+    assert "not an official SSE/SZSE domain" in decode(foreign.stderr)
+    assert snapshot_tree(root) == {}
+
 
 def test_an_oversize_request_is_blocked_before_parsing(tmp_path: Path) -> None:
     project = tmp_path / "project"

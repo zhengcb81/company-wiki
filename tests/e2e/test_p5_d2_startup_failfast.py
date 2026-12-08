@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from support.p5_e2e_harness import (
+    CANONICAL_BROWSER,
     SOURCE_CATALOG,
     SOURCE_QUERY,
     company_root,
@@ -127,6 +128,39 @@ def test_a_missing_required_path_option_exits_two(tmp_path: Path) -> None:
     assert refusal["status"] == "blocked"
     assert refusal["reason"] == "invalid_request"
     assert not (project / ".source_catalog").exists()
+
+
+def test_a_user_root_requirement_is_a_structured_exit_two_on_a_json_transport(tmp_path: Path) -> None:
+    """A JSON transport must answer a user-root failure with exit 2 and one JSON line."""
+    project = tmp_path / "project"
+    project.mkdir()
+    write_catalog_config(
+        project,
+        [{"root_id": "company_raw", "kind": "company_raw", "path": "${USER_PROFILE}/companies"}],
+    )
+    config = project / "config" / "source_catalog.yaml"
+    environment = p5_environment(tmp_path / "env", blank_user_home=True)
+
+    done = run_module(
+        CANONICAL_BROWSER,
+        ["--config", str(config)],
+        cwd=project,
+        environment=environment,
+        stdin=json.dumps(
+            {
+                "schema_version": "company-wiki-canonical-document-browse-request/1",
+                "canonical_entity_id": "ENT_00000000-0000-4000-8000-000000000000",
+                "as_of": "2026-12-31T00:00:00Z",
+            }
+        ).encode("utf-8"),
+    )
+    assert done.returncode == 2, decode(done.stderr)
+    assert done.stdout.strip() == b""
+    refusal = json.loads(decode(done.stderr).strip().splitlines()[-1])
+    assert refusal["state"] == "unavailable"
+    assert refusal["schema_version"] == "company-wiki-canonical-document-browse/1"
+    assert not (project / ".source_catalog").exists()
+    assert _home_files(tmp_path / "env" / "home") == []
 
 
 def test_a_missing_explicit_config_file_is_reported_not_silently_defaulted(tmp_path: Path) -> None:

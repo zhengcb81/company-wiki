@@ -265,10 +265,12 @@ class LoopbackServer:
         self,
         responder: Callable[[BaseHTTPRequestHandler], None],
         *,
+        port: int = 0,
         tls_certificate: Path | None = None,
         tls_key: Path | None = None,
     ) -> None:
         self._responder = responder
+        self._port = port
         self._tls_certificate = tls_certificate
         self._tls_key = tls_key
         self.requests: list[str] = []
@@ -298,7 +300,7 @@ class LoopbackServer:
             def log_message(self, *args: Any) -> None:
                 return
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        self._server = ThreadingHTTPServer(("127.0.0.1", self._port), _Handler)
         self._server.daemon_threads = True
         if self._tls_certificate is not None and self._tls_key is not None:
             import ssl
@@ -381,10 +383,14 @@ def _ipaddress_loopback():
 def https_loopback_server(
     responder: Callable[[BaseHTTPRequestHandler], None],
     certificate_directory: Path,
+    *,
+    port: int = 0,
 ) -> Iterator[tuple[LoopbackServer, Path]]:
     """HTTPS loopback double plus the certificate a child process must trust."""
     certificate, key = issue_loopback_certificate(certificate_directory)
-    server = LoopbackServer(responder, tls_certificate=certificate, tls_key=key).start()
+    server = LoopbackServer(
+        responder, port=port, tls_certificate=certificate, tls_key=key
+    ).start()
     try:
         yield server, certificate
     finally:

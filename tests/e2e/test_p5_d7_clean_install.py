@@ -158,6 +158,21 @@ def test_every_console_entry_point_starts_from_an_empty_directory(installed) -> 
         assert "usage" in (done.stdout + done.stderr).lower(), name
 
 
+MODULE_ENTRY_POINTS = (
+    "company_wiki.source_catalog.processed_document_cli",
+    "company_wiki.source_catalog.public_canonical_browser_cli",
+)
+
+
+def test_the_module_entry_points_start_from_an_empty_directory(installed) -> None:
+    for module in MODULE_ENTRY_POINTS:
+        done = _run(
+            [str(installed["python"]), "-I", "-B", "-m", module, "--help"], installed["cwd"]
+        )
+        assert done.returncode == 0, (module, done.returncode, done.stderr[-800:])
+        assert "usage" in (done.stdout + done.stderr).lower(), module
+
+
 def test_the_installed_chain_runs_without_the_checkout_on_the_path(installed, tmp_path: Path) -> None:
     project = tmp_path / "project"
     (project / "config").mkdir(parents=True)

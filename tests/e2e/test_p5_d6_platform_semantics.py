@@ -15,6 +15,7 @@ correct outcome.
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -45,6 +46,25 @@ pytestmark = [pytest.mark.e2e]
 ACKWARD_DIRECTORY = "acme#1%2"
 LONG_NAME = "annual-report-with-a-deliberately-long-file-name-" + "x" * 60 + ".md"
 BODY = "# ACME 2025 annual report\n\nRevenue for fiscal 2025 was 123 million CNY.\n"
+ROTATION = Path(__file__).resolve().parent / "fixtures" / "p5_rotation_writer.py"
+ATOMIC_REPLACE = Path(__file__).resolve().parent / "fixtures" / "p5_atomic_replace_probe.py"
+
+
+def _driver(
+    script: Path, argv: list[str], cwd: Path, environment: dict[str, str]
+) -> dict[str, object]:
+    done = subprocess.run(
+        [sys.executable, "-B", str(script), *argv],
+        cwd=str(cwd),
+        env=environment,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=180,
+        check=False,
+        creationflags=CREATE_NO_WINDOW,
+    )
+    assert done.returncode == 0, decode(done.stderr)[-1200:]
+    return json.loads(decode(done.stdout).strip().splitlines()[-1])
 
 
 def _awkward_project(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
@@ -190,3 +210,121 @@ def test_a_killed_contending_process_leaves_no_descendant(tmp_path: Path) -> Non
     recovered = run_module(SOURCE_CATALOG, ["--config", str(config), "scan"], cwd=project, environment=environment)
     assert recovered.returncode == 0, decode(recovered.stderr)
     assert json_stdout(recovered)["errors"] == 0
+
+
+def test_two_real_processes_rotating_one_log_lose_no_event(tmp_path: Path) -> None:
+    log = tmp_path / "logs" / "runtime_events.log"
+    log.parent.mkdir(parents=True)
+    environment = p5_environment(tmp_path / "env")
+    count, max_bytes = 60, 2048
+    spawn = {
+        "cwd": str(tmp_path),
+        "env": environment,
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "creationflags": CREATE_NO_WINDOW,
+    }
+    if not IS_WINDOWS:
+        spawn["start_new_session"] = True
+
+    writers = [
+        subprocess.Popen(
+            [sys.executable, "-B", str(ROTATION), str(log), str(count), str(max_bytes), label],
+            **spawn,
+        )
+        for label in ("alpha", "beta")
+    ]
+    reported = 0
+    for process in writers:
+        stdout, stderr = process.communicate(timeout=180)
+        assert process.returncode == 0, decode(stderr)[-800:]
+        reported += int(decode(stdout).strip())
+
+    rotated = [
+        path
+        for path in log.parent.glob("runtime_events.log*")
+        if path.is_file() and not path.name.endswith(".lock")
+    ]
+    assert len(rotated) > 1, "the writer must have rotated under contention"
+    assert reported == count * 2, reported
+
+    survived: set[tuple[str, int]] = set()
+    for path in rotated:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            text = line.strip()
+            if not text:
+                continue
+            record = json.loads(text)
+            survived.add((record["process"], record["index"]))
+    assert len(survived) == count * 2, f"{count * 2 - len(survived)} events were lost across rotation"
+
+
+def test_atomic_replace_refuses_an_existing_directory_immediately(tmp_path: Path) -> None:
+    target = tmp_path / "target-directory"
+    target.mkdir()
+    staged = tmp_path / "staged.tmp"
+    environment = p5_environment(tmp_path / "env")
+
+    result = _driver(
+        ATOMIC_REPLACE, ["directory", str(staged), str(target)], tmp_path, environment
+    )
+    assert result["ok"] is False, result
+    assert result["staged_exists"] is True, "the staged replacement must survive the refusal"
+    assert target.is_dir()
+    if IS_WINDOWS:
+        assert result["winerror"] == 5, result
+
+
+def test_atomic_replace_honours_the_platform_contention_rule(tmp_path: Path) -> None:
+    target = tmp_path / "target.json"
+    original = "original payload\n"
+    target.write_text(original, encoding="utf-8", newline="\n")
+    staged = tmp_path / "staged.tmp"
+    environment = p5_environment(tmp_path / "env")
+
+    result = _driver(ATOMIC_REPLACE, ["locked", str(staged), str(target)], tmp_path, environment)
+    if IS_WINDOWS:
+        # The destination is held open: the bounded retry (four attempts, 35 ms)
+        # must give up with a contended-rename code and leave the original intact.
+        assert result["ok"] is False, result
+        assert result["winerror"] in {5, 32}, result
+        assert target.read_text(encoding="utf-8") == original
+    else:
+        # POSIX replaces an open file: the same call must succeed atomically.
+        assert result["ok"] is True, result
+        assert target.read_text(encoding="utf-8").startswith("replacement payload")
+
+
+def test_a_path_close_to_the_win32_budget_round_trips(tmp_path: Path) -> None:
+    # This host refuses paths beyond the classic Win32 budget (WinError 3), so the
+    # case pins the longest verifiable length instead of asserting an unreachable
+    # one: a nested project whose original file path exceeds 190 characters.
+    padding = "nested-segment-" + "p" * 12
+    nested = tmp_path / padding / padding
+    nested.mkdir(parents=True)
+    write_catalog_config(nested, company_root(nested))
+    name = "annual-report-" + "q" * 40 + ".md"
+    seed_company_documents(nested, "ACME", {name: BODY})
+    target = nested / "companies" / "ACME" / name
+    assert len(str(target)) >= 190, len(str(target))
+    environment = p5_environment(tmp_path / "env")
+    config = nested / "config" / "source_catalog.yaml"
+
+    scan = run_module(SOURCE_CATALOG, ["--config", str(config), "scan"], cwd=nested, environment=environment)
+    assert scan.returncode == 0, decode(scan.stderr)
+    assert json_stdout(scan)["errors"] == 0
+
+    refs = source_refs_from_index(config, cwd=nested, environment=environment, entity="ticker:ACME")
+    assert len(refs) == 1
+    read = run_module(
+        SOURCE_READ,
+        [
+            "--config", str(config), "--document-id", refs[0]["document_id"],
+            "--source-id", refs[0]["source_id"], "--content-sha256", refs[0]["content_sha256"],
+        ],
+        cwd=nested,
+        environment=environment,
+    )
+    assert read.returncode == 0, decode(read.stderr)
+    assert read.stdout == BODY.encode("utf-8")
