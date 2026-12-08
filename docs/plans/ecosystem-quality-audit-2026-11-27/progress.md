@@ -1,5 +1,32 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
+## 2026-12-08　S6 Phase 4 全生态 12 仓硬编码清零、Typed Settings 与原子 I/O 统一全闭环（12/12）
+
+全生态 **12 个仓库（P4-01 ~ P4-12）** 均已完成硬编码/个人路径/隐式同级目录猜测清零、惰性 `Path.home()` 与 PEP 562 `__dir__()`、零死变量 Typed `Settings.from_env()`（拒绝非 `str` / `bool` / `NaN`/`Inf` / `10**400` `OverflowError` / Unicode 数字 / 下划线 / >4300 位超限整数）、统一原子写入（symlink-safe `lstat` 目录直拒 + 写前重试边界校验 + `finally: suppress(OSError)` 清理不掩盖原异常 + `.tmp` 暂存）、严格 JSON 解析与全仓双平台 `mypy`/`ruff`/`anti-trick` 零增量 `# type: ignore` 门禁。每仓均经**独立只读对抗审查多轮把关至 `ACCEPTED`（0 P0 / 0 P1）** 与 **Windows + Linux 双平台全量离线 CI 绿证** 后合入各自官方主线，本地主仓已同步，全部临时 worktree 与特性分支已清理。
+
+### 1. Phase 4 全 12 仓收口总账（12 / 12 ✅）
+
+| 卡号 | 模块 | 官方主线 HEAD | PR / 合并记录 | 独立对抗审查 | 双平台全量离线验证 |
+| --- | --- | --- | --- | --- | --- |
+| **P4-01** | `StockQAbyLLM` | `master@d5039e7` | [PR #39](https://github.com/zhengcb81/StockQAbyLLM/pull/39) | Round-3 `ACCEPTED`（0 P0/0 P1） | CI [48038393430](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/48038393430) + PR [48038406615](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/48038406615) + Wheel [48038398686](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/48038398686)/[48038406790](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/48038406790) + Docs [48038406617](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/48038406617) 全部 GREEN |
+| **P4-02** | `company-wiki` | `master@551dc5c57` | [PR #65](https://github.com/zhengcb81/company-wiki/pull/65) | Round-1 `ACCEPTED`（0 P0/0 P1） | [48039957393](https://github.com/zhengcb81/company-wiki/actions/runs/48039957393) + PR [48039970243](https://github.com/zhengcb81/company-wiki/actions/runs/48039970243) 双平台全绿；`config/source_catalog.yaml` 0 diff，`config_doctor.py` OK |
+| **P4-03** | `StockWiki` *(本地单仓)* | 本地 `master@eb05542` | 本地 `--ff-only` 并线（保留 8 项在途改动） | Round-2 `ACCEPTED`（0 P0/0 P1） | Win 2,583/2,583 + WSL Linux ext4 2,569/2,569 + 双平台 `mypy` 343 files 0 error |
+| **P4-04** | `revenue-forecast` | `main@9ee76143` | [PR #19](https://github.com/zhengcb81/revenue-forecast/pull/19) | Round-3 `ACCEPTED`（0 P0/0 P1） | [48070895987](https://github.com/zhengcb81/revenue-forecast/actions/runs/48070895987) + PR [48070910996](https://github.com/zhengcb81/revenue-forecast/actions/runs/48070910996) 双平台+`coverage` 全绿 |
+| **P4-05** | `investment-dashboard` | `main@419e676` | [PR #18](https://github.com/zhengcb81/investment-dashboard/pull/18) | Round-2 `ACCEPTED`（0 P0/0 P1） | [48035675785](https://github.com/zhengcb81/investment-dashboard/actions/runs/48035675785) + PR [48035686375](https://github.com/zhengcb81/investment-dashboard/actions/runs/48035686375)（2,064 Python + 378 Vitest）全绿 |
+| **P4-06** | `invest-quick-scan` | `master@2d3b636` | [PR #41](https://github.com/zhengcb81/invest-quick-scan/pull/41) | Round-3 `ACCEPTED`（0 P0/0 P1） | [48065122657](https://github.com/zhengcb81/invest-quick-scan/actions/runs/48065122657) + PR [48065045982](https://github.com/zhengcb81/invest-quick-scan/actions/runs/48065045982) 双平台+`coverage` 全绿 |
+| **P4-07** | `filing-fetch` | `main@def1eee` | [PR #34](https://github.com/zhengcb81/filing-fetch/pull/34) | Round-3 `ACCEPTED`（0 P0/0 P1） | [48065466533](https://github.com/zhengcb81/filing-fetch/actions/runs/48065466533) + PR [48065409934](https://github.com/zhengcb81/filing-fetch/actions/runs/48065409934) 双平台全绿 |
+| **P4-08** | `earnings-transcripts` | `main@2109396` | [PR #16](https://github.com/zhengcb81/earnings-transcripts/pull/16) | Round-2 `ACCEPTED`（0 P0/0 P1） | [48027352705](https://github.com/zhengcb81/earnings-transcripts/actions/runs/48027352705) + PR [48027360524](https://github.com/zhengcb81/earnings-transcripts/actions/runs/48027360524)（1,096 passed）全绿 |
+| **P4-09** | `StockInfoDLSimple` | `v2-clean-rewrite@2b49e53` | [PR #16](https://github.com/zhengcb81/StockInfoDownloader/pull/16) | Round-2 `ACCEPTED`（0 P0/0 P1） | [48026212267](https://github.com/zhengcb81/StockInfoDownloader/actions/runs/48026212267) + PR [48026222587](https://github.com/zhengcb81/StockInfoDownloader/actions/runs/48026222587)（802 passed）全绿 |
+| **P4-10** | `revenue-forecast-audit` *(本地单仓)* | 本地 `main@17b86c1` | 本地 `--ff-only` 并线 | Round-2 `ACCEPTED`（0 P0/0 P1） | Win 13/13 门禁 1,075 passed + WSL Linux ext4 13/13 门禁 1,075 passed |
+| **P4-11** | `industry-research` | `main@28a247e` | [PR #14](https://github.com/zhengcb81/industry-research/pull/14) | Round-2 `ACCEPTED`（0 P0/0 P1） | [48026463845](https://github.com/zhengcb81/industry-research/actions/runs/48026463845) + PR [48026473395](https://github.com/zhengcb81/industry-research/actions/runs/48026473395)（544 passed）全绿 |
+| **P4-12** | `MeetingConverter` | `master@536acb7` | [PR #14](https://github.com/zhengcb81/MeetingConverter/pull/14) | Round-2 `ACCEPTED`（0 P0/0 P1） | [48022490547](https://github.com/zhengcb81/MeetingConverter/actions/runs/48022490547) + PR [48022500736](https://github.com/zhengcb81/MeetingConverter/actions/runs/48022500736) + push [48022489004](https://github.com/zhengcb81/MeetingConverter/actions/runs/48022489004)（620 passed）全绿 |
+
+### 2. Phase 4 跨仓公共链回归实证 & 节点暂停
+
+- **`Source system integration`（`.github/workflows/source-system.yml`）**：[Run 48073060883](https://github.com/zhengcb81/company-wiki/actions/runs/48073060883) 在 Phase 4 全新主线组合（`company-wiki@551dc5c57` + `revenue-forecast@9ee76143` + `filing-fetch@def1eee` + `earnings-transcripts@2109396`）上 **Ubuntu + Windows 双平台 `Verified release 005c295b3027d08d...` 全部通过**。
+- **配置卫生**：`python scripts/config_doctor.py` 返回 `OK: config\source_catalog.yaml healthy`。
+- **节点状态**：**S6 Phase 4（12/12）正式结案并按用户要求在此节点暂停**，等待用户指令后再启动 **Phase 5** → 恢复 **W12 药明康德**业务循环（继续保留原 `/8` 未知费用与作业号）。
+
 ## 2026-12-08　S6 Stage 3 五仓全闭环（5/5）+ 跨仓公开接缝实证 + 全生态 CI 修复收口
 
 按 **Option A**（5 仓全部 Track 1 实质缺口清零 + 跨仓公开接缝实证结案 Phase 3；Track 2 超长文件拆分 / `source_catalog` 平铺重组 / `scripts/` 迁 `src/` 定性为 advisory），**原 Phase 3 剩余 5 仓已 5/5 全部通过总控独立机械验收、独立只读对抗审查（0 P0 / 0 P1）与双平台全量离线验证，合入各自正式主线并完成本地同步与工区清理**。

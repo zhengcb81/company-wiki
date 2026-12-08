@@ -2,6 +2,14 @@
 
 本文件与 CURRENT_STATUS.json 记录现状，按 [task_plan.md](task_plan.md) 实施，复验见 [HANDOFF.md](HANDOFF.md)，长期循环见 [MAINLINE_LOOP_GOAL.md](MAINLINE_LOOP_GOAL.md)。
 
+## 2026-12-08　S6 Phase 4 全生态 12 仓 100% 闭环，跨仓公共链全绿，按要求在此节点暂停
+
+S6 **Phase 4（P4-01 ~ P4-12 全部 12 仓）** 已全部完成独立只读对抗审查多轮把关至 `ACCEPTED`（0 P0 / 0 P1）、Windows + Linux 双平台离线 CI 绿证并合入各自官方主线，本地主仓已同步且全部临时 worktree/分支已清理：
+
+- **12 仓最终主线 HEAD**：`StockQAbyLLM` `master@d5039e7`（PR #39）、`company-wiki` `master@551dc5c57`（PR #65，`config_doctor.py` OK）、`StockWiki` 本地 `master@eb05542`（保留 8 项在途改动）、`revenue-forecast` `main@9ee76143`（PR #19）、`investment-dashboard` `main@419e676`（PR #18）、`invest-quick-scan` `master@2d3b636`（PR #41）、`filing-fetch` `main@def1eee`（PR #34）、`earnings-transcripts` `main@2109396`（PR #16）、`StockInfoDLSimple` `v2-clean-rewrite@2b49e53`（PR #16）、`revenue-forecast-audit` 本地 `main@17b86c1`、`industry-research` `main@28a247e`（PR #14）、`MeetingConverter` `master@536acb7`（PR #14）。
+- **Phase 4 后跨仓公共链实证**：`source-system.yml` [Run 48073060883](https://github.com/zhengcb81/company-wiki/actions/runs/48073060883)（`company-wiki@551dc5c57` + `revenue-forecast@9ee76143` + `filing-fetch@def1eee` + `earnings-transcripts@2109396`，Ubuntu + Windows `Verified release 005c295b3027d08d...` 双绿）。
+- **当前暂停点**：已按用户要求在 **Phase 4 结案节点暂停**；待确认后再启动 **Phase 5** → 从原检查点恢复 **W12 药明康德**业务循环（继续保留原 `/8` 未知费用与作业号）。详细 12 仓总账见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。
+
 ## 2026-12-08　S6 Phase 3（Stage 1–3）全生态 100% 闭环，跨仓接缝验证全绿，待进入 Phase 4
 
 S6 全生态 **Stage 1（12/12 G8）**、**Stage 2（12/12 `P3-00 v2` + `G1–G7`）** 与 **Stage 3（Option A 原 Phase 3 五仓全部 Track 1 实质缺口 5/5）** 已全部完成独立只读对抗审查（0 P0 / 0 P1）、双平台离线 CI 绿证并合入各自官方主线：

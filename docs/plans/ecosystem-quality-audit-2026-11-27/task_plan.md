@@ -3,7 +3,7 @@
 **2026-12-05 执行口径升级（SSOT 单源 + 整仓一卡 + 分级独审）**：三批 16 张外包卡（含 12/04 五张 G8 卡）与 `GR-01` 服务端（`StockQA PR #25` `master@e74c8890` + `StockWiki` 本地 `17f7b6b7`）均已验收并线；`IQS`/`Dashboard` 候选已推送。即日起全面启用[2026-12-05 极速清理规则（SSOT）](priority-and-dispatch-20261202.md#模块提交与批次发布)：**主线 A 立刻合流 `GR-01` 与 `FF→ET`、主线 B 按“1 仓 1 卡 1 PR”全仓并行清零剩余单仓门禁**，纯 `REMOVE` 免独审、`RELAX` 最多 1 轮 P0/P1 独审、PR 即回执不再另开文档 PR，死守资金/安全/落盘历史数据与合并前 1 次完整双平台全绿四条底线。[总进度](progress.md) · [施工卡模板](harness_lanes/CARD_TEMPLATE.md)
 
 > **主线位置：`S6`（已接入 PWF 主线，作为 `feedback-loop-2026-11-17` S5-10 / F4 收尾线的直接后续，排在 W12 业务摘要恢复之前）**
-> **当前状态（2026-12-08）**　**S6 Phase 3（Stage 1 全 12 仓 G8 运行时门禁清零 12/12 + Stage 2 `P3-00 v2` 与 `P3-R01 ~ P3-R12` 全部 `G1–G7` 机械机检 12/12 + Stage 3 Option A 原 Phase 3 五仓全部 Track 1 实质缺口 5/5 + 跨仓公开接缝最终实证）已 100% 完成并合入各自官方主线**（`invest-quick-scan@71ae0cc2`、`filing-fetch@90711a1b`、`StockWiki@3466b90`、`StockQAbyLLM@c7d9e163`、`company-wiki@9a6d24070`；跨仓 `source-system.yml` [Run 48014348246](https://github.com/zhengcb81/company-wiki/actions/runs/48014348246) 双平台全绿、`CWP↔StockWiki` 61/61、`StockWiki↔IQS` 19/19；全生态 14 仓远端主线 CI 全部 GREEN）。下一步进入 **Phase 4 → Phase 5**，再恢复 W12 药明康德业务循环。收口总账见 [progress.md](progress.md)，外包卡结案台账见 [stage3-outsource-workcards-20261206.md](stage3-outsource-workcards-20261206.md)。
+> **当前状态（2026-12-08）**　**S6 Phase 4（全 12 仓硬编码/个人路径清零、零死变量 Typed `Settings`、统一 symlink-safe 原子 I/O 与严格 JSON、双平台 `mypy`/`ruff`/`anti-trick` 零增量 `# type: ignore` 门禁，12/12）及 Phase 4 后跨仓公共链 `source-system.yml`（[Run 48073060883](https://github.com/zhengcb81/company-wiki/actions/runs/48073060883)，Ubuntu + Windows `Verified release` 双绿）已 100% 完成并合入各自官方主线**，`config_doctor.py` 健康。按用户要求在 **Phase 4 结案节点暂停**，待确认后再进入 **Phase 5** → 恢复 **W12 药明康德**业务循环（继续保留原 `/8` 未知费用与作业号）。12 仓主线 HEAD 与审查/CI 总账见 [progress.md](progress.md)。
 > [前序 F4 正式回执](../feedback-loop-2026-11-17/f4-closeout-20261126.md) · [后续 W12 业务检查点](../du11-source-closure-2026-10-18/CURRENT_STATUS.md)
 > **配套核心文档**：
 > - **审查发现与逐仓 `file:line` 证据**：[findings.md](findings.md)
@@ -62,7 +62,7 @@ flowchart TD
 
 ## Next Step
 
-Phase 3（Stage 1–3）及跨仓公开接缝最终实证已全部完成。待用户确认后启动 **Phase 4**（硬编码清零、统一配置/原子 I/O、4 套技能同步复核）→ **Phase 5**（七维离线真实 E2E 与跨仓闭环），随后恢复 **W12 药明康德**业务循环（继续保留原 `/8` 未知费用与作业号）。最新收口总账见 [progress.md](progress.md)。
+Phase 4（全生态 12/12 仓）及跨仓 `source-system.yml`（[Run 48073060883](https://github.com/zhengcb81/company-wiki/actions/runs/48073060883)）已 100% 闭环并按用户要求在此节点暂停。待用户确认后启动 **Phase 5**（七维离线真实 E2E 与跨仓闭环），随后恢复 **W12 药明康德**业务循环（继续保留原 `/8` 未知费用与作业号）。最新 12 仓收口总账见 [progress.md](progress.md)。
 
 ---
 

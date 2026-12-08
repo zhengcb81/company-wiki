@@ -55,12 +55,36 @@
     "resume_f4_after_s3_s4_acceptance": "../feedback-loop-2026-11-17/task_plan.md#s3s4-收口后的-f4-接续",
     "s6_ecosystem_quality_audit": {
       "plan_id": "ecosystem-quality-audit-2026-11-27",
-      "mainline_position": "phase_3_completed_ready_for_phase_4_before_w12",
+      "mainline_position": "phase_4_completed_paused_ready_for_phase_5_before_w12",
       "predecessor": "../feedback-loop-2026-11-17/deployment-acceptance-20261126.md",
       "precedes": "W12 business summary and company-pool mainline resumption",
-      "status": "PHASE_3_STAGE_1_2_3_CLOSED_READY_FOR_PHASE_4",
+      "status": "PHASE_4_ALL_12_REPOS_CLOSED_PAUSED_FOR_USER_CONFIRMATION",
       "phase_1_active_cards": [],
       "phase_2_active_cards": [],
+      "phase_4_closed_20261208": {
+        "status": "CLOSED_12_OF_12",
+        "paused_after_milestone": true,
+        "repos_closed": {
+          "StockQAbyLLM": {"branch": "master", "head": "d5039e7f81c1cc9895b32ce0ecc52c902a63a4be", "pr": 39, "audit_round": 3, "ci_runs": [48038393430, 48038406615, 48038398686, 48038406790, 48038406617]},
+          "company-wiki": {"branch": "master", "head": "551dc5c576900eec64c13ff1e3459bf77c2c3eb0", "pr": 65, "audit_round": 1, "ci_runs": [48039957393, 48039970243], "config_doctor": "OK"},
+          "StockWiki_local": {"branch": "master", "head": "eb05542a68b270d9d88ad71d245e9911a02fdc0b", "audit_round": 2, "win_passed": 2583, "wsl_linux_passed": 2569},
+          "revenue-forecast": {"branch": "main", "head": "9ee761431668fe84e72f748e7b579a236c03205a", "pr": 19, "audit_round": 3, "ci_runs": [48070895987, 48070910996]},
+          "investment-dashboard": {"branch": "main", "head": "419e6765396c20d0ce8bd3d7a357593e96bbfe4e", "pr": 18, "audit_round": 2, "ci_runs": [48035675785, 48035686375]},
+          "invest-quick-scan": {"branch": "master", "head": "2d3b636a9c6d7c9fa9d174e4955aae59bbf40371", "pr": 41, "audit_round": 3, "ci_runs": [48065122657, 48065045982]},
+          "filing-fetch": {"branch": "main", "head": "def1eee58693f5de7e16f704b1862e6b7b140b1a", "pr": 34, "audit_round": 3, "ci_runs": [48065466533, 48065409934]},
+          "earnings-transcripts": {"branch": "main", "head": "210939666b77a74c7a6e8adea510c090a5355d54", "pr": 16, "audit_round": 2, "ci_runs": [48027352705, 48027360524]},
+          "StockInfoDLSimple": {"branch": "v2-clean-rewrite", "head": "2b49e537399aebf68183f647b7ef948ebb0efcd1", "pr": 16, "audit_round": 2, "ci_runs": [48026212267, 48026222587]},
+          "revenue-forecast-audit_local": {"branch": "main", "head": "17b86c1bd0efad0857293ecc0b0292b6471dd89a", "audit_round": 2, "win_passed": 1075, "wsl_linux_passed": 1075},
+          "industry-research": {"branch": "main", "head": "28a247e740087bb09668081c80b222a4dbc290a9", "pr": 14, "audit_round": 2, "ci_runs": [48026463845, 48026473395]},
+          "MeetingConverter": {"branch": "master", "head": "536acb72884c45b57df896370638b5e3aaea4d1c", "pr": 14, "audit_round": 2, "ci_runs": [48022490547, 48022500736, 48022489004]}
+        },
+        "cross_repo_verified": {
+          "source_system_integration_run": 48073060883,
+          "source_system_url": "https://github.com/zhengcb81/company-wiki/actions/runs/48073060883",
+          "source_system_platforms": ["ubuntu-latest", "windows-latest"],
+          "verified_release_key": "005c295b3027d08db789343c4c064ca676b67c42058490e5cb4966ed699db533"
+        }
+      },
       "stage_3_closed_20261208": {
         "scope_ruling": "Option A (Track 1 substantive exit gaps + cross-repo public seam verification; Track 2 deferred advisory)",
         "five_repos_closed": {
