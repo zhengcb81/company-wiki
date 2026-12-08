@@ -14,10 +14,9 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
-import sqlite3
 import tempfile
 import uuid
-from typing import Callable, Iterator
+from typing import TYPE_CHECKING, Callable, Iterator
 
 from company_wiki.document_model import NARRATIVE_BUNDLE_ROLE, NARRATIVE_READ_RESULT_ROLE
 from company_wiki.id_scope import normalize_id_scope
@@ -40,10 +39,17 @@ from company_wiki.catalog_storage import (
     NarrativeArtifactVersion,
     NarrativeReadResultVersion,
     ReadOnlyCatalogSession,
+    activate_artifact_version,
     insert_prepared_bundle_version,
     require_current_narrative_parents,
+    select_artifact_version_by_effect,
+    select_artifact_version_by_work_or_effect,
+    select_source_identity_for_document,
 )
 from .reader import ReadOnlyCatalogReader
+
+if TYPE_CHECKING:
+    import sqlite3
 
 
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
@@ -306,11 +312,9 @@ class NarrativeArtifactStore:
         draft: NarrativeArtifactDraft,
         content_sha256: str,
     ) -> NarrativeArtifactVersion | None:
-        row = connection.execute(
-            """SELECT * FROM narrative_artifact_versions
-               WHERE work_key=? OR effect_id=?""",
-            (draft.work_key, draft.effect_id),
-        ).fetchone()
+        row = select_artifact_version_by_work_or_effect(
+            connection, work_key=draft.work_key, effect_id=draft.effect_id,
+        )
         if row is None:
             return None
         matches = (
@@ -355,13 +359,7 @@ class NarrativeArtifactStore:
         source_id: str,
         source_sha256: str,
     ) -> None:
-        source = connection.execute(
-            """SELECT d.primary_source_id, d.source_status, s.content_sha256
-               FROM documents AS d
-               LEFT JOIN sources AS s ON s.source_id=d.primary_source_id
-               WHERE d.document_id=?""",
-            (document_id,),
-        ).fetchone()
+        source = select_source_identity_for_document(connection, document_id)
         if (
             source is None
             or source["primary_source_id"] != source_id
@@ -387,10 +385,7 @@ class NarrativeArtifactStore:
             raise ValueError("activated_at must be non-empty")
 
         with self._catalog.transaction() as connection:
-            row = connection.execute(
-                "SELECT * FROM narrative_artifact_versions WHERE effect_id=?",
-                (effect_id,),
-            ).fetchone()
+            row = select_artifact_version_by_effect(connection, effect_id)
             if row is None:
                 raise NarrativeArtifactNotVisibleError("prepared artifact not found")
             if row["content_sha256"] != verified_after_hash:
@@ -404,20 +399,21 @@ class NarrativeArtifactStore:
                 raise NarrativeArtifactNotVisibleError(
                     f"artifact cannot activate from {row['status']!r}"
                 )
-            changed = connection.execute(
-                """UPDATE narrative_artifact_versions
-                   SET status='visible', activated_at=?
-                   WHERE effect_id=? AND status='prepared' AND content_sha256=?""",
-                (activated_at, effect_id, verified_after_hash),
+            changed = activate_artifact_version(
+                connection,
+                effect_id,
+                activated_at=activated_at,
+                content_sha256=verified_after_hash,
             )
-            if changed.rowcount != 1:
+            if changed != 1:
                 raise NarrativeArtifactConflictError(
                     "prepared artifact changed during activation"
                 )
-            activated = connection.execute(
-                "SELECT * FROM narrative_artifact_versions WHERE effect_id=?",
-                (effect_id,),
-            ).fetchone()
+            activated = select_artifact_version_by_effect(connection, effect_id)
+            if activated is None:
+                raise NarrativeArtifactConflictError(
+                    "prepared artifact changed during activation"
+                )
             return NarrativeArtifactVersion.from_row(activated)
 
     def prepare_read_result(

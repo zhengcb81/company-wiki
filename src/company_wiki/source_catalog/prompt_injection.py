@@ -11,8 +11,14 @@ import hashlib
 import json
 import os
 import re
-import sqlite3
 from typing import Any
+
+from company_wiki.catalog_storage import (
+    is_storage_error,
+    read_document_metadata_json,
+    read_document_metadata_json_row,
+    swap_document_metadata_json,
+)
 from .prompt_injection_guard import scan_text
 
 PROMPT_INJECTION_REVIEW_KEY = "prompt_injection_review"
@@ -156,10 +162,7 @@ def record_prompt_injection_review(
     }
     try:
         for _attempt in range(_CAS_MAX_ATTEMPTS):
-            row = connection.execute(
-                "SELECT metadata_json FROM documents WHERE document_id=?",
-                (document_id,),
-            ).fetchone()
+            row = read_document_metadata_json_row(connection, document_id)
             if row is None:
                 raise PromptInjectionReviewError(f"unknown document {document_id}")
             old_raw = row[0]
@@ -172,30 +175,24 @@ def record_prompt_injection_review(
             ]
             metadata[PROMPT_INJECTION_REVIEW_KEY] = receipt
             new_raw = json.dumps(metadata, ensure_ascii=False)
-            if old_raw is None:
-                cursor = connection.execute(
-                    "UPDATE documents SET metadata_json=? WHERE document_id=? "
-                    "AND metadata_json IS NULL",
-                    (new_raw, document_id),
-                )
-            else:
-                cursor = connection.execute(
-                    "UPDATE documents SET metadata_json=? WHERE document_id=? "
-                    "AND metadata_json=?",
-                    (new_raw, document_id, old_raw),
-                )
-            if cursor.rowcount == 1:
+            changed = swap_document_metadata_json(
+                connection, document_id, new_raw=new_raw, old_raw=old_raw,
+            )
+            if changed == 1:
                 connection.commit()
                 return receipt
         connection.rollback()
         raise PromptInjectionReviewError(
             f"concurrent write conflict: document {document_id}"
         )
-    except sqlite3.Error as exc:
+    except Exception as exc:
+        if not is_storage_error(exc):
+            raise
         try:
             connection.rollback()
-        except sqlite3.Error:
-            pass
+        except Exception as rollback_exc:
+            if not is_storage_error(rollback_exc):
+                raise
         raise PromptInjectionReviewError(
             f"store busy/lock timeout: {type(exc).__name__}: {exc}"
         ) from exc
@@ -210,11 +207,10 @@ def read_prompt_injection_review(
     access or external-model authorization decision.
     """
     try:
-        row = store.fetchone(
-            "SELECT metadata_json FROM documents WHERE document_id=?",
-            (document_id,),
-        )
-    except sqlite3.Error as exc:
+        row = read_document_metadata_json(store, document_id)
+    except Exception as exc:
+        if not is_storage_error(exc):
+            raise
         raise PromptInjectionReviewError(
             f"store busy/lock timeout: {type(exc).__name__}: {exc}"
         ) from exc

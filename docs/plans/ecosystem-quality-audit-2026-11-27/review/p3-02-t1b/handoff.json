@@ -1,0 +1,227 @@
+{
+  "schema_version": "p3-02-t1b-handoff/1",
+  "card": "P3-02-T1B",
+  "title": "company-wiki remaining 129 AT-07 literal SQL statements moved into the registered storage owners",
+  "repository": "company-wiki",
+  "pr": "https://github.com/zhengcb81/company-wiki/pull/64",
+  "worktree": "C:/Temp/s6a/p3-02-t1b-cwp",
+  "branch": "codex/p3-02-t1b-cwp-sql-20261207",
+  "base_sha": "a25483133317e5410d860f1d70395b6e69613208",
+  "source_sha": "89f3024a482f38624468b5013169548c76b2fc57",
+  "receipt_commit_sha": "37900a1633beeb8ddc0c8d6185c204f5aa97b5da",
+  "receipt_path": "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02-t1b/review_receipt.json",
+  "platform": "Windows 10.0.26300 x64 (win32), CPython 3.13.9 (C:/Miniconda/python.exe); the dual-platform matrix is run by CI",
+  "status": "IMPLEMENTED_TESTED_COMMITTED_PR_OPEN_AWAIT_ROOT_RECEPTION",
+  "commits": [
+    {
+      "sha": "5bbfd39af",
+      "subject": "P3-02-T1B: move the remaining 129 AT-07 literal SQL statements into the storage owners",
+      "content": "the migration itself: eleven new catalog_storage modules plus an appended owned-statement section in automation/narrative_run_transactions.py, the twelve business modules reduced to delegation, the regenerated ratchet baseline, and the B-01/B-02 isolation suite"
+    },
+    {
+      "sha": "38ce100dc",
+      "subject": "P3-02-T1B: keep the claimed-execution queries textually identical to the baseline",
+      "content": "execution_snapshot's gate/attempt/job reads were sharing the runtime-state helpers, which differ from them by whitespace around '='; three dedicated claimed-view queries were added so all 129 baseline statement texts survive unchanged"
+    },
+    {
+      "sha": "561c973da",
+      "subject": "P3-02-T1B: harden the isolation proof per the independent reviews",
+      "content": "exact per-owner statement inventory instead of a >=100 floor; the blocked-engine probe subprocess pinned to this checkout's src via PYTHONPATH; lastrowid returned unchanged instead of coerced from NULL to 0; scanner TYPE_CHECKING block moved out of the import group"
+    },
+    {
+      "sha": "6e2098e57",
+      "subject": "P3-02-T1B: sign the anti-trick review receipt for 561c973da",
+      "content": "first signed receipt (superseded)"
+    },
+    {
+      "sha": "06d5da342",
+      "subject": "P3-02-T1B: put the store_transactions statements in unit_of_work, as the card directs",
+      "content": "card item 5 names automation/unit_of_work.py without a catalog_storage alternative; the five runtime-state primitives moved there, JOB_COLUMNS/ATTEMPT_COLUMNS moved to catalog_storage/automation_execution_rows.py, and the temporary catalog_storage/automation_runtime_state.py was deleted"
+    },
+    {
+      "sha": "89f3024a4",
+      "subject": "P3-02-T1B: state the pinned statement inventory accurately",
+      "content": "the guard's comment claimed 129 immediately before asserting 134; it now states the measured composition (two owners predate the card with 17 and 3 literals, and several statements were consolidated)"
+    },
+    {
+      "sha": "37900a163",
+      "subject": "P3-02-T1B: re-sign the anti-trick review receipt for 89f3024a4",
+      "content": "the in-tree receipt, re-signed against the frozen source commit; 28 pure-LF file digests"
+    }
+  ],
+  "before_after": {
+    "AT-07": {"before": 129, "after": 0, "files": 12},
+    "AT-01": {"before": 0, "after": 0},
+    "AT-02": {"before": 0, "after": 0},
+    "AT-05": {"before": 1, "after": 1},
+    "AT-06": {"before": 0, "after": 0},
+    "AT-08": {"before": 0, "after": 0},
+    "AT-10": {"before": 21, "after": 21},
+    "AT-11_AT_13_AT_14": {"before": "0/0/0", "after": "0/0/0"},
+    "cycles": {"before": "0/0/0", "after": "0/0/0"},
+    "slack": {"before": 0, "after": 0},
+    "source_files": {"before": 651, "after": 661},
+    "internal_import_edges": {"before": 2411, "after": 2410}
+  },
+  "destinations": {
+    "narrative_run_store.py": {"count": 38, "owner": "automation/narrative_run_transactions.py"},
+    "migrations.py": {"count": 20, "owner": "catalog_storage/automation_migrations.py"},
+    "execution_snapshot.py": {"count": 7, "owner": "catalog_storage/automation_execution_rows.py"},
+    "dag_persistence.py": {"count": 6, "owner": "catalog_storage/automation_execution_rows.py"},
+    "store_transactions.py": {"count": 5, "owner": "automation/unit_of_work.py", "note": "card item 5 names this file and offers no catalog_storage alternative"},
+    "scanner.py": {"count": 19, "owner": "catalog_storage/scanner_writes.py"},
+    "financial_statements/repository.py": {"count": 13, "owner": "catalog_storage/financial_statement_writes.py"},
+    "activation.py": {"count": 6, "owner": "catalog_storage/activation_journal.py"},
+    "assertion_records.py": {"count": 6, "owner": "catalog_storage/assertion_records.py"},
+    "narrative_artifact_store.py": {"count": 5, "owner": "catalog_storage/narrative_artifact_writes.py"},
+    "prompt_injection.py": {"count": 3, "owner": "catalog_storage/prompt_injection_metadata.py"},
+    "producer_journal.py": {"count": 1, "owner": "catalog_storage/producer_attempts.py"}
+  },
+  "allowlist_unchanged": {
+    "paths_verified_byte_identical": 26,
+    "paths": [
+      ".github/workflows/ci.yml",
+      ".github/workflows/source-system.yml",
+      "ci_contract.json",
+      "config/source_catalog.yaml",
+      "tests/contract/test_anti_trick_gates.py",
+      "tools/anti_trick_gate_spec/ (21 files)"
+    ],
+    "spec_manifest_lf_sha256": "84568690e8b5d966dd87a63127b642cabe58a31f9bcb45a2680b698a9cd032e4",
+    "spec_version": "2.0.0"
+  },
+  "sql_equivalence": {
+    "baseline_statements_checked": 129,
+    "matched_fragment_by_fragment": 120,
+    "re_emitted_and_compared_at_runtime": 9,
+    "drift": 0,
+    "method": "AST fragment audit against git show a25483133:<path> plus a recording connection that re-emits the generated-placeholder statements (8x PRAGMA user_version, 1x 29-column INSERT) for byte comparison",
+    "reviewers_confirmed_independently": "review A proved the 93 to 82 automation reduction as three consolidations; review B normalized 53 source_catalog statements; review C re-checked the five relocated primitives character by character"
+  },
+  "gates": {
+    "config_doctor": "OK (main worktree; production config/source_catalog.yaml untouched)",
+    "verify_manifest": "valid, 2.0.0",
+    "ci_contract": "valid, s6-ci-contract/1",
+    "baseline_diff": {"valid": true, "errors": []},
+    "anti_trick_contract_tests": "116 passed",
+    "ruff": "All checks passed",
+    "mypy_win32": "0 errors in 642 files",
+    "mypy_linux": "0 errors in 642 files",
+    "compileall": "exit 0",
+    "diff_hygiene": "0 CRLF among changed files, 0 new '# type: ignore', git diff --check clean"
+  },
+  "tests": [
+    {"name": "B-01/B-02 isolation suite", "command": "python -m pytest tests/unit/test_p3_02_t1b_storage_isolation.py -q", "result": "36 passed"},
+    {"name": "blocked-engine probe", "command": "python tests/unit/_p3_02_t1b_blocked_probe.py", "result": "imported=12, engine_blocked=true, four module logic paths executed"},
+    {"name": "migrations", "command": "pytest tests/unit/test_automation_migrations{,_v2,_v3}.py", "result": "79 passed"},
+    {"name": "narrative run store", "command": "13 targeted files", "result": "245 passed"},
+    {"name": "financial statements", "command": "tests/financial_statements + public regressions", "result": "168 passed, 1 skipped"},
+    {"name": "scanner", "command": "10 targeted files", "result": "98 passed"},
+    {"name": "automation store", "command": "snapshot/atomic/races/runtime races/multiprocess/error semantics/runtime control/worker/run store", "result": "115 passed, 1 skipped"},
+    {"name": "cold recovery + contract gates", "command": "test_automation_feedback_recovery + test_anti_trick_gates + test_layer_public_boundaries", "result": "125 passed"},
+    {"name": "batch", "command": "8 narrative batch unit/integration/contract files", "result": "84 passed, 1 skipped"},
+    {"name": "service and facade contracts", "command": "test_assertion_service + test_canonical_ingest_service + test_scanner_facade + test_source_metadata_storage_boundary", "result": "27 passed"},
+    {"name": "installed package acceptance", "command": "test_installed_package_acceptance + test_public_canonical_browser (CWP_SW_CHECKOUT) + test_installed_public_entrypoints", "result": "77 passed"},
+    {"name": "project scripts", "command": "import every [project.scripts] target", "result": "11/11 importable and callable"}
+  ],
+  "ci": {
+    "workflow_dispatch_on_frozen_commit": {
+      "url": "https://github.com/zhengcb81/company-wiki/actions/runs/47932767935",
+      "result": "success: 28 required jobs green, 2 path-gated jobs skipped, 0 failures",
+      "jobs": "16 Offline checks (2 platforms x 8 shards) + 8 Offline fixtures + 2 Canonical pytest collection + release-plan + Verified release"
+    },
+    "pull_request_on_frozen_commit": {
+      "url": "https://github.com/zhengcb81/company-wiki/actions/runs/47932765088",
+      "result": "PENDING at handoff: the original attempt was cancelled because the receipt commit was pushed while it ran (concurrency cancel-in-progress), so it was explicitly re-run after the handoff was written",
+      "rerun_triggered": true
+    },
+    "pull_request_green_precedents": [
+      {"sha": "561c973da", "url": "https://github.com/zhengcb81/company-wiki/actions/runs/47890840260", "result": "success: module-tests ubuntu + windows"},
+      {"sha": "6e2098e57", "url": "https://github.com/zhengcb81/company-wiki/actions/runs/47904151372", "result": "success: ubuntu 45 min, windows 65 min"}
+    ],
+    "pull_request_on_receipt_commit": {
+      "sha": "37900a163",
+      "url": "https://github.com/zhengcb81/company-wiki/actions/runs/47939896392",
+      "result": "PENDING at handoff; its source tree is identical to the frozen commit, only the receipt JSON differs"
+    }
+  },
+  "review": {
+    "verdict": "ACCEPTED",
+    "blocking_findings": 0,
+    "reviewers": 3,
+    "contexts": [
+      {"id": "A", "scope": "automation SQL / transactions / migration / paid recovery", "tree": "561c973da", "p2": 6, "tests_run": 410},
+      {"id": "B", "scope": "source_catalog SQL / scanner / financial / tests / architecture", "tree": "561c973da", "p2": 5, "tests_run": 159},
+      {"id": "C", "scope": "delta 561c973da..06d5da342 (unit_of_work relocation)", "tree": "06d5da342", "p2": 3, "tests_run": 54}
+    ],
+    "p2_fixed": [
+      "statement inventory was a >=100 floor and could lose 31 statements -> exact per-owner table",
+      "blocked-engine probe could import a different installed checkout -> PYTHONPATH pinned",
+      "archived-observation lastrowid was coerced NULL to 0 -> returned unchanged",
+      "TYPE_CHECKING block interrupted the scanner import group -> moved out",
+      "card item 5 destination was not the file the card names -> moved to automation/unit_of_work.py",
+      "statement-inventory comment arithmetic was misleading -> states the measured composition"
+    ],
+    "p2_recorded_not_changed": [
+      "source modules classify driver failures with `except Exception` + is_storage_* predicate; equivalent catch set, and a runtime sqlite3 import is exactly what the card removes",
+      "insert_narrative_run walks a caller mapping for the column list; byte-identical to baseline with one constant-key call site",
+      "select_runtime_gate and select_claimed_gate are duplicated on purpose so each keeps its own baseline text",
+      "migrations._expected_structure writes DDL to a private in-memory reference connection outside _execute_statement, exactly as at baseline",
+      "the B-02 Protocol conformance check uses runtime_checkable, which checks attribute presence rather than signatures"
+    ]
+  },
+  "open_items": [
+    {
+      "id": "OI-1",
+      "severity": "P1-for-card-closure",
+      "owner": "root controller",
+      "summary": "PR CI on the frozen commit was cancelled by the subsequent receipt push (concurrency cancel-in-progress) and does not itself show green. A re-run of that exact run was triggered after this handoff; RT-05 is satisfied by that re-run plus the two green precedents on 561c973da and 6e2098e57.",
+      "fixed_here": false
+    },
+    {
+      "id": "OI-2",
+      "severity": "P2",
+      "owner": "gate design (out of card scope)",
+      "summary": "AT-07 only detects literal SQL passed directly to execute/executemany/executescript. Two literal count queries in source_catalog/scanner.py that go through a read port (publisher.fetchone) and narrative_artifact_store.py's module-level SQL constants passed through self._fetchone remain outside the allowlist. Both predate this card.",
+      "fixed_here": false
+    },
+    {
+      "id": "OI-3",
+      "severity": "P2",
+      "owner": "CI design (out of card scope)",
+      "summary": "PR CI module-tests runs its affected-module selection unsharded in one job per platform; for this diff module-plan selected 824 test files, so the job takes 45-65 minutes while the sharded full suite in workflow_dispatch finishes in about 20 minutes. Reusing the shard matrix and adding paths-ignore for docs-only commits would remove the long tail observed three times in this card.",
+      "fixed_here": false
+    },
+    {
+      "id": "OI-4",
+      "severity": "P3",
+      "owner": "none, recorded",
+      "summary": "A pre-existing Windows teardown flake makes an otherwise green local pytest process exit 1: conftest.py hits PermissionError [WinError 32] deleting the locked .cwpt-* basetemp. Reproduced at the untouched baseline commit. 'N passed' is the signal.",
+      "fixed_here": false
+    },
+    {
+      "id": "OI-5",
+      "severity": "P3",
+      "owner": "none, recorded",
+      "summary": "The frozen spec's own RolloverDurabilityTests.test_r04 failed once on a Windows CI runner with 'B-04 multiprocess rotation race left orphan PIDs: [...]' and passes 7/7 locally; the same shard passed on every later run. Environmental flake in the frozen spec's test, not a regression of this card.",
+      "fixed_here": false
+    }
+  ],
+  "author_self_assessment": {
+    "card_conformance": "All twelve per-file destinations match the card, including item 5 which names automation/unit_of_work.py; all four red lines and the RT-01..RT-07 sequence were executed.",
+    "process_waste": "Two avoidable CI cycles: the unit_of_work relocation and the inventory-comment fix should have been one commit, and the comment fix was made after a fully green frozen candidate (06d5da342) already existed. This does not affect the artifact, only the wall-clock cost.",
+    "not_done_by_author": "The handoff.md/handoff.json convention existed in sibling cards but was only produced after the owner asked; and the frozen commit's PR CI was left cancelled rather than re-run at signing time."
+  },
+  "artifacts": [
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02-t1b/handoff.md",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02-t1b/handoff.json",
+    "docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02-t1b/review_receipt.json"
+  ],
+  "reproduce": [
+    "git -C C:/Temp/s6a/p3-02-t1b-cwp checkout codex/p3-02-t1b-cwp-sql-20261207",
+    "export PYTHONPATH=C:/Temp/s6a/p3-02-t1b-cwp/src  (mandatory: an unrelated editable install in this container points at another checkout)",
+    "python -m pytest tests/unit/test_p3_02_t1b_storage_isolation.py tests/contract/test_anti_trick_gates.py tests/contract/test_layer_public_boundaries.py -q",
+    "python tests/unit/_p3_02_t1b_blocked_probe.py",
+    "python -m tools.anti_trick_gate_spec review docs/plans/ecosystem-quality-audit-2026-11-27/review/p3-02-t1b/review_receipt.json --revision 89f3024a482f38624468b5013169548c76b2fc57 --root ."
+  ]
+}

@@ -8,9 +8,22 @@ another unrelated set of row helpers.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import sqlite3
+from typing import TYPE_CHECKING
+
+from company_wiki.catalog_storage import (
+    insert_job_dependency,
+    insert_materialized_job,
+    is_storage_integrity_error,
+    select_dependency_required_status,
+    select_job_by_id_or_key,
+    select_materialized_dependencies,
+    select_materialized_event,
+)
 
 from .models import Event, Job, JobStatus, MaterializedDAG
+
+if TYPE_CHECKING:
+    import sqlite3
 
 
 class DAGPersistenceError(RuntimeError):
@@ -37,16 +50,6 @@ class DAGPutResult:
     dependencies_existing: int
 
 
-_EVENT_COLS = (
-    "event_id, event_type, subject_type, subject_id, input_hash, "
-    "payload_json, policy_version, occurred_at, observed_at"
-)
-_JOB_COLS = (
-    "job_id, job_key, job_type, subject_type, subject_id, input_hash, "
-    "policy_version, handler_version, risk_class, status, priority, "
-    "not_before, max_attempts, created_from_event_id, created_at, "
-    "updated_at, last_error_code, last_error_detail"
-)
 _IMMUTABLE_JOB_FIELDS = (
     "job_id",
     "job_key",
@@ -78,10 +81,7 @@ def _validate(event: Event, dag: MaterializedDAG) -> None:
 
 
 def _require_exact_event(connection: sqlite3.Connection, event: Event) -> None:
-    row = connection.execute(
-        f"SELECT {_EVENT_COLS} FROM events WHERE event_id = ?",
-        (event.event_id,),
-    ).fetchone()
+    row = select_materialized_event(connection, event.event_id)
     if row is None:
         raise DAGEventNotFoundError(f"event {event.event_id} not found")
     expected = event.to_dict()
@@ -107,39 +107,14 @@ def _same_job(row: sqlite3.Row, planned: Job) -> bool:
 
 def _insert_job(connection: sqlite3.Connection, job: Job) -> bool:
     try:
-        connection.execute(
-            "INSERT INTO jobs (job_id, job_key, job_type, subject_type, "
-            "subject_id, input_hash, policy_version, handler_version, "
-            "risk_class, status, priority, not_before, max_attempts, "
-            "created_from_event_id, created_at, updated_at, "
-            "last_error_code, last_error_detail) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                job.job_id,
-                job.job_key,
-                job.job_type,
-                job.subject_type,
-                job.subject_id,
-                job.input_hash,
-                job.policy_version,
-                job.handler_version,
-                job.risk_class.value,
-                job.status.value,
-                job.priority,
-                job.not_before,
-                job.max_attempts,
-                job.created_from_event_id,
-                job.created_at,
-                job.updated_at,
-                job.last_error_code,
-                job.last_error_detail,
-            ),
-        )
+        insert_materialized_job(connection, job.to_dict())
         return True
-    except sqlite3.IntegrityError as exc:
-        row = connection.execute(
-            f"SELECT {_JOB_COLS} FROM jobs WHERE job_id = ? OR job_key = ?",
-            (job.job_id, job.job_key),
-        ).fetchone()
+    except Exception as exc:
+        if not is_storage_integrity_error(exc):
+            raise
+        row = select_job_by_id_or_key(
+            connection, job_id=job.job_id, job_key=job.job_key
+        )
         if row is not None and _same_job(row, job):
             return False
         raise DAGConflictError(
@@ -154,18 +129,19 @@ def _insert_dependency(
     depends_on_job_id: str,
 ) -> bool:
     try:
-        connection.execute(
-            "INSERT INTO job_dependencies (job_id, depends_on_job_id, required_status) "
-            "VALUES (?,?,?)",
-            (job_id, depends_on_job_id, JobStatus.SUCCEEDED.value),
+        insert_job_dependency(
+            connection,
+            job_id=job_id,
+            depends_on_job_id=depends_on_job_id,
+            required_status=JobStatus.SUCCEEDED.value,
         )
         return True
-    except sqlite3.IntegrityError as exc:
-        row = connection.execute(
-            "SELECT required_status FROM job_dependencies "
-            "WHERE job_id = ? AND depends_on_job_id = ?",
-            (job_id, depends_on_job_id),
-        ).fetchone()
+    except Exception as exc:
+        if not is_storage_integrity_error(exc):
+            raise
+        row = select_dependency_required_status(
+            connection, job_id=job_id, depends_on_job_id=depends_on_job_id
+        )
         if row is not None and row["required_status"] == JobStatus.SUCCEEDED.value:
             return False
         raise DAGConflictError(
@@ -178,12 +154,9 @@ def _require_exact_dependencies(
     dag: MaterializedDAG,
 ) -> None:
     expected = set(dag.dependencies)
-    placeholders = ",".join("?" for _ in dag.jobs)
-    rows = connection.execute(
-        "SELECT job_id, depends_on_job_id FROM job_dependencies "
-        f"WHERE job_id IN ({placeholders})",
-        tuple(job.job_id for job in dag.jobs),
-    ).fetchall()
+    rows = select_materialized_dependencies(
+        connection, tuple(job.job_id for job in dag.jobs)
+    )
     actual = {(row["job_id"], row["depends_on_job_id"]) for row in rows}
     if actual != expected:
         raise DAGConflictError("materialized dependency set differs from stored DAG")

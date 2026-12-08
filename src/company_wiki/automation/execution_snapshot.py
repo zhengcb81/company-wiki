@@ -4,8 +4,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import json
-import sqlite3
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from company_wiki.catalog_storage import (
+    select_attempts_before,
+    select_claimed_attempt_row,
+    select_claimed_gate,
+    select_claimed_job_row,
+    select_dependency_job_rows,
+    select_latest_attempt_row,
+    select_max_attempt_no,
+)
 
 from .event_repo import get_event
 from .models import (
@@ -20,18 +30,8 @@ from .models import (
     RuntimeState,
 )
 
-
-_JOB_COLS = (
-    "job_id, job_key, job_type, subject_type, subject_id, input_hash, "
-    "policy_version, handler_version, risk_class, status, priority, not_before, "
-    "max_attempts, created_from_event_id, created_at, updated_at, "
-    "last_error_code, last_error_detail"
-)
-_ATTEMPT_COLS = (
-    "attempt_id, job_id, attempt_no, worker_id, lease_token, lease_until, "
-    "started_at, heartbeat_at, finished_at, outcome, result_json, error_code, "
-    "error_detail, runtime_generation"
-)
+if TYPE_CHECKING:
+    import sqlite3
 
 
 class ExecutionSnapshotError(RuntimeError):
@@ -87,10 +87,7 @@ class ExecutionSnapshot:
 def _active_claim(
     connection: sqlite3.Connection, claimed: ClaimedWork, now: str
 ) -> tuple[Job, Attempt]:
-    gate_row = connection.execute(
-        "SELECT desired_state, control_generation, updated_at "
-        "FROM runtime_gate WHERE singleton_id=1"
-    ).fetchone()
+    gate_row = select_claimed_gate(connection)
     if gate_row is None:
         raise ExecutionSnapshotError("runtime gate is missing")
     gate = RuntimeGate.from_dict(dict(gate_row))
@@ -98,17 +95,12 @@ def _active_claim(
         raise ExecutionSnapshotError("runtime gate is paused")
     if gate.control_generation != claimed.attempt.runtime_generation:
         raise ExecutionSnapshotError("runtime generation differs from claim")
-    attempt_row = connection.execute(
-        f"SELECT {_ATTEMPT_COLS} FROM attempts WHERE attempt_id=?",
-        (claimed.attempt.attempt_id,),
-    ).fetchone()
+    attempt_row = select_claimed_attempt_row(connection, claimed.attempt.attempt_id)
     if attempt_row is None:
         raise ExecutionSnapshotError("claimed attempt is missing")
     attempt = Attempt.from_dict(dict(attempt_row))
     _validate_attempt(connection, claimed, attempt, now)
-    job_row = connection.execute(
-        f"SELECT {_JOB_COLS} FROM jobs WHERE job_id=?", (attempt.job_id,)
-    ).fetchone()
+    job_row = select_claimed_job_row(connection, attempt.job_id)
     if job_row is None:
         raise ExecutionSnapshotError("claimed job is missing")
     job = Job.from_dict(dict(job_row))
@@ -127,9 +119,7 @@ def _validate_attempt(
         raise ExecutionSnapshotError("claimed attempt identity changed")
     if attempt.finished_at is not None or attempt.lease_until < now:
         raise ExecutionSnapshotError("claimed attempt is finished or expired")
-    latest = connection.execute(
-        "SELECT MAX(attempt_no) FROM attempts WHERE job_id=?", (attempt.job_id,)
-    ).fetchone()[0]
+    latest = select_max_attempt_no(connection, attempt.job_id)
     if latest != attempt.attempt_no:
         raise ExecutionSnapshotError("claimed attempt is not latest")
 
@@ -151,13 +141,7 @@ def _event_for_job(connection: sqlite3.Connection, job: Job) -> Event:
 def _dependency_jobs(
     connection: sqlite3.Connection, job_id: str
 ) -> tuple[Job, ...]:
-    rows = connection.execute(
-        f"SELECT {_JOB_COLS.replace('job_id', 'parent.job_id', 1)} "
-        "FROM job_dependencies dependency JOIN jobs parent "
-        "ON parent.job_id=dependency.depends_on_job_id "
-        "WHERE dependency.job_id=? ORDER BY parent.job_type, parent.job_id",
-        (job_id,),
-    ).fetchall()
+    rows = select_dependency_job_rows(connection, job_id)
     return tuple(Job.from_dict(dict(row)) for row in rows)
 
 
@@ -166,11 +150,7 @@ def _dependency_result(
 ) -> DependencyExecutionResult:
     if job.status is not JobStatus.SUCCEEDED:
         raise ExecutionSnapshotError(f"dependency {job.job_id} is not succeeded")
-    row = connection.execute(
-        f"SELECT {_ATTEMPT_COLS} FROM attempts WHERE job_id=? "
-        "ORDER BY attempt_no DESC, attempt_id DESC LIMIT 1",
-        (job.job_id,),
-    ).fetchone()
+    row = select_latest_attempt_row(connection, job.job_id)
     if row is None:
         raise ExecutionSnapshotError(f"dependency {job.job_id} has no attempt")
     attempt = Attempt.from_dict(dict(row))
@@ -206,11 +186,9 @@ def _dependency_result(
 def _prior_partial_result(
     connection: sqlite3.Connection, attempt: Attempt
 ) -> HandlerResult | None:
-    rows = connection.execute(
-        f"SELECT {_ATTEMPT_COLS} FROM attempts WHERE job_id=? AND attempt_no<? "
-        "ORDER BY attempt_no DESC, attempt_id DESC",
-        (attempt.job_id, attempt.attempt_no),
-    ).fetchall()
+    rows = select_attempts_before(
+        connection, job_id=attempt.job_id, attempt_no=attempt.attempt_no
+    )
     for row in rows:
         if row["result_json"] is None:
             continue
