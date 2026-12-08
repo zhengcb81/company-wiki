@@ -1,10 +1,10 @@
 """D3: force-kill a running CLI, recover cold, and register nothing twice.
 
-The victim is blocked inside a catalogue operation because a second real process
-holds the operation lock, so the kill lands while the command is genuinely
-in flight.  After the kill the recovery run must converge on exactly the same
-catalogue as an uninterrupted run: one source and one document per original, no
-duplicate location, and no paid or unknown external attempt at all.
+The victim is blocked inside a real catalogue command reading its request from an
+open stdin pipe, so the kill lands while the command is genuinely in flight.
+After the kill the recovery run must converge on exactly the same catalogue as an
+uninterrupted run: one source and one document per original, no duplicate
+location, and no paid or unknown external attempt at all.
 """
 
 from __future__ import annotations
@@ -35,7 +35,6 @@ from support.p5_e2e_harness import (
 
 pytestmark = [pytest.mark.e2e]
 
-HOLDER = Path(__file__).resolve().parent / "fixtures" / "p5_lock_holder.py"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 DOCUMENTS = {
     "annual-report-2025.md": "# ACME 2025 annual report\n\nRevenue was 123 million CNY.\n",
@@ -52,19 +51,6 @@ def _project(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
     return project, project / "config" / "source_catalog.yaml", p5_environment(tmp_path / "env")
 
 
-def _spawn(argv: list[str], cwd: Path, environment: dict[str, str]) -> subprocess.Popen[bytes]:
-    return subprocess.Popen(
-        [sys.executable, "-B", *argv],
-        cwd=str(cwd),
-        env=environment,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        creationflags=CREATE_NO_WINDOW,
-        start_new_session=os.name != "nt",
-    )
-
-
 def _scan_report(config: Path, project: Path, environment: dict[str, str]) -> dict[str, object]:
     done = run_module(SOURCE_CATALOG, ["--config", str(config), "scan"], cwd=project, environment=environment)
     assert done.returncode == 0, decode(done.stderr)
@@ -74,37 +60,31 @@ def _scan_report(config: Path, project: Path, environment: dict[str, str]) -> di
 def test_a_killed_operation_recovers_cold_and_never_duplicates(tmp_path: Path) -> None:
     project, config, environment = _project(tmp_path)
     catalog = project / ".source_catalog"
-    ready = tmp_path / "holder.ready"
 
-    holder = _spawn(
-        [str(HOLDER), str(catalog), "45", str(ready)], tmp_path, environment
+    # ``read-incremental`` blocks reading its one JSON request from stdin, so the
+    # child is deterministically in flight when the kill lands on every platform.
+    victim = subprocess.Popen(
+        [sys.executable, "-B", "-m", SOURCE_CATALOG, "--config", str(config), "read-incremental"],
+        cwd=str(project),
+        env=environment,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        creationflags=CREATE_NO_WINDOW,
+        start_new_session=os.name != "nt",
     )
     try:
-        assert wait_until(ready.exists, timeout=45), "the lock holder never became ready"
-
-        victim = _spawn(
-            ["-m", SOURCE_CATALOG, "--config", str(config), "scan"],
-            project,
-            environment,
-        )
-        try:
-            # The victim is inside the operation and blocked on the lock.
-            time.sleep(1.5)
-            assert victim.poll() is None, "the scan exited before it could be killed"
-            terminate_process_tree(victim.pid)
-            victim.wait(timeout=60)
-        finally:
-            if victim.poll() is None:
-                victim.kill()
-                victim.wait(timeout=30)
-
-        assert process_exited(victim.pid), "the killed process must not survive"
-        assert wait_until(lambda: process_exited(victim.pid), timeout=30)
+        time.sleep(2.0)
+        assert victim.poll() is None, "the request reader must still be blocked on stdin"
+        terminate_process_tree(victim.pid)
+        victim.wait(timeout=60)
     finally:
-        terminate_process_tree(holder.pid)
-        holder.wait(timeout=60)
+        if victim.poll() is None:
+            victim.kill()
+            victim.wait(timeout=30)
 
-    assert process_exited(holder.pid)
+    assert process_exited(victim.pid), "the killed process must not survive"
+    assert wait_until(lambda: process_exited(victim.pid), timeout=30)
 
     recovered = _scan_report(config, project, environment)
     assert recovered["errors"] == 0, recovered["error_details"]
