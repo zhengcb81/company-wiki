@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from company_wiki.atomic_file import atomic_output
 from company_wiki.file_mutex import os_file_mutex
 from .acquisition_contracts import DownloadCandidate
 from .bounded_http import (
@@ -126,15 +127,11 @@ def _stage(data: bytes, candidate: DownloadCandidate, staging: Path, identity: d
     response_headers = response.receipt_headers(data)
     digest = hashlib.sha256(data).hexdigest()
     path = staging / (digest + suffix)
-    temporary = path.with_suffix(path.suffix + ".part")
     if path.exists() and path.read_bytes() != data:
         raise DayuBridgeError("staging_conflict", "existing staging bytes differ")
-    try:
-        if not path.exists():
-            temporary.write_bytes(data)
-            os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    if not path.exists():
+        with atomic_output(path, mode="wb", sync=True) as stream:
+            stream.write(data)
     return {
         "candidate_id": candidate.candidate_id, "provider": candidate.provider,
         "provider_document_id": candidate.provider_document_id, "source_url": candidate.source_url,

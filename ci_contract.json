@@ -13,7 +13,8 @@
     "tools/feedback_loop"
   ],
   "mypy_targets": [
-    "src"
+    "src",
+    "tools/feedback_loop"
   ],
   "required_zero_rules": [
     "AT-11",

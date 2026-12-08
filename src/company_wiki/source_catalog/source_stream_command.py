@@ -23,6 +23,7 @@ import tempfile
 from pathlib import Path
 from typing import BinaryIO, NoReturn, Sequence, cast
 
+from company_wiki.json_cli import JsonArgumentParser
 from company_wiki.source_contract import (
     SourceChunkSinkError,
     SourceReadError,
@@ -41,11 +42,6 @@ from .source_reader import SourceVersionReader
 STREAM_RECEIPT_SCHEMA_VERSION = "2.2"
 _STREAMABLE_PURPOSES = frozenset({"preview", "source_export", "narrative_derivation"})
 _OUTPUT_CHUNK_BYTES = 1024 * 1024
-
-
-class _JsonArgumentParser(argparse.ArgumentParser):
-    def error(self, message: str) -> NoReturn:
-        raise ValueError(message)
 
 
 def _emit_receipt(payload: dict[str, object]) -> None:
@@ -131,7 +127,7 @@ def _digest_argument(value: str) -> str:
 
 
 def execute(argv: Sequence[str] | None = None) -> int:
-    parser = _JsonArgumentParser(description=__doc__)
+    parser = JsonArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--document-id", required=True)
     parser.add_argument("--source-id", required=True)

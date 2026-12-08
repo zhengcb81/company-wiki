@@ -704,7 +704,8 @@ def test_cross_layer_symbols_are_listed_in_their_owner_public_exports():
             "FileMutexLockedError", "os_file_mutex", "win32_filesystem_path",
         },
         "id_scope.py": {"normalize_id_scope"},
-        "atomic_file.py": {"atomic_output"},
+        "atomic_file.py": {"atomic_output", "atomic_replace"},
+        "json_cli.py": {"JsonArgumentParser", "write_json_line"},
         "bounded_process.py": {"run_bounded", "run_json_process", "WINDOWS_WAIT_BOOTSTRAP"},
         "process_tree.py": {"WindowsJob", "assign_windows_job", "kill_owned_group"},
     }

@@ -12,11 +12,11 @@ import logging
 import os
 from pathlib import Path
 import sys
-from tempfile import NamedTemporaryFile
 from typing import Any, NoReturn, ParamSpec
 from uuid import uuid4
 
 from . import runtime_journal
+from .atomic_file import atomic_output
 from .diagnostic_logging import append_diagnostic_routes, diagnostic_log, log_exception
 from .diagnostic_redaction import format_diagnostic_exception, redact_text
 from .file_mutex import FileMutexLockedError, os_file_mutex, win32_filesystem_path
@@ -155,21 +155,8 @@ def retain_local_text(text: str) -> bool:
 
 
 def _atomic(path: Path, data: bytes) -> None:
-    path = win32_filesystem_path(path)
-    with NamedTemporaryFile(dir=path.parent, delete=False) as file:
-        temporary = Path(file.name)
-        try:
-            file.write(data)
-            file.flush()
-            os.fsync(file.fileno())
-        except BaseException:
-            file.close()
-            temporary.unlink(missing_ok=True)
-            raise
-    try:
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    with atomic_output(path, mode="wb", sync=True) as stream:
+        stream.write(data)
 
 
 def freeze_worker_failure(

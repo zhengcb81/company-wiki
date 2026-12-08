@@ -34,9 +34,9 @@ def expand_config_path(value: Any, *, project_root: Path) -> Path:
         raise CatalogConfigError("path must be non-empty text")
     try:
         expanded = expand_tokens(value, project_root=project_root)
+        return project_path(expanded, project_root=project_root)
     except ConfigPathTokenError as error:
         raise CatalogConfigError(str(error)) from error
-    return project_path(expanded, project_root=project_root)
 
 
 def require_boolean_root_fields(

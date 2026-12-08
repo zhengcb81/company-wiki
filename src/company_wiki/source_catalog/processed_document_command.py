@@ -17,23 +17,19 @@ from __future__ import annotations
 
 from company_wiki import runtime_feedback
 
-import argparse
 import json
 import sqlite3
 import sys
 from pathlib import Path
-from typing import Any, NoReturn, Sequence
+from typing import Any, Sequence
+
+from company_wiki.json_cli import JsonArgumentParser, write_json_line
 
 from .config import CatalogConfigError, load_catalog_config
 from .processed_document import PROCESSED_DOCUMENT_SCHEMA_VERSION, read_processed_document
 from .reader import CatalogReaderUnavailable
 from .catalog_facade import SourceCatalog
 from .source_reader import SourceReadError, SourceVersionReader
-
-
-class _JsonArgumentParser(argparse.ArgumentParser):
-    def error(self, message: str) -> NoReturn:
-        raise ValueError(message)
 
 
 def _unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -50,24 +46,9 @@ def _read_request() -> Any:
     return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs)
 
 
-def _write_json_line(stream: Any, value: dict[str, Any]) -> None:
-    payload = (
-        json.dumps(
-            value, ensure_ascii=True, sort_keys=True, separators=(",", ":"),
-        )
-        + "\n"
-    ).encode("utf-8")
-    binary_stream = getattr(stream, "buffer", None)
-    if binary_stream is None:
-        stream.write(payload.decode("utf-8"))
-    else:
-        binary_stream.write(payload)
-    stream.flush()
-
-
 def _emit_error(status: str, reason: str) -> None:
     runtime_feedback.refusal(status, reason)
-    _write_json_line(
+    write_json_line(
         sys.stderr,
         {
             "schema_version": PROCESSED_DOCUMENT_SCHEMA_VERSION,
@@ -78,7 +59,7 @@ def _emit_error(status: str, reason: str) -> None:
 
 
 def execute(argv: Sequence[str] | None = None) -> int:
-    parser = _JsonArgumentParser(description=__doc__)
+    parser = JsonArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     catalog: SourceCatalog | None = None
     try:
@@ -88,7 +69,7 @@ def execute(argv: Sequence[str] | None = None) -> int:
         catalog = SourceCatalog(load_catalog_config(args.config))
         runtime_feedback.checkpoint("read-processed")
         envelope = read_processed_document(SourceVersionReader(catalog).as_version_port(), request)
-        _write_json_line(sys.stdout, envelope)
+        write_json_line(sys.stdout, envelope)
         return 0
     except SourceReadError as exc:
         _emit_error(exc.status, exc.reason)

@@ -23,8 +23,10 @@ pytestmark = [pytest.mark.slow, pytest.mark.real_data, pytest.mark.e2e]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PLANNING_DIR = REPO_ROOT / ".planning" / "n5-raw-duplicate-audit"
-SOURCE_REPO = Path(
-    os.environ.get("N5_SOURCE_REPO", "C:/Users/郑曾波/Projects/company-wiki")
+SOURCE_REPO = (
+    Path(os.environ["N5_SOURCE_REPO"])
+    if os.environ.get("N5_SOURCE_REPO")
+    else REPO_ROOT
 )
 CONFIG_PATH = SOURCE_REPO / "config" / "source_catalog.yaml"
 DATABASE_PATH = SOURCE_REPO / ".source_catalog" / "catalog.sqlite3"

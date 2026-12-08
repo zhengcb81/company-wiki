@@ -38,6 +38,38 @@ WIKI_ROOT = repository_models_path().parents[1]
 logger = logging.getLogger(__name__)
 
 
+def _expand_user_path(value: str | Path) -> Path:
+    text = os.fspath(value)
+    if not text.startswith("~"):
+        return Path(text)
+    if os.name == "nt":
+        for key in ("USERPROFILE", "HOME"):
+            val = os.environ.get(key)
+            if val is not None and val.strip():
+                if text == "~":
+                    return Path(val)
+                if text.startswith(("~/", "~\\")):
+                    return Path(val) / text[2:]
+                break
+        else:
+            drive = os.environ.get("HOMEDRIVE", "").strip()
+            homepath = os.environ.get("HOMEPATH", "").strip()
+            if not (drive and homepath) and any(
+                key in os.environ and not os.environ[key].strip()
+                for key in ("USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH")
+            ):
+                raise ValueError("user profile directory is unavailable")
+    elif "HOME" in os.environ and not os.environ["HOME"].strip():
+        raise ValueError("user profile directory is unavailable")
+    try:
+        expanded = Path(text).expanduser()
+    except RuntimeError as exc:
+        raise ValueError("user profile directory is unavailable") from exc
+    if not expanded.is_absolute():
+        raise ValueError("user profile directory is unavailable")
+    return expanded
+
+
 def project_config_path() -> Path:
     """The project configuration file that belongs to this installation.
 
@@ -52,19 +84,19 @@ def project_config_path() -> Path:
         return default
     selected = os.environ.get("WIKI_ROOT")
     if selected:
-        return Path(selected).expanduser() / "config.yaml"
+        return _expand_user_path(selected) / "config.yaml"
     return default
 
 
-def _legacy_downloader_directory() -> Path | None:
-    profile = Path(os.path.expanduser("~"))
-    if profile.is_absolute():
-        return profile / "Projects" / "StockInfoDLSimple" / "v2-clean-rewrite"
-    return None
+def _configured_downloader_directory() -> Path | None:
+    configured = os.environ.get("CWP_SID_ROOT")
+    if not configured or not configured.strip():
+        return None
+    return _expand_user_path(configured.strip())
 
 
-def _legacy_download_directory() -> Path | None:
-    root = _legacy_downloader_directory()
+def _configured_download_directory() -> Path | None:
+    root = _configured_downloader_directory()
     return root / "downloads" if root is not None else None
 
 _PROJECT_DOTENV_AUTHORITATIVE_KEYS = frozenset(
@@ -120,7 +152,7 @@ def _load_model_profiles(base_dir: Optional[Path] = None) -> Dict[str, Dict[str,
         candidates.append(Path(base_dir) / "config" / "models.yaml")
     selected_root = os.environ.get("WIKI_ROOT")
     if selected_root:
-        candidates.append(Path(selected_root).expanduser() / "config" / "models.yaml")
+        candidates.append(_expand_user_path(selected_root) / "config" / "models.yaml")
     candidates.append(repository_models_path())
     for path in candidates:
         if not path.is_file():
@@ -278,8 +310,8 @@ class DownloaderConfig:
 class PathsConfig:
     """路径配置"""
     wiki_root: Path = WIKI_ROOT
-    downloader_dir: Path | None = field(default_factory=_legacy_downloader_directory)
-    windows_downloads: Path | None = field(default_factory=_legacy_download_directory)
+    downloader_dir: Path | None = field(default_factory=_configured_downloader_directory)
+    windows_downloads: Path | None = field(default_factory=_configured_download_directory)
 
 
 @dataclass
@@ -510,9 +542,25 @@ class Config:
         # 路径配置
         paths_raw = raw.get("paths", {})
         explicit_root = paths_raw.get("wiki_root")
-        wiki_root = base_dir.resolve() if explicit_root is None else Path(os.path.expanduser(explicit_root))
+        wiki_root = base_dir.resolve() if explicit_root is None else _expand_user_path(explicit_root)
+        explicit_downloader = paths_raw.get("downloader_dir")
+        downloader_dir = (
+            _expand_user_path(explicit_downloader)
+            if isinstance(explicit_downloader, str) and explicit_downloader.strip()
+            else _configured_downloader_directory()
+        )
+        explicit_downloads = paths_raw.get("windows_downloads")
+        windows_downloads = (
+            _expand_user_path(explicit_downloads)
+            if isinstance(explicit_downloads, str) and explicit_downloads.strip()
+            else (downloader_dir / "downloads" if downloader_dir is not None else None)
+        )
 
-        paths = PathsConfig(wiki_root=wiki_root)
+        paths = PathsConfig(
+            wiki_root=wiki_root,
+            downloader_dir=downloader_dir,
+            windows_downloads=windows_downloads,
+        )
 
         return Config(
             llm=llm,

@@ -354,10 +354,12 @@ def _one_sample(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--company-root", type=Path, default=PROJECT_ROOT)
+    env_transcript_root = os.environ.get("CWP_TRANSCRIPT_ROOT", "").strip()
     parser.add_argument(
         "--transcript-root",
         type=Path,
-        default=PROJECT_ROOT.parent / "earnings-transcripts" / "earnings-transcripts" / "transcripts",
+        default=Path(env_transcript_root) if env_transcript_root else None,
+        help="Transcript root directory (or set CWP_TRANSCRIPT_ROOT).",
     )
     parser.add_argument(
         "--manifest",
@@ -379,6 +381,8 @@ def main() -> int:
     parser.add_argument("--sample-id", action="append", default=[])
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
+    if args.transcript_root is None:
+        raise ValueError("--transcript-root or CWP_TRANSCRIPT_ROOT is required")
 
     run_root = None
     package_output = None

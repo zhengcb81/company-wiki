@@ -8,15 +8,28 @@ location.  The REUSED_EXACT resolution itself is pinned by the fixture
 tests; this replay proves the real samples satisfy every reuse
 precondition — read-only SQL + file hashing, nothing written.
 """
+import argparse
 import hashlib
 import json
+import os
 import sqlite3
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DAYU_ROOT = Path(r"C:\Users\郑曾波\Projects\dayu-agent\workspace\portfolio")
 CATALOG_PATH = PROJECT_ROOT / ".source_catalog" / "catalog.sqlite3"
 MIN_SAMPLES = 2
+
+
+def _resolve_dayu_root(cli_root: Path | None) -> Path:
+    if cli_root is not None:
+        return cli_root.resolve(strict=False)
+    env_root = os.environ.get("CWP_DAYU_PORTFOLIO_ROOT", "").strip()
+    if env_root:
+        return Path(env_root).resolve(strict=False)
+    raise SystemExit(
+        "FAIL: Dayu portfolio root is required; pass --dayu-portfolio-root "
+        "or set CWP_DAYU_PORTFOLIO_ROOT"
+    )
 
 
 def _sha256_file(path: Path) -> str:
@@ -48,11 +61,13 @@ def _active_dayu_primary(con: sqlite3.Connection, content_sha256: str) -> bool:
     return row[0] >= 1
 
 
-def _select_samples() -> list[dict]:
-    con = sqlite3.connect(f"file:{CATALOG_PATH}?mode=ro", uri=True)
+def _select_samples(dayu_root: Path, catalog_path: Path = CATALOG_PATH) -> list[dict]:
+    if not dayu_root.is_dir():
+        raise SystemExit(f"FAIL: Dayu portfolio root does not exist: {dayu_root}")
+    con = sqlite3.connect(f"file:{catalog_path}?mode=ro", uri=True)
     samples = []
     try:
-        for ticker in sorted(p for p in DAYU_ROOT.iterdir() if p.is_dir()):
+        for ticker in sorted(p for p in dayu_root.iterdir() if p.is_dir()):
             filings = ticker / "filings"
             if not filings.is_dir():
                 continue
@@ -127,8 +142,23 @@ def _select_samples() -> list[dict]:
     return samples
 
 
-def main() -> int:
-    samples = _select_samples()
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--dayu-portfolio-root",
+        type=Path,
+        default=None,
+        help="Dayu portfolio directory (or set CWP_DAYU_PORTFOLIO_ROOT)",
+    )
+    parser.add_argument(
+        "--catalog-path",
+        type=Path,
+        default=CATALOG_PATH,
+        help="Path to read-only catalog.sqlite3",
+    )
+    args = parser.parse_args(argv)
+    dayu_root = _resolve_dayu_root(args.dayu_portfolio_root)
+    samples = _select_samples(dayu_root, args.catalog_path)
     results = []
     for sample in samples:
         results.append({

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from company_wiki import runtime_feedback
 
-import argparse
 from collections.abc import Iterator
 from contextlib import contextmanager
 import json
@@ -16,7 +15,9 @@ import logging
 from pathlib import Path
 import sqlite3
 import sys
-from typing import Any, NoReturn, Sequence
+from typing import Any, Sequence
+
+from company_wiki.json_cli import JsonArgumentParser
 
 from .models import canonical_json
 from .narrative_contracts import NarrativeContractError
@@ -48,11 +49,6 @@ from company_wiki.source_catalog.narrative_official_json import bind_projection_
 
 
 __all__ = ["dispatch_transport_request", "execute", "main"]
-
-
-class _JsonArgumentParser(argparse.ArgumentParser):
-    def error(self, message: str) -> NoReturn:
-        raise ValueError(message)
 
 
 def _unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -152,7 +148,7 @@ def dispatch_transport_request(
 
 
 def execute(argv: Sequence[str] | None = None) -> int:
-    parser = _JsonArgumentParser(description=__doc__)
+    parser = JsonArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument(
         "--operation",
@@ -171,8 +167,11 @@ def execute(argv: Sequence[str] | None = None) -> int:
         args = parser.parse_args(argv)
         runtime_feedback.checkpoint("read-request", input_path=args.config)
         filters = {
-            name: getattr(args, name)
-            for name in ("limit", "offset", "span_id", "locator", "query")
+            "limit": args.limit,
+            "offset": args.offset,
+            "span_id": args.span_id,
+            "locator": args.locator,
+            "query": args.query,
         }
         if args.claim_ids is not None:
             filters["claim_ids"] = tuple(args.claim_ids)

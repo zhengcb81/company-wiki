@@ -16,8 +16,9 @@ import re
 import sqlite3
 import sys
 from pathlib import Path
-from typing import Any, NoReturn, Sequence, cast
+from typing import Any, Sequence, cast
 
+from company_wiki.json_cli import JsonArgumentParser
 from company_wiki.source_contract.source_version import SOURCE_READ_RECEIPT_SCHEMA_VERSION, SourceReadError
 
 
@@ -29,11 +30,6 @@ from .source_availability import AVAILABILITY_RECEIPT_SCHEMA_VERSION, verified_a
 from .source_reader import SourceVersionReader
 
 __all__ = ["execute"]
-
-
-class _JsonArgumentParser(argparse.ArgumentParser):
-    def error(self, message: str) -> NoReturn:
-        raise ValueError(message)
 
 
 def _digest_argument(value: str) -> str:
@@ -52,7 +48,7 @@ def _emit_receipt(payload: dict[str, object], *, include_runtime_trace: bool) ->
 
 
 def execute(argv: Sequence[str] | None = None) -> int:
-    parser = _JsonArgumentParser(description=__doc__)
+    parser = JsonArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--document-id", required=True)
     parser.add_argument("--source-id", required=True)

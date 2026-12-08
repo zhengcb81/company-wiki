@@ -181,7 +181,9 @@ def test_atomic_json_write_retries_a_transient_windows_permission_error(
     def transient_replace(source, target):
         attempts.append(1)
         if len(attempts) < 3:
-            raise PermissionError(5, "transient sharing violation")
+            err = PermissionError("transient sharing violation")
+            err.winerror = 5
+            raise err
         return real_replace(source, target)
 
     monkeypatch.setattr(control.os, "replace", transient_replace)
@@ -190,7 +192,7 @@ def test_atomic_json_write_retries_a_transient_windows_permission_error(
     control._atomic_write_json(destination, {"desired_state": "enabled"})
 
     assert len(attempts) == 3
-    assert sleeps == [0.02, 0.04]
+    assert sleeps == [0.005, 0.010]
     assert __import__("json").loads(destination.read_text(encoding="utf-8")) == {
         "desired_state": "enabled"
     }

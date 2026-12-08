@@ -7,14 +7,13 @@ wiki_repository.py — 唯一 Wiki 写入器
 
 import hashlib
 import logging
-import os
 import re
-import tempfile
 
 from datetime import datetime
 from pathlib import Path
 
 from company_wiki import runtime_feedback
+from company_wiki.atomic_file import atomic_output
 from typing import Optional
 
 from .domain import Claim, ClaimType
@@ -226,26 +225,8 @@ class WikiRepository:
     def _atomic_write(self, path: Path, content: str):
         """原子写入：写临时文件然后 rename"""
         path.parent.mkdir(parents=True, exist_ok=True)
-
-        # 使用同目录下的唯一临时文件
-        fd, tmp_path = tempfile.mkstemp(
-            dir=str(path.parent),
-            prefix=".tmp_",
-            suffix=".md",
-        )
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(content)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp_path, str(path))
-        except Exception:
-            # 清理临时文件
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                _logger.debug("failed to unlink temp wiki file %s", tmp_path, exc_info=True)
-            raise
+        with atomic_output(path, mode="w", encoding="utf-8", sync=True) as f:
+            f.write(content)
 
     def _hash_file(self, path: Path) -> str:
         """计算文件 SHA-256"""

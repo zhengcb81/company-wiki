@@ -24,7 +24,9 @@ import re
 import sqlite3
 import sys
 from pathlib import Path
-from typing import Any, NoReturn, Sequence
+from typing import Any, Sequence
+
+from company_wiki.json_cli import JsonArgumentParser, write_json_line
 
 from .config import CatalogConfigError, load_catalog_config
 from .public_canonical_browser import (
@@ -41,11 +43,6 @@ from .source_reader import SourceReadError
 
 
 _MAX_REQUEST_BYTES = 65_536
-
-
-class _JsonArgumentParser(argparse.ArgumentParser):
-    def error(self, message: str) -> NoReturn:
-        raise ValueError(message)
 
 
 def _unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -82,23 +79,9 @@ def _read_request() -> dict[str, Any]:
     return request
 
 
-def _write_json_line(stream: Any, value: dict[str, Any]) -> None:
-    payload = (
-        json.dumps(
-            value, ensure_ascii=True, sort_keys=True, separators=(",", ":"),
-        ) + "\n"
-    ).encode("utf-8")
-    binary_stream = getattr(stream, "buffer", None)
-    if binary_stream is None:
-        stream.write(payload.decode("utf-8"))
-    else:
-        binary_stream.write(payload)
-    stream.flush()
-
-
 def _emit_error(state: str, reason: str) -> None:
     runtime_feedback.refusal(state, reason)
-    _write_json_line(
+    write_json_line(
         sys.stderr,
         {"schema_version": RESPONSE_SCHEMA,
          "state": state, "reason": reason},
@@ -118,7 +101,7 @@ def _proof_client(args: argparse.Namespace) -> StockWikiProofClient | None:
 
 
 def execute(argv: Sequence[str] | None = None) -> int:
-    parser = _JsonArgumentParser(description=__doc__)
+    parser = JsonArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--sw-python", type=str, default=None)
     parser.add_argument("--sw-cli", type=str, default=None)
@@ -143,7 +126,7 @@ def execute(argv: Sequence[str] | None = None) -> int:
         runtime_feedback.checkpoint("resolve-canonical")
         browser = PublicCanonicalBrowser(catalog, proof_client=proof_client)
         response = browser.browse(request)
-        _write_json_line(sys.stdout, response)
+        write_json_line(sys.stdout, response)
         return 0
     except CanonicalBrowseError as exc:
         _emit_error("blocked", exc.reason)

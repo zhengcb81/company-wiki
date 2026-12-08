@@ -8,8 +8,10 @@ from company_wiki import runtime_feedback
 from collections.abc import Sequence
 from dataclasses import replace
 import hashlib
+import importlib.util
 import json
 import math
+import os
 from pathlib import Path
 from typing import Any, TypedDict
 from company_wiki import document_normalization as dn
@@ -24,6 +26,58 @@ from company_wiki.source_contract.source_version import VerifiedContent
 from company_wiki.document_normalization.local_ocr import image_dimensions
 
 PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+_OCR_MODEL_DIR_TOKEN = "${CWP_OCR_MODEL_DIR}"
+
+
+def _discover_ocr_model_dir() -> Path | None:
+    """Resolve the local OCR model directory from env or rapidocr package spec."""
+    configured = os.environ.get("CWP_OCR_MODEL_DIR", "").strip()
+    if configured:
+        return Path(configured)
+    spec = importlib.util.find_spec("rapidocr")
+    if spec is None:
+        return None
+    if spec.submodule_search_locations:
+        return Path(next(iter(spec.submodule_search_locations))) / "models"
+    if spec.origin:
+        return Path(spec.origin).parent / "models"
+    return None
+
+
+def resolve_local_ocr_snapshot(snapshot: Any) -> Any:
+    """Expand ``${CWP_OCR_MODEL_DIR}`` in a local OCR JSON snapshot without importing OCR libs."""
+    if not isinstance(snapshot, dict):
+        return snapshot
+    models = snapshot.get("models")
+    if not isinstance(models, dict):
+        return snapshot
+    resolved_models: dict[str, Any] = {}
+    model_dir: Path | None = None
+    looked_up = False
+    changed = False
+    for key, entry in models.items():
+        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+            resolved_models[key] = entry
+            continue
+        raw_path = entry["path"]
+        if _OCR_MODEL_DIR_TOKEN not in raw_path:
+            resolved_models[key] = entry
+            continue
+        if not looked_up:
+            model_dir = _discover_ocr_model_dir()
+            looked_up = True
+        if model_dir is None:
+            resolved_models[key] = entry
+            continue
+        if raw_path.startswith((_OCR_MODEL_DIR_TOKEN + "/", _OCR_MODEL_DIR_TOKEN + "\\")):
+            resolved_path = str(model_dir / raw_path[len(_OCR_MODEL_DIR_TOKEN) + 1:])
+        else:
+            resolved_path = raw_path.replace(_OCR_MODEL_DIR_TOKEN, str(model_dir))
+        resolved_models[key] = {**entry, "path": resolved_path}
+        changed = True
+    if not changed:
+        return snapshot
+    return {**snapshot, "models": resolved_models}
 
 
 class _ParseOptions(TypedDict):
@@ -93,7 +147,9 @@ class NarrativeNormalization:
             return cls(**kwargs)
         with path.open("rb") as stream:
             raw = stream.read()
-        return cls.from_snapshot(json.loads(raw.decode("utf-8")), **kwargs)
+        return cls.from_snapshot(
+            resolve_local_ocr_snapshot(json.loads(raw.decode("utf-8"))), **kwargs
+        )
 
     @classmethod
     def deferred_from_project(cls, project_root, **kwargs):
@@ -110,7 +166,9 @@ class NarrativeNormalization:
                 return None
             with path.open("rb") as stream:
                 raw = stream.read()
-            return dn.LocalOCRConfig.from_dict(json.loads(raw.decode("utf-8")))
+            return dn.LocalOCRConfig.from_dict(
+                resolve_local_ocr_snapshot(json.loads(raw.decode("utf-8")))
+            )
 
         return cls(None, config_loader=load, **kwargs)
 
@@ -399,4 +457,5 @@ class NarrativeNormalization:
 __all__ = [
     'NarrativeNormalization',
     'PPTX_MIME',
+    'resolve_local_ocr_snapshot',
 ]

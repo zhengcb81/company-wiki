@@ -19,6 +19,7 @@ from company_wiki.diagnostic_redaction import redact_text
 
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
 from typing import Any, Sequence
@@ -126,7 +127,30 @@ def execute(argv: Sequence[str] | None = None) -> int:
         sys.stdout.write("\n")
         return 2
 
-    root = args.wiki_root.expanduser().resolve(strict=True)
+    wiki_root_text = os.fspath(args.wiki_root)
+    if wiki_root_text.startswith("~"):
+        try:
+            if os.name == "nt" and any(
+                key in os.environ and not os.environ[key].strip()
+                for key in ("USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH")
+            ) and not any(
+                os.environ.get(key, "").strip() for key in ("USERPROFILE", "HOME")
+            ):
+                raise RuntimeError("user profile directory is unavailable")
+            expanded_root = args.wiki_root.expanduser()
+            if not expanded_root.is_absolute():
+                raise RuntimeError("user profile directory is unavailable")
+        except RuntimeError:
+            runtime_feedback.refusal("unavailable", "source_catalog_config_invalid")
+            json.dump(
+                _error_envelope("config_error", "user profile directory is unavailable"),
+                sys.stdout,
+            )
+            sys.stdout.write("\n")
+            return 2
+    else:
+        expanded_root = args.wiki_root
+    root = expanded_root.resolve(strict=True)
     config_path = root / "config" / "source_catalog.yaml"
     if not config_path.is_file():
         runtime_feedback.refusal("unavailable", "source_catalog_config_missing")

@@ -16,7 +16,7 @@ import shutil
 import unicodedata
 from typing import TYPE_CHECKING, Any, Mapping
 
-from company_wiki.atomic_file import atomic_output
+from company_wiki.atomic_file import atomic_output, atomic_replace
 from company_wiki.source_contract import SourceReadError, SourceRef, source_id_for_sha256
 
 from .acquisition_contracts import DownloadCandidate, DownloadReceipt
@@ -908,7 +908,7 @@ class CanonicalSourceWriter:
                 raise CanonicalImportError("temporary canonical copy has wrong SHA-256")
             with temporary.open("r+b") as committed_bytes:
                 os.fsync(committed_bytes.fileno())
-            os.replace(temporary, destination)
+            atomic_replace(temporary, destination)
         finally:
             if temporary.exists():
                 temporary.unlink()

@@ -568,6 +568,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--require-supervisor", action="store_true")
     parser.add_argument("--require-code-match", action="store_true")
     parser.add_argument("--json-out")
+    parser.add_argument(
+        "--stockwiki-root",
+        type=Path,
+        default=None,
+        help="StockWiki root directory for read-only boundary checks (or set CWP_STOCKWIKI_ROOT).",
+    )
     parser.add_argument("--dry-run", action="store_true")
     parsed = parser.parse_args(argv)
     for field in (
@@ -612,11 +618,20 @@ def main(argv: list[str] | None = None):
         )
         return 0
 
+    stockwiki_env = os.environ.get("CWP_STOCKWIKI_ROOT", "").strip()
+    stockwiki_root = (
+        args.stockwiki_root
+        if args.stockwiki_root is not None
+        else (Path(stockwiki_env) if stockwiki_env else None)
+    )
+    if stockwiki_root is None:
+        raise ValueError("--stockwiki-root or CWP_STOCKWIKI_ROOT is required")
+
     start_time = time.time()
     deadline = start_time + duration_minutes * 60
     samples: list[dict[str, Any]] = []
     raw_baseline = check_raw_safety(project_root)
-    stockwiki_baseline = snapshot_tree_metadata(project_root.parent / "StockWiki")
+    stockwiki_baseline = snapshot_tree_metadata(stockwiki_root)
 
     while time.time() < deadline:
         sample_time = time.time()
@@ -716,7 +731,7 @@ def main(argv: list[str] | None = None):
 
     database_check = check_database(project_root)
     raw_final = check_raw_safety(project_root)
-    stockwiki_final = snapshot_tree_metadata(project_root.parent / "StockWiki")
+    stockwiki_final = snapshot_tree_metadata(stockwiki_root)
     end_time = time.time()
     result = summarize_pilot(
         samples=samples,

@@ -35,6 +35,30 @@ def repository_models_path() -> Path:
     return Path(__file__).resolve().parents[2] / "config" / "models.yaml"
 
 
+def _expand_user_path(raw: str) -> Path:
+    if not raw.startswith("~"):
+        return Path(raw)
+    if os.name == "nt":
+        for key in ("USERPROFILE", "HOME"):
+            val = os.environ.get(key)
+            if val is not None and val.strip():
+                return Path(val) if raw == "~" else (Path(val) / raw[2:] if raw.startswith(("~/", "~\\")) else Path(raw).expanduser())
+        if any(
+            key in os.environ and not os.environ[key].strip()
+            for key in ("USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH")
+        ):
+            raise ModelConfigError("user profile directory is unavailable")
+    elif "HOME" in os.environ and not os.environ["HOME"].strip():
+        raise ModelConfigError("user profile directory is unavailable")
+    try:
+        expanded = Path(raw).expanduser()
+    except RuntimeError as exc:
+        raise ModelConfigError("user profile directory is unavailable") from exc
+    if not expanded.is_absolute():
+        raise ModelConfigError("user profile directory is unavailable")
+    return expanded
+
+
 def models_path_for(config_path: Path | None) -> Path:
     """Prefer ``<config dir>/config/models.yaml``, else the repository copy."""
     if config_path is not None:
@@ -43,7 +67,7 @@ def models_path_for(config_path: Path | None) -> Path:
             return candidate
     selected_root = os.environ.get("WIKI_ROOT")
     if selected_root:
-        candidate = Path(selected_root).expanduser() / "config" / "models.yaml"
+        candidate = _expand_user_path(selected_root) / "config" / "models.yaml"
         if candidate.is_file():
             return candidate
     return repository_models_path()
@@ -58,7 +82,7 @@ def load_model_profiles(config_path: Path | None = None) -> dict[str, ModelProfi
             searched.append(Path(config_path).resolve().parent / "config" / "models.yaml")
         selected_root = os.environ.get("WIKI_ROOT")
         if selected_root:
-            searched.append(Path(selected_root).expanduser() / "config" / "models.yaml")
+            searched.append(_expand_user_path(selected_root) / "config" / "models.yaml")
         searched.append(repository_models_path())
         raise ModelConfigError(
             "model config not found. The installed package does not carry "
