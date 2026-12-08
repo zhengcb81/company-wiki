@@ -299,15 +299,19 @@ def test_atomic_replace_honours_the_platform_contention_rule(tmp_path: Path) -> 
 def test_a_path_close_to_the_win32_budget_round_trips(tmp_path: Path) -> None:
     # This host refuses paths beyond the classic Win32 budget (WinError 3), so the
     # case pins the longest verifiable length instead of asserting an unreachable
-    # one: a nested project whose original file path exceeds 190 characters.
-    padding = "nested-segment-" + "p" * 12
-    nested = tmp_path / padding / padding
-    nested.mkdir(parents=True)
-    write_catalog_config(nested, company_root(nested))
+    # one. Nesting is derived from the real base length so the original path has
+    # the same depth on every platform.
     name = "annual-report-" + "q" * 40 + ".md"
+    tail = Path("companies") / "ACME" / name
+    segment = "nested-segment-" + "p" * 12
+    nested = tmp_path
+    while len(str(nested / tail)) < 190 and len(str(nested / tail)) < 218:
+        nested = nested / segment
+    nested.mkdir(parents=True, exist_ok=True)
+    write_catalog_config(nested, company_root(nested))
     seed_company_documents(nested, "ACME", {name: BODY})
-    target = nested / "companies" / "ACME" / name
-    assert len(str(target)) >= 190, len(str(target))
+    target = nested / tail
+    assert 190 <= len(str(target)) < 240, len(str(target))
     environment = p5_environment(tmp_path / "env")
     config = nested / "config" / "source_catalog.yaml"
 
