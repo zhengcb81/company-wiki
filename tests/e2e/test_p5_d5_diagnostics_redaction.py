@@ -17,6 +17,7 @@ import pytest
 
 from support.p5_e2e_harness import (
     SOURCE_CATALOG,
+    SOURCE_QUERY,
     company_root,
     decode,
     json_stdout,
@@ -47,14 +48,6 @@ def _project(tmp_path: Path) -> tuple[Path, Path, Path]:
     return project, project / "config" / "source_catalog.yaml", tmp_path / "env"
 
 
-def _assert_protocol(stream: bytes) -> None:
-    text = decode(stream)
-    assert "Traceback" not in text
-    for line in text.splitlines():
-        if line.strip():
-            json.loads(line)
-
-
 def test_an_impossible_log_root_does_not_change_the_business_result(tmp_path: Path) -> None:
     project, config, _ = _project(tmp_path)
     blocker = tmp_path / "blocker"
@@ -71,14 +64,34 @@ def test_an_impossible_log_root_does_not_change_the_business_result(tmp_path: Pa
     assert set(report) == SCAN_KEYS, sorted(set(report) ^ SCAN_KEYS)
     assert report["errors"] == 0
     assert report["files_hashed"] == 1
-    # The product currently emits no warning at all when the log root cannot be
-    # created (recorded as an open gap in the P5-02 report). What must hold today
-    # is that a side-channel failure never produces a traceback or more than one
-    # diagnostic line, and never disturbs the business result above.
-    text = decode(done.stderr)
-    assert "Traceback" not in text
-    assert len([line for line in text.splitlines() if line.strip()]) <= 1
+    assert "Traceback" not in decode(done.stderr)
     assert (project / ".source_catalog" / "catalog.sqlite3").is_file()
+
+    # On a CLI whose stderr is not machine-JSON-only (``source-query``), an
+    # unreachable log root must still succeed on stdout AND emit a bounded
+    # non-empty diagnostic warning on stderr rather than failing silently.
+    query_req = json.dumps(
+        {
+            "schema_version": "1.0",
+            "entity": "ticker:ACME",
+            "document_kind": "annual_report",
+            "as_of_date": "2026-12-31",
+        }
+    ).encode("utf-8")
+    queried = run_module(
+        SOURCE_QUERY,
+        ["--config", str(config)],
+        cwd=project,
+        environment=environment,
+        stdin=query_req,
+    )
+    assert queried.returncode == 0, decode(queried.stderr)
+    assert json_stdout(queried)["schema_version"] == "2.0"
+    warn_text = decode(queried.stderr)
+    assert "Traceback" not in warn_text
+    warn_lines = [line.strip() for line in warn_text.splitlines() if line.strip()]
+    assert len(warn_lines) == 1, f"expected 1 diagnostic warning on stderr, got: {warn_text!r}"
+    assert "diagnostic could not be retained" in warn_lines[0].lower(), warn_lines[0]
 
     status = run_module(SOURCE_CATALOG, ["--config", str(config), "status"], cwd=project, environment=environment)
     assert status.returncode == 0, decode(status.stderr)
@@ -150,5 +163,15 @@ def test_environment_credentials_never_reach_stdout_or_stderr(tmp_path: Path) ->
     assert bad.returncode == 1, decode(bad.stderr)
 
     combined = decode(good.stdout) + decode(good.stderr) + decode(bad.stdout) + decode(bad.stderr)
+    state_root = tmp_path / "env" / "state"
+    log_files = [
+        path
+        for path in state_root.rglob("*")
+        if path.is_file() and not path.name.endswith(".lock")
+    ]
+    assert log_files, f"expected rotating/diagnostic log files under {state_root}"
+    for log_path in log_files:
+        combined += "\n" + log_path.read_text(encoding="utf-8", errors="replace")
+
     leaked = [needle for needle in forbidden if needle in combined]
     assert leaked == [], leaked

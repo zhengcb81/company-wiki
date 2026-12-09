@@ -43,11 +43,12 @@ from support.p5_e2e_harness import (
 
 pytestmark = [pytest.mark.e2e]
 
-ACKWARD_DIRECTORY = "acme#1%2"
+AWKWARD_DIRECTORY = "acme#1%2"
 LONG_NAME = "annual-report-with-a-deliberately-long-file-name-" + "x" * 60 + ".md"
 BODY = "# ACME 2025 annual report\n\nRevenue for fiscal 2025 was 123 million CNY.\n"
 ROTATION = Path(__file__).resolve().parent / "fixtures" / "p5_rotation_writer.py"
 ATOMIC_REPLACE = Path(__file__).resolve().parent / "fixtures" / "p5_atomic_replace_probe.py"
+LONG_PATH_PROBE = Path(__file__).resolve().parent / "fixtures" / "p5_long_path_probe.py"
 
 
 def _driver(
@@ -68,31 +69,11 @@ def _driver(
 
 
 def _awkward_project(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
-    project = tmp_path / ACKWARD_DIRECTORY
+    project = tmp_path / AWKWARD_DIRECTORY
     project.mkdir()
     write_catalog_config(project, company_root(project))
     seed_company_documents(project, "ACME", {LONG_NAME: BODY})
     return project, project / "config" / "source_catalog.yaml", p5_environment(tmp_path / "env")
-
-
-def _visible_window_count() -> int:
-    """Count visible top-level windows; -1 where the concept does not exist."""
-    if not IS_WINDOWS:
-        return -1
-    import ctypes
-    from ctypes import wintypes
-
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
-    counter = {"value": 0}
-
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def _visit(hwnd, _param):  # noqa: ANN001 - Win32 callback signature
-        if user32.IsWindowVisible(hwnd):
-            counter["value"] += 1
-        return True
-
-    user32.EnumWindows(_visit, 0)
-    return counter["value"]
 
 
 def test_a_hash_percent_and_long_path_round_trips(tmp_path: Path) -> None:
@@ -168,21 +149,26 @@ def test_two_real_processes_contending_for_one_catalogue_stay_correct(tmp_path: 
 
 
 def test_spawning_a_child_adds_no_visible_console_window(tmp_path: Path) -> None:
+    from tools.anti_trick_gate_spec.fixtures import assert_no_new_console_windows
+
     project, config, environment = _awkward_project(tmp_path)
-    before = _visible_window_count()
 
-    done = run_module(SOURCE_CATALOG, ["--config", str(config), "scan"], cwd=project, environment=environment)
+    def _run_child() -> subprocess.CompletedProcess[bytes]:
+        return run_module(
+            SOURCE_CATALOG, ["--config", str(config), "scan"], cwd=project, environment=environment
+        )
+
+    monitor = assert_no_new_console_windows(_run_child, poll_interval_s=0.01)
+    done = monitor["result"]
+    assert isinstance(done, subprocess.CompletedProcess)
     assert done.returncode == 0, decode(done.stderr)
-
-    after = _visible_window_count()
+    assert monitor["new_visible_windows"] == 0, monitor
     if IS_WINDOWS:
-        assert before >= 0
-        assert after - before == 0, f"a child process opened {after - before} visible console window(s)"
+        assert monitor["checked"] is True, monitor
+        assert int(monitor["polls"]) >= 1, monitor
         assert CREATE_NO_WINDOW != 0, "Windows must spawn children without a console"
     else:
-        # No Win32 window station exists on POSIX; the equivalent guarantee is
-        # that the harness never requests a terminal or a session detach.
-        assert before == -1 and after == -1
+        assert monitor["checked"] is False, monitor
         assert CREATE_NO_WINDOW == 0
         assert done.stdout.strip(), "the child must still do its work"
 
@@ -297,38 +283,19 @@ def test_atomic_replace_honours_the_platform_contention_rule(tmp_path: Path) -> 
 
 
 def test_a_path_close_to_the_win32_budget_round_trips(tmp_path: Path) -> None:
-    # This host refuses paths beyond the classic Win32 budget (WinError 3), so the
-    # case pins the longest verifiable length instead of asserting an unreachable
-    # one. Nesting is derived from the real base length so the original path has
-    # the same depth on every platform.
-    name = "annual-report-" + "q" * 40 + ".md"
-    tail = Path("companies") / "ACME" / name
-    segment = "nested-segment-" + "p" * 12
-    nested = tmp_path
-    while len(str(nested / tail)) < 190 and len(str(nested / tail)) < 218:
-        nested = nested / segment
-    nested.mkdir(parents=True, exist_ok=True)
-    write_catalog_config(nested, company_root(nested))
-    seed_company_documents(nested, "ACME", {name: BODY})
-    target = nested / tail
-    assert 190 <= len(str(target)) < 240, len(str(target))
+    """Prove a genuine >=260-character extended-length path round-trips end-to-end."""
     environment = p5_environment(tmp_path / "env")
-    config = nested / "config" / "source_catalog.yaml"
+    probe_root = tmp_path / "long-path-root"
+    result = _driver(LONG_PATH_PROBE, [str(probe_root)], tmp_path, environment)
 
-    scan = run_module(SOURCE_CATALOG, ["--config", str(config), "scan"], cwd=nested, environment=environment)
-    assert scan.returncode == 0, decode(scan.stderr)
-    assert json_stdout(scan)["errors"] == 0
-
-    refs = source_refs_from_index(config, cwd=nested, environment=environment, entity="ticker:ACME")
-    assert len(refs) == 1
-    read = run_module(
-        SOURCE_READ,
-        [
-            "--config", str(config), "--document-id", refs[0]["document_id"],
-            "--source-id", refs[0]["source_id"], "--content-sha256", refs[0]["content_sha256"],
-        ],
-        cwd=nested,
-        environment=environment,
-    )
-    assert read.returncode == 0, decode(read.stderr)
-    assert read.stdout == BODY.encode("utf-8")
+    assert int(result["target_length"]) >= 270, result
+    assert int(result["log_target_length"]) >= 270, result
+    if IS_WINDOWS:
+        assert result["extended_prefix_used"] is True, result
+    else:
+        assert result["extended_prefix_used"] is False, result
+    assert result["atomic_write_ok"] is True, result
+    assert result["atomic_replace_ok"] is True, result
+    assert result["rotating_log_ok"] is True, result
+    assert int(result["rotated_files"]) > 1, result
+    assert result["recovered_events"] == result["written_events"], result

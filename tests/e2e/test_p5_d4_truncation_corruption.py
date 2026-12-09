@@ -24,6 +24,7 @@ import pytest
 from support.p5_e2e_harness import (
     ANNOUNCEMENT_COLLECT,
     CANONICAL_BROWSER,
+    PROCESSED_DOCUMENT,
     SOURCE_CATALOG,
     SOURCE_READ,
     company_root,
@@ -89,6 +90,22 @@ def test_a_body_shorter_than_content_length_is_refused(tmp_path: Path) -> None:
     assert result["ok"] is False, result
     assert result["error_type"] in {"RemoteProtocolError", "ReadError", "ReadTimeout"}, result
     assert server.requests == ["/truncated"]
+
+
+def test_an_http_200_mid_header_drop_is_refused(tmp_path: Path) -> None:
+    def responder(handler: BaseHTTPRequestHandler) -> None:
+        handler.connection.sendall(
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nX-Truncated"
+        )
+        handler.close_connection = True
+
+    environment = p5_environment(tmp_path / "env")
+    with loopback_server(responder) as server:
+        result = _probe(server.url + "/mid-header", 1 << 20, tmp_path, environment)
+
+    assert result["ok"] is False, result
+    assert result["error_type"] in {"RemoteProtocolError", "ReadError", "ReadTimeout"}, result
+    assert server.requests == ["/mid-header"]
 
 
 def test_a_body_over_the_byte_budget_is_stopped(tmp_path: Path) -> None:
@@ -246,14 +263,23 @@ def test_corrupt_optional_derived_state_never_blocks_the_original(tmp_path: Path
     raw_path = next(iter(originals_relative.values()))
     raw_sha = sha256_bytes(raw_path.read_bytes())
 
-    derived = project / ".source_catalog" / "derived"
-    derived.mkdir(parents=True, exist_ok=True)
-    (derived / "meta.json").write_text("{not valid json", encoding="utf-8", newline="\n")
-    (derived / "records.jsonl").write_text(
-        '{"record": 1}\n{"record": 2}\n{"record": 3, "unterminated"', encoding="utf-8", newline="\n"
-    )
-    (derived / "catalog.sqlite3.bak").write_bytes(b"corrupt optional cache")
+    # Corrupt a real optional derived artifact that ``derived-audit`` actually reads
+    # and parses (``reconciliation.py`` scans ``.source_catalog/derived/**/normalized.md``).
+    derived_artifact = project / ".source_catalog" / "derived" / raw_sha[:2] / raw_sha / "normalized.md"
+    derived_artifact.parent.mkdir(parents=True, exist_ok=True)
+    derived_artifact.write_text("---\n[unclosed: yaml\n---\ncorrupted derived body\n", encoding="utf-8", newline="\n")
 
+    audit = run_module(
+        SOURCE_CATALOG, ["--config", str(config), "derived-audit"], cwd=project, environment=environment
+    )
+    assert audit.returncode == 0, decode(audit.stderr)
+    audit_report = json_stdout(audit)
+    assert audit_report["total"] == 1, audit_report
+    assert audit_report["missing_frontmatter"] == 1, audit_report
+    assert audit_report["rows"][0]["verdict"] == "missing_frontmatter", audit_report
+    assert audit_report["rows"][0]["reason"] == "cannot_parse_yaml", audit_report
+
+    # Independent verification and reading of the immutable original remain unblocked (R7).
     rescanned = run_module(SOURCE_CATALOG, ["--config", str(config), "scan"], cwd=project, environment=environment)
     assert rescanned.returncode == 0, decode(rescanned.stderr)
     assert json_stdout(rescanned)["errors"] == 0
@@ -271,6 +297,63 @@ def test_corrupt_optional_derived_state_never_blocks_the_original(tmp_path: Path
     )
     assert read.returncode == 0, decode(read.stderr)
     assert sha256_bytes(read.stdout) == raw_sha
+    assert snapshot_tree(project / "companies") == originals
+
+
+def test_a_truncated_pdf_is_handled_safely_by_normalization(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    write_catalog_config(project, company_root(project))
+    pdf_dir = project / "companies" / "ACME"
+    pdf_dir.mkdir(parents=True, exist_ok=True)
+    truncated_pdf = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+    (pdf_dir / "truncated-filing.pdf").write_bytes(truncated_pdf)
+    raw_sha = sha256_bytes(truncated_pdf)
+    originals = snapshot_tree(project / "companies")
+    config = project / "config" / "source_catalog.yaml"
+    environment = p5_environment(tmp_path / "env")
+
+    scan = run_module(SOURCE_CATALOG, ["--config", str(config), "scan"], cwd=project, environment=environment)
+    assert scan.returncode == 0, decode(scan.stderr)
+    refs = source_refs_from_index(config, cwd=project, environment=environment, entity="ticker:ACME")
+    assert len(refs) == 1
+    ref = refs[0]
+    assert ref["mime_type"] == "application/pdf"
+    assert ref["content_sha256"] == raw_sha
+
+    parsed = run_module(
+        PROCESSED_DOCUMENT,
+        ["--config", str(config)],
+        cwd=project,
+        environment=environment,
+        stdin=json.dumps(
+            {"schema_version": "company-wiki-processed-document/1", "source_ref": ref}
+        ).encode("utf-8"),
+    )
+    assert "Traceback" not in decode(parsed.stderr)
+    if parsed.returncode == 0:
+        envelope = json_stdout(parsed)
+        assert envelope["schema_version"] == "company-wiki-processed-document/1"
+        assert envelope["units"] == []
+        assert envelope["quality"]["quality_flags"] or envelope["status"] != "complete", envelope
+    else:
+        assert parsed.returncode == 2, decode(parsed.stderr)
+        refusal = json.loads(decode(parsed.stderr).strip().splitlines()[-1])
+        assert refusal["schema_version"] == "company-wiki-processed-document/1"
+        assert refusal["status"] in {"unavailable", "blocked", "unreadable", "parse_failed"}, refusal
+
+    # The truncated raw original itself remains untouched and byte-verifiable.
+    read = run_module(
+        SOURCE_READ,
+        [
+            "--config", str(config), "--document-id", ref["document_id"],
+            "--source-id", ref["source_id"], "--content-sha256", ref["content_sha256"],
+        ],
+        cwd=project,
+        environment=environment,
+    )
+    assert read.returncode == 0, decode(read.stderr)
+    assert read.stdout == truncated_pdf
     assert snapshot_tree(project / "companies") == originals
 
 

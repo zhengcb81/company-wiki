@@ -10,11 +10,13 @@ compared byte-for-byte before and after the whole chain.
 from __future__ import annotations
 
 import json
+import sys
 import uuid
 from pathlib import Path
 
 import pytest
 
+from company_wiki.source_contract import EvidenceCoordinates, EvidenceSpan, ParseStatus
 from support.p5_e2e_harness import (
     CANONICAL_BROWSER,
     PROCESSED_DOCUMENT,
@@ -44,6 +46,20 @@ ANNUAL = (
 NOTICE = (
     "# ACME board notice\n\n"
     "The board scheduled the 2026 annual general meeting for 20 March 2026.\n"
+)
+SW_PROOF_CLI = Path(__file__).resolve().parent / "fixtures" / "p5_sw_proof_cli.py"
+ENT_ACME = "ENT_3f2a9c81-1111-4c01-9a01-00000000ac01"
+LST_ACME = "LST_3f2a9c81-1111-4c01-9a01-000000000001"
+ACME_CIK = "87654321"
+ACME_TEN_K_HTML = (
+    "<html><head><title>ACME Corp Form 10-K 2025</title></head><body>"
+    '<script type="application/json" id="primary-dei">'
+    '{"EntityCentralIndexKey": "000087654321",'
+    '"DocumentFiscalYearFocus": "2025",'
+    '"DocumentFiscalPeriodFocus": "FY",'
+    '"DocumentType": "10-K",'
+    '"DocumentPeriodEndDate": "2025-12-31"}'
+    "</script><p>ACME CORP fiscal 2025 annual report.</p></body></html>"
 )
 
 SCAN_KEYS = frozenset(
@@ -96,11 +112,38 @@ SOURCE_REF_KEYS = frozenset(
 )
 
 
-def _project(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+def _project(tmp_path: Path, *, with_sidecar: bool = False) -> tuple[Path, dict[str, str]]:
     project = tmp_path / "project"
     project.mkdir()
     write_catalog_config(project, company_root(project))
-    seed_company_documents(project, "ACME", {"annual-report-2025.md": ANNUAL, "board-notice.md": NOTICE})
+    written = seed_company_documents(
+        project, "ACME", {"annual-report-2025.txt": ANNUAL, "board-notice.md": NOTICE}
+    )
+    if with_sidecar:
+        annual_path = written["ACME/annual-report-2025.txt"]
+        annual_sidecar = {
+            "schema_version": "1.0",
+            "canonical_entity_id": "ticker:ACME",
+            "display_name": "ACME",
+            "market": "US",
+            "security_id": "ACME",
+            "document_kind": "annual_report",
+            "source_title": "ACME 2025 annual report",
+            "fiscal_year": 2025,
+            "period_end": "2025-12-31",
+            "filing_date": "2026-02-20",
+            "form_type": "10-K",
+            "provider": "sec",
+            "provider_document_id": "acme-2025-10k",
+            "source_url": "https://www.sec.gov/Archives/edgar/data/87654321/acme-2025.htm",
+            "content_sha256": sha256_bytes(annual_path.read_bytes()),
+            "retrieved_at": "2026-02-21T00:00:00Z",
+            "collector_name": "sec_edgar",
+            "collector_version": "1.0",
+        }
+        (annual_path.parent / f"{annual_path.name}.source.json").write_text(
+            json.dumps(annual_sidecar, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
+        )
     environment = p5_environment(tmp_path / "env")
     return project, environment
 
@@ -143,14 +186,20 @@ def test_primary_chain_round_trip_preserves_every_original(tmp_path: Path) -> No
         assert ref["schema_version"] == "2.0"
         assert ref["source_id"] == "urn:company-wiki:source:sha256:" + ref["content_sha256"]
         assert ref["document_id"] == "urn:company-wiki:document:sha256:" + ref["content_sha256"]
-        assert ref["mime_type"] == "text/markdown"
+        assert ref["mime_type"] in {"text/plain", "text/markdown"}
 
     registered = {ref["content_sha256"] for ref in refs}
     raw = {
         sha256_bytes((project / "companies" / relative).read_bytes())
-        for relative in ("ACME/annual-report-2025.md", "ACME/board-notice.md")
+        for relative in ("ACME/annual-report-2025.txt", "ACME/board-notice.md")
     }
     assert registered == raw
+
+    evidence_spans: list[dict[str, object]] = []
+    annual_sha = sha256_bytes(ANNUAL.encode("utf-8"))
+    quote = "Revenue for fiscal 2025 was 123 million CNY, up 12 percent year on year."
+    quote_start = ANNUAL.index(quote)
+    quote_end = quote_start + len(quote)
 
     for ref in refs:
         parsed = run_module(
@@ -176,13 +225,28 @@ def test_primary_chain_round_trip_preserves_every_original(tmp_path: Path) -> No
             assert unit["locator"].startswith("loc:v1/"), unit["locator"]
             assert isinstance(unit["content"], str) and unit["content"].strip()
         assert isinstance(envelope["quality"]["quality_flags"], list)
+        if ref["content_sha256"] == annual_sha:
+            span = EvidenceSpan.create(
+                source_id=ref["source_id"],
+                coordinates=EvidenceCoordinates(char_start=quote_start, char_end=quote_end),
+                raw_text=quote,
+                structured_value=None,
+                parser_name=envelope["parser"]["name"],
+                parser_version=envelope["parser"]["version"],
+                parse_status=ParseStatus.PARSED,
+                quality_flags=(),
+            )
+            evidence_spans.append(span.to_dict())
 
+    assert len(evidence_spans) == 1
     export = run_module(
         SOURCE_EXPORT_V2,
         ["--config", str(config)],
         cwd=project,
         environment=environment,
-        stdin=json.dumps({"schema_version": "2.0", "source_refs": refs, "evidence_spans": []}).encode("utf-8"),
+        stdin=json.dumps(
+            {"schema_version": "2.0", "source_refs": refs, "evidence_spans": evidence_spans}
+        ).encode("utf-8"),
     )
     assert export.returncode == 0, decode(export.stderr)
     bundle = json_stdout(export)
@@ -190,10 +254,14 @@ def test_primary_chain_round_trip_preserves_every_original(tmp_path: Path) -> No
     assert bundle["schema_version"] == "2.0.0"
     assert bundle["source_manifest_schema_version"] == "2.0.0"
     assert bundle["evidence_span_schema_version"] == "1.0.0"
-    assert bundle["counts"] == {"source_manifests": 2, "evidence_spans": 0}
+    assert bundle["counts"]["source_manifests"] == 2
+    assert bundle["counts"]["evidence_spans"] > 0
+    assert bundle["counts"]["evidence_spans"] == len(evidence_spans)
     assert bundle["export_id"] == "urn:company-wiki:source-export:sha256:" + bundle["bundle_sha256"]
     assert {item["content_sha256"] for item in bundle["manifests"]} == registered
-    assert bundle["evidence_spans"] == []
+    assert len(bundle["evidence_spans"]) == 1
+    assert bundle["evidence_spans"][0]["raw_text"] == quote
+    assert bundle["evidence_spans"][0]["source_id"] == "urn:company-wiki:source:sha256:" + annual_sha
 
     for ref in refs:
         read = run_module(
@@ -227,7 +295,7 @@ def test_primary_chain_round_trip_preserves_every_original(tmp_path: Path) -> No
 
 
 def test_source_query_is_read_only_and_names_absence(tmp_path: Path) -> None:
-    project, environment = _project(tmp_path)
+    project, environment = _project(tmp_path, with_sidecar=True)
     config = project / "config" / "source_catalog.yaml"
     originals = snapshot_tree(project / "companies")
 
@@ -266,46 +334,230 @@ def test_source_query_is_read_only_and_names_absence(tmp_path: Path) -> None:
     )
     assert found.returncode == 0, decode(found.stderr)
     answered = json_stdout(found)
-    assert answered["status"] in {"found", "not_found", "unknown_publication"}, answered["status"]
-    assert isinstance(answered["matches"], list)
+    assert answered["status"] == "found", answered
+    assert len(answered["matches"]) >= 1, answered
     for match in answered["matches"]:
         assert set(match) == SOURCE_REF_KEYS, sorted(set(match) ^ SOURCE_REF_KEYS)
-    if answered["status"] == "found":
-        assert {item["content_sha256"] for item in answered["matches"]} <= {
-            sha256_bytes(path.read_bytes()) for path in (project / "companies").rglob("*.md")
-        }
+    expected_annual_sha = sha256_bytes((project / "companies" / "ACME" / "annual-report-2025.txt").read_bytes())
+    assert expected_annual_sha in {item["content_sha256"] for item in answered["matches"]}, answered
 
     assert snapshot_tree(project / "companies") == originals
 
 
 def test_canonical_browser_stays_in_band_on_an_empty_projection(tmp_path: Path) -> None:
-    project, environment = _project(tmp_path)
+    project = tmp_path / "project"
+    project.mkdir()
+    write_catalog_config(project, company_root(project))
+    written = seed_company_documents(project, "ACME", {"acme-2025-10k.html": ACME_TEN_K_HTML})
+    filing_path = written["ACME/acme-2025-10k.html"]
+    filing_sha = sha256_bytes(filing_path.read_bytes())
+    filing_urn = "urn:company-wiki:source:sha256:" + filing_sha
+    sidecar = {
+        "schema_version": "1.0",
+        "canonical_entity_id": ENT_ACME,
+        "display_name": "ACME Corp",
+        "market": "US",
+        "security_id": "ACME",
+        "document_kind": "annual_report",
+        "source_title": "ACME Corp Form 10-K 2025",
+        "fiscal_year": 2025,
+        "period_end": "2025-12-31",
+        "filing_date": "2026-02-27",
+        "form_type": "10-K",
+        "provider": "sec",
+        "provider_document_id": "0000876543-26-000001",
+        "source_url": "https://www.sec.gov/Archives/edgar/data/87654321/000087654326000001/acme-2025.htm",
+        "content_sha256": filing_sha,
+        "retrieved_at": "2026-02-28T00:00:00Z",
+        "collector_name": "sec_edgar",
+        "collector_version": "1.0",
+    }
+    (filing_path.parent / f"{filing_path.name}.source.json").write_text(
+        json.dumps(sidecar, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
+    )
     config = project / "config" / "source_catalog.yaml"
+    environment = p5_environment(tmp_path / "env")
     originals = snapshot_tree(project / "companies")
 
     scan = run_module(SOURCE_CATALOG, ["--config", str(config), "scan"], cwd=project, environment=environment)
     assert scan.returncode == 0, decode(scan.stderr)
+    assert json_stdout(scan)["errors"] == 0
 
-    entity = "ENT_" + str(uuid.uuid4())
-    request = {
-        "schema_version": "company-wiki-canonical-document-browse-request/1",
-        "canonical_entity_id": entity,
-        "as_of": "2026-12-31T00:00:00Z",
+    refs = source_refs_from_index(config, cwd=project, environment=environment, entity=ENT_ACME)
+    assert len(refs) == 1, refs
+    filing_ref = refs[0]
+    method = "sec-primary-dei/1"
+    issuer_base = {
+        "content_sha256": filing_sha,
+        "extraction_method": method,
+        "primary_cik": ACME_CIK,
+        "issuer_record_id": "US:" + ACME_CIK,
     }
-    done = run_module(
-        CANONICAL_BROWSER,
-        ["--config", str(config)],
+    facts_request = {
+        "source_ref": filing_ref,
+        "facts": {
+            "document_kind": "annual_report",
+            "entity": "ACME CORP",
+            "market": "US",
+            "security_id": "ACME",
+            "fiscal_year": 2025,
+            "fiscal_period": "FY",
+            "form_type": "10-K",
+            "period_end": "2025-12-31",
+            "title": "ACME Corp Form 10-K 2025",
+        },
+        "evidence": {
+            "document_kind": {
+                "content_sha256": filing_sha,
+                "extraction_method": method,
+                "locator": "primary-dei:/DocumentType",
+                "value": "annual_report",
+            },
+            "entity": {**issuer_base, "locator": "primary-dei:/EntityCentralIndexKey", "value": "ACME CORP"},
+            "market": {**issuer_base, "locator": "primary-dei:/EntityCentralIndexKey", "value": "US"},
+            "security_id": {**issuer_base, "locator": "primary-dei:/EntityCentralIndexKey", "value": "ACME"},
+            "fiscal_year": {
+                "content_sha256": filing_sha,
+                "extraction_method": method,
+                "locator": "primary-dei:/DocumentFiscalYearFocus",
+                "value": 2025,
+            },
+            "fiscal_period": {
+                "content_sha256": filing_sha,
+                "extraction_method": method,
+                "locator": "primary-dei:/DocumentFiscalPeriodFocus",
+                "value": "FY",
+            },
+            "form_type": {
+                "content_sha256": filing_sha,
+                "extraction_method": method,
+                "locator": "primary-dei:/DocumentType",
+                "value": "10-K",
+            },
+            "period_end": {
+                "content_sha256": filing_sha,
+                "extraction_method": method,
+                "locator": "primary-dei:/DocumentPeriodEndDate",
+                "value": "2025-12-31",
+            },
+            "title": {
+                "content_sha256": filing_sha,
+                "extraction_method": method,
+                "locator": "html:/html/head/title",
+                "value": "ACME Corp Form 10-K 2025",
+            },
+        },
+    }
+    facts_path = tmp_path / "source-facts.json"
+    facts_path.write_text(json.dumps(facts_request, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+    recorded = run_module(
+        SOURCE_CATALOG,
+        ["--config", str(config), "source-facts", "--request", str(facts_path)],
         cwd=project,
         environment=environment,
-        stdin=json.dumps(request).encode("utf-8"),
     )
-    assert done.returncode == 0, decode(done.stderr)
-    response = json_stdout(done)
-    assert response["schema_version"] == "company-wiki-canonical-document-browse/1"
-    assert response["state"] in {"available", "empty", "partial", "stale", "unsupported"}
-    assert isinstance(response["reason_codes"], list)
-    assert isinstance(response["items"], list)
-    assert "page" in response and "catalog_revision" in response
+    assert recorded.returncode == 0, decode(recorded.stderr)
+    assert json_stdout(recorded)["status"] == "recorded"
+
+    sw_root = tmp_path / "sw_root"
+    sw_root.mkdir()
+    entities_payload = {
+        ENT_ACME: {
+            "selected_listing_id": LST_ACME,
+            "identity_revision": 1,
+            "owner_package": {
+                "schema_version": "2.2.0",
+                "object_type": "entity",
+                "payload": {
+                    "entity_id": ENT_ACME,
+                    "canonical_name": "ACME Corp",
+                    "identity_revision": 1,
+                    "verified_issuer_receipt_id": "rcpt-acme-1",
+                    "listings": [
+                        {
+                            "listing_id": LST_ACME,
+                            "market": "US",
+                            "exchange_mic": "XNAS",
+                            "ticker": "ACME",
+                            "security_id": "US:ACME",
+                            "listing_status": "active",
+                            "source_binding_ref": "bind-acme-1",
+                        }
+                    ],
+                },
+                "trusted_context": {
+                    "market_registry": {"US": {"market": "US"}},
+                    "identity_receipts": {
+                        "rcpt-acme-1": {
+                            "receipt_id": "rcpt-acme-1",
+                            "entity_id": ENT_ACME,
+                            "identity_revision": 1,
+                            "kind": "verified_issuer",
+                            "effective_status": "active",
+                            "issuer_identifiers": {"sec_cik": ACME_CIK},
+                        }
+                    },
+                    "source_bindings": {
+                        "bind-acme-1": {
+                            "listing_id": LST_ACME,
+                            "security_id": "US:ACME",
+                            "market": "US",
+                            "entity_id": ENT_ACME,
+                            "status": "active",
+                            "source_namespace": "cwp_source_export_v2",
+                            "source_record_id": filing_urn,
+                        }
+                    },
+                },
+            },
+        }
+    }
+    (sw_root / "entities.json").write_text(
+        json.dumps(entities_payload, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
+    )
+    sw_args = [
+        "--config", str(config),
+        "--sw-python", sys.executable,
+        "--sw-cli", str(SW_PROOF_CLI),
+        "--sw-root", str(sw_root),
+    ]
+
+    # 1. Real ingested entity must return "available" with exact entity data.
+    present_req = {
+        "schema_version": "company-wiki-canonical-document-browse-request/1",
+        "canonical_entity_id": ENT_ACME,
+        "as_of": "2026-12-31T00:00:00Z",
+    }
+    present_done = run_module(
+        CANONICAL_BROWSER, sw_args, cwd=project, environment=environment,
+        stdin=json.dumps(present_req).encode("utf-8"),
+    )
+    assert present_done.returncode == 0, decode(present_done.stderr)
+    present_resp = json_stdout(present_done)
+    assert present_resp["schema_version"] == "company-wiki-canonical-document-browse/1"
+    assert present_resp["state"] == "available", present_resp
+    assert len(present_resp["items"]) == 1, present_resp
+    assert present_resp["items"][0]["source_ref"]["source_id"] == filing_urn
+    assert present_resp["items"][0]["source_ref"]["content_sha256"] == filing_sha
+
+    # 2. Nonexistent entity must NEVER return "available"; must be empty/not_found.
+    absent_entity = "ENT_" + str(uuid.uuid4())
+    absent_req = {
+        "schema_version": "company-wiki-canonical-document-browse-request/1",
+        "canonical_entity_id": absent_entity,
+        "as_of": "2026-12-31T00:00:00Z",
+    }
+    absent_done = run_module(
+        CANONICAL_BROWSER, sw_args, cwd=project, environment=environment,
+        stdin=json.dumps(absent_req).encode("utf-8"),
+    )
+    assert absent_done.returncode == 0, decode(absent_done.stderr)
+    absent_resp = json_stdout(absent_done)
+    assert absent_resp["schema_version"] == "company-wiki-canonical-document-browse/1"
+    assert absent_resp["state"] in {"empty", "not_found"}, absent_resp
+    assert absent_resp["items"] == [], absent_resp
+    assert "page" in absent_resp and "catalog_revision" in absent_resp
+
     # Read-only surface: the originals and the catalog are untouched.
     assert snapshot_tree(project / "companies") == originals
     assert (project / ".source_catalog" / "catalog.sqlite3").is_file()

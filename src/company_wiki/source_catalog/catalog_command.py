@@ -5,6 +5,7 @@ from __future__ import annotations
 from company_wiki import runtime_feedback
 
 import argparse
+import dataclasses
 import json
 import logging
 from pathlib import Path
@@ -581,6 +582,8 @@ def _plain(value: Any) -> Any:
         return str(value)
     if hasattr(value, "to_dict"):
         return _plain(value.to_dict())
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return _plain(dataclasses.asdict(value))
     if isinstance(value, dict):
         return {str(key): _plain(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
