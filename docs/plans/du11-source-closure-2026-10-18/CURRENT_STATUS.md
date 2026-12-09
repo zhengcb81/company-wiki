@@ -2,6 +2,14 @@
 
 本文件与 CURRENT_STATUS.json 记录现状，按 [task_plan.md](task_plan.md) 实施，复验见 [HANDOFF.md](HANDOFF.md)，长期循环见 [MAINLINE_LOOP_GOAL.md](MAINLINE_LOOP_GOAL.md)。
 
+## 2026-12-09　S6 Phase 5（12/12 七维离线真实 E2E + `P5-CROSS` 跨仓总验收）100% 闭环，S6 全面收官，就绪恢复 W12
+
+S6 **Phase 5（Wave 1 `P5-01 ~ P5-12` 全部 12 仓 + Wave 2 `P5-CROSS` 跨仓总验收）** 已全部通过独立只读对抗审查至 `ACCEPTED`（0 P0 / 0 P1）、Windows + Linux 双平台全量离线 CI 绿证并合入各自官方主线，本地主仓已同步且全部临时 worktree/分支已清理：
+
+- **12 仓最终主线 HEAD**：`StockQAbyLLM` `master@49f260e`（PR #40）、`company-wiki` `master@970ae25dd`（PR #66，`config_doctor.py` OK）、`StockWiki` 本地 `master@3386c21`（保留 8 项在途改动）、`revenue-forecast` `main@b3ec1756`（PR #20）、`investment-dashboard` `main@e74785f`（PR #19）、`invest-quick-scan` `master@6ec667f`（PR #42）、`filing-fetch` `main@82402ec`（PR #35）、`earnings-transcripts` `main@afc3927`（PR #17）、`StockInfoDLSimple` `v2-clean-rewrite@d0f7584`（PR #17）、`revenue-forecast-audit` 本地 `main@7cb262e`、`industry-research` `main@0c6303d`（PR #15）、`MeetingConverter` `master@2b5544e`（PR #15）。
+- **Wave 2（`P5-CROSS`）跨仓总验收**：`source-system.yml` [Run 48333669780](https://github.com/zhengcb81/company-wiki/actions/runs/48333669780)（`company-wiki@970ae25dd` + `revenue-forecast@b3ec1756` + `filing-fetch@82402ec` + `earnings-transcripts@afc3927`，Ubuntu + Windows `Verified release 3bfed376be662a7c...` 双绿）、`CWP@970ae25dd ↔ StockWiki@3386c21`（`test_public_canonical_browser.py` **61/61**）、`StockWiki@3386c21 ↔ invest-quick-scan@6ec667f`（`test_g2b_iqs_cli.py` **19/19**）。
+- **下一步**：**S6 全阶段（Phase 0 – Phase 5）已 100% 正式收官**；待用户指令即从原检查点恢复 **W12 药明康德**业务循环（继续保留原 `/8` 未知费用与作业号）。详细 12 仓总账见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。
+
 ## 2026-12-08　S6 Phase 4 全生态 12 仓 100% 闭环，跨仓公共链全绿，按要求在此节点暂停
 
 S6 **Phase 4（P4-01 ~ P4-12 全部 12 仓）** 已全部完成独立只读对抗审查多轮把关至 `ACCEPTED`（0 P0 / 0 P1）、Windows + Linux 双平台离线 CI 绿证并合入各自官方主线，本地主仓已同步且全部临时 worktree/分支已清理：

@@ -1,5 +1,36 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
+## 2026-12-09　S6 Phase 5 全生态 12 仓七维离线真实 E2E 矩阵（12/12）+ `P5-CROSS` 跨仓总验收全闭环（S6 全面收官 🎉）
+
+全生态 **12 个仓库（Wave 1：`P5-01 ~ P5-12`）** 均已完成七维离线真实 E2E 体系（D1 主链正向与精确线协议、D2 启动期/坏配置前移失败、D3 运行中强杀+0 孙进程残留+冷恢复零重复+迟到子进程隔离、D4 上游截断/损坏/畸形响应、D5 日志/旁路/磁盘双失败韧性与 32 类凭据零泄露、D6 Windows 原生零新增可见控制台窗口/`#`/`%`/长路径/真双 OS 进程并发轮转/`WinError 5/32`、D7 洁净空目录安装态 Wheel + 4 套技能同步复验）。
+
+全部 12 仓均经**总控独立只读对抗审查（多轮拦截空壳断言、假强杀、Win32 句柄结构体错位、未缩进转义换行过度脱敏、`build/` 污染等真实 P0/P1 缺陷）直至全部 `ACCEPTED`（0 P0 / 0 P1）**，并通过 **Windows + Linux 双平台全量离线 CI 绿证** 后合入各自官方主线，全部临时 worktree 与特性分支已清理。随后完成 **Wave 2（`P5-CROSS`）** 跨仓公开链总验收。
+
+### 1. Phase 5 全 12 仓收口总账（12 / 12 ✅）
+
+| 卡号 | 模块 | 官方主线 HEAD | PR / 合并方式 | 独立对抗审查 | 双平台全量离线验证 |
+| --- | --- | --- | --- | --- | --- |
+| **P5-01** | `StockQAbyLLM` | `master@49f260e` | [PR #40](https://github.com/zhengcb81/StockQAbyLLM/pull/40) | Round-1 `ACCEPTED`（0 P0/0 P1） | CI [48322409051](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/48322409051)/[48136026370](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/48136026370) + Wheel [48322414125](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/48322414125)/[48135982699](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/48135982699) + Docs [48135982789](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/48135982789) 5/5 GREEN |
+| **P5-02** | `company-wiki` | `master@970ae25dd` | [PR #66](https://github.com/zhengcb81/company-wiki/pull/66) | Round-2 `ACCEPTED`（0 P0/0 P1） | [48328733711](https://github.com/zhengcb81/company-wiki/actions/runs/48328733711)（28/28）+ PR [48328538967](https://github.com/zhengcb81/company-wiki/actions/runs/48328538967) 全绿；`config_doctor.py` OK |
+| **P5-03** | `StockWiki` *(本地单仓)* | 本地 `master@3386c21` | 本地 `--ff-only`（保留 8 项在途改动） | Round-2 `ACCEPTED`（0 P0/0 P1） | Win 60/60 P5 E2E + `run_quality_gate.py` + WSL Linux ext4 60/60 全绿 |
+| **P5-04** | `revenue-forecast` | `main@b3ec1756` | [PR #20](https://github.com/zhengcb81/revenue-forecast/pull/20) | Round-2 `ACCEPTED`（0 P0/0 P1） | [48324761692](https://github.com/zhengcb81/revenue-forecast/actions/runs/48324761692) + PR [48324677306](https://github.com/zhengcb81/revenue-forecast/actions/runs/48324677306) 双平台+`coverage` 全绿 |
+| **P5-05** | `investment-dashboard` | `main@e74785f` | [PR #19](https://github.com/zhengcb81/investment-dashboard/pull/19) | Round-2 `ACCEPTED`（0 P0/0 P1） | [48325057560](https://github.com/zhengcb81/investment-dashboard/actions/runs/48325057560) + PR [48324936791](https://github.com/zhengcb81/investment-dashboard/actions/runs/48324936791)（50 P5 E2E + Vitest）全绿 |
+| **P5-06** | `invest-quick-scan` | `master@6ec667f` | [PR #42](https://github.com/zhengcb81/invest-quick-scan/pull/42) | Round-2 `ACCEPTED`（0 P0/0 P1） | [48330517389](https://github.com/zhengcb81/invest-quick-scan/actions/runs/48330517389) + PR [48330536680](https://github.com/zhengcb81/invest-quick-scan/actions/runs/48330536680) 双平台+`coverage` 全绿 |
+| **P5-07** | `filing-fetch` | `main@82402ec` | [PR #35](https://github.com/zhengcb81/filing-fetch/pull/35) | Round-2 `ACCEPTED`（0 P0/0 P1） | [48325371347](https://github.com/zhengcb81/filing-fetch/actions/runs/48325371347) + PR [48325287601](https://github.com/zhengcb81/filing-fetch/actions/runs/48325287601) 双平台全绿 |
+| **P5-08** | `earnings-transcripts` | `main@afc3927` | [PR #17](https://github.com/zhengcb81/earnings-transcripts/pull/17) | Round-1 `ACCEPTED`（0 P0/0 P1） | [48290059680](https://github.com/zhengcb81/earnings-transcripts/actions/runs/48290059680) + PR [48291345555](https://github.com/zhengcb81/earnings-transcripts/actions/runs/48291345555) 双平台全绿 |
+| **P5-09** | `StockInfoDLSimple` | `v2-clean-rewrite@d0f7584` | [PR #17](https://github.com/zhengcb81/StockInfoDownloader/pull/17) | Round-2 `ACCEPTED`（0 P0/0 P1） | [48327138282](https://github.com/zhengcb81/StockInfoDownloader/actions/runs/48327138282) + PR [48327151699](https://github.com/zhengcb81/StockInfoDownloader/actions/runs/48327151699) 双平台全绿 |
+| **P5-10** | `revenue-forecast-audit` *(本地单仓)* | 本地 `main@7cb262e` | 本地 `--ff-only`（保留 3 份 `r4` 文档） | Round-2 `ACCEPTED`（0 P0/0 P1） | Win 13/13 门禁 1,122 passed + WSL Linux ext4 13/13 门禁 1,122 passed |
+| **P5-11** | `industry-research` | `main@0c6303d` | [PR #15](https://github.com/zhengcb81/industry-research/pull/15) | Round-1 `ACCEPTED`（0 P0/0 P1） | [48271776644](https://github.com/zhengcb81/industry-research/actions/runs/48271776644) + PR [48271518288](https://github.com/zhengcb81/industry-research/actions/runs/48271518288) 双平台全绿 |
+| **P5-12** | `MeetingConverter` | `master@2b5544e` | [PR #15](https://github.com/zhengcb81/MeetingConverter/pull/15) | Round-2 `ACCEPTED`（0 P0/0 P1） | [48328725833](https://github.com/zhengcb81/MeetingConverter/actions/runs/48328725833) + PR [48328743079](https://github.com/zhengcb81/MeetingConverter/actions/runs/48328743079) 双平台全绿 |
+
+### 2. Wave 2（`P5-CROSS`）跨仓公开链终验结果（全部基于最新主干 ✅）
+
+- **`Source system integration`（`.github/workflows/source-system.yml`）**：[Run 48333669780](https://github.com/zhengcb81/company-wiki/actions/runs/48333669780) 在最终 Phase-5 主干组合（`company-wiki@970ae25dd` + `revenue-forecast@b3ec1756` + `filing-fetch@82402ec` + `earnings-transcripts@afc3927`）上 **Ubuntu + Windows 双平台 `Verified release 3bfed376be662a7c...` 全部通过**。
+- **`company-wiki@970ae25dd ↔ StockWiki@3386c21` 公开规范浏览器接缝**：`tests/contract/test_public_canonical_browser.py`（`CWP_SW_CHECKOUT`）实跑 **61 passed**（109.54s，临时目录已清理）。
+- **`StockWiki@3386c21 ↔ invest-quick-scan@6ec667f` G2b 身份协议 CLI 接缝**：`tests/e2e/test_g2b_iqs_cli.py`（`IQS_G2B_IQS_ROOT`）实跑 **19 passed**（12.74s）。
+- **配置卫生**：`python scripts/config_doctor.py` 返回 `OK: config\source_catalog.yaml healthy`；全 12 个 `C:\Temp\s6a\p5-*` worktree 均已清理完毕。
+- **主线就绪状态**：**S6 全阶段（Phase 0 – Phase 5）100% 正式收官**，现已具备恢复 **W12 药明康德**业务循环的前置条件（继续保留原 `/8` 未知费用与作业号）。外包施工卡结案台账见 [phase5-outsource-workcards-20261208.md](phase5-outsource-workcards-20261208.md)。
+
 ## 2026-12-08　S6 Phase 4 全生态 12 仓硬编码清零、Typed Settings 与原子 I/O 统一全闭环（12/12）
 
 全生态 **12 个仓库（P4-01 ~ P4-12）** 均已完成硬编码/个人路径/隐式同级目录猜测清零、惰性 `Path.home()` 与 PEP 562 `__dir__()`、零死变量 Typed `Settings.from_env()`（拒绝非 `str` / `bool` / `NaN`/`Inf` / `10**400` `OverflowError` / Unicode 数字 / 下划线 / >4300 位超限整数）、统一原子写入（symlink-safe `lstat` 目录直拒 + 写前重试边界校验 + `finally: suppress(OSError)` 清理不掩盖原异常 + `.tmp` 暂存）、严格 JSON 解析与全仓双平台 `mypy`/`ruff`/`anti-trick` 零增量 `# type: ignore` 门禁。每仓均经**独立只读对抗审查多轮把关至 `ACCEPTED`（0 P0 / 0 P1）** 与 **Windows + Linux 双平台全量离线 CI 绿证** 后合入各自官方主线，本地主仓已同步，全部临时 worktree 与特性分支已清理。

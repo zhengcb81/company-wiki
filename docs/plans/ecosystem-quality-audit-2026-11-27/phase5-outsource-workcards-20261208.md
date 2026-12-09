@@ -1,6 +1,8 @@
 # S6 Phase 5 外包施工卡提示词总汇（2026-12-08 · 全 12 仓七维离线真实 E2E 矩阵）
 
-> **使用说明**：本文件汇总 **S6 Phase 5 全部 12 张外包施工卡（Wave 1：12 仓零冲突可全并行）**，全部基于 **2026-12-08 Phase 4 12/12 收口后的官方主线精确 SHA** 冻结。
+> **✅ 2026-12-09 全部结案（ARCHIVED / CLOSED）**：本表全部 **12 张 Wave 1 外包施工卡（`P5-01 ~ P5-12`）** 及 **Wave 2（`P5-CROSS`）跨仓总验收**（`source-system.yml` [Run 48333669780](https://github.com/zhengcb81/company-wiki/actions/runs/48333669780) Ubuntu+Windows 双绿、`CWP↔StockWiki` 61/61、`StockWiki↔IQS` 19/19）均已通过总控独立只读对抗审查（0 P0 / 0 P1 `ACCEPTED`）与双平台全量离线验证并合入各自官方主线，**S6 Phase 5 正式闭环**！下方原施工卡文本保留作为审计追溯存档，最终 12 仓主线 HEAD 见 [progress.md](progress.md)。
+>
+> **使用说明（历史存档）**：本文件汇总 **S6 Phase 5 全部 12 张外包施工卡（Wave 1：12 仓零冲突可全并行）**，全部基于 **2026-12-08 Phase 4 12/12 收口后的官方主线精确 SHA** 冻结。
 > - 每张施工卡均在独立 `~~~~text ... ~~~~` 块内完整自包含，直接全选该块内文字粘贴给对应仓的外包 Harness 即可（无需附带其他文档）。
 > - **Wave 1（12 仓单仓七维离线真实 E2E，`P5-01 ~ P5-12`）**：彼此完全独立、零文件写冲突，可按需一次性或分批并行外放；外包方只建独立 worktree、提 PR（无远端仓交付本地分支）、跑绿双平台离线 CI，**严禁自行合入主干**；总控统一执行独立只读对抗审查并合入。
 > - **Wave 2（总控保留，`P5-CROSS`）**：待 Wave 1 全部 12 仓合入主干后，由总控在 `company-wiki` 统一运行跨仓 `source-system.yml`（绑定 12 仓最终 Phase-5 SHA）+ `CWP ↔ StockWiki ↔ IQS ↔ StockQA ↔ Dashboard` 跨仓公开接缝总验收 + W12 药明康德恢复前检查点核对。
