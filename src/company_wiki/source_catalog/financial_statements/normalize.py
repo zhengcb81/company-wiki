@@ -45,7 +45,7 @@ class NormalizeProtocolError(RuntimeError):
     """The provider payload does not match the observed response protocol."""
 
 
-def parse_period_kind(period_end_compact: str) -> str:
+def parse_period_kind(period_end_compact: str, *, market: str = "CN") -> str:
     if not isinstance(period_end_compact, str) or len(period_end_compact) != 8:
         raise NormalizeProtocolError(f"period must be YYYYMMDD: {period_end_compact!r}")
     try:
@@ -56,6 +56,11 @@ def parse_period_kind(period_end_compact: str) -> str:
         raise NormalizeProtocolError(
             f"period must be a valid date: {period_end_compact!r}"
         ) from exc
+    if market == "US":
+        # Fiscal-year ends are issuer-specific (06-30, 01-31, 02-28/29, ...);
+        # the US provider publishes annual-report facts only, so every stored
+        # period is an annual period regardless of its calendar month-day.
+        return "annual"
     month_day = period_end_compact[4:]
     kind = _PERIOD_MONTH_DAY.get(month_day)
     if kind is None:
@@ -116,7 +121,7 @@ class NormalizedRow:
         }
 
 
-def _classify_value(raw: Any, provider_field: str) -> tuple[str, str | None, tuple[str, ...], str | None, int | None]:
+def classify_value(raw: Any, provider_field: str) -> tuple[str, str | None, tuple[str, ...], str | None, int | None]:
     """Return (value_kind, value_decimal, quality_flags, unit, scale)."""
     if raw is None:
         return _VALUE_NULL, None, (), None, None
@@ -142,7 +147,7 @@ class NormalizedReport:
     period_end: str
     period_end_compact: str
     period_kind: str
-    period_start: None
+    period_start: str | None
     consolidation: str
     currency: str | None
     provider_rType: str | None
@@ -275,7 +280,7 @@ def _row_from_item(
     if not provider_field.strip():
         kind, decimal_text, flags, unit, scale = _VALUE_GROUP, None, (), None, None
     else:
-        kind, decimal_text, flags, unit, scale = _classify_value(raw, provider_field)
+        kind, decimal_text, flags, unit, scale = classify_value(raw, provider_field)
     return NormalizedRow(
         row_ordinal=index + 1,
         provider_field=provider_field,
@@ -432,6 +437,8 @@ __all__ = [
     "NormalizedPage",
     "NormalizedReport",
     "NormalizedRow",
+    "classify_value",
+    "iso_period",
     "normalize_page",
     "parse_consolidation",
     "parse_period_kind",

@@ -599,6 +599,76 @@ def test_refresh_below_market_floor_preserves_existing_snapshot(tmp_path):
     assert existing_path.read_bytes() == existing_payload
 
 
+def test_cn_refresh_admits_szse_302_rename_successor_codes(tmp_path):
+    """SZSE 302-prefix ChiNext codes (first user: 302132 中航成飞, renamed
+    from 300114 中航电测 effective 2025-02-17 under the same legal entity)
+    must survive the cninfo parse: the old and new rows share one orgId and
+    both stay resolvable after a refresh."""
+    from company_wiki.source_catalog import (
+        CNINFO_STOCK_URL,
+        IdentityStatus,
+        OfficialSecurityMasterRefresher,
+        SecurityIdentityResolver,
+        load_identity_master,
+    )
+
+    store = _master(tmp_path)
+    payload = json.dumps(
+        {
+            "stockList": [
+                {
+                    "code": "302132",
+                    "zwjc": "中航成飞",
+                    "pinyin": "zhcf",
+                    "category": "A股",
+                    "orgId": "9900013408",
+                },
+                {
+                    "code": "300114",
+                    "zwjc": "中航电测",
+                    "pinyin": "zhdc",
+                    "category": "A股",
+                    "orgId": "9900013408",
+                },
+            ]
+        },
+        ensure_ascii=False,
+    ).encode()
+
+    def fetch(url: str) -> bytes:
+        assert url == CNINFO_STOCK_URL
+        return payload
+
+    report = OfficialSecurityMasterRefresher(
+        store,
+        fetch_bytes=fetch,
+        minimum_records={"CN": 1, "HK": 1, "US": 1},
+    ).refresh(markets=("CN",))
+
+    assert report["CN"]["status"] == "refreshed"
+    assert report["CN"]["records"] == 2
+    master = load_identity_master(store, market="CN")
+    resolved = {
+        record.ticker: record
+        for record in master.records
+        if record.ticker in ("302132", "300114")
+    }
+    assert set(resolved) == {"302132", "300114"}
+    assert resolved["302132"].canonical_name == "中航成飞"
+    assert resolved["302132"].exchange == "SZSE"
+    assert resolved["300114"].canonical_name == "中航电测"
+    assert (
+        resolved["302132"].identifiers["org_id"]
+        == resolved["300114"].identifiers["org_id"]
+        == "9900013408"
+    )
+    for query, ticker in (("302132", "302132"), ("300114", "300114")):
+        result = SecurityIdentityResolver(master).identify(query, market="CN")
+        assert result.status is IdentityStatus.RESOLVED
+        assert result.resolved.security_id == ticker
+        assert result.resolved.match_basis == "ticker_exact"
+
+
 def test_hk_refresh_uses_standard_transfer_fallback_and_english_aliases(
     tmp_path, monkeypatch
 ):

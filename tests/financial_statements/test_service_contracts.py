@@ -64,7 +64,7 @@ class TestRequestContract:
         "overrides",
         [
             {"schema_version": "financial-statements-request/2"},
-            {"market": "US"},
+            {"market": "JP"},
             {"statements": []},
             {"statements": ["bogus_statement"]},
             {"report_types": ["annual", "bogus"]},

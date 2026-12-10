@@ -52,6 +52,7 @@ class _FinancialStatementSnapshot:
         *,
         security_id: str,
         statement_type: str,
+        provider: str | None = None,
         period_end_from: str | None = None,
         period_end_to: str | None = None,
         fields: Iterable[str] | None = None,
@@ -78,6 +79,7 @@ class _FinancialStatementSnapshot:
             """
             SELECT * FROM financial_statement_versions
             WHERE security_id=? AND statement_type=?
+              AND (? IS NULL OR provider=?)
               AND (? IS NULL OR period_end>=?)
               AND (? IS NULL OR period_end<=?)
             ORDER BY period_end DESC, consolidation, captured_at DESC, statement_version_id DESC
@@ -85,6 +87,8 @@ class _FinancialStatementSnapshot:
             (
                 security_id,
                 statement_type,
+                provider,
+                provider,
                 period_end_from,
                 period_end_from,
                 period_end_to,
@@ -112,9 +116,10 @@ class _FinancialStatementSnapshot:
                 JOIN financial_statement_versions v USING(statement_version_id)
                 {source_join}
                 WHERE v.security_id=? AND v.statement_type=?
+                  AND (? IS NULL OR v.provider=?)
                   AND (? IS NULL OR substr(o.observed_at,1,10)<=?)
                 ORDER BY rtrim(o.observed_at, 'Z') DESC, o.observation_id DESC
-            """, (security_id, statement_type,
+            """, (security_id, statement_type, provider, provider,
                 as_of_date if knowledge_mode == "point_in_time" else None, as_of_date))
             if knowledge_mode == "point_in_time" and as_of_date is None:
                 observations = []
@@ -202,10 +207,23 @@ class _FinancialStatementSnapshot:
             "truncated": next_continuation is not None,
         }
 
-    def local_coverage(self, *, security_id: str, statement_type: str,
-                       as_of_date: str | None = None) -> dict[str, Any]:
+    def local_coverage(
+        self,
+        *,
+        security_id: str,
+        statement_type: str,
+        provider: str | None = None,
+        as_of_date: str | None = None,
+    ) -> dict[str, Any]:
         source_coverage = ""
-        scope: tuple[str | None, ...] = (security_id, statement_type, as_of_date, as_of_date)
+        scope: tuple[str | None, ...] = (
+            security_id,
+            statement_type,
+            provider,
+            provider,
+            as_of_date,
+            as_of_date,
+        )
         if as_of_date is not None and self._has_archived_sources():
             source_coverage = """
                 OR EXISTS (
@@ -217,17 +235,24 @@ class _FinancialStatementSnapshot:
             scope += (as_of_date,)
         rows = self._fetchall(
             f"""
-            SELECT v.period_end, COUNT(*) AS version_count
+            SELECT v.period_end, v.period_kind, v.captured_at, v.statement_version_id
             FROM financial_statement_versions v
             WHERE v.security_id=? AND v.statement_type=?
+              AND (? IS NULL OR v.provider=?)
               AND (? IS NULL OR substr(v.captured_at,1,10)<=? {source_coverage})
-            GROUP BY v.period_end ORDER BY v.period_end
+            ORDER BY v.period_end, v.captured_at DESC, v.statement_version_id DESC
             """,
             scope,
         )
+        period_kinds: dict[str, str] = {}
+        for row in rows:
+            # First row per period is its latest captured version; its stored
+            # kind is authoritative (issuer-specific fiscal calendars).
+            period_kinds.setdefault(row["period_end"], row["period_kind"])
         return {
-            "period_ends": [row["period_end"] for row in rows],
-            "periods": len(rows),
+            "period_ends": sorted(period_kinds),
+            "periods": len(period_kinds),
+            "period_kinds": period_kinds,
         }
 
     def coverage_observation(
@@ -277,6 +302,7 @@ class FinancialStatementReads:
         *,
         security_id: str,
         statement_type: str,
+        provider: str | None = None,
         period_end_from: str | None = None,
         period_end_to: str | None = None,
         fields: Iterable[str] | None = None,
@@ -290,6 +316,7 @@ class FinancialStatementReads:
             return statements.query_statement_rows(
                 security_id=security_id,
                 statement_type=statement_type,
+                provider=provider,
                 period_end_from=period_end_from,
                 period_end_to=period_end_to,
                 fields=fields,
@@ -301,11 +328,19 @@ class FinancialStatementReads:
             )
 
     def local_coverage(
-        self, *, security_id: str, statement_type: str, as_of_date: str | None = None,
+        self,
+        *,
+        security_id: str,
+        statement_type: str,
+        provider: str | None = None,
+        as_of_date: str | None = None,
     ) -> dict[str, Any]:
         with self.__snapshot() as statements:
             return statements.local_coverage(
-                security_id=security_id, statement_type=statement_type, as_of_date=as_of_date,
+                security_id=security_id,
+                statement_type=statement_type,
+                provider=provider,
+                as_of_date=as_of_date,
             )
 
     def coverage_observation(
@@ -373,6 +408,7 @@ def query_financial_statements_readonly(
     *,
     security_id: str,
     statement_type: str,
+    provider: str | None = None,
     period_end_from: str | None = None,
     period_end_to: str | None = None,
     fields: Iterable[str] | None = None,
@@ -414,6 +450,7 @@ def query_financial_statements_readonly(
             statements = _FinancialStatementSnapshot(session)
             return {"available": True, **statements.query_statement_rows(
                 security_id=security_id, statement_type=statement_type,
+                provider=provider,
                 period_end_from=period_end_from, period_end_to=period_end_to,
                 fields=fields, max_rows=max_rows, continuation=continuation)}
     except (OSError, sqlite3.Error, StatementReadError) as exc:

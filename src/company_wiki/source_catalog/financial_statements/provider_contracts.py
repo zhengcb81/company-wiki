@@ -1,12 +1,32 @@
 """Provider-independent acquisition port and source-page observations; no I/O."""
 from __future__ import annotations
 from dataclasses import dataclass
-from typing import Protocol, Sequence, TYPE_CHECKING
+from typing import Mapping, Protocol, Sequence
 from ..download_budget import AcquisitionBudget
-from .contracts import SINA_PROVIDER_ID, SINA_PUBLISHER
-from .normalize import normalize_page
-if TYPE_CHECKING:
-    from .normalize import NormalizedPage
+from .contracts import HK_PROVIDER_ID, SEC_PROVIDER_ID, SINA_PROVIDER_ID, SINA_PUBLISHER
+from .hk_normalize import normalize_hk_page
+from .normalize import NormalizedPage, normalize_page
+from .sec_normalize import normalize_companyfacts
+
+
+def normalize_provider_page(
+    raw: bytes | str,
+    *,
+    statement_type: str,
+    page_number: int,
+    provider: str = SINA_PROVIDER_ID,
+) -> NormalizedPage:
+    if provider == SEC_PROVIDER_ID:
+        return normalize_companyfacts(
+            raw, statement_type=statement_type, page_number=page_number
+        )
+    if provider == HK_PROVIDER_ID:
+        return normalize_hk_page(
+            raw, statement_type=statement_type, page_number=page_number
+        )
+    return normalize_page(
+        raw, statement_type=statement_type, page_number=page_number
+    )
 
 class StatementProviderError(RuntimeError):
     """Named provider refusal (never a payload echo)."""
@@ -25,10 +45,14 @@ class FetchedPage:
     statement_source: str
     report_count: int | None
     periods: tuple[str, ...]
+    provider: str = SINA_PROVIDER_ID
 
     def normalized(self, statement_type: str) -> NormalizedPage:
-        return normalize_page(
-            self.raw_bytes, statement_type=statement_type, page_number=self.page_number
+        return normalize_provider_page(
+            self.raw_bytes,
+            statement_type=statement_type,
+            page_number=self.page_number,
+            provider=self.provider,
         )
 
 
@@ -67,4 +91,5 @@ class StatementsProvider(Protocol):
     def fetch_statement(self, *, exchange: str, code: str, statement_type: str,
         report_types: Sequence[str] | None = None, max_pages: int = 64,
         page_size: int = 10, budget: AcquisitionBudget,
-        stop_before_period: str | None = None) -> StatementFetchResult: ...
+        stop_before_period: str | None = None,
+        identifiers: Mapping[str, str] | None = None) -> StatementFetchResult: ...

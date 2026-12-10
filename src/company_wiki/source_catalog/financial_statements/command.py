@@ -22,24 +22,28 @@ import json
 import os
 from pathlib import Path
 import sys
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
+
+import httpx
 
 from ..config import CatalogConfigError, load_catalog_config
 from ..catalog_facade import SourceCatalog
 from ..canonical_writer import CanonicalImportError, CanonicalSourceWriter
+from ..download_budget import AcquisitionBudget
 from .contracts import (
     STATEMENTS_RESPONSE_SCHEMA_VERSION,
     RequestValidationError,
     StatementsRequest,
 )
-from .service import FinancialStatementsService
+from .hk_provider import EastMoneyHKStatementsProvider
+from .service import FinancialStatementsService, handle_reuse_only_request
 from .normalize import NormalizeProtocolError
-from .provider_contracts import StatementProviderError
+from .provider_contracts import StatementProviderError, StatementsProvider
+from .sec_provider import SecEdgarStatementsProvider
 from .sina_provider import SinaStatementsProvider
 
 from .fixture_transport import FixtureFileTransport
 from ..bounded_http import BudgetedHTTPTransport
-from .service import handle_reuse_only_request
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -77,22 +81,43 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _provider(fixture_root: Path | None) -> SinaStatementsProvider:
-    if fixture_root is None:
-        return SinaStatementsProvider()
+def _fixture_client_factory(
+    fixture_root: Path,
+) -> Callable[[AcquisitionBudget], httpx.Client]:
     fixture = FixtureFileTransport(fixture_root)
 
-    def factory(budget):
-        import httpx
-
-
+    def factory(budget: AcquisitionBudget) -> httpx.Client:
         return httpx.Client(
             transport=BudgetedHTTPTransport(
                 httpx.MockTransport(fixture), budget
             )
         )
 
-    return SinaStatementsProvider(http_client_factory=factory)
+    return factory
+
+
+def _provider(fixture_root: Path | None) -> SinaStatementsProvider:
+    if fixture_root is None:
+        return SinaStatementsProvider()
+    return SinaStatementsProvider(
+        http_client_factory=_fixture_client_factory(fixture_root)
+    )
+
+
+def _providers(fixture_root: Path | None) -> dict[str, StatementsProvider]:
+    """One live provider per served market; CN stays the legacy default."""
+    if fixture_root is None:
+        return {
+            "CN": SinaStatementsProvider(),
+            "HK": EastMoneyHKStatementsProvider(),
+            "US": SecEdgarStatementsProvider(),
+        }
+    factory = _fixture_client_factory(fixture_root)
+    return {
+        "CN": SinaStatementsProvider(http_client_factory=factory),
+        "HK": EastMoneyHKStatementsProvider(http_client_factory=factory),
+        "US": SecEdgarStatementsProvider(http_client_factory=factory),
+    }
 
 
 def _error_envelope(status: str, message: str, **extra: Any) -> dict[str, Any]:
@@ -224,17 +249,21 @@ def execute(argv: Sequence[str] | None = None) -> int:
         return 0
     catalog = SourceCatalog(config)
     provider_error = None
+    provider: StatementsProvider | None
     try:
-        provider = _provider(args.fixture_root)
+        providers = _providers(args.fixture_root)
+        provider = providers["CN"]
     except (FileNotFoundError, OSError, json.JSONDecodeError) as exc:
         # A broken fixture root must not break pure-reuse runs; any actual
         # fetch attempt then reports provider_unavailable honestly.
+        providers = {}
         provider = None
         provider_error = exc
     service = FinancialStatementsService(
         catalog=catalog,
         writer=CanonicalSourceWriter(catalog),
         provider=provider,
+        providers=providers,
     )
     try:
         response = service.handle_request(request)

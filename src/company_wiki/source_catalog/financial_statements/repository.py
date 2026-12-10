@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Sequence, Protocol
+from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
 
 from company_wiki.catalog_storage import (
     FinancialStatementReads,
@@ -51,6 +51,7 @@ class StatementSecurity:
     security_id: str
     exchange: str
     code: str
+    identifiers: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -110,9 +111,21 @@ class FinancialStatementRepository(FinancialStatementReads):
             raise TypeError("statement reader cannot publish")
         return self.store
 
-    def reuse_known_reports(self, *, security_id: str, reports: Sequence[NormalizedReport],
-                           retrieved_at: str, provider_observed: bool = True) -> PublishOutcome | None:
-        ids = [statement_version_id(security_id=security_id, provider=SINA_PROVIDER_ID, report=r) for r in reports]
+    def reuse_known_reports(
+        self,
+        *,
+        security_id: str,
+        reports: Sequence[NormalizedReport],
+        retrieved_at: str,
+        provider_observed: bool = True,
+        provider: str = SINA_PROVIDER_ID,
+    ) -> PublishOutcome | None:
+        ids = [
+            statement_version_id(
+                security_id=security_id, provider=provider, report=r
+            )
+            for r in reports
+        ]
         if not ids:
             return None
         with self._writable_store().transaction() as connection:
