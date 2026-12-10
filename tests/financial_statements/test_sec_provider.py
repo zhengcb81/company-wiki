@@ -195,3 +195,51 @@ def test_budget_exhaustion_is_named():
         budget=tiny, identifiers={"cik": "789019"},
     )
     assert result.terminal_reason in {"budget_stopped", "provider_error"}
+
+
+@pytest.mark.parametrize(
+    ("status_code", "expected_terminal", "expected_error_code"),
+    [
+        (429, "provider_error", "too_many_requests"),
+        (403, "provider_error", "forbidden"),
+        (500, "provider_error", "http_error"),
+    ],
+)
+def test_multi_statement_propagates_cached_http_error_without_refetch(
+    status_code: int, expected_terminal: str, expected_error_code: str
+):
+    recorder = _Recorder(lambda request: httpx.Response(status_code, text="error"))
+    provider = _provider_with(recorder)
+    budget = _budget()
+    results = [
+        provider.fetch_statement(
+            exchange="NASDAQ", code="TEST", statement_type=statement_type,
+            budget=budget, identifiers={"cik": "789019"},
+        )
+        for statement_type in ("income_statement", "balance_sheet", "cash_flow")
+    ]
+    assert len(recorder.requests) == 1
+    for res in results:
+        assert res.terminal_reason == expected_terminal
+        assert res.error_code == expected_error_code
+        assert res.pages == ()
+
+
+def test_multi_statement_propagates_cached_budget_stop_without_refetch():
+    recorder = _Recorder(lambda request: httpx.Response(200, content=b"{}"))
+    provider = _provider_with(recorder)
+    tiny = AcquisitionBudget.from_limits(
+        max_response_bytes=1, max_seconds=30.0, max_cost_usd="0.00"
+    )
+    results = [
+        provider.fetch_statement(
+            exchange="NASDAQ", code="TEST", statement_type=statement_type,
+            budget=tiny, identifiers={"cik": "789019"},
+        )
+        for statement_type in ("income_statement", "balance_sheet", "cash_flow")
+    ]
+    assert len(recorder.requests) == 1
+    assert all(res.terminal_reason == "budget_stopped" for res in results)
+    assert len({res.error_code for res in results}) == 1
+    assert results[0].error_code is not None
+    assert all(res.pages == () for res in results)

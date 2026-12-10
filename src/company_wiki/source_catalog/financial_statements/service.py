@@ -30,7 +30,6 @@ from . import normalize
 from .contracts import (
     HK_PROVIDER_ID,
     MARKET_PROVIDER_IDS,
-    SEC_PROVIDER_ID,
     SINA_PROVIDER_ID,
     SINA_PUBLISHER,
     STATEMENT_PROVIDER_SOURCES,
@@ -120,7 +119,9 @@ class FinancialStatementsService:
     def _provider_for_market(self, market: str) -> StatementsProvider | None:
         if market in self._providers:
             return self._providers[market]
-        return self.provider
+        if market == "CN" or not self._providers:
+            return self.provider
+        return None
 
     @property
     def repository(self) -> FinancialStatementRepository:
@@ -523,9 +524,6 @@ class FinancialStatementsService:
         if provider == SINA_PROVIDER_ID:
             page_title = f"Sina {source_key} {paper_code} page {page_number}"
             provider_document_id = f"sina:{paper_code}:{source_key}:page{page_number}"
-        elif provider == SEC_PROVIDER_ID:
-            page_title = f"SEC {source_key} {paper_code} page {page_number}"
-            provider_document_id = f"sec:{paper_code}:{source_key}:page{page_number}"
         else:
             page_title = f"{publisher} {source_key} {paper_code} page {page_number}"
             provider_document_id = f"{provider}:{paper_code}:{source_key}:page{page_number}"

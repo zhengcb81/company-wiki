@@ -41,7 +41,7 @@ class SecEdgarStatementsProvider:
         http_client_factory: Callable[[AcquisitionBudget], httpx.Client] | None = None,
     ):
         self._http_client_factory = http_client_factory
-        self._documents: dict[str, bytes] = {}
+        self._documents: dict[str, tuple[bytes, str | None, str | None, str | None]] = {}
 
     def _client(self, budget: AcquisitionBudget) -> httpx.Client:
         if self._http_client_factory is not None:
@@ -78,7 +78,7 @@ class SecEdgarStatementsProvider:
         empty bytes marker with its named terminal reason.
         """
         if cik in self._documents:
-            return self._documents[cik], None, None, None
+            return self._documents[cik]
         url = f"{SEC_COMPANYFACTS_URL}CIK{cik}.json"
         client = self._client(budget)
         try:
@@ -88,33 +88,43 @@ class SecEdgarStatementsProvider:
                     headers={"user-agent": SEC_USER_AGENT, "accept": "application/json"},
                 )
             except ProviderBudgetStop as exc:
-                self._documents[cik] = b""
-                return b"", "budget_stopped", exc.error_code, str(exc)
+                outcome: tuple[bytes, str | None, str | None, str | None] = (
+                    b"", "budget_stopped", exc.error_code, str(exc),
+                )
+                self._documents[cik] = outcome
+                return outcome
             except httpx.HTTPError as exc:
-                self._documents[cik] = b""
-                return b"", "provider_error", "http_error", type(exc).__name__
+                outcome = (b"", "provider_error", "http_error", type(exc).__name__)
+                self._documents[cik] = outcome
+                return outcome
         finally:
             client.close()
         if response.status_code == 404:
-            self._documents[cik] = b""
-            return b"", "no_data", None, None
+            outcome = (b"", "no_data", None, None)
+            self._documents[cik] = outcome
+            return outcome
         if response.status_code == 403:
-            self._documents[cik] = b""
-            return b"", "provider_error", "forbidden", None
+            outcome = (b"", "provider_error", "forbidden", None)
+            self._documents[cik] = outcome
+            return outcome
         if response.status_code == 429:
-            self._documents[cik] = b""
-            return b"", "provider_error", "too_many_requests", None
+            outcome = (b"", "provider_error", "too_many_requests", None)
+            self._documents[cik] = outcome
+            return outcome
         if response.status_code != 200:
-            self._documents[cik] = b""
-            return b"", "provider_error", "http_error", f"status={response.status_code}"
+            outcome = (b"", "provider_error", "http_error", f"status={response.status_code}")
+            self._documents[cik] = outcome
+            return outcome
         raw = response.content
         try:
             json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            self._documents[cik] = b""
-            return b"", "provider_error", "protocol_error", str(exc)
-        self._documents[cik] = raw
-        return raw, None, None, None
+            outcome = (b"", "provider_error", "protocol_error", str(exc))
+            self._documents[cik] = outcome
+            return outcome
+        outcome = (raw, None, None, None)
+        self._documents[cik] = outcome
+        return outcome
 
     def fetch_statement(
         self,

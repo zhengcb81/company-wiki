@@ -213,6 +213,37 @@ class TestNormalize:
                 statement_type="income_statement", page_number=1,
             )
 
+    @pytest.mark.parametrize("raw_body", [b"[]", b"null"])
+    def test_provider_non_object_json_returns_protocol_error(self, raw_body: bytes):
+        from company_wiki.source_catalog.bounded_http import BudgetedHTTPTransport
+        from company_wiki.source_catalog.download_budget import AcquisitionBudget
+
+        def factory(budget):
+            def handler(request: httpx.Request) -> httpx.Response:
+                params = dict(request.url.params)
+                if params.get("reportName") == "RPT_CUSTOM_HKSK_APPFN_CASHFLOW_SUMMARY":
+                    return httpx.Response(
+                        200,
+                        content=json.dumps(_summary_payload(), ensure_ascii=False).encode("utf-8"),
+                    )
+                return httpx.Response(200, content=raw_body)
+
+            return httpx.Client(
+                transport=BudgetedHTTPTransport(httpx.MockTransport(handler), budget)
+            )
+
+        provider = EastMoneyHKStatementsProvider(http_client_factory=factory)
+        result = provider.fetch_statement(
+            exchange="HKEX", code=CODE, statement_type="income_statement",
+            report_types=("annual",),
+            budget=AcquisitionBudget.from_limits(
+                max_response_bytes=10_000_000, max_seconds=60, max_cost_usd="0.00"
+            ),
+        )
+        assert result.terminal_reason == "provider_error"
+        assert result.error_code == "protocol_error"
+        assert result.pages == ()
+
 
 class TestService:
     def _wiki_root(self, tmp_path: Path) -> Path:
@@ -349,6 +380,38 @@ class TestService:
             assert response["statements"][0]["point_in_time_quality"] == "pit_verified"
         finally:
             service.catalog.close()
+
+    def test_missing_hk_provider_does_not_fall_back_to_cn_provider(self, tmp_path):
+        project = self._wiki_root(tmp_path)
+        calls: list[dict] = []
+
+        class _UnexpectedCNProvider:
+            def fetch_statement(self, **kwargs):
+                calls.append(kwargs)
+                raise AssertionError("CN provider must not be called for HK market")
+
+        cn_provider = _UnexpectedCNProvider()
+        with closing(SourceCatalog(CatalogConfig(
+            project_root=project,
+            catalog_dir=project / ".source_catalog",
+            roots=(RootSpec("company_raw", project / "companies", "company_raw",
+                            priority=10),),
+        ))) as catalog:
+            service = FinancialStatementsService(
+                catalog=catalog,
+                writer=CanonicalSourceWriter(catalog),
+                provider=cn_provider,
+                providers={"CN": cn_provider},
+            )
+            response = service.handle_request(
+                contracts.StatementsRequest.from_payload(REQUEST)
+            )
+        assert calls == []
+        assert response["status"] == "unavailable"
+        assert all(
+            stmt["status"] == "unavailable" and stmt["error_code"] == "provider_unavailable"
+            for stmt in response["statements"]
+        )
 
 
 class TestRepositoryScope:

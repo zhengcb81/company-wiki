@@ -343,6 +343,11 @@ class EastMoneyHKStatementsProvider:
                     error_code = "protocol_error"
                     detail = str(exc)
                     return usage()
+                if not isinstance(payload, dict):
+                    terminal = "provider_error"
+                    error_code = "protocol_error"
+                    detail = "response must be a JSON object"
+                    return usage()
                 if payload.get("success") is not True or payload.get("code") != 0:
                     # A structured provider refusal is a named error, never a
                     # silent no_data (e.g. the filter grammar's parser errors).
@@ -351,6 +356,11 @@ class EastMoneyHKStatementsProvider:
                     detail = str(payload.get("message") or "provider refused")
                     return usage()
                 result = payload.get("result")
+                if result is not None and not isinstance(result, dict):
+                    terminal = "provider_error"
+                    error_code = "protocol_error"
+                    detail = "result must be an object or null"
+                    return usage()
                 data = (result or {}).get("data")
                 total_count = (result or {}).get("count")
                 if data is None or (isinstance(data, list) and not data):

@@ -214,6 +214,17 @@ def test_acquire_then_zero_http_reuse_and_slice(wiki_root, fixture_root):
         json.dumps(COMPANYFACTS, ensure_ascii=False).encode("utf-8")
     ).hexdigest()
     assert fy2026["source_locator"] == "/facts/us-gaap"
+    sidecars = list((wiki_root / "companies").rglob("*.source.json"))
+    assert len(sidecars) == 1
+    sidecar = json.loads(sidecars[0].read_text(encoding="utf-8"))
+    assert sidecar["provider"] == "sec_edgar_xbrl"
+    assert sidecar["publisher"] == "SEC EDGAR"
+    assert (
+        sidecar["provider_document_id"]
+        == "sec_edgar_xbrl:0000789019:companyfacts:page1"
+    )
+    assert sidecar["source_title"] == "SEC EDGAR companyfacts 0000789019 page 1"
+    assert sidecar["candidate"]["title"] == "SEC EDGAR companyfacts 0000789019 page 1"
     eps = next(
         row for row in fy2026["rows"]
         if row["provider_field"] == "EarningsPerShareBasic"
