@@ -186,20 +186,38 @@ class JsonCommandAdapter:
         if not isinstance(values, list):
             raise AdapterProcessError("discover response candidates must be an array")
         candidates = tuple(self._candidate(value, request) for value in values)
-        coverage = response.get("coverage")
-        if coverage not in {"complete", "partial"}:
+        raw_coverage = response.get("coverage")
+        coverage_reason: str | None = None
+        if isinstance(raw_coverage, str) and raw_coverage in {"complete", "partial"}:
+            coverage = raw_coverage
+        elif isinstance(raw_coverage, dict):
+            if (
+                raw_coverage.get("complete") is True
+                and raw_coverage.get("coverage_partial") is False
+            ):
+                coverage = "complete"
+            else:
+                coverage = "partial"
+                raw_reason = raw_coverage.get("coverage_reason")
+                if isinstance(raw_reason, str) and raw_reason.strip():
+                    coverage_reason = raw_reason.strip()
+        else:
             # An adapter that does not state its coverage cannot prove it.
             coverage = "partial"
         next_cursor = response.get("next_cursor")
         if next_cursor is not None and (not isinstance(next_cursor, str) or not next_cursor.strip()):
             raise AdapterProcessError("discover response next_cursor must be text")
-        reason_codes = response.get("reason_codes")
-        if reason_codes is None:
-            reason_codes = ()
-        if not isinstance(reason_codes, (list, tuple)) or not all(
-            isinstance(code, str) and code.strip() for code in reason_codes
+        raw_reason_codes = response.get("reason_codes")
+        if raw_reason_codes is None:
+            reason_codes: tuple[str, ...] = ()
+        elif not isinstance(raw_reason_codes, (list, tuple)) or not all(
+            isinstance(code, str) and code.strip() for code in raw_reason_codes
         ):
             raise AdapterProcessError("discover response reason_codes must be text values")
+        else:
+            reason_codes = tuple(raw_reason_codes)
+        if coverage_reason is not None and coverage_reason not in reason_codes:
+            reason_codes = (*reason_codes, coverage_reason)
         covered_from = response.get("covered_from")
         covered_to = response.get("covered_to")
         for name, value in (("covered_from", covered_from), ("covered_to", covered_to)):
@@ -209,7 +227,7 @@ class JsonCommandAdapter:
             candidates=candidates,
             coverage=coverage,
             next_cursor=next_cursor,
-            reason_codes=tuple(reason_codes),
+            reason_codes=reason_codes,
             covered_from=covered_from,
             covered_to=covered_to,
         )
