@@ -126,6 +126,121 @@ def test_mid_write_exception_cleans_stage_and_preserves_existing_target(tmp_path
     assert list(tmp_path.iterdir()) == [target]
 
 
+def test_atomic_output_fails_fast_on_permission_error_even_when_os_access_writable(
+    tmp_path, monkeypatch
+):
+    import time
+
+    target = tmp_path / "obs.json"
+    attempts: list[str] = []
+
+    def deny_open(path, flags, mode=0o777):
+        attempts.append(str(path))
+        err = PermissionError("low-IL access denied")
+        err.winerror = 5
+        raise err
+
+    with monkeypatch.context() as mp:
+        mp.setattr(os, "open", deny_open)
+        mp.setattr(os, "access", lambda path, mode: True)
+        started = time.monotonic()
+        with pytest.raises(PermissionError, match="low-IL access denied"):
+            with atomic_output(target, mode="wb", sync=True) as stream:
+                stream.write(b"never reached")
+        elapsed = time.monotonic() - started
+
+    assert len(attempts) == 1
+    assert elapsed < 1.0
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_atomic_output_retries_stage_file_exists_collision_and_succeeds(
+    tmp_path, monkeypatch
+):
+    target = tmp_path / "retried.json"
+    attempts: list[str] = []
+    real_open = os.open
+
+    def collide_once(path, flags, mode=0o777):
+        attempts.append(str(path))
+        if len(attempts) == 1:
+            raise FileExistsError("stage collision")
+        return real_open(path, flags, mode)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(os, "open", collide_once)
+        with atomic_output(target, mode="w", encoding="utf-8", sync=True) as stream:
+            stream.write('{"retried":true}\n')
+
+    assert len(attempts) == 2
+    assert attempts[0] != attempts[1]
+    assert target.read_text(encoding="utf-8") == '{"retried":true}\n'
+    assert list(tmp_path.iterdir()) == [target]
+
+
+def test_atomic_output_retries_permission_error_only_for_existing_directory_collision(
+    tmp_path, monkeypatch
+):
+    target = tmp_path / "dir-collision.bin"
+    attempts: list[str] = []
+    real_open = os.open
+    real_isdir = os.path.isdir
+
+    def collide_with_dir_once(path, flags, mode=0o777):
+        attempts.append(str(path))
+        if len(attempts) == 1:
+            raise PermissionError("collided with directory")
+        return real_open(path, flags, mode)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(os, "open", collide_with_dir_once)
+        mp.setattr(
+            os.path,
+            "isdir",
+            lambda p: True if attempts and str(p) == attempts[0] else real_isdir(p),
+        )
+        with atomic_output(target, mode="wb", sync=True) as stream:
+            stream.write(b"after-dir-collision")
+
+    assert len(attempts) == 2
+    assert target.read_bytes() == b"after-dir-collision"
+    assert list(tmp_path.iterdir()) == [target]
+
+
+def test_atomic_output_closes_fd_and_unlinks_stage_when_fdopen_fails(
+    tmp_path, monkeypatch
+):
+    target = tmp_path / "fdopen-fail.bin"
+    opened_fds: list[int] = []
+    closed_fds: list[int] = []
+    real_open = os.open
+    real_close = os.close
+
+    def tracked_open(path, flags, mode=0o777):
+        fd = real_open(path, flags, mode)
+        opened_fds.append(fd)
+        return fd
+
+    def tracked_close(fd):
+        closed_fds.append(fd)
+        return real_close(fd)
+
+    def broken_fdopen(fd, *args, **kwargs):
+        raise RuntimeError("fdopen exploded")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(os, "open", tracked_open)
+        mp.setattr(os, "close", tracked_close)
+        mp.setattr(os, "fdopen", broken_fdopen)
+        with pytest.raises(RuntimeError, match="fdopen exploded"):
+            with atomic_output(target, mode="wb") as stream:
+                stream.write(b"never reached")
+
+    assert len(opened_fds) == 1
+    assert opened_fds[0] in closed_fds
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_config_local_ocr_resolves_model_dir_without_importing_rapidocr(tmp_path, monkeypatch):
     import importlib.util
     import json

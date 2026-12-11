@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import sys
 
+import pytest
+
 
 _FAKE_ADAPTER = r"""
 import argparse
@@ -362,3 +364,154 @@ def test_adapter_process_error_degrades_safely_for_legacy_nonjson_stderr(
         assert exc.adapter_version is None
     else:
         raise AssertionError("expected AdapterProcessError on legacy stderr")
+
+
+def _sample_cn_request():
+    from company_wiki.source_catalog import SourceRequest
+
+    return SourceRequest(
+        entity="示例公司",
+        security_id="600000",
+        market="CN",
+        document_kind="annual_report",
+        fiscal_year=2025,
+        as_of_date="2026-07-18",
+        allow_download=True,
+    )
+
+
+def _sample_cn_candidate_payload() -> dict[str, object]:
+    return {
+        "candidate_id": "fake:2025",
+        "provider": "cninfo",
+        "provider_document_id": "2025",
+        "market": "CN",
+        "entity": "600000",
+        "title": "示例公司2025年年度报告",
+        "source_url": "https://example.invalid/report.pdf",
+        "document_kind": "annual_report",
+        "form_type": "annual_report",
+        "filing_date": "2026-03-20",
+        "fiscal_year": 2025,
+        "fiscal_period": "FY",
+        "language": "zh-CN",
+        "amended": False,
+    }
+
+
+def _stub_adapter(tmp_path: Path):
+    from company_wiki.source_catalog import JsonCommandAdapter
+
+    return JsonCommandAdapter(
+        name="stockinfo-cninfo",
+        version="1.1.0",
+        command=(sys.executable, "-c", "pass"),
+        project_root=tmp_path,
+        timeout_seconds=30,
+    )
+
+
+def test_adapter_page_normalizes_structured_coverage_dict_complete(tmp_path: Path):
+    adapter = _stub_adapter(tmp_path)
+    response = {
+        "candidates": [_sample_cn_candidate_payload()],
+        "coverage": {
+            "state": "ready",
+            "complete": True,
+            "coverage_partial": False,
+            "coverage_reason": None,
+        },
+        "covered_from": "2026-01-01",
+        "covered_to": "2026-07-18",
+    }
+
+    page = adapter._page(response, _sample_cn_request())
+
+    assert page.coverage == "complete"
+    assert page.reason_codes == ()
+    assert len(page.candidates) == 1
+
+
+def test_adapter_page_normalizes_structured_coverage_dict_partial_and_preserves_caller_reasons(
+    tmp_path: Path,
+):
+    adapter = _stub_adapter(tmp_path)
+    caller_reasons = ["provider_window_trimmed"]
+    response = {
+        "candidates": [],
+        "coverage": {
+            "state": "partial",
+            "complete": False,
+            "coverage_partial": True,
+            "coverage_reason": "budget_exhausted",
+        },
+        "reason_codes": caller_reasons,
+    }
+
+    page = adapter._page(response, _sample_cn_request())
+
+    assert page.coverage == "partial"
+    assert page.reason_codes == ("provider_window_trimmed", "budget_exhausted")
+    assert caller_reasons == ["provider_window_trimmed"]
+
+    dedup_response = {
+        "candidates": [],
+        "coverage": {
+            "state": "partial",
+            "complete": False,
+            "coverage_partial": True,
+            "coverage_reason": "budget_exhausted",
+        },
+        "reason_codes": ["budget_exhausted"],
+    }
+    dedup_page = adapter._page(dedup_response, _sample_cn_request())
+    assert dedup_page.coverage == "partial"
+    assert dedup_page.reason_codes == ("budget_exhausted",)
+
+
+@pytest.mark.parametrize(
+    "raw_coverage",
+    [
+        ["bad"],
+        None,
+        42,
+        "unexpected",
+        {"complete": True, "coverage_partial": True},
+        {"complete": True},
+    ],
+)
+def test_adapter_page_degrades_unhashable_or_unknown_coverage_to_partial(
+    tmp_path: Path, raw_coverage: object
+):
+    adapter = _stub_adapter(tmp_path)
+    response = {
+        "candidates": [],
+        "coverage": raw_coverage,
+    }
+
+    page = adapter._page(response, _sample_cn_request())
+
+    assert page.coverage == "partial"
+    assert page.reason_codes == ()
+
+
+@pytest.mark.parametrize("bad_reasons", ["not-a-list", [""], [123]])
+def test_adapter_page_still_rejects_invalid_reason_codes_with_dict_coverage(
+    tmp_path: Path, bad_reasons: object
+):
+    from company_wiki.source_catalog.adapter_process import AdapterProcessError
+
+    adapter = _stub_adapter(tmp_path)
+    response = {
+        "candidates": [],
+        "coverage": {
+            "state": "partial",
+            "complete": False,
+            "coverage_partial": True,
+            "coverage_reason": "budget_exhausted",
+        },
+        "reason_codes": bad_reasons,
+    }
+
+    with pytest.raises(AdapterProcessError, match="reason_codes"):
+        adapter._page(response, _sample_cn_request())
