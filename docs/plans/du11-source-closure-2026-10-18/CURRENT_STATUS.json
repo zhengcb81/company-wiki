@@ -61,6 +61,41 @@
       "status": "S6_ALL_PHASES_0_TO_5_CLOSED_READY_FOR_W12",
       "phase_1_active_cards": [],
       "phase_2_active_cards": [],
+      "post_s6_hygiene_and_branch_b_closed_20261211": {
+        "status": "CLOSED_SKILL_SYNC_4X4_AND_BRANCH_B_6_OF_6",
+        "global_skill_sync_4x4": {
+          "skills": ["filing-fetch", "revenue-forecast", "revenue-forecast-audit", "industry-research"],
+          "targets": ["~/.agents/skills", "~/.claude/skills", "~/.codex/skills", "~/.gemini/config/skills"],
+          "repeat_zero_write": true,
+          "fmp_api_key_gitignore_commit": "79054ea"
+        },
+        "branch_b_repos_closed": {
+          "company-wiki": {"branch": "master", "head": "f07d5a6c42f5cd81fab7ca04bc4c594ba6debbd4", "pr": 67, "audit_round": 2, "ci_runs": [48669308736], "config_doctor": "OK"},
+          "filing-fetch": {"branch": "main", "head": "38a097f4ec516471fbd69589ff36b29dbb8a038f", "pr": 36, "audit_round": 1, "ci_runs": [48667714456], "global_skill_resynced": true},
+          "StockWiki_local": {"branch": "master", "head": "2f2eeac146a882516d1e5326ef596b5f69cdf906", "audit_round": 2, "wsl_linux_passed": 88, "live_e2e_passed": 1},
+          "invest-quick-scan": {"branch": "master", "head": "b7f6998dfb4a2ad391aae0c1016a266a1ca746fe", "pr": 43, "audit_round": 1, "ci_runs": [48665346664]},
+          "investment-dashboard": {"branch": "main", "head": "ddba7822bfcdc488c1c4119a2dbdb9b1a008b6b1", "pr": 20, "audit_round": 1, "ci_runs": [48665362214]},
+          "revenue-forecast": {"branch": "main", "head": "63870d831bdccf7a3e705c35e0cc15b6f1e631df", "pr": 21, "audit_round": 1, "ci_runs": [48665381245]}
+        },
+        "cross_repo_verified": {
+          "source_system_integration_run": 48863009887,
+          "source_system_url": "https://github.com/zhengcb81/company-wiki/actions/runs/48863009887",
+          "source_system_platforms": ["ubuntu-latest", "windows-latest"],
+          "verified_release_key": "6ef977f5456830ebe3887cd0513dddc456d53064f9f296e47cca89d03e636057",
+          "cwp_stockwiki_public_canonical_browser": "61 passed",
+          "stockwiki_iqs_g2b_cli": "19 passed",
+          "live_readonly_global_ff_to_cwp_multimarket": {
+            "CN_300750": "complete 12/12/12 CNY 2025-12-31",
+            "CN_688012": "partial 1/1/1 CNY 2025-12-31",
+            "HK_00700": "complete 25/25/25 CNY 2025-12-31",
+            "HK_09988": "complete 10/10/10 CNY 2026-03-31",
+            "US_MSFT": "complete 58/20/19 USD 2026-06-30",
+            "US_SNOW": "complete 8/9/8 USD 2026-01-31",
+            "US_NVO": "complete 7/8/7 DKK 2025-12-31",
+            "catalog_sqlite_mtime_unchanged": true
+          }
+        }
+      },
       "phase_5_closed_20261209": {
         "status": "CLOSED_12_OF_12_PLUS_P5_CROSS",
         "repos_closed": {

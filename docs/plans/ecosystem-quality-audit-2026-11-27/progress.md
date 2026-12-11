@@ -1,5 +1,32 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
+## 2026-12-11　Pre-W12 卫生项 #1（4×4 全局技能同步）+ Branch B（6 仓多市场三表覆盖与 StockWiki 未合入支线）全闭环 🎉
+
+继 S6 全阶段收官后，按用户指令依次完成 **Pre-W12 卫生项 #1**（4 套全局技能 4 目标重同步 + `filing-fetch/config/FMP_API_KEY.txt` `.gitignore` 保护 `79054ea`）及 **Branch B（全部 6 仓）** 的深度侦察、隔离 worktree 实施、独立只读对抗审查（多轮拦截并根修 3 处真实 P1 与 2 处 P2）、双平台 CI 绿证与跨仓实机验真：
+
+### 1. Branch B 六仓收口总账（6 / 6 ✅）
+
+| 支线 | 仓库 | 官方主线 HEAD | PR / 合并方式 | 独立对抗审查 | 关键交付与验证 |
+| --- | --- | --- | --- | --- | --- |
+| **B1** | `company-wiki` | `master@f07d5a6c4` | [PR #67](https://github.com/zhengcb81/company-wiki/pull/67) | Round-2 `ACCEPTED`（0 P0/0 P1/0 P2；一轮拦下 SEC sidecar ID 不一致与 429/403 缓存误报 `no_data`） | HK (`eastmoney_hk`) + US (`sec_edgar_xbrl`) 多市场三表全链路接线（零 `AT-06`/`AT-07`/环）+ SZSE `"302"` 前缀修复（`302132`）；28/28 生产原件字节重解析一致；[CI 48669308736](https://github.com/zhengcb81/company-wiki/actions/runs/48669308736) Win+Ubuntu 全绿；`config_doctor.py` OK |
+| **B2** | `filing-fetch` | `main@38a097f` | [PR #36](https://github.com/zhengcb81/filing-fetch/pull/36) | Round-1 `ACCEPTED`（含与 B1 CWP 线级契约对测） | `ff_statement_usecase.py` 放开 `SUPPORTED_MARKETS = ("CN", "US", "HK")` + `SKILL.md` & 测试更新；6 个一次性 `tools/ff_*_statements_*.py` 迁出至 `docs/handoffs/_archived-oneoff-tools-20261210/`；[CI 48667714456](https://github.com/zhengcb81/filing-fetch/actions/runs/48667714456) 双平台全绿；4 处全局技能再同步二次零写 |
+| **B3** | `StockWiki` *(本地单仓)* | 本地 `master@2f2eeac` | 本地 `--ff-only`（保留全部生产 `data/**.sqlite` 与 `wiki/`） | Round-2 `ACCEPTED`（一轮拦下 `STOCKWIKI_LIVE_WORKSPACE` `config_dir` 漂移 P1） | Track SW-A (`issuer_metric_scope`) + SW-B (`admin_identity_change`) 按 S6 `cli_entries` 规范重构（16 公开入口全过 wheel 测试）+ 3 份交接包与 PWF 文档；Win 349 文件质量门禁 + WSL Linux 88 passed + 主仓 live E2E 1 passed |
+| **B4** | `invest-quick-scan` | `master@b7f6998` | [PR #43](https://github.com/zhengcb81/invest-quick-scan/pull/43) | Round-1 `ACCEPTED`（0 P0/0 P1） | 合入 `codex/historical-roster-20261128` 历史退市/合并名单修正证据（`688555`/`002013`，214 active + 2 logically_removed）并清理旧分支；[CI 48665346664](https://github.com/zhengcb81/invest-quick-scan/actions/runs/48665346664) 全绿 |
+| **B5-1** | `investment-dashboard` | `main@ddba782` | [PR #20](https://github.com/zhengcb81/investment-dashboard/pull/20) | Round-1 `ACCEPTED`（0 P0/0 P1） | 14 份 `D00` 调度记录 + 14 张 `owner-requests` 卡片纯 LF 归档（`DASH-G12` 已在 S6 解除 CN/非日历财年硬编码）；[CI 48665362214](https://github.com/zhengcb81/investment-dashboard/actions/runs/48665362214) 全绿 |
+| **B5-2** | `revenue-forecast` | `main@63870d83` | [PR #21](https://github.com/zhengcb81/revenue-forecast/pull/21) | Round-1 `ACCEPTED`（0 P0/0 P1） | 按 `a00211ee` 策略规范化落盘 12/5–6 `assurance/runs/*` 台账（纯 LF + 规范 JSON，`delivery/*` 完整保留）；[CI 48665381245](https://github.com/zhengcb81/revenue-forecast/actions/runs/48665381245) 全绿 |
+
+### 2. Branch B 跨仓实机终验结果（全部基于最新主干 ✅）
+
+- **`Source system integration`（`.github/workflows/source-system.yml`）**：[Run 48863009887](https://github.com/zhengcb81/company-wiki/actions/runs/48863009887)（`company-wiki@f07d5a6c4` + `filing-fetch@38a097f` + `revenue-forecast@63870d83` + `earnings-transcripts@afc3927`）**Ubuntu + Windows 双平台 `Verified release 6ef977f5456830eb...` 全部通过**。
+- **全局 `filing-fetch` 技能 → `company-wiki@f07d5a6c4` 生产库零网络只读三表实机回放**（`~/.agents/skills/filing-fetch/scripts/fetch_statements.py`，空 `PYTHONPATH`，`COMPANY_WIKI_NETWORK=blocked`）：
+  - CN：`300750` (`complete`, `12/12/12`, `CNY`, `2025-12-31`)、`688012` (`partial`, `1/1/1`, `CNY`, `2025-12-31`)
+  - HK：`00700` (`complete`, `25/25/25`, `CNY`, `2025-12-31`)、`09988` (`complete`, `10/10/10`, `CNY`, 非日历财年 `2026-03-31`)
+  - US：`MSFT` (`complete`, `58/20/19`, `USD`, `2026-06-30`)、`SNOW` (`complete`, `8/9/8`, `USD`, `2026-01-31`)、`NVO` (`complete`, `7/8/7`, `DKK`, `2025-12-31`)
+  - 生产 `catalog.sqlite3` `mtime` 零变化（`1795847732836267500`）。
+- **`company-wiki@f07d5a6c4 ↔ StockWiki@2f2eeac`**：`tests/contract/test_public_canonical_browser.py` **61 passed**。
+- **`StockWiki@2f2eeac ↔ invest-quick-scan@b7f6998`**：`tests/e2e/test_g2b_iqs_cli.py` **19 passed**。
+- **配置与工作区卫生**：`scripts/config_doctor.py` OK，6 个 Branch-B worktree（`C:\Temp\s6a\b1-*..b5-*`）全部清理归零。
+
 ## 2026-12-09　S6 Phase 5 全生态 12 仓七维离线真实 E2E 矩阵（12/12）+ `P5-CROSS` 跨仓总验收全闭环（S6 全面收官 🎉）
 
 全生态 **12 个仓库（Wave 1：`P5-01 ~ P5-12`）** 均已完成七维离线真实 E2E 体系（D1 主链正向与精确线协议、D2 启动期/坏配置前移失败、D3 运行中强杀+0 孙进程残留+冷恢复零重复+迟到子进程隔离、D4 上游截断/损坏/畸形响应、D5 日志/旁路/磁盘双失败韧性与 32 类凭据零泄露、D6 Windows 原生零新增可见控制台窗口/`#`/`%`/长路径/真双 OS 进程并发轮转/`WinError 5/32`、D7 洁净空目录安装态 Wheel + 4 套技能同步复验）。
