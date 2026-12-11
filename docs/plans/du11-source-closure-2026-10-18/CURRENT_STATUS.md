@@ -8,7 +8,8 @@
 
 - **6 仓最新主线 HEAD**：`company-wiki` `master@f07d5a6c4`（PR #67，HK/US 多市场三表接线 + SZSE `302` 前缀修复，`config_doctor.py` OK）、`filing-fetch` `main@38a097f`（PR #36，放开 `CN`/`US`/`HK` + 6 个一次性脚本迁出 `tools/` + 全局技能二次零写同步）、`StockWiki` 本地 `master@2f2eeac`（SW-A `issuer_metric_scope` + SW-B `admin_identity_change` S6 `cli_entries` 重构，全部生产 `data/**.sqlite` 与 `wiki/` 零改动）、`invest-quick-scan` `master@b7f6998`（PR #43，历史名单修正证据归档）、`investment-dashboard` `main@ddba782`（PR #20，28 份 D00/owner-requests 纯 LF 归档）、`revenue-forecast` `main@63870d83`（PR #21，`assurance/runs/*` 台账规范落盘）。
 - **跨仓实机终验**：`source-system.yml` [Run 48863009887](https://github.com/zhengcb81/company-wiki/actions/runs/48863009887)（Ubuntu + Windows `Verified release 6ef977f5456830eb...` 双绿）、全局 `filing-fetch` 技能直连生产 `company-wiki@f07d5a6c4` 零网络只读回放 CN/HK/US（`300750`/`688012`/`00700`/`09988`/`MSFT`/`SNOW`/`NVO`）全过且 `catalog.sqlite3` `mtime` 零变化、`CWP@f07d5a6c4 ↔ StockWiki@2f2eeac` **61/61**、`StockWiki@2f2eeac ↔ IQS@b7f6998` **19/19**。
-- **下一步可选**：恢复 **W12 药明康德**业务循环（继续保留原 `/8` 未知费用与作业号），或继续推进其余非阻塞支线（`P0-12` 旧 worktree/分支大清理、Dashboard C-02 Snapshot 4 / B-04、AVIC `302132` 授权采集 / BSE `872808` 备选源）。详细总账见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。
+- **`P0-12` 全 12 仓大扫除闭环**：安全清理 **169 个历史 worktree（`217 → 48`）**、**746 条已合并/补丁等效本地分支（`864 → 118`）** 与 **`C:\Temp\s6a` 全部 1,918 个临时项（`→ 0`）**；11/11 在用 live-pinned worktree（5 F4 + 6 Dashboard B33–B37）、F4 `settings.json` 76/76 实时路径、全部独有未合并分支及全部 stash 100% 完好保留，`config_doctor.py` OK。
+- **下一步可选**：恢复 **W12 药明康德**业务循环（继续保留原 `/8` 未知费用与作业号），或继续推进其余非阻塞支线（Dashboard C-02 Snapshot 4 / B-04、AVIC `302132` 授权采集 / BSE `872808` 备选源、中微剩余 18 题）。详细总账见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。
 
 ## 2026-12-09　S6 Phase 5（12/12 七维离线真实 E2E + `P5-CROSS` 跨仓总验收）100% 闭环，S6 全面收官，就绪恢复 W12
 

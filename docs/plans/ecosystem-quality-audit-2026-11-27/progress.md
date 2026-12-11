@@ -1,5 +1,14 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
+## 2026-12-11　`P0-12` 全生态 12 仓历史 Worktree / 本地分支 / `C:\Temp\s6a` 零误删大扫除闭环 ✅
+
+遵循「零数据丢失 + 先扫生产锚定（live pin）再分批清理」原则，扫描全部 12 仓（含 `earnings-transcripts/earnings-transcripts` 与 `StockInfoDLSimple/v2-clean-rewrite` 嵌套 git 根）、Windows 计划任务、F4 `settings.json` 与 Dashboard `config/*.local.json`，锁定 11 个在用 live-pinned worktree 与 `codex/dashboard-rf-b37-release` 锚定分支后完成全量安全清理：
+
+- **全 12 仓 Worktree**：**`217 → 48`（净清 169 个，-77.9%）** — 清除 51 个失踪 prunable 注册 + 87 个洁净已合并 worktree + 18 个 `C:\Temp\s6*` 已完工 S6 临时 worktree + 8 个补丁等效 `PATCH-EQ(0)` worktree + 5 个纯 CRLF/`.mimosa` 假脏已合并 worktree；**保留的 48 个全部为受保护项**（11 个在用 live-pinned F4/Dashboard worktree + 10 个含真实未提交笔记/改动的 dirty-merged + 27 个历史未合并 worktree）。
+- **全 12 仓本地分支**：**`864 → 118`（净清 746 条，-86.3%）** — 删除 694 条严格已合并分支（`merge-base --is-ancestor == 0`）+ 52 条补丁 100% 已合入分支（`git cherry == 0`）；保留 10 条被保留工作树占用的已合并分支 + 108 条独有未合并/锚定分支；**零 stash 被删**。
+- **`C:\Temp\s6a` 与 `C:\Temp\s6`**：**`1,918 → 0`（100% 清零）**（1,429 个散文件 + 440 个非 git 临时目录 + 19 个未注册 S6 git 目录 + 18 个注册 S6 worktree + 6 个只读 ACL 残留目录 + 2 个无 git 真孤儿目录）。
+- **清理后健康验真**：12/12 仓均处于官方主线分支；**11/11 在用 live-pinned worktree 100% 完好**；**F4 `settings.json` 76/76 实时路径零缺失**；`scripts/config_doctor.py` 返回 `OK`（`config/source_catalog.yaml` 0 diff）。
+
 ## 2026-12-11　Pre-W12 卫生项 #1（4×4 全局技能同步）+ Branch B（6 仓多市场三表覆盖与 StockWiki 未合入支线）全闭环 🎉
 
 继 S6 全阶段收官后，按用户指令依次完成 **Pre-W12 卫生项 #1**（4 套全局技能 4 目标重同步 + `filing-fetch/config/FMP_API_KEY.txt` `.gitignore` 保护 `79054ea`）及 **Branch B（全部 6 仓）** 的深度侦察、隔离 worktree 实施、独立只读对抗审查（多轮拦截并根修 3 处真实 P1 与 2 处 P2）、双平台 CI 绿证与跨仓实机验真：

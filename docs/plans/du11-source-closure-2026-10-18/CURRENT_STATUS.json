@@ -94,6 +94,23 @@
             "US_NVO": "complete 7/8/7 DKK 2025-12-31",
             "catalog_sqlite_mtime_unchanged": true
           }
+        },
+        "p0_12_workspace_and_branch_cleanup_20261211": {
+          "status": "CLOSED_12_OF_12_ZERO_LOSS",
+          "worktrees_before": 217,
+          "worktrees_after": 48,
+          "worktrees_cleaned": 169,
+          "local_branches_before": 864,
+          "local_branches_after": 118,
+          "local_branches_cleaned": 746,
+          "local_branches_cleaned_strict_merged": 694,
+          "local_branches_cleaned_patch_equivalent": 52,
+          "temp_s6a_before": 1918,
+          "temp_s6a_after": 0,
+          "active_live_pinned_worktrees_intact": "11/11",
+          "f4_settings_paths_verified": "76/76",
+          "stashes_dropped": 0,
+          "config_doctor": "OK"
         }
       },
       "phase_5_closed_20261209": {
