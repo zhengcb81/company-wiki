@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import hashlib
 from decimal import Decimal
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 import httpx
 
@@ -86,7 +86,9 @@ class SinaStatementsProvider:
         page_size: int = 10,
         budget: AcquisitionBudget,
         stop_before_period: str | None = None,
+        identifiers: Mapping[str, str] | None = None,
     ) -> StatementFetchResult:
+        del identifiers  # the Sina wire carries no CIK; identity is exchange+code
         paper_code = sina_paper_code(exchange, code)
         if statement_type not in STATEMENT_PROVIDER_SOURCES:
             raise SinaProviderError(

@@ -1386,7 +1386,7 @@ def _utc_now() -> str:
 def _cn_exchange(code: str) -> str | None:
     if code.startswith(("600", "601", "603", "605", "688", "689")):
         return "SSE"
-    if code.startswith(("000", "001", "002", "003", "300", "301")):
+    if code.startswith(("000", "001", "002", "003", "300", "301", "302")):
         return "SZSE"
     if code.startswith(("4", "8", "920")):
         return "BSE"

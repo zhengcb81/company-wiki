@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass, asdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 from ..canonical_writer import (
     CanonicalImportStatus,
@@ -28,7 +28,12 @@ from ..catalog_facade import SourceCatalog as ComposedSourceCatalog
 from ..service import SourceCatalog
 from . import normalize
 from .contracts import (
-    STATEMENTS_RESPONSE_SCHEMA_VERSION, STATEMENT_PROVIDER_SOURCES, SINA_PROVIDER_ID,
+    HK_PROVIDER_ID,
+    MARKET_PROVIDER_IDS,
+    SINA_PROVIDER_ID,
+    SINA_PUBLISHER,
+    STATEMENT_PROVIDER_SOURCES,
+    STATEMENTS_RESPONSE_SCHEMA_VERSION,
     StatementsRequest,
 )
 from .repository import (
@@ -38,9 +43,10 @@ from .repository import (
     StatementReadError,
 )
 from .provider_contracts import (
+    StatementFetchResult,
     StatementProviderError,
     StatementsProvider,
-    StatementFetchResult,
+    normalize_provider_page,
 )
 from .sina_captures import matches_replay_source, read_captured_pages
 from ..source_reader import SourceVersionReader
@@ -93,6 +99,7 @@ class FinancialStatementsService:
         catalog: SourceCatalog,
         writer: CanonicalSourceWriter | None,
         provider: StatementsProvider | None,
+        providers: Mapping[str, StatementsProvider] | None = None,
         max_pages: int = DEFAULT_MAX_PAGES,
         page_size: int = DEFAULT_PAGE_SIZE,
         clock=time.time,
@@ -101,11 +108,20 @@ class FinancialStatementsService:
         self.catalog = catalog
         self.writer = writer
         self.provider = provider
+        # Per-market provider wiring; ``provider`` stays the CN/legacy default.
+        self._providers: dict[str, StatementsProvider] = dict(providers or {})
         self.max_pages = max_pages
         self.page_size = page_size
         self._repository = repository
         self.reader = SourceVersionReader(catalog)
         self._refs: dict[str, Any] = {}
+
+    def _provider_for_market(self, market: str) -> StatementsProvider | None:
+        if market in self._providers:
+            return self._providers[market]
+        if market == "CN" or not self._providers:
+            return self.provider
+        return None
 
     @property
     def repository(self) -> FinancialStatementRepository:
@@ -119,7 +135,9 @@ class FinancialStatementsService:
     def _identify(
         self, request: StatementsRequest
     ) -> tuple[dict[str, Any] | None, Any]:
-        result = self.catalog.identify_company(request.company_query, market="CN")
+        result = self.catalog.identify_company(
+            request.company_query, market=request.market
+        )
         if result.status is not IdentityStatus.RESOLVED or result.resolved is None:
             return None, result
         resolved = result.resolved
@@ -130,6 +148,7 @@ class FinancialStatementsService:
             "security_id": resolved.security_id,
             "code": resolved.ticker,
             "match_basis": resolved.match_basis,
+            "identifiers": dict(resolved.identifiers or {}),
         }, result
 
     # -- request entry -----------------------------------------------------
@@ -160,6 +179,7 @@ class FinancialStatementsService:
             security_id=identity["security_id"],
             exchange=identity["exchange"],
             code=identity["code"],
+            identifiers=identity.get("identifiers") or {},
         )
         budget = self._budget(request)
         outcomes: list[_StatementOutcome] = []
@@ -218,13 +238,14 @@ class FinancialStatementsService:
         budget: AcquisitionBudget,
         retrieved_at: str,
     ) -> _StatementOutcome:
-        provider = SINA_PROVIDER_ID
+        provider = MARKET_PROVIDER_IDS[request.market]
         observation = self.repository.coverage_observation(
             security_id=security.security_id, provider=provider,
             statement_type=statement_type,
         )
         local = self.repository.local_coverage(
             security_id=security.security_id, statement_type=statement_type,
+            provider=provider,
             as_of_date=request.as_of_date if request.knowledge_mode == "point_in_time" else None,
         )
         historical_coverage_unknown = (request.knowledge_mode == "point_in_time"
@@ -235,7 +256,8 @@ class FinancialStatementsService:
         period_from = request.effective_period_from
         period_to = request.period_end_to
         selected = self._selected_periods(
-            local["period_ends"], request, period_from, period_to
+            local["period_ends"], request, period_from, period_to,
+            stored_kinds=local.get("period_kinds"),
         )
         coverage = {
             "observed_periods": len(selected),
@@ -285,10 +307,12 @@ class FinancialStatementsService:
                     local = self.repository.local_coverage(
                         security_id=security.security_id,
                         statement_type=statement_type,
+                        provider=provider,
                         as_of_date=request.as_of_date if request.knowledge_mode == "point_in_time" else None,
                     )
                     selected = self._selected_periods(
-                        local["period_ends"], request, period_from, period_to
+                        local["period_ends"], request, period_from, period_to,
+                        stored_kinds=local.get("period_kinds"),
                     )
                     fetched_pages = len(fetched.pages)
                     status = (
@@ -330,6 +354,7 @@ class FinancialStatementsService:
         query = self.repository.query_statement_rows(
             security_id=security.security_id,
             statement_type=statement_type,
+            provider=provider,
             period_end_from=period_from,
             period_end_to=period_to,
             fields=request.fields,
@@ -377,6 +402,7 @@ class FinancialStatementsService:
         request: StatementsRequest,
         period_from: str | None,
         period_to: str | None,
+        stored_kinds: dict[str, str] | None = None,
     ) -> list[str]:
         selected = [
             period
@@ -387,9 +413,18 @@ class FinancialStatementsService:
         kinds = set(request.report_types)
         compact_kinds: dict[str, str | None] = {}
         for period in selected:
+            stored = (stored_kinds or {}).get(period)
+            if stored is not None:
+                # The version's own kind wins: providers with issuer-specific
+                # fiscal calendars (HK 03-31 annuals) must not be re-derived
+                # from the period end's month-day.
+                compact_kinds[period] = stored
+                continue
             compact = period.replace("-", "")
             try:
-                compact_kinds[period] = normalize.parse_period_kind(compact)
+                compact_kinds[period] = normalize.parse_period_kind(
+                    compact, market=request.market
+                )
             except normalize.NormalizeProtocolError:
                 compact_kinds[period] = None
         return [p for p in selected if compact_kinds[p] in kinds]
@@ -424,10 +459,11 @@ class FinancialStatementsService:
         statement_type: str,
         budget: AcquisitionBudget,
     ) -> StatementFetchResult | None:
-        if self.provider is None:
+        provider = self._provider_for_market(request.market)
+        if provider is None:
             return None
         try:
-            return self.provider.fetch_statement(
+            return provider.fetch_statement(
                 exchange=security.exchange,
                 code=security.code,
                 statement_type=statement_type,
@@ -440,6 +476,7 @@ class FinancialStatementsService:
                     if request.effective_period_from
                     else None
                 ),
+                identifiers=security.identifiers or None,
             )
         except StatementProviderError:
             return None
@@ -458,6 +495,8 @@ class FinancialStatementsService:
         retrieved_at: str,
         prevalidated_reports: tuple[normalize.NormalizedReport, ...] | None = None,
         archived_observation: bool = False,
+        provider: str = SINA_PROVIDER_ID,
+        publisher: str = SINA_PUBLISHER,
     ):
         """Commit an observed page once, then publish its normalized reports."""
         if self.writer is None:
@@ -465,8 +504,11 @@ class FinancialStatementsService:
         reports = prevalidated_reports
         if reports is None:
             try:
-                reports = normalize.normalize_page(
-                    raw_bytes, statement_type=statement_type, page_number=page_number,
+                reports = normalize_provider_page(
+                    raw_bytes,
+                    statement_type=statement_type,
+                    page_number=page_number,
+                    provider=provider,
                 ).reports
             except normalize.NormalizeProtocolError:
                 # Retain a genuine fetched original even if today's normalizer
@@ -475,22 +517,26 @@ class FinancialStatementsService:
         if reports is not None and not archived_observation:
             reused = self.repository.reuse_known_reports(
                 security_id=security.security_id, reports=reports,
-                retrieved_at=retrieved_at,
+                retrieved_at=retrieved_at, provider=provider,
             )
             if reused is not None:
                 return None, reused
+        if provider == SINA_PROVIDER_ID:
+            page_title = f"Sina {source_key} {paper_code} page {page_number}"
+            provider_document_id = f"sina:{paper_code}:{source_key}:page{page_number}"
+        else:
+            page_title = f"{publisher} {source_key} {paper_code} page {page_number}"
+            provider_document_id = f"{provider}:{paper_code}:{source_key}:page{page_number}"
         original = ThirdPartyDatasetOriginal(
             entity=security.entity,
             market=security.market,
             security_id=security.security_id,
-            title=f"Sina {source_key} {paper_code} page {page_number}",
+            title=page_title,
             source_url=url,
             document_kind="financial_statement_dataset",
-            publisher="新浪财经",
-            provider=SINA_PROVIDER_ID,
-            provider_document_id=(
-                f"sina:{paper_code}:{source_key}:page{page_number}"
-            ),
+            publisher=publisher,
+            provider=provider,
+            provider_document_id=provider_document_id,
         )
         result = self.writer.import_third_party_dataset_bytes(
             request_id=f"{security.security_id}-{statement_type}-{page_number}",
@@ -520,6 +566,7 @@ class FinancialStatementsService:
                 content_sha256=result.content_sha256,
                 page_number=page_number,
                 url=url or "",
+                provider=provider,
             ),
             reports=reports,
             retrieved_at=retrieved_at,
@@ -547,6 +594,7 @@ class FinancialStatementsService:
         security = StatementSecurity(
             entity=identity["canonical_name"], market=identity["market"],
             security_id=identity["security_id"], exchange=identity["exchange"], code=identity["code"],
+            identifiers=identity.get("identifiers") or {},
         )
         response["company_identity"] = {
             key: identity[key] for key in ("canonical_name", "market", "exchange", "security_id")
@@ -613,6 +661,8 @@ class FinancialStatementsService:
                 paper_code=fetched.paper_code,
                 source_key=page.statement_source,
                 retrieved_at=retrieved_at,
+                provider=fetched.provider,
+                publisher=fetched.publisher,
             )
             if result is not None and result.status is CanonicalImportStatus.IMPORTED_NEW:
                 published_new.append(result.source_id)
@@ -623,7 +673,7 @@ class FinancialStatementsService:
         fetched_from = None if fetched.terminal_reason == "end_of_data" else fetch_from
         self.repository.record_coverage_observation(
             security_id=security.security_id,
-            provider=SINA_PROVIDER_ID,
+            provider=fetched.provider,
             statement_type=statement_type,
             advertised_report_count=fetched.observed_period_count,
             observed_periods=len(periods),
@@ -702,6 +752,7 @@ class FinancialStatementsService:
             security_id=identity["security_id"],
             exchange=identity["exchange"],
             code=identity["code"],
+            identifiers=identity.get("identifiers") or {},
         )
         publish = self.repository.publish_reports(
             security=security,
@@ -840,6 +891,8 @@ def _report_payload(version: dict[str, Any], request: StatementsRequest) -> dict
         "provider_publish_date": version["provider_publish_date"],
         "provider_update_time": version["provider_update_time"],
         "provider_is_audit": version["provider_is_audit"],
+        "provider_data_source": version.get("provider_data_source"),
+        "provider_date_description": version.get("provider_date_description"),
         "report_hash": version["report_hash"],
         "normalizer_version": version["normalizer_version"],
         "quality_flags": version["quality_flags"],
@@ -848,11 +901,22 @@ def _report_payload(version: dict[str, Any], request: StatementsRequest) -> dict
         "observed_at": version.get("observed_at", version["captured_at"]),
         "observation_order_verified": version.get("observation_order_verified", True),
         "pit_verified": pit_verified,
-        "source_locator": (
-            "/result/data/report_list/" + version["period_end"].replace("-", "")
-        ),
+        "source_locator": _source_locator_for(version),
         "rows": rows,
     }
+
+
+def _source_locator_for(version: dict[str, Any]) -> str:
+    """Per-provider prefix of the committed original the rows point into."""
+    data_source = version.get("provider_data_source") or ""
+    if data_source.startswith("xbrl:"):
+        # SEC companyfacts: rows live under the issuer's XBRL taxonomy tree.
+        return "/facts/" + data_source.split(":", 1)[1]
+    if version.get("provider") == HK_PROVIDER_ID:
+        # East Money pages are self-describing wrappers; the rows live in the
+        # embedded response's data array.
+        return "/provider_response/result/data"
+    return "/result/data/report_list/" + version["period_end"].replace("-", "")
 
 
 def handle_reuse_only_request(request: StatementsRequest, config) -> dict[str, Any]:

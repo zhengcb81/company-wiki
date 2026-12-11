@@ -21,6 +21,18 @@ STATEMENTS_RESPONSE_SCHEMA_VERSION = "financial-statements-response/1"
 
 SINA_PROVIDER_ID = "sina_finance"
 SINA_PUBLISHER = "新浪财经"
+SEC_PROVIDER_ID = "sec_edgar_xbrl"
+SEC_PUBLISHER = "SEC EDGAR"
+HK_PROVIDER_ID = "eastmoney_hk"
+HK_PUBLISHER = "东方财富"
+
+#: markets the statements service can read; each maps to one provider.
+SUPPORTED_MARKETS = ("CN", "US", "HK")
+MARKET_PROVIDER_IDS = {
+    "CN": SINA_PROVIDER_ID,
+    "US": SEC_PROVIDER_ID,
+    "HK": HK_PROVIDER_ID,
+}
 
 REPORT_TYPES = ("annual", "semi_annual", "q1", "q3")
 INTENTS = ("reuse_only", "fetch_if_missing", "refresh")
@@ -118,8 +130,10 @@ class StatementsRequest:
     schema_version: str = STATEMENTS_REQUEST_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
-        if self.market != "CN":
-            raise RequestValidationError("only market=CN is supported")
+        if self.market not in SUPPORTED_MARKETS:
+            raise RequestValidationError(
+                f"market must be one of {list(SUPPORTED_MARKETS)}: {self.market!r}"
+            )
         for name in ("statements", "report_types"):
             values = getattr(self, name)
             known = STATEMENT_TYPES if name == "statements" else REPORT_TYPES
@@ -169,8 +183,10 @@ class StatementsRequest:
             )
         company_query = _text(payload.get("company_query"), "company_query")
         market = payload.get("market", "CN")
-        if market != "CN":
-            raise RequestValidationError("only market=CN is supported")
+        if market not in SUPPORTED_MARKETS:
+            raise RequestValidationError(
+                f"market must be one of {list(SUPPORTED_MARKETS)}: {market!r}"
+            )
         statements = tuple(payload.get("statements", STATEMENT_TYPES))
         report_types = tuple(payload.get("report_types", REPORT_TYPES))
         period_from = payload.get("period_end_from")
@@ -255,14 +271,22 @@ class StatementsRequest:
 
 __all__ = [
     "AcquisitionLimits",
+    "HK_PROVIDER_ID",
+    "HK_PUBLISHER",
     "INTENTS",
     "KNOWLEDGE_MODES",
+    "MARKET_PROVIDER_IDS",
     "REPORT_TYPES",
     "RequestValidationError",
     "RESPONSE_STATUSES",
+    "SEC_PROVIDER_ID",
+    "SEC_PUBLISHER",
+    "SINA_PROVIDER_ID",
+    "SINA_PUBLISHER",
     "STATEMENT_PROVIDER_SOURCES",
     "STATEMENT_TYPES",
     "STATEMENTS_REQUEST_SCHEMA_VERSION",
     "STATEMENTS_RESPONSE_SCHEMA_VERSION",
+    "SUPPORTED_MARKETS",
     "StatementsRequest",
 ]
