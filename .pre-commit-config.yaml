@@ -21,7 +21,7 @@ repos:
         language: system
         types: [python]
         # CI scope plus the narrative runtime integration fixture and its model port.
-        files: ^(src/|tests/unit/|tests/contract/|tests/e2e/|scripts/).*\.py$|^tests/integration/test_narrative_runtime_e2e\.py$|^tests/support/narrative_model_fixture\.py$|^tools/(check_dependencies|run_hook_command|changed_unit_tests|pre_push_gate|summarize_junit_failures|source_case_receipt|source_case_checks|source_case_runner)\.py$
+        files: ^(src/|tests/unit/|tests/contract/|tests/e2e/|scripts/).*\.py$|^tests/integration/test_narrative_runtime_e2e\.py$|^tests/support/narrative_model_fixture\.py$|^tools/(check_dependencies|run_hook_command|changed_unit_tests|pre_push_gate|summarize_junit_failures|source_case_receipt|source_case_checks|source_case_runner|ci_batch|public_catalog)\.py$
 
       - id: mypy-contract
         stages: [manual]
@@ -32,6 +32,7 @@ repos:
         # follow_imports=skip loses cross-module signatures for a subset input.
         # One cached source check replaces the fixed list; no behavior tests.
         files: ^(src|tools/feedback_loop)/.*\.py$
+
       - id: config-doctor
         name: config doctor (WU-7.1, mirrors CI)
         entry: >-
@@ -45,19 +46,8 @@ repos:
           scripts/(config|config_doctor)\.py$|
           src/company_wiki/(config\.py$|source_catalog/[^/]*config[^/]*\.py$))
 
-      # Manual diagnostic only: syntax literals include legitimate path-grammar fixtures.
-      # Actual portability regressions still fail pytest/CI; no baseline growth.
-      # FC-1307-a: the host-assumption classes that passed every local hook and
-      # broke CI (findings F-B01-9) - a host path baked into a test, an unguarded
-      # capability call.  The hash whitelist is retired: source digests are data,
-      # verified by the reader rather than a manual registration.  This scans
-      # tests/ and src/ (not the whole tree) and takes no filenames; rule 1 is
-      # scoped to tests/ on purpose, see the script's docstring for the honest
-      # scope (it does NOT cover assertion-layer host dependence).
-      - id: host-assumption-guard
-        name: host assumption diagnostics (syntax hints; tests remain authoritative)
-        entry: python scripts/host_assumption_guard.py --report
-        stages: [manual]
+      - id: secret-preflight
+        name: secret preflight (staged credentials scan)
+        entry: python scripts/secret_audit.py scan-staged
         language: system
         pass_filenames: false
-        files: ^(tests/|src/).*\.py$

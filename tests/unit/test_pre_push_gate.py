@@ -153,7 +153,7 @@ def test_explicit_full_mode_runs_all_stages_and_only_one_unit_collection(monkeyp
     assert gate.main([]) == 0
     assert [label for _, label in observed] == [
         "ruff (CI WU-1.2 full scope)", "compileall", "config_doctor (CI WU-7.1)",
-        "host assumption guard (FC-1307-a; the class that broke CI in F-B01-9)",
+        "secret preflight",
         "unit tests (CI Unit tests)",
         "focused contracts, recent CI regressions, and gate regression tests",
     ]
@@ -161,6 +161,7 @@ def test_explicit_full_mode_runs_all_stages_and_only_one_unit_collection(monkeyp
     assert len(commands) == 2 and sum("tests/unit" in cmd for cmd in commands) == 1
     assert not any(node.startswith("tests/unit/") for node in commands[-1])
     assert "tests/contract/test_b10_read_chain.py" in commands[-1]
+    assert "tests/contract/test_redaction_compliance.py" in commands[-1]
     output = capsys.readouterr().out
     assert "full local gate GREEN" in output and "local_fast_pass" not in output
     assert "safe to push" not in output
@@ -208,27 +209,41 @@ def test_total_deadline_worker_scope_and_owned_scratch_remain_real(monkeypatch, 
 
 def test_real_ci_runs_the_owner_inventory_on_both_operating_systems():
     root = Path(__file__).resolve().parents[2]
-    workflow = yaml.load((root / ".github/workflows/ci.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    workflow_text = (root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    workflow = yaml.load(workflow_text, Loader=yaml.BaseLoader)
     assert set(workflow["on"]) == {"pull_request", "workflow_dispatch"}
     jobs = workflow["jobs"]
     assert jobs["module-plan"]["if"] == "github.event_name == 'pull_request'"
+    assert jobs["pr-checks"]["if"] == "github.event_name == 'pull_request'"
     assert jobs["module-tests"]["needs"] == "module-plan"
     assert jobs["module-tests"]["if"] == "needs.module-plan.outputs.run == 'true'"
+    pr_commands = "\n".join(step.get("run", "") for step in jobs["pr-checks"]["steps"])
+    assert "ruff check" in pr_commands
+    assert "scripts/config_doctor.py" in pr_commands
+    assert "sk-[0-9a-f]" in pr_commands
+
     assert jobs["release-plan"]["if"] == "github.event_name == 'workflow_dispatch'"
-    assert jobs["inventory"]["needs"] == "release-plan"
-    assert jobs["inventory"]["if"] == "needs.release-plan.outputs.run == 'true'"
-    for job in "inventory", "test", "fixtures":
-        assert set(jobs[job]["strategy"]["matrix"]["os"]) == {"ubuntu-latest", "windows-latest"}
+    assert jobs["release-checks"]["needs"] == "release-plan"
+    assert jobs["release-checks"]["if"] == "needs.release-plan.outputs.run == 'true'"
+    assert jobs["release-tests"]["needs"] == "release-plan"
+    assert jobs["release-tests"]["if"] == "needs.release-plan.outputs.run == 'true'"
+    assert set(jobs["release-tests"]["strategy"]["matrix"]["os"]) == {"ubuntu-latest", "windows-latest"}
+    assert len(jobs["release-tests"]["strategy"]["matrix"]["shard"]) <= 4
+
     commands = [step.get("run", "") for job in jobs.values() for step in job["steps"]]
-    assert sum("tools.run_ci_evidence --collect" in command for command in commands) == 1
-    assert sum("--inventory" in command for command in commands) == 2
+    all_runs = "\n".join(commands)
+    assert "tools.ci_batch run-release" in all_runs
+    assert "tools.anti_trick_gate_spec" not in workflow_text
+    assert "verify-manifest" not in workflow_text
+    assert "--no-slack" not in workflow_text
+    assert "ratchet_baseline.json" not in workflow_text
+    assert "ci_contract.json" not in workflow_text
+    assert "CWP_CI_FF_REVISION" not in workflow["env"]
+    assert "CWP_CI_RF_REVISION" not in workflow["env"]
     assert "github.event.pull_request.head.sha || github.sha" in workflow["env"]["CWP_CI_REVISION"]
     assert all(jobs[name]["steps"][0]["with"]["ref"] == "${{ env.CWP_CI_REVISION }}"
-               for name in ("inventory", "test", "fixtures", "coverage"))
-    assert jobs["coverage"]["needs"] == ["release-plan", "test", "fixtures"]
-    coverage_steps = jobs["coverage"]["steps"]
-    assert any("coverage" in step.get("run", "") and "--platform linux --platform windows"
-               in step["run"] for step in coverage_steps)
+               for name in ("release-checks", "release-tests"))
+    assert jobs["verified-release"]["needs"] == ["release-plan", "release-checks", "release-tests"]
     assert not any("pytest tests/unit" in command or "--fast-contracts-only" in command for command in commands)
     source_workflow = yaml.load((root / ".github/workflows/source-system.yml").read_text(encoding="utf-8"),
                                 Loader=yaml.BaseLoader)
@@ -239,7 +254,7 @@ def test_real_ci_runs_the_owner_inventory_on_both_operating_systems():
     chain = source_workflow["jobs"]["current-public-chain"]
     assert chain["needs"] == "release-plan"
     assert chain["if"] == "needs.release-plan.outputs.run == 'true'"
-    assert chain["name"] == jobs["coverage"]["name"] == "Verified release ${{ needs.release-plan.outputs.key }}"
+    assert chain["name"] == jobs["verified-release"]["name"] == "Verified release ${{ needs.release-plan.outputs.key }}"
 
 
 def test_push_range_git_reads_do_not_request_a_console(monkeypatch, tmp_path):

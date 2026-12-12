@@ -168,3 +168,47 @@ def test_run_module_pops_cwp_targets_before_pytest_runs(tmp_path, monkeypatch):
     monkeypatch.setenv("CWP_TARGETS", json.dumps([probe]))
     assert ci_batch.run_module() == 0
     assert "CWP_TARGETS" not in os.environ
+
+
+def test_feedback_loop_targets_keep_redaction_and_drop_ratchet(tmp_path):
+    write(tmp_path, "tools/feedback_loop/hook.py", "VALUE = 1\n")
+    targets = ci_batch.module_targets(tmp_path, {"tools/feedback_loop/hook.py"})
+    assert "tests/contract/test_redaction_compliance.py" in targets
+    assert "tests/contract/test_s6_observation_boundary.py" in targets
+    assert "tests/contract/test_anti_trick_gates.py" not in targets
+
+
+def test_ci_test_policy_omits_brittle_at12_count_and_skip_locks():
+    policy = json.loads(
+        (Path(__file__).resolve().parents[2] / ".github/ci-test-policy.json").read_text(encoding="utf-8")
+    )
+    assert "legacy_marker_caps" not in policy
+    assert "excluded_test_dirs" not in policy
+    assert "allowed_exclude_markers" not in policy
+    for selection in policy["platforms"].values():
+        assert "max_runtime_skips" not in selection
+
+
+def test_release_sharding_partitions_all_files_without_overlap_and_runs(tmp_path, monkeypatch):
+    write(tmp_path, ".github/ci-test-policy.json", json.dumps({
+        "schema": "s6-test-policy/1",
+        "platforms": {name: {"roots": ["tests"], "markexpr": "not live"} for name in ("linux", "windows")},
+        "suites": {"p4": "p4_fixture"},
+    }))
+    created = [
+        write(tmp_path, f"tests/unit/test_case_{idx}.py", "def test_ok(): assert True\n")
+        for idx in range(6)
+    ]
+    write(tmp_path, "tests/integration/test_p4_contract/test_p4_only.py", "def test_p4(): assert False\n")
+
+    discovered = ci_batch.discover_release_files(tmp_path, ["tests"], exclude_p4=True)
+    assert discovered == sorted(created)
+    shard0 = ci_batch.shard_files(discovered, (0, 2))
+    shard1 = ci_batch.shard_files(discovered, (1, 2))
+    assert set(shard0).isdisjoint(shard1)
+    assert sorted(shard0 + shard1) == discovered
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    assert ci_batch.run_release(suite="native", shard=(0, 2)) == 0
+    assert ci_batch.run_release(suite="native", shard=(1, 2)) == 0

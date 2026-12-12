@@ -54,3 +54,10 @@ def test_ci_runs_the_complete_source_type_check_once():
     checks = [step["run"] for job in config["jobs"].values() for step in job["steps"]
               if "-m mypy" in step.get("run", "")]
     assert checks == ["python -m mypy src tools/feedback_loop"]
+
+
+def test_precommit_includes_secret_preflight_and_drops_host_assumption_hook():
+    hooks = {hook["id"]: hook for hook in _hooks()}
+    assert "secret-preflight" in hooks
+    assert "secret_audit.py" in hooks["secret-preflight"]["entry"]
+    assert "host-assumption-guard" not in hooks

@@ -15,10 +15,10 @@ Run without flags for the optional full local validation suite:
   1. ruff check src tests/unit tests/contract scripts   (CI WU-1.2)
   2. compileall src scripts tests                        (CI WU-7.1)
   3. config_doctor                                       (CI WU-7.1)
-  4. host-assumption guard                              (CI meta-gate, FC-1307-a)
+  4. secret preflight                                    (staged credentials scan)
   5. Full unit suite                                     (CI Unit tests)
   6. The current narrative selection, source-hash replay, receipt-envelope,
-     and read-chain tests plus the gate's own regression tests.
+     redaction compliance, and read-chain tests plus the gate's own regression tests.
 
 The unit suite includes the second-order F-B01-9 regression: on CI run
 34751519232 the NEW guard step itself failed `test_writer_freeze.py`, a test
@@ -458,8 +458,8 @@ def main(argv: list[str] | None = None) -> int:
          "compileall", None),
         ([sys.executable, "scripts/config_doctor.py"],
          "config_doctor (CI WU-7.1)", None),
-        ([sys.executable, "scripts/host_assumption_guard.py"],
-         "host assumption guard (FC-1307-a; the class that broke CI in F-B01-9)", None),
+        ([sys.executable, "scripts/secret_audit.py", "scan-staged"],
+         "secret preflight", None),
         ([sys.executable, "-m", "pytest", "tests/unit", "-q", "--tb=short"],
          "unit tests (CI Unit tests)", None),
     ]
@@ -469,7 +469,7 @@ def main(argv: list[str] | None = None) -> int:
              "tests/contract/test_zr506_section_chunk_fact.py",
              "tests/contract/test_fc905_receipt_envelope.py",
              "tests/contract/test_b10_read_chain.py",
-             "tests/contract/test_fc1307_host_assumption_gate.py",
+             "tests/contract/test_redaction_compliance.py",
              *(case for case in CURRENT_CI_REGRESSION_CASES
                if not case.startswith("tests/unit/"))],
             "focused contracts, recent CI regressions, and gate regression tests",

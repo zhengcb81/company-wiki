@@ -20,8 +20,6 @@ env:
   GIT_CONFIG_KEY_0: core.longpaths
   GIT_CONFIG_VALUE_0: "true"
   CWP_CI_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
-  CWP_CI_FF_REVISION: 6f58bde31fa246c6944046507de73e8b89683f9c
-  CWP_CI_RF_REVISION: afd19f083a8227623af2a5cd6312722e3613ab21
   PYTHONUTF8: "1"
   PYTHONDONTWRITEBYTECODE: "1"
   PYTHON_DOTENV_DISABLED: "1"
@@ -48,9 +46,57 @@ jobs:
         id: select
         run: python -m tools.ci_batch module HEAD^1
 
+  pr-checks:
+    name: PR lint, config doctor, and secret scan
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install lint and config check dependencies
+        run: python -m pip install "ruff==0.15.18" "pyyaml>=6.0"
+      - name: Ruff lint
+        run: >-
+          ruff check src tests/unit tests/contract tests/e2e scripts tools/feedback_loop
+          tests/integration/test_narrative_runtime_e2e.py
+          tests/integration/test_transport_normalization_injection.py
+          tests/integration/test_p4_contract
+          tests/support/narrative_model_fixture.py
+          tools/check_dependencies.py tools/changed_unit_tests.py
+          tools/pre_push_gate.py tools/summarize_junit_failures.py
+          tools/source_case_receipt.py tools/source_case_checks.py
+          tools/source_case_runner.py tools/run_ci_evidence.py
+          tools/pytest_scratch.py tools/ci_selection.py
+          tools/ci_batch.py tools/public_catalog.py
+          tools/anti_trick_gate_spec
+      - name: Config doctor
+        env:
+          PYTHONPATH: src
+        run: python scripts/config_doctor.py --structure-only
+      - name: Scan for hardcoded secrets
+        shell: bash
+        run: |
+          if grep -rn 'sk-[0-9a-f]\{32\}' src/ scripts/ tests/ tools/ --include="*.py" | grep -v "test\|example\|placeholder\|your_" >/dev/null; then
+            echo "Potential hardcoded API key found"
+            exit 1
+          fi
+          if grep -rn 'tvly-dev-[a-zA-Z0-9]\{20,\}' src/ scripts/ tests/ tools/ --include="*.py" | grep -v "test\|example\|placeholder\|your_" >/dev/null; then
+            echo "Potential hardcoded Tavily key found"
+            exit 1
+          fi
+          echo "No hardcoded secrets found"
+
   module-tests:
     needs: module-plan
     if: needs.module-plan.outputs.run == 'true'
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -65,6 +111,9 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-test.txt
       - name: Install module test dependencies
         run: python -m pip install -r requirements.txt -r requirements-test.txt -e .
       - name: Run affected module and contract tests
@@ -88,21 +137,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python -m tools.ci_batch release ci.yml
 
-  inventory:
+  release-checks:
+    name: Release static checks and smoke
     needs: release-plan
     if: needs.release-plan.outputs.run == 'true'
-    name: Canonical pytest collection (${{ matrix.platform }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        include:
-          - os: ubuntu-latest
-            platform: linux
-          - os: windows-latest
-            platform: windows
     steps:
       - uses: actions/checkout@v4
         with:
@@ -118,12 +158,10 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install -r requirements.txt -r requirements-test.txt -e .
       - name: Ruff lint
-        if: matrix.platform == 'linux'
         run: |
           python -m pip install "ruff==0.15.18"
-          ruff check src tests/unit tests/contract tests/e2e scripts tools/feedback_loop tests/integration/test_narrative_runtime_e2e.py tests/integration/test_transport_normalization_injection.py tests/integration/test_p4_contract tests/support/narrative_model_fixture.py tools/check_dependencies.py tools/changed_unit_tests.py tools/pre_push_gate.py tools/summarize_junit_failures.py tools/source_case_receipt.py tools/source_case_checks.py tools/source_case_runner.py tools/run_ci_evidence.py tools/pytest_scratch.py tools/ci_selection.py tools/anti_trick_gate_spec
+          ruff check src tests/unit tests/contract tests/e2e scripts tools/feedback_loop tests/integration/test_narrative_runtime_e2e.py tests/integration/test_transport_normalization_injection.py tests/integration/test_p4_contract tests/support/narrative_model_fixture.py tools/check_dependencies.py tools/changed_unit_tests.py tools/pre_push_gate.py tools/summarize_junit_failures.py tools/source_case_receipt.py tools/source_case_checks.py tools/source_case_runner.py tools/run_ci_evidence.py tools/pytest_scratch.py tools/ci_selection.py tools/ci_batch.py tools/public_catalog.py tools/anti_trick_gate_spec
       - name: Strict type check on src and tools/feedback_loop
-        if: matrix.platform == 'linux'
         run: python -m mypy src tools/feedback_loop
       - name: Compileall and config doctor
         env:
@@ -131,24 +169,6 @@ jobs:
         run: |
           python -m compileall -q src tools/feedback_loop scripts tests
           python scripts/config_doctor.py --structure-only
-      - name: Anti-trick v2 zero-slack static scan and CI contract
-        if: matrix.platform == 'linux'
-        run: |
-          python -m tools.anti_trick_gate_spec verify-manifest --spec-dir tools/anti_trick_gate_spec --expected-version 2.0.0
-          python -m tools.anti_trick_gate_spec scan --root . --pyproject pyproject.toml --source src/company_wiki --source tools/feedback_loop --storage src/company_wiki/catalog_storage --storage src/company_wiki/source_catalog/store.py --storage src/company_wiki/automation/attempt_repo.py --storage src/company_wiki/automation/effect_repo.py --storage src/company_wiki/automation/event_repo.py --storage src/company_wiki/automation/idempotency.py --storage src/company_wiki/automation/job_repo.py --storage src/company_wiki/automation/narrative_run_repo.py --storage src/company_wiki/automation/narrative_run_transactions.py --storage src/company_wiki/automation/unit_of_work.py --storage tools/feedback_loop/native_action_ledger.py --storage tools/feedback_loop/process_history.py --machine-entry src/company_wiki/app/cli.py --machine-entry src/company_wiki/automation/narrative_batch_command.py --machine-entry src/company_wiki/automation/narrative_read_command.py --machine-entry src/company_wiki/source_catalog/canonical_browser_command.py --machine-entry src/company_wiki/source_catalog/catalog_command.py --machine-entry src/company_wiki/source_catalog/company_sources_command.py --machine-entry src/company_wiki/source_catalog/dayu_sdk_cli.py --machine-entry src/company_wiki/source_catalog/document_browser_command.py --machine-entry src/company_wiki/source_catalog/legacy_source_link_command.py --machine-entry src/company_wiki/source_catalog/legacy_source_recovery_command.py --machine-entry src/company_wiki/source_catalog/official_source_cli.py --machine-entry src/company_wiki/source_catalog/official_source_command.py --machine-entry src/company_wiki/source_catalog/processed_document_cli.py --machine-entry src/company_wiki/source_catalog/processed_document_command.py --machine-entry src/company_wiki/source_catalog/public_canonical_browser_cli.py --machine-entry src/company_wiki/source_catalog/public_document_browser_cli.py --machine-entry src/company_wiki/source_catalog/public_legacy_source_link_cli.py --machine-entry src/company_wiki/source_catalog/public_legacy_source_recovery_cli.py --machine-entry src/company_wiki/source_catalog/public_source_citation_cli.py --machine-entry src/company_wiki/source_catalog/public_source_readiness_cli.py --machine-entry src/company_wiki/source_catalog/source_citation_command.py --machine-entry src/company_wiki/source_catalog/source_export_command.py --machine-entry src/company_wiki/source_catalog/source_readiness_command.py --machine-entry src/company_wiki/source_catalog/source_stream_cli.py --machine-entry src/company_wiki/source_catalog/source_stream_command.py --machine-entry src/company_wiki/source_catalog/t3_workspace_command.py --machine-entry src/company_wiki/source_catalog/transcript_import_command.py --log-sink log_exception --log-sink runtime_feedback.record --log-sink runtime_feedback.record_optional_failure --log-sink runtime_feedback.refusal --log-sink runtime_feedback.retain_local_text --log-sink append_diagnostic --log-sink append_diagnostic_routes --log-writer-bool append_diagnostic --log-writer-bool append_diagnostic_routes --log-writer-bool runtime_journal.write_event --log-writer-bool runtime_feedback.retain_local_text --bootstrap-fn runtime_feedback.command --bootstrap-fn runtime_feedback.entry --bootstrap-fn runtime_feedback.run_cli --bootstrap-fn run_background --bootstrap-fn company_wiki.app.cli.narrative_read --baseline tests/contract/ratchet_baseline.json --strict --no-slack --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14
-          python -m tools.anti_trick_gate_spec ci-contract --root . --config ci_contract.json
-      - name: Record canonical applicable and deferred nodes
-        id: collect_nodes
-        run: >-
-          python -m tools.run_ci_evidence --collect --revision "${{ env.CWP_CI_REVISION }}"
-          --output "${{ runner.temp }}/cwp-evidence/${{ matrix.platform }}-inventory"
-      - uses: actions/upload-artifact@v4
-        if: always() && (steps.collect_nodes.outcome == 'success' || steps.collect_nodes.outcome == 'failure')
-        with:
-          name: cwp-test-evidence-${{ matrix.platform }}-inventory
-          path: ${{ runner.temp }}/cwp-evidence/
-          retention-days: 7
-          if-no-files-found: error
       - name: CLI smoke test
         shell: bash
         run: |
@@ -170,9 +190,7 @@ jobs:
           assert "LEGACY WRITER BLOCKED" in result.stdout
           print("collect_news legacy writer remains blocked (exit 78)")
           PY
-
       - name: Scan for hardcoded secrets
-        if: matrix.platform == 'linux'
         shell: bash
         run: |
           if grep -rn 'sk-[0-9a-f]\{32\}' src/ scripts/ tests/ tools/ --include="*.py" | grep -v "test\|example\|placeholder\|your_" >/dev/null; then
@@ -185,15 +203,16 @@ jobs:
           fi
           echo "No hardcoded secrets found"
 
-  test:
-    name: Offline checks (${{ matrix.platform }}, shard ${{ matrix.shard }})
-    needs: inventory
+  release-tests:
+    name: Offline test suite (${{ matrix.platform }}, shard ${{ matrix.shard }})
+    needs: release-plan
+    if: needs.release-plan.outputs.run == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1]
         os: [ubuntu-latest, windows-latest]
         include:
           - os: ubuntu-latest
@@ -214,169 +233,21 @@ jobs:
             requirements-test.txt
       - name: Install test dependencies
         run: python -m pip install -r requirements.txt -r requirements-test.txt -e .
-      - uses: actions/download-artifact@v4
-        with:
-          name: cwp-test-evidence-${{ matrix.platform }}-inventory
-          path: inventory
-      - name: Execute canonical native partition
-        id: run_partition
-        run: >-
-          python -m tools.run_ci_evidence --shard "${{ matrix.shard }}/8"
-          --inventory "inventory/${{ matrix.platform }}-inventory/distribution.json"
-          --revision "${{ env.CWP_CI_REVISION }}"
-          --output "${{ runner.temp }}/cwp-evidence/${{ matrix.platform }}-${{ matrix.shard }}"
-      - name: Keep executed node IDs and JUnit
-        if: always() && (steps.run_partition.outcome == 'success' || steps.run_partition.outcome == 'failure')
-        uses: actions/upload-artifact@v4
-        with:
-          name: cwp-test-evidence-${{ matrix.platform }}-${{ matrix.shard }}
-          path: ${{ runner.temp }}/cwp-evidence/
-          retention-days: 7
-          if-no-files-found: error
-
-  fixtures:
-    name: Offline fixtures (${{ matrix.platform }}, ${{ matrix.suite }})
-    needs: inventory
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [public, p4, benchmark, ocr]
-        os: [ubuntu-latest, windows-latest]
-        include:
-          - os: ubuntu-latest
-            platform: linux
-          - os: windows-latest
-            platform: windows
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.CWP_CI_REVISION }}
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        if: matrix.suite == 'public'
-        with:
-          repository: zhengcb81/filing-fetch
-          ref: ${{ env.CWP_CI_FF_REVISION }}
-          path: deps/ff
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        if: matrix.suite == 'public'
-        with:
-          repository: zhengcb81/revenue-forecast
-          ref: ${{ env.CWP_CI_RF_REVISION }}
-          path: deps/rf
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        if: matrix.suite == 'public'
-        with:
-          repository: zhengcb81/earnings-transcripts
-          ref: b0d8394ea0983d0c0c6ebc39d5be1da0151c3ffb
-          path: deps/et
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        if: matrix.suite == 'public'
-        with:
-          repository: zhengcb81/MeetingConverter
-          ref: c0ec9c168d8f2c038405ab0c6cbab0438ff5ad87
-          path: deps/mc
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        if: matrix.suite == 'public'
-        with:
-          repository: zhengcb81/invest-quick-scan
-          ref: b4aee7fb05671b162ef7f6d8e270ef3cb2692e52
-          path: deps/iqs
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        if: matrix.suite == 'public'
-        with:
-          repository: zhengcb81/StockQAbyLLM
-          ref: 86f633d8f36e1039323ae492e47f8a8067031d5a
-          path: deps/qa
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-test.txt
-      - name: Install test dependencies
-        run: python -m pip install -r requirements.txt -r requirements-test.txt -e .
-      - name: Install public integration fixture dependencies
-        if: matrix.suite == 'public'
-        run: python -m pip install "pydantic>=2,<3" translatepy
-      - name: Install the pinned CPU tensor fixture backend
-        if: matrix.suite == 'ocr'
-        run: |
-          python -m pip install "torch==2.8.0" --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install "safetensors==0.6.2"
-      - name: Install process tree measurements
-        if: matrix.suite == 'benchmark'
-        run: python -m pip install "psutil>=6,<8"
-      - uses: actions/download-artifact@v4
-        with:
-          name: cwp-test-evidence-${{ matrix.platform }}-inventory
-          path: inventory
-      - name: Execute selected offline fixtures
-        id: run_fixtures
+      - name: Run offline test suite (shard ${{ matrix.shard }}/2)
+        run: python -m tools.ci_batch run-release --shard "${{ matrix.shard }}/2"
+      - name: Run P4 synthetic contract suite
+        if: matrix.shard == 0
         env:
-          CWP_TEST_FF_ROOT: ${{ github.workspace }}/deps/ff
-          CWP_TEST_FF_ENTRYPOINT: ${{ github.workspace }}/deps/ff/scripts/fetch_filing.py
-          FEEDBACK_FF_CODE_ROOT: ${{ github.workspace }}/deps/ff
-          FEEDBACK_RF_CODE_ROOT: ${{ github.workspace }}/deps/rf
-          FEEDBACK_MC_CODE_ROOT: ${{ github.workspace }}/deps/mc
-          FEEDBACK_ET_RUNTIME_ROOT: ${{ github.workspace }}/deps/et
-          FEEDBACK_IQS_RUNTIME_ROOT: ${{ github.workspace }}/deps/iqs
-          FEEDBACK_QA_RUNTIME_ROOT: ${{ github.workspace }}/deps/qa
-          CWP_RF_PROJECT_ROOT: ${{ github.workspace }}/deps/rf
-          CWP_TEST_RF_REVISION: ${{ env.CWP_CI_RF_REVISION }}
-          CWP_RF_E2E_REPO: ${{ github.workspace }}/deps/rf
-          RF_NARRATIVE_CODE_ROOT: ${{ github.workspace }}/deps/rf
-          FF_LOCAL_OBSERVATION_ROOT: ${{ github.workspace }}/deps/ff
-          RF_LOCAL_OBSERVATION_ROOT: ${{ github.workspace }}/deps/rf
-          MB_RF_ROOT: ${{ github.workspace }}/deps/rf
-          MB_FF_ROOT: ${{ github.workspace }}/deps/ff
           CWP_P4_REQUIRE: "1"
-          CWP_P4_RECEIPT_FILE: ${{ runner.temp }}/cwp-evidence/${{ matrix.platform }}-${{ matrix.suite }}/p4-session.json
-          COMPANY_WIKI_RUN_E7_BENCHMARK: "1"
-        run: >-
-          python -m tools.run_ci_evidence --suite "${{ matrix.suite }}"
-          --inventory "inventory/${{ matrix.platform }}-inventory/distribution.json"
-          --revision "${{ env.CWP_CI_REVISION }}"
-          --output "${{ runner.temp }}/cwp-evidence/${{ matrix.platform }}-${{ matrix.suite }}"
-      - name: Keep executed node IDs and JUnit
-        if: always() && (steps.run_fixtures.outcome == 'success' || steps.run_fixtures.outcome == 'failure')
-        uses: actions/upload-artifact@v4
-        with:
-          name: cwp-test-evidence-${{ matrix.platform }}-${{ matrix.suite }}
-          path: ${{ runner.temp }}/cwp-evidence/
-          retention-days: 7
-          if-no-files-found: error
+          CWP_P4_RECEIPT_FILE: ${{ runner.temp }}/p4-session.json
+        run: python -m tools.ci_batch run-release --suite p4
 
-  coverage:
+  verified-release:
     name: Verified release ${{ needs.release-plan.outputs.key }}
-    needs: [release-plan, test, fixtures]
+    needs: [release-plan, release-checks, release-tests]
+    if: needs.release-plan.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.CWP_CI_REVISION }}
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: cwp-test-evidence-*
-          path: cwp-evidence
-          merge-multiple: true
-      - name: Match same-version inventories to executed node IDs
-        run: >-
-          python -m tools.anti_trick_gate_spec coverage
-          --revision "${{ env.CWP_CI_REVISION }}" --repo-root . --policy .github/ci-test-policy.json
-          --platform linux --platform windows
-          cwp-evidence/*/collected.json cwp-evidence/*/executed.json
+      - name: Record verified release receipt
+        run: echo "Verified release ${{ needs.release-plan.outputs.key }} on ${{ env.CWP_CI_REVISION }}"

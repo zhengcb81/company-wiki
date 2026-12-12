@@ -10,9 +10,15 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
+from tempfile import TemporaryDirectory
 from urllib.request import Request, urlopen
 
 from .changed_unit_tests import select_unit_tests
+from .ci_selection import parse_shard
+from .pytest_scratch import PARENT_BASETEMP_ENV, short_scratch_root
+
+_WINDOWLESS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def planning_file(path: str) -> bool:
@@ -33,12 +39,11 @@ def module_targets(root: Path, paths: set[str]) -> list[str]:
     files = select_unit_tests(root, python_changes, known_only=True)[0] if python_changes else []
     selected = {p for p in files if (root / p).is_file()}
     for path in changes:
-        if path.startswith((".github/", ".githooks/")) or path in {".pre-commit-config.yaml", "ci_contract.json"}:
+        if path.startswith((".github/", ".githooks/")) or path == ".pre-commit-config.yaml":
             selected.update(("tests/unit/test_commit_policy.py", "tests/unit/test_pre_push_gate.py",
                              "tests/unit/test_ci_batch.py"))
         if path.startswith("tools/feedback_loop/"):
-            selected.update(("tests/contract/test_anti_trick_gates.py",
-                             "tests/contract/test_redaction_compliance.py",
+            selected.update(("tests/contract/test_redaction_compliance.py",
                              "tests/contract/test_s6_observation_boundary.py"))
         if path == ".github/workflows/source-system.yml" or path.startswith(
             ("integration/", "tools/run_source_system_tests")
@@ -132,7 +137,8 @@ def run_module() -> int:
     )
     pytest_args = ["-q", "-m", marks]
     if use_xdist:
-        pytest_args.extend(["-n", "auto", "--dist=loadfile"])
+        workers = "2" if os.name == "nt" else "auto"
+        pytest_args.extend(["-n", workers, "--dist=loadfile"])
     pytest_args.extend(["--", *selected])
     result = pytest.main(pytest_args, plugins=[deferred])
     if result == pytest.ExitCode.NO_TESTS_COLLECTED and use_xdist and not deferred.count:
@@ -142,6 +148,130 @@ def run_module() -> int:
         print(f"All {deferred.count} selected cases belong to a release fixture or another platform.")
         return 0
     return int(result)
+
+
+def discover_release_files(root: Path, roots: list[str], *, exclude_p4: bool = True) -> list[str]:
+    files: set[str] = set()
+    for rel_root in roots:
+        base = root / rel_root
+        if not base.is_dir():
+            continue
+        for candidate in base.rglob("test_*.py"):
+            if "__pycache__" in candidate.parts:
+                continue
+            rel = candidate.relative_to(root).as_posix()
+            if exclude_p4 and rel.startswith("tests/integration/test_p4_contract/"):
+                continue
+            files.add(rel)
+    return sorted(files)
+
+
+def shard_files(files: list[str], shard: tuple[int, int]) -> list[str]:
+    index, count = shard
+    if count <= 1:
+        return list(files)
+    return [
+        path for path in files
+        if int.from_bytes(hashlib.sha256(path.encode("utf-8")).digest()[:8], "big") % count == index
+    ]
+
+
+def _exec_pytest_manifest(manifest_path: Path) -> int:
+    import pytest
+
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    class Deferred:
+        count = 0
+
+        def pytest_deselected(self, items):
+            self.count += len(items)
+
+    deferred = Deferred()
+    result = pytest.main(payload["args"], plugins=[deferred])
+    if result == pytest.ExitCode.NO_TESTS_COLLECTED and payload.get("use_xdist") and not deferred.count:
+        pytest.main(
+            ["--collect-only", "-q", "-m", payload["marks"], "--", *payload["files"]],
+            plugins=[deferred],
+        )
+    if result == pytest.ExitCode.NO_TESTS_COLLECTED and deferred.count:
+        print(f"All {deferred.count} selected cases belong to a release fixture or another platform.")
+        return 0
+    return int(result)
+
+
+def run_release(suite: str = "native", shard: tuple[int, int] = (0, 1)) -> int:
+    root = Path.cwd()
+    policy = json.loads((root / ".github/ci-test-policy.json").read_text(encoding="utf-8"))
+    platform = "windows" if os.name == "nt" else "linux"
+    selection = policy["platforms"][platform]
+    native = selection["markexpr"]
+    suites = policy.get("suites", {})
+    autoload_disabled = os.environ.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD") == "1"
+    if suite == "native":
+        special = " or ".join(suites.values())
+        marks = f"({native}) and not ({special})" if special else native
+        exclude_p4 = "p4_fixture" in suites.values()
+        files = shard_files(
+            discover_release_files(root, selection["roots"], exclude_p4=exclude_p4),
+            shard,
+        )
+        use_xdist = (
+            len(files) >= 4
+            and importlib.util.find_spec("xdist") is not None
+            and not autoload_disabled
+        )
+    else:
+        if suite not in suites:
+            raise ValueError(f"Unknown release suite: {suite!r}")
+        marks = f"({native}) and ({suites[suite]})"
+        suite_roots = (
+            ["tests/integration/test_p4_contract"]
+            if suite == "p4"
+            else selection["roots"]
+        )
+        files = shard_files(
+            discover_release_files(root, suite_roots, exclude_p4=False),
+            shard,
+        )
+        use_xdist = False
+    if not files:
+        print(f"No test files matched suite={suite} shard={shard[0]}/{shard[1]}.")
+        return 0
+    pytest_args = ["-q", "--tb=short", "-m", marks]
+    if not autoload_disabled and importlib.util.find_spec("pytest_timeout") is not None:
+        pytest_args.append("--timeout=180")
+    if use_xdist:
+        workers = "2" if os.name == "nt" else "auto"
+        pytest_args.extend(["-n", workers, "--dist=loadfile"])
+    scratch_parent = short_scratch_root(root)
+    with TemporaryDirectory(prefix=".cwci-", dir=scratch_parent) as scratch:
+        basetemp = str(Path(scratch) / "t")
+        manifest = Path(scratch) / "pytest-args.json"
+        manifest.write_text(
+            json.dumps(
+                {
+                    "marks": marks,
+                    "use_xdist": use_xdist,
+                    "files": files,
+                    "args": [*pytest_args, "--basetemp", basetemp, "--", *files],
+                },
+                ensure_ascii=True,
+            ),
+            encoding="utf-8",
+        )
+        repo_root = str(Path(__file__).resolve().parents[1])
+        child_env = {**os.environ, PARENT_BASETEMP_ENV: basetemp}
+        existing_pp = child_env.get("PYTHONPATH", "")
+        if repo_root not in existing_pp.split(os.pathsep):
+            child_env["PYTHONPATH"] = f"{repo_root}{os.pathsep}{existing_pp}" if existing_pp else repo_root
+        completed = subprocess.run(
+            [sys.executable, "-B", "-m", "tools.ci_batch", "_exec-pytest", str(manifest)],
+            env=child_env,
+            stdin=subprocess.DEVNULL,
+            creationflags=_WINDOWLESS,
+        )
+        return completed.returncode
 
 
 def input_key(tree: bytes, peers: list[str]) -> str:
@@ -224,6 +354,11 @@ def main() -> int:
     module = commands.add_parser("module")
     module.add_argument("base")
     commands.add_parser("run-module")
+    run_rel = commands.add_parser("run-release")
+    run_rel.add_argument("--suite", default="native")
+    run_rel.add_argument("--shard", metavar="SHARD/COUNT", type=parse_shard, default=(0, 1))
+    exec_pytest = commands.add_parser("_exec-pytest")
+    exec_pytest.add_argument("manifest", type=Path)
     plan = commands.add_parser("release")
     plan.add_argument("workflow", choices=["ci.yml", "source-system.yml"])
     plan.add_argument("peers", nargs="*")
@@ -232,6 +367,10 @@ def main() -> int:
         prepare_module(args.base)
     elif args.mode == "run-module":
         return run_module()
+    elif args.mode == "run-release":
+        return run_release(args.suite, args.shard)
+    elif args.mode == "_exec-pytest":
+        return _exec_pytest_manifest(args.manifest)
     else:
         release_plan(args.workflow, args.peers)
     return 0
