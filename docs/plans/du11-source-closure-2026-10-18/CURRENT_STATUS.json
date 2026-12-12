@@ -61,6 +61,38 @@
       "status": "S6_ALL_PHASES_0_TO_5_CLOSED_READY_FOR_W12",
       "phase_1_active_cards": [],
       "phase_2_active_cards": [],
+      "scheduled_refresh_pilot_upgrade_20261212": {
+        "status": "CLOSED_VERIFIED_LIVE_3MARKET_ZERO_COST",
+        "company_wiki_head": "d18a063f132137dbacc567ba303a5fa1e63c51b2",
+        "prs_merged": [68, 69],
+        "ci_runs_green": {
+          "pr68_sharded_ci": 48884447150,
+          "pr69_sharded_ci": 48959186696,
+          "pr69_pr_ci": 48959191465,
+          "pr69_source_system": 48961466013
+        },
+        "runtime_snapshot": ".runtime/sr-cwp-d18a063f",
+        "legacy_msft_ex991_assertion": "sa-753db841fd3c45448b1fb0e6b11e9784",
+        "live_pilot_verified": {
+          "hk_00700_q3_2026_download_sha256": "a66964468491e2e518c7dbd5a4313c78f1cbe8975eabf2141512b5e28f3bfbcf",
+          "hk_00700_q3_2026_bytes": 962682,
+          "hk_00700_local_reading_run": "sr-read-bc17ab0514fa1911debdeb19",
+          "us_msft_q1_fy2027_download_sha256": "25e14a6462162578d2d73133b11b792a016a37f3937a447da71b5bd438b92dbf",
+          "us_msft_q1_fy2027_bytes": 5482976,
+          "repeat_zero_download_reuse": ["CN:300750:FY2024", "HK:00700:Q3:2026", "US:MSFT:Q1:2027"],
+          "transcript_status": "provider_entitlement_required (FMP tier, cost_usd=0)",
+          "max_cost_usd": "0"
+        },
+        "windows_task": {
+          "name": "FilingFetch-ScheduledRefresh-Pilot",
+          "state": "Ready",
+          "last_task_result": 0,
+          "cadence_restored": "weekly weekday=1 07:30 Europe/London",
+          "state_revision": 7,
+          "next_due_at": "2026-12-14T07:30:00Z"
+        },
+        "config_doctor": "OK"
+      },
       "post_s6_hygiene_and_branch_b_closed_20261211": {
         "status": "CLOSED_SKILL_SYNC_4X4_AND_BRANCH_B_6_OF_6",
         "global_skill_sync_4x4": {

@@ -2,6 +2,14 @@
 
 本文件与 CURRENT_STATUS.json 记录现状，按 [task_plan.md](task_plan.md) 实施，复验见 [HANDOFF.md](HANDOFF.md)，长期循环见 [MAINLINE_LOOP_GOAL.md](MAINLINE_LOOP_GOAL.md)。
 
+## 2026-12-12　三市场定时文档刷新试点升级与跨模块根修（`company-wiki` PR #68/#69）全闭环
+
+本机 Windows 计划任务 `\FilingFetch-ScheduledRefresh-Pilot`（`300750`/`00700`/`MSFT`，`max_cost_usd="0"`）已从 `sr-cwp-4154161d` 升级至 `company-wiki@master@d18a063f1`（`.runtime/sr-cwp-d18a063f`），根修 6 项跨模块阻塞（CN `coverage: dict` 崩溃、Low-IL 原子写死循环、美股 10-Q `quarterly_report` 口径、非定期 SEC HTML/XML 原生字节证明、影响 209 家公司的 `financial_statement_dataset` 断言归属与同证券别名非相关排除）：
+
+- **发布与绿证**：`company-wiki` `master@d18a063f1`（[PR #68](https://github.com/zhengcb81/company-wiki/pull/68) + [PR #69](https://github.com/zhengcb81/company-wiki/pull/69)，双轮独立对抗审查均 `ACCEPTED`、分片双平台 CI [48959186696](https://github.com/zhengcb81/company-wiki/actions/runs/48959186696) 28/28 + PR CI [48959191465](https://github.com/zhengcb81/company-wiki/actions/runs/48959191465) + 跨仓 `source-system.yml` [48961466013](https://github.com/zhengcb81/company-wiki/actions/runs/48961466013) 全绿，`config_doctor.py` OK）。
+- **现网真下载 / 阅读 / 复用终验**：HK `00700`（腾讯 2026 Q3 PDF，962 KB，`a6696446...`）真下载 + 本地阅读通过（`read: 1`，`narrative_read_results: visible`，`cost_usd: "0"`）；US `MSFT`（FY2027 Q1 10-Q HTML，5.48 MB，`25e14a64...`）真下载入库（`cost_usd: "0"`）；CN/HK/US 三市场二次 `--allow-download` 均零重复下载复用（`downloads: 0`）。
+- **计划任务健康**：已恢复每周一 `07:30 Europe/London`（`revision: 7`，`next_due_at: 2026-12-14T07:30:00Z`），Windows 任务 `State: Ready`、`LastTaskResult: 0`。详细记录见 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。
+
 ## 2026-12-11　Pre-W12 全局技能同步（4×4）+ Branch B（6 仓多市场三表覆盖与 StockWiki 支线）100% 闭环
 
 在 S6 全面收官基础上，已完成 **4 套全局技能 4 目标宿主重同步 + `FMP_API_KEY.txt` `.gitignore` 防护**，并正式收口 **Branch B 全部 6 仓**（全部经独立只读对抗审查 `ACCEPTED`、双平台离线 CI 绿证及跨仓实机验真）：

@@ -1,5 +1,27 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
+## 2026-12-12　三市场定时文档刷新试点升级与跨仓根修（`PR #68` + `PR #69`）全闭环 ✅
+
+将本机 Windows 计划任务 `\FilingFetch-ScheduledRefresh-Pilot`（3 公司免费试点：`300750` 宁德时代 CN、`00700` 腾讯控股 HK、`MSFT` 微软 US，`max_cost_usd="0"`）从 11-26 历史运行快照（`sr-cwp-4154161d`）全面升级至 `company-wiki@master@d18a063f1`，并在真实运行中连续挖出并根修 6 项跨模块生产缺陷（含影响全库 209 家公司 / 1,287 份财报数据集的静默阻断）：
+
+- **`company-wiki` [PR #68](https://github.com/zhengcb81/company-wiki/pull/68)（`master@1d4c95a41`，Round-1 独立对抗审查 `ACCEPTED`，分片双平台 CI [Run 48884447150](https://github.com/zhengcb81/company-wiki/actions/runs/48884447150) 28/28 全绿）**：
+  1. `adapter_process.py::_page()`：归一化 `StockInfoDLSimple` 的结构化 `coverage: dict`，修复全部 CN `discover-incremental` 因 `TypeError: unhashable type: 'dict'` 崩溃。
+  2. `_atomic_file.py::atomic_output()`：以有界 32 次 `_open_stage_file()` 替换 `tempfile.NamedTemporaryFile`，消除 Windows Low-IL `dayu-agent/.venv/Scripts/python.exe` 写 Medium 目录反馈时触发 `TMP_MAX` 死循环超时（US `MSFT` 发现由 124s 超时降至 24.2s）。
+- **`company-wiki` [PR #69](https://github.com/zhengcb81/company-wiki/pull/69)（`master@d18a063f1`，Round-2 独立对抗审查 `ACCEPTED`，分片双平台 CI [Run 48959186696](https://github.com/zhengcb81/company-wiki/actions/runs/48959186696) 28/28 + PR CI [Run 48959191465](https://github.com/zhengcb81/company-wiki/actions/runs/48959191465) Win/Ubuntu + 跨仓 `source-system.yml` [Run 48961466013](https://github.com/zhengcb81/company-wiki/actions/runs/48961466013) 全绿）**：
+  1. **美股 `quarterly_report`（10-Q）口径补齐**：`sec_primary_document_kind('10-Q'|'10-QT') -> 'quarterly_report'`，`sec_original` / `requires_fiscal_scope` / `verify_primary_scope` / `_scope_matches` / `resolver.filing_identity_tokens` 全链路支持（同时保持通用 `regulatory_filing` 查询兼容）。
+  2. **非定期 SEC HTML 与 EDGAR XML 原生字节证明**：`8-K`、`DEF 14A`、`6-K` 及 `SC 13G`/`13D`/Form 4 XML（覆盖 16 家美股 `dayu_portfolio` 历史文件）支持原生字节验证排除，并附加定期词表拒绝、ASCII CIK 正则校验、DTD/UTF-16 拒绝等 fail-closed 防护。
+  3. **第三方财报数据集归属（解除全库 209 家公司 / 1,287 份 `financial_statement_dataset` JSON 阻断）**：`CanonicalSourceWriter._record_third_party_dataset_capture` 写入 canonical `source-facts` 断言；`canonical_scope` 通过 `financial_statement_versions` 只读表授予既有历史数据集 `historical-third-party-dataset` 非相关排除权限（永不伪造正向 `MATCH`）。
+  4. **同证券别名非相关排除**：`scope_relatedness` 对 `(market, security_id)` 精确匹配但 `entity` 为别名（如 `Microsoft` vs `MICROSOFT CORP`、`腾讯控股` vs `騰訊控股`）仅允许排除 `NOT_RELEVANT`、不伪造 `MATCH` 且不外借 `known_identity`。
+- **试点部署升级与现网端到端实测验真（`max_cost_usd="0"`）**：
+  - 不可变运行快照升级至 `.runtime/sr-cwp-d18a063f`（1,105 文件，22,970,499 字节），同步更新 `filing-fetch/.ff_jobs/scheduled/deployment/{company_wiki.json,source_acquisition.yaml,pilot-release.json}`（`discovery/acquisition` 超时 180s，`tick_seconds` 480s）。
+  - 为 `companies/MICROSOFT CORP/raw/other/...EX-99.1.htm` 历史手工附件补登规范 `source-facts` 断言（`sa-753db841fd3c45448b1fb0e6b11e9784`）。
+  - **真实免费下载 + 本地阅读**：
+    - HK `00700`（腾讯 2026 Q3，`hkexnews:12416824`）：经 `sr-20261212T111500Z-22d2385fab` 实下入库 `a66964468491e2e5...pdf`（962,682 bytes）并完成本地阅读（`sr-read-bc17ab0514fa1911debdeb19`，`read: 1`，`narrative_read_results: visible`，`cost_usd: "0"`，`tokens: 0`）。
+    - US `MSFT`（微软 FY2027 Q1 10-Q，`sec:0001193125-26-436133`）：两轮有界 `local_prepare` 固化 29 份历史 SEC 断言后，31s 完成真下载入库 `25e14a6462162578...html`（5,482,976 bytes，`cost_usd: "0"`）。
+    - 电话会任务 `ffjob-e707b09cb67a` 按预期返回 `provider_entitlement_required`（FMP 免费档无转录权限，零付费）。
+  - **三市场零重复下载复用终验**（`fetch_filing.py --source-ref-v2 --allow-download`）：CN `300750` FY2024（`downloads: 0`）、HK `00700` Q3 2026（`downloads: 0`）、US `MSFT` Q1 FY2027（`downloads: 0`）全部返回 `rc=0 / source_candidate`。
+  - **计划任务与卫生复原**：`state.json` 已通过 `configure`（`revision: 7`）切回原每周一 `07:30 Europe/London`（`next_due_at: 2026-12-14T07:30:00Z`）；Windows 计划任务 `\FilingFetch-ScheduledRefresh-Pilot` 状态 `Ready`、`LastTaskResult: 0`、`NumberOfMissedRuns: 0`；`scripts/config_doctor.py` 返回 `OK`，主仓与临时工作树全部清零。
+
 ## 2026-12-11　`P0-12` 全生态 12 仓历史 Worktree / 本地分支 / `C:\Temp\s6a` 零误删大扫除闭环 ✅
 
 遵循「零数据丢失 + 先扫生产锚定（live pin）再分批清理」原则，扫描全部 12 仓（含 `earnings-transcripts/earnings-transcripts` 与 `StockInfoDLSimple/v2-clean-rewrite` 嵌套 git 根）、Windows 计划任务、F4 `settings.json` 与 Dashboard `config/*.local.json`，锁定 11 个在用 live-pinned worktree 与 `codex/dashboard-rf-b37-release` 锚定分支后完成全量安全清理：
