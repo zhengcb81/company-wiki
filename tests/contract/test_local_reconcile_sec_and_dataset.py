@@ -1,4 +1,4 @@
-﻿"""Contract tests for US quarterly_report, non-periodic SEC HTML/XML, and third-party datasets."""
+"""Contract tests for US quarterly_report, non-periodic SEC HTML/XML, and third-party datasets."""
 
 from __future__ import annotations
 
