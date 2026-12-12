@@ -10,6 +10,7 @@ import json
 import logging
 from pathlib import Path
 import shutil
+import sqlite3
 from typing import Any, Protocol, TYPE_CHECKING, cast, runtime_checkable
 
 from company_wiki.source_contract.source_version import SourceReadError
@@ -450,7 +451,7 @@ class AcquisitionCoordinator:
                 return True  # unprovable: fail closed
             row_dict = dict(row)
             metadata = SourceResolver(self.catalog).project_source_metadata(row_dict)
-        except Exception:
+        except (SourceReadError, ValueError, KeyError, TypeError, OSError, sqlite3.Error):
             return True  # unprovable: fail closed
         doc_kind = metadata.get("document_kind") or row_dict.get("document_kind")
         if doc_kind != request.document_kind:
