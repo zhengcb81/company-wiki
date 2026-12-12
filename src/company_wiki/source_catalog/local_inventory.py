@@ -89,30 +89,32 @@ def observe_document(catalog, document_id: str, *, budget: LocalReadBudget | Non
     }
 
 
+# Machine-written retirement reasons that only record missing/insufficient
+# source metadata. Matching is exact (never substring) and fail-closed: any
+# free-text, withdrawal, tamper, wrong-issuer or unknown reason is NOT
+# metadata-only, whoever wrote it.
+_METADATA_ONLY_RETIRE_REASONS = frozenset({
+    "legacy sidecar lacks source_url; batch governance Phase 15.6 (F13)",
+    "source_metadata_insufficient",
+})
+_RECONCILIATION_RETIRE_REASON = "phase-15.6 audit reconciliation (reconcile-retire)"
+
+
 def metadata_retirement(observation: dict[str, Any]) -> bool:
-    """Closed known-producer history, never a substring or issuer/hash whitelist."""
+    """True only when every retirement audit is an exact metadata-insufficiency record."""
     audits = observation["retire_audit"]
     if not audits:
         return False
     proven = False
     for audit in audits:
-        pair = (audit["reason"], audit["created_by"])
-        if pair == (
-            "legacy sidecar lacks source_url; batch governance Phase 15.6 (F13)",
-            "phase-15.6-governance",
-        ):
+        reason = audit.get("reason")
+        actor = audit.get("created_by")
+        if not isinstance(reason, str) or not isinstance(actor, str) or not actor.strip():
+            return False
+        if reason in _METADATA_ONLY_RETIRE_REASONS:
             proven = True
-        elif (
-            pair
-            == (
-                "phase-15.6 audit reconciliation (reconcile-retire)",
-                "reconcile-retire-20260806",
-            )
-            and proven
-        ):
+        elif reason == _RECONCILIATION_RETIRE_REASON and proven:
             pass
-        elif pair == ("source_metadata_insufficient", "automated-source-metadata"):
-            proven = True
         else:
             return False
     return proven

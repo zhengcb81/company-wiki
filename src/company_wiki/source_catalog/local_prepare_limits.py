@@ -8,7 +8,7 @@ import math
 class LocalPrepareLimits:
     max_candidates: int | None = None
     max_bytes: int = 268435456
-    timeout_seconds: float = 30.0
+    timeout_seconds: float = 120.0
     max_discovery_groups: int | None = None
     max_discovery_entries: int | None = None
 

@@ -167,7 +167,9 @@ def test_after_discovery_reuse_verifies_current_bytes_once_under_target_lock(tmp
 @pytest.mark.parametrize("edition,local_accession,changed,expected,fetches", [
     ("12345", None, False, "reused", 0),
     ("67890", None, False, "imported", 1),
-    (None, None, False, "missing", 0),
+    # Branch C: a legacy file with no provable URL/accession no longer vetoes an
+    # exact pinned download; SHA-256 import deduplication owns identical bytes.
+    (None, None, False, "imported", 1),
     ("12345", "conflicting-accession", False, "missing", 0),
     ("12345", None, True, "content_sha256_mismatch", 0),
 ])

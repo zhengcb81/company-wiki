@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -124,7 +125,19 @@ def run_module() -> int:
             self.count += len(items)
 
     deferred = Deferred()
-    result = pytest.main(["-q", "-m", marks, "--", *selected], plugins=[deferred])
+    use_xdist = (
+        len(selected) >= 4
+        and importlib.util.find_spec("xdist") is not None
+        and os.environ.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD") != "1"
+    )
+    pytest_args = ["-q", "-m", marks]
+    if use_xdist:
+        pytest_args.extend(["-n", "auto", "--dist=loadfile"])
+    pytest_args.extend(["--", *selected])
+    result = pytest.main(pytest_args, plugins=[deferred])
+    if result == pytest.ExitCode.NO_TESTS_COLLECTED and use_xdist and not deferred.count:
+        # xdist performs collection inside workers; confirm deselections locally.
+        pytest.main(["--collect-only", "-q", "-m", marks, "--", *selected], plugins=[deferred])
     if result == pytest.ExitCode.NO_TESTS_COLLECTED and deferred.count:
         print(f"All {deferred.count} selected cases belong to a release fixture or another platform.")
         return 0

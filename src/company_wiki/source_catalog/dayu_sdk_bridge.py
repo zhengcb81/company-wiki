@@ -85,6 +85,11 @@ async def discover_sec(
         "annual_report": ("10-K", "10-K/A", "20-F", "20-F/A"),
         "quarterly_report": ("10-Q", "10-Q/A"),
     }.get(request.document_kind)
+    # US SEC primary issuers file 10-K/10-Q (not semi-annual reports); treat an
+    # unpinned semi_annual_report scan as an honest empty result rather than a
+    # partial-discovery failure on every US scheduled refresh tick.
+    if request.document_kind == "semi_annual_report" and not request.form_type:
+        return []
     forms = (request.form_type.upper(),) if request.form_type else allowed
     if not allowed or not forms or any(form not in allowed for form in forms):
         raise DayuBridgeError("unsupported_sec_form", "SEC primary fiscal report capability does not cover this form")

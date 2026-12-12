@@ -315,15 +315,31 @@ def test_target_tampering_remains_unavailable_and_never_downloads(lake):
 
 def test_unknown_publication_for_target_is_not_a_cold_download(lake):
     adapter = PeriodAdapter()
-    candidate = replace(adapter.discover(request())[0],filing_date=None)
+    # Historical Point-in-Time backtest (< today) stays strict when filing_date is unknown.
+    historical_req = replace(request(), as_of_date="2026-06-30")
+    candidate = replace(adapter.discover(historical_req)[0],filing_date=None)
     writer = CanonicalSourceWriter(lake)
     receipt = adapter.fetch(candidate,writer.staging_root)
-    old = writer.import_staged(request(),candidate,receipt)
-    result = ensure(service(lake,adapter),request())
+    old = writer.import_staged(historical_req,candidate,receipt)
+    result = ensure(service(lake,adapter),historical_req)
     assert result.status.value in {"missing","ambiguous"}
     if result.acquisition.local_preparation is not None:
         assert result.acquisition.local_preparation["blocks_download"] is True
     assert not result.resolution.matches
+    assert adapter.fetches == 1
+    assert Path(old.canonical_path).is_file()
+
+
+def test_unknown_publication_for_target_reuses_on_live_as_of_without_cold_download(lake):
+    adapter = PeriodAdapter()
+    live_req = request()  # as_of_date="2026-12-31" (>= today)
+    candidate = replace(adapter.discover(live_req)[0], filing_date=None)
+    writer = CanonicalSourceWriter(lake)
+    receipt = adapter.fetch(candidate, writer.staging_root)
+    old = writer.import_staged(live_req, candidate, receipt)
+    result = ensure(service(lake, adapter), live_req)
+    assert result.status.value == "reused"
+    assert len(result.resolution.matches) == 1
     assert adapter.fetches == 1
     assert Path(old.canonical_path).is_file()
 

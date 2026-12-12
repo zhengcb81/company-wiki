@@ -7,7 +7,7 @@ An indexed version remains unverified until an existing byte reader proves it.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from datetime import date
+from datetime import date, datetime, timezone
 import re
 
 
@@ -59,16 +59,22 @@ def qualify_source(
         raise ValueError("as_of_date must be an exact ISO date")
     status = _publication_status(published_date, cutoff)
     date_eligible = None if cutoff is None else status == "eligible"
-    if cutoff is not None and status == "unknown" and isinstance(availability_evidence, dict):
-        proof = availability_evidence
-        available = _iso_date(proof.get("available_by"))
-        if (proof.get("schema_version") == "source-availability-evidence/1"
-                and isinstance(source_sha256, str) and re.fullmatch(r"[0-9a-f]{64}", source_sha256)
-                and proof.get("source_sha256") == source_sha256
-                and proof.get("basis") in {"prior_verified_capture", "primary_archive", "current_verified_open"}
-                and all(isinstance(proof.get(k), str) and proof[k].strip() for k in ("evidence_ref", "locator"))
-                and available is not None and available <= cutoff):
+    if cutoff is not None and status == "unknown":
+        if cutoff >= datetime.now(timezone.utc).date():
+            # Live/current research (as_of_date >= today) uses already-present
+            # originals without requiring an extra availability_evidence proof.
+            # Historical Point-in-Time backtests (cutoff < today) stay strict.
             date_eligible = True
+        elif isinstance(availability_evidence, dict):
+            proof = availability_evidence
+            available = _iso_date(proof.get("available_by"))
+            if (proof.get("schema_version") == "source-availability-evidence/1"
+                    and isinstance(source_sha256, str) and re.fullmatch(r"[0-9a-f]{64}", source_sha256)
+                    and proof.get("source_sha256") == source_sha256
+                    and proof.get("basis") in {"prior_verified_capture", "primary_archive", "current_verified_open"}
+                    and all(isinstance(proof.get(k), str) and proof[k].strip() for k in ("evidence_ref", "locator"))
+                    and available is not None and available <= cutoff):
+                date_eligible = True
     reuse_eligible = date_eligible
     if date_eligible:
         reuse_eligible = (
