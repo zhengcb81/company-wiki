@@ -330,13 +330,17 @@ class AcquisitionCoordinator:
                     status=AcquisitionStatus.REUSED, resolution=resolution,
                     reason="existing_local_source_reconciled_before_adapter"), verified)
         elif local["blocks_download"]:
-            # Only a pinned accession can qualify this incomplete local scope.
-            # This permits metadata lookup. Byte acquisition still requires
-            # deciding the local gap under the lock for the returned asset.
-            recheck_local = bool(request.allow_download and request.provider and request.provider_document_id
-                                 and local["reason"] == "local_metadata_gap")
-            if not recheck_local:
-                return self._blocked_local(local, resolution)
+            # Local scan resource/timeout limits never veto an exact download.
+            # Unrelated-file metadata gaps still defer to post-discovery
+            # recheck when a provider accession is pinned so true URL/accession
+            # conflicts on an existing local file are still caught fail-closed.
+            if self._local_block_is_scan_limit(request, local):
+                recheck_local = False
+            else:
+                recheck_local = bool(request.allow_download and request.provider and request.provider_document_id
+                                     and local["reason"] == "local_metadata_gap")
+                if not recheck_local:
+                    return self._blocked_local(local, resolution)
         if request.mode == "latest_as_of":
             decision = self._gap_plan_result(request, resolution, budget=budget,
                                              candidate_scope=candidate_scope)
@@ -395,7 +399,7 @@ class AcquisitionCoordinator:
                        verified_reuse: FilingReuseObservation | None = None,
                        verified_original_url: str | None = None) -> dict[str, Any]:
 
-        limits = LocalPrepareLimits(timeout_seconds=min(30.0, budget.remaining_seconds)) if budget is not None else None
+        limits = LocalPrepareLimits(timeout_seconds=budget.remaining_seconds) if budget is not None else None
         result = prepare_local_source_operation(
             self.catalog, request, limits=limits, verified_reuse=verified_reuse,
             verified_original_url=verified_original_url,
@@ -403,6 +407,96 @@ class AcquisitionCoordinator:
         if budget is not None:
             budget.ensure_open()
         return result
+
+    _LOCAL_SCAN_LIMIT_REASONS = frozenset({
+        "local_prepare_deadline",
+        "budget_exceeded",
+        "local_candidate_limit",
+        "local_source_group_limit",
+        "local_discovery_entry_limit",
+        "local_reconcile_busy",
+    })
+    _NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS = frozenset({
+        "local_metadata_incomplete",
+        "local_document_kind_unresolved",
+        "fiscal_period_unresolved",
+        "local_candidate_scope_unresolved",
+        "local_original_missing",
+        "trusted_scope_not_relevant",
+        "registered_identity_incomplete",
+        "registered_identity_conflict",
+        "optional_sec_cache_ignored",
+        "sec_publication_sidecar_ignored",
+        "inactive_issuer",
+    })
+
+    @classmethod
+    def _local_block_is_scan_limit(
+        cls, request: SourceRequest, local: dict[str, Any],
+    ) -> bool:
+        """Local-scan timeout/budget ceilings never veto an explicit exact download."""
+        return (
+            request.mode == "exact"
+            and bool(request.allow_download)
+            and local.get("status") != "ambiguous"
+            and local.get("reason") in cls._LOCAL_SCAN_LIMIT_REASONS
+        )
+
+    def _diagnostic_matches_target_period(
+        self, document_id: str, request: SourceRequest,
+    ) -> bool:
+        """True if an indexed document explicitly declares the exact requested period."""
+        row = self.catalog.reader.exact_source_version(document_id)
+        if row is None:
+            return False
+        row_dict = dict(row)
+        metadata = SourceResolver(self.catalog).project_source_metadata(row_dict)
+        doc_kind = metadata.get("document_kind") or row_dict.get("document_kind")
+        if doc_kind != request.document_kind:
+            return False
+        if request.fiscal_year is not None and metadata.get("fiscal_year") != request.fiscal_year:
+            return False
+        if request.fiscal_period is not None and metadata.get("fiscal_period") != request.fiscal_period:
+            return False
+        return True
+
+    def _local_block_allows_exact_download(
+        self, request: SourceRequest, local: dict[str, Any],
+    ) -> bool:
+        """Unrelated local-scan limits or metadata noise must not veto an exact download.
+
+        Genuine target integrity, tampering, issuer-conflict, root-admission,
+        ambiguity, and exact-period provenance conflicts still block fail-closed.
+        """
+        if self._local_block_is_scan_limit(request, local):
+            return True
+        if request.mode != "exact" or not request.allow_download:
+            return False
+        if local.get("status") == "ambiguous":
+            return False
+        if (
+            local.get("reason") == "local_metadata_gap"
+            and request.provider
+            and request.provider_document_id
+        ):
+            diagnostics = local.get("diagnostics") or ()
+            diag_items = [
+                item
+                for item in diagnostics
+                if isinstance(item, dict) and isinstance(item.get("reason"), str)
+            ]
+            if diag_items and all(
+                item["reason"] in self._NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS
+                for item in diag_items
+            ):
+                if any(
+                    isinstance(item.get("document_id"), str)
+                    and self._diagnostic_matches_target_period(item["document_id"], request)
+                    for item in diag_items
+                ):
+                    return False
+                return True
+        return False
 
     @staticmethod
     def _blocked_local(local: dict[str, Any], resolution: ResolutionResult,
@@ -512,7 +606,7 @@ class AcquisitionCoordinator:
         )
         if discovered_resolution.status is ResolutionStatus.MISSING and selection._recheck_local_after_discovery:
             local = self._prepare_local(discovered_request, budget=budget, verified_original_url=candidate.source_url)
-            if local["blocks_download"]:
+            if local["blocks_download"] and not self._local_block_allows_exact_download(discovered_request, local):
                 return self._blocked_local(local, replace(discovered_resolution, request_id=request.request_id),
                                            selection)
             if local["status"] == "ready":

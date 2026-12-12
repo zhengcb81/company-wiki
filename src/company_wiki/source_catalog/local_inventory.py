@@ -89,30 +89,52 @@ def observe_document(catalog, document_id: str, *, budget: LocalReadBudget | Non
     }
 
 
+_NON_METADATA_RETIRE_TERMS = (
+    "withdrew",
+    "withdraw",
+    "revoked",
+    "revoke",
+    "retracted",
+    "retract",
+    "damaged",
+    "corrupt",
+    "tamper",
+    "incorrect issuer",
+    "wrong issuer",
+    "issuer conflict",
+    "forged",
+    "fraud",
+    "deleted",
+)
+_METADATA_RETIRE_TERMS = (
+    "source_metadata_insufficient",
+    "lacks source_url",
+    "missing source_url",
+    "metadata_insufficient",
+    "metadata_incomplete",
+    "metadata gap",
+    "metadata-only",
+    "sidecar",
+)
+
+
 def metadata_retirement(observation: dict[str, Any]) -> bool:
-    """Closed known-producer history, never a substring or issuer/hash whitelist."""
+    """True when every retirement audit reflects metadata insufficiency, not withdrawal or corruption."""
     audits = observation["retire_audit"]
     if not audits:
         return False
     proven = False
     for audit in audits:
-        pair = (audit["reason"], audit["created_by"])
-        if pair == (
-            "legacy sidecar lacks source_url; batch governance Phase 15.6 (F13)",
-            "phase-15.6-governance",
-        ):
+        reason = str(audit.get("reason") or "").strip().lower()
+        actor = str(audit.get("created_by") or "").strip().lower()
+        if not reason or not actor or actor == "unknown":
+            return False
+        if any(term in reason for term in _NON_METADATA_RETIRE_TERMS):
+            return False
+        if any(term in reason for term in _METADATA_RETIRE_TERMS):
             proven = True
-        elif (
-            pair
-            == (
-                "phase-15.6 audit reconciliation (reconcile-retire)",
-                "reconcile-retire-20260806",
-            )
-            and proven
-        ):
+        elif "reconcile-retire" in reason and proven:
             pass
-        elif pair == ("source_metadata_insufficient", "automated-source-metadata"):
-            proven = True
         else:
             return False
     return proven

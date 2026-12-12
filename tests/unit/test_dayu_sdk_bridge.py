@@ -231,3 +231,31 @@ def test_hk_english_is_not_claimed_when_sdk_filters_english_announcements():
     with pytest.raises(DayuBridgeError) as error:
         discover_hk(request, FakeHK(), query_type=SimpleNamespace)
     assert error.value.error_code == "unsupported_language"
+
+
+class _NoopSEC:
+    async def resolve_company(self, ticker):
+        raise AssertionError("semi_annual_report must return [] before any SEC call")
+
+
+def test_us_semi_annual_report_is_an_honest_empty_result(sdk_loop):
+    from company_wiki.source_catalog.dayu_sdk_bridge import discover_sec
+
+    request = SourceRequest(entity="Consumer", market="US", security_id="FIXTURE",
+                            document_kind="semi_annual_report", as_of_date="2026-12-12",
+                            allow_download=True)
+    reasons = []
+    values = sdk_loop.run_until_complete(discover_sec(
+        request, _NoopSEC(), collect=_collect, since_date="2026-11-12", enumeration_reasons=reasons))
+    assert values == [] and reasons == []
+
+
+def test_us_semi_annual_with_explicit_foreign_form_is_still_unsupported(sdk_loop):
+    from company_wiki.source_catalog.dayu_sdk_bridge import discover_sec, DayuBridgeError
+
+    request = SourceRequest(entity="Consumer", market="US", security_id="FIXTURE",
+                            document_kind="semi_annual_report", form_type="6-K",
+                            as_of_date="2026-12-12", allow_download=True)
+    with pytest.raises(DayuBridgeError) as error:
+        sdk_loop.run_until_complete(discover_sec(request, _NoopSEC(), collect=_collect))
+    assert error.value.error_code == "unsupported_sec_form"
