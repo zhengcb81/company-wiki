@@ -13,7 +13,12 @@ from company_wiki.source_contract import SourceReadError
 from .assertion_records import get_verified_assertion
 from .assertion_values import evidence_payload
 from . import dayu_fiscal_metadata
-from .document_kinds import SEC_ANNUAL_FORMS, SEC_FISCAL_FORMS, sec_primary_document_kind
+from .document_kinds import (
+    SEC_ANNUAL_FORMS,
+    SEC_FISCAL_FORMS,
+    SEC_QUARTERLY_FORMS,
+    sec_primary_document_kind,
+)
 from .security_identity import (
     IdentityStatus, SecurityIdentityError, SecurityIdentityResolver, SecurityMasterStore,
 )
@@ -69,11 +74,16 @@ def source_issuer_identity(catalog, request, cache_dir):
 
 SOURCE_SCOPE_METHOD = "sec-primary-dei/1"
 SOURCE_COVER_SCOPE_METHOD = "sec-primary-cover/1"
+SOURCE_XML_SCOPE_METHOD = "sec-primary-xml/1"
+_SEC_XML_MIMES = frozenset({"application/xml", "text/xml"})
 
 
 def sec_original(ref, market, document_kind):
-    return (market == "US" and ref.mime_type in {"text/html", "application/xhtml+xml"}
-            and document_kind in {"regulatory_filing", "annual_report"})
+    return (
+        market == "US"
+        and ref.mime_type in {"text/html", "application/xhtml+xml", *_SEC_XML_MIMES}
+        and document_kind in {"regulatory_filing", "annual_report", "quarterly_report"}
+    )
 
 
 def _reusable_sec_scope(ref, identity, patch, proof):
@@ -134,7 +144,7 @@ class SourceScopeQualification:
     def requires_fiscal_scope(self) -> bool:
         form = self.expected.get("form_type")
         return (
-            self.document_kind == "annual_report"
+            self.document_kind in {"annual_report", "quarterly_report"}
             or any(self.expected.get(key) is not None for key in ("fiscal_year", "fiscal_period", "period_end"))
             or (isinstance(form, str) and form.removesuffix("/A") in SEC_FISCAL_FORMS - {"40-F"})
         )
@@ -152,24 +162,34 @@ class SourceScopeQualification:
             if primary is None:
                 if data is None:
                     raise SourceReadError("unavailable", "scope_buffer_missing")
-                if self.requires_fiscal_scope:
+                if self.ref.mime_type in _SEC_XML_MIMES:
+                    primary = dayu_fiscal_metadata.extract_sec_xml_submission_identity(data)
+                elif self.requires_fiscal_scope:
                     try:
                         primary = (extractor or dayu_fiscal_metadata.extract_sec_scope)(data)
                     except dayu_fiscal_metadata.FiscalMetadataError:
-                        if extractor is not None or self.registered_archive_cik is None:
-                            raise
                         fallback = dayu_fiscal_metadata.extract_sec_filing_identity(
                             data,
                             verified_issuer_name=self.identity.canonical_name,
                             registered_archive_cik=self.registered_archive_cik,
                         )
                         if (
-                            not fallback.get("issuer_from_cover")
-                            or fallback.get("fiscal_year") is None
-                            or fallback.get("fiscal_period") is None
+                            not dayu_fiscal_metadata.looks_periodic_sec_form(
+                                fallback["form_type"], fallback.get("title"),
+                            )
+                            and fallback["form_type"].removesuffix("/A") not in SEC_FISCAL_FORMS
                         ):
+                            primary = fallback
+                        elif (
+                            extractor is None
+                            and self.registered_archive_cik is not None
+                            and fallback.get("issuer_from_cover")
+                            and fallback.get("fiscal_year") is not None
+                            and fallback.get("fiscal_period") is not None
+                        ):
+                            primary = fallback
+                        else:
                             raise
-                        primary = fallback
                 else:
                     primary = dayu_fiscal_metadata.extract_sec_filing_identity(
                         data, verified_issuer_name=self.identity.canonical_name,
@@ -190,7 +210,9 @@ class SourceScopeQualification:
         if (any(value is not None and value != primary.get(key)
                 for key, value in self.expected.items() if key != "period_end")
                 or (self.document_kind == "annual_report"
-                    and primary["form_type"].removesuffix("/A") not in SEC_ANNUAL_FORMS)):
+                    and primary["form_type"].removesuffix("/A") not in SEC_ANNUAL_FORMS)
+                or (self.document_kind == "quarterly_report"
+                    and primary["form_type"].removesuffix("/A") not in SEC_QUARTERLY_FORMS)):
             raise SourceReadError("blocked", "primary_scope_conflict")
         return primary
 
@@ -284,12 +306,15 @@ def proved_sec_identity(ref, metadata, patch, proof):
     identity = SimpleNamespace(canonical_name=patch.get("entity"), market=patch.get("market"),
                                security_id=patch.get("security_id"), source_record_id=record_id,
                                identifiers={"cik": str(int(cik))})
+    issuer_proofs = {
+        (SOURCE_SCOPE_METHOD, "primary-dei:/EntityCentralIndexKey"),
+        (SOURCE_XML_SCOPE_METHOD, "primary-xml:/issuerCik"),
+    }
     for key in ('entity','market','security_id'):
         item=proof.get(key)
         if (not isinstance(item,dict) or item.get('value') != patch.get(key)
                 or item.get('content_sha256') != ref.content_sha256
-                or item.get('locator') != 'primary-dei:/EntityCentralIndexKey'
-                or item.get('extraction_method') != SOURCE_SCOPE_METHOD
+                or (item.get('extraction_method'), item.get('locator')) not in issuer_proofs
                 or item.get('issuer_record_id') != record_id
                 or item.get('primary_cik') != str(int(cik))):
             return None
@@ -306,15 +331,17 @@ def proved_sec_issuer(ref, metadata, patch, proof):
 
 def observed_sec_scope_fields(ref, patch, proof):
     """Project only individually bound fields; unknowns cannot make a match."""
-    fields={'fiscal_year':'DocumentFiscalYearFocus','fiscal_period':'DocumentFiscalPeriodFocus',
-            'form_type':'DocumentType','period_end':'DocumentPeriodEndDate'}
+    fields={'fiscal_year':{(SOURCE_SCOPE_METHOD,'primary-dei:/DocumentFiscalYearFocus')},
+            'fiscal_period':{(SOURCE_SCOPE_METHOD,'primary-dei:/DocumentFiscalPeriodFocus')},
+            'form_type':{(SOURCE_SCOPE_METHOD,'primary-dei:/DocumentType'),
+                         (SOURCE_XML_SCOPE_METHOD,'primary-xml:/submissionType')},
+            'period_end':{(SOURCE_SCOPE_METHOD,'primary-dei:/DocumentPeriodEndDate')}}
     observed={key:patch[key] for key in ('entity','market','security_id')}
-    for key,field in fields.items():
+    for key,allowed in fields.items():
         item=proof.get(key)
         if (isinstance(item,dict) and item.get('value') == patch.get(key)
                 and item.get('content_sha256') == ref.content_sha256
-                and item.get('locator') == 'primary-dei:/'+field
-                and item.get('extraction_method') == SOURCE_SCOPE_METHOD):
+                and (item.get('extraction_method'), item.get('locator')) in allowed):
             observed[key]=patch.get(key)
     if observed.get('form_type'):
         observed['document_kind']=sec_primary_document_kind(observed['form_type'])
@@ -375,6 +402,7 @@ def source_scope_qualification(
 __all__ = [
     "SOURCE_SCOPE_METHOD",
     "SOURCE_COVER_SCOPE_METHOD",
+    "SOURCE_XML_SCOPE_METHOD",
     "SourceScopeQualification",
     "observed_sec_scope_fields",
     "proved_sec_identity",

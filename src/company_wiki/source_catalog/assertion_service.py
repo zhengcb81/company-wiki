@@ -39,6 +39,7 @@ from .assertion_writes import (
 from .filing_scope_qualification import (
     SOURCE_SCOPE_METHOD as SOURCE_SCOPE_METHOD,
     SOURCE_COVER_SCOPE_METHOD as SOURCE_COVER_SCOPE_METHOD,
+    SOURCE_XML_SCOPE_METHOD as SOURCE_XML_SCOPE_METHOD,
     SourceScopeQualification as SourceScopeQualification,
     observed_sec_scope_fields as observed_sec_scope_fields,
     proved_sec_identity as proved_sec_identity,

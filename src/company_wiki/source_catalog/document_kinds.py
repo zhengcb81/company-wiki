@@ -36,7 +36,12 @@ SEC_FISCAL_FORMS = SEC_ANNUAL_FORMS | SEC_QUARTERLY_FORMS
 
 def sec_primary_document_kind(form_type: str) -> str:
     """Classify an observed primary SEC form independently of a query."""
-    return 'annual_report' if form_type.removesuffix('/A') in SEC_ANNUAL_FORMS else 'regulatory_filing'
+    base = form_type.removesuffix('/A')
+    if base in SEC_ANNUAL_FORMS:
+        return 'annual_report'
+    if base in SEC_QUARTERLY_FORMS:
+        return 'quarterly_report'
+    return 'regulatory_filing'
 
 
 def requested_kind_candidates(requested: str) -> tuple[str, ...]:

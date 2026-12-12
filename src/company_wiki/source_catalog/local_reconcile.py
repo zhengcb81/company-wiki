@@ -23,9 +23,10 @@ from .assertion_service import (
     sec_archive_cik,
     SOURCE_SCOPE_METHOD as SEC_SCOPE_METHOD,
     SOURCE_COVER_SCOPE_METHOD as SEC_COVER_SCOPE_METHOD,
+    SOURCE_XML_SCOPE_METHOD as SEC_XML_SCOPE_METHOD,
 )
 from .dayu_fiscal_metadata import extract_sec_scope, complete_sec_primary, FiscalMetadataError
-from .document_kinds import sec_primary_document_kind
+from .document_kinds import document_kind_matches, sec_primary_document_kind
 from .identity_candidates import iter_identity_filing_candidates
 from .policy import root_is_reusable_for_filing
 from .optional_sec_cache import read_optional_sec_cache
@@ -46,7 +47,9 @@ from .source_location import inside_configured_roots, is_hydration_required
 from .source_reader import FilingReuseObservation, SourceReadError, SourceRef, SourceVersionReader
 from .source_group_scope import SourceRegistrationScope
 from .lock import CatalogOperationLockedError
-from .canonical_scope import HistoricalCaptureScopes, ScopeRelation, qualified_source_scope, scope_relatedness
+from .canonical_scope import (
+    HistoricalCaptureScopes, ScopeRelation, qualified_source_scope, scope_entity_exact, scope_relatedness,
+)
 from .source_availability import capture_observation, verified_open_observation
 from .adapter_dispatch import discover_issuer_paths
 from .metadata_observation import observe_metadata
@@ -321,10 +324,14 @@ def _prior_source_facts(catalog, ref):
 
 
 def _scope_matches(primary, request):
+    # Only the periodic SEC families constrain the primary form; every other
+    # request kind (generic regulatory, IR, prospectus, datasets) is unchanged.
+    kind_ok = (request.document_kind not in {"annual_report", "quarterly_report"}
+               or document_kind_matches(request.document_kind,
+                                        sec_primary_document_kind(primary["form_type"])))
     return (all(getattr(request, key) is None or getattr(request, key) == primary.get(key)
                 for key in ("fiscal_year", "fiscal_period", "form_type"))
-            and (request.document_kind != "annual_report"
-                 or sec_primary_document_kind(primary["form_type"]) == "annual_report"))
+            and kind_ok)
 
 
 
@@ -503,6 +510,11 @@ def _sec_fact_observations(ref, identity, facts, primary, publication_proof):
         "title": "html:/html/head/title",
     }
     cover = set()
+    xml_keys = set()
+    if primary.get("kind") == "primary_xml":
+        xml_keys.update(issuer_keys | form_keys)
+        locators.update(dict.fromkeys(issuer_keys, "primary-xml:/issuerCik"))
+        locators.update(dict.fromkeys(form_keys, "primary-xml:/submissionType"))
     if primary.get("issuer_from_cover"):
         cover.update(issuer_keys)
         locators.update(dict.fromkeys(issuer_keys, "html:/body/cover/registrant"))
@@ -513,7 +525,10 @@ def _sec_fact_observations(ref, identity, facts, primary, publication_proof):
         key: {
             "locator": locators[key], "value": value, "content_sha256": ref.content_sha256,
             "issuer_record_id": identity.source_record_id,
-            "extraction_method": SEC_COVER_SCOPE_METHOD if key in cover else SEC_SCOPE_METHOD,
+            "extraction_method": (
+                SEC_XML_SCOPE_METHOD if key in xml_keys
+                else (SEC_COVER_SCOPE_METHOD if key in cover else SEC_SCOPE_METHOD)
+            ),
         }
         for key, value in facts.items()
         if key in locators
@@ -592,7 +607,7 @@ def _proven_facts(
         }
         facts = {
             key: value for key, value in facts.items()
-            if value is not None or key in publication or key == "title"
+            if value is not None or key in publication or (key == "title" and primary.get("kind") != "primary_xml")
         }
         evidence = _sec_fact_observations(ref, identity, facts, primary, publication_proof)
         return facts, evidence
@@ -932,7 +947,9 @@ def _prepare_local_source(
         qualified = qualified_source_scope(catalog,ref,candidate,historical=historical)
         relation = scope_relatedness(qualified,request)
         if relation is ScopeRelation.NOT_RELEVANT:
-            known_identity = known_identity or qualified.identity()
+            # An alias/listing-only exclusion never donates an issuer identity.
+            if scope_entity_exact(qualified, request):
+                known_identity = known_identity or qualified.identity()
             diagnostics.append({"document_id":ref.document_id,"reason":"trusted_scope_not_relevant"})
             continue
         eligible.append(candidate)
@@ -958,11 +975,18 @@ def _prepare_local_source(
         return _result("not_found", "no_registered_local_source")
     candidates = eligible
     if not candidates:
-        if not _discovery_done and known_identity and _discover_source_groups(
-            catalog, known_identity, budget, request, historical=historical, _progress=progress
-        ):
-            return _prepare_local_source(catalog,request,identity_cache_dir=identity_cache_dir,
-                limits=limits,_discovery_done=True,_budget=budget, _progress=progress)
+        if not _discovery_done:
+            discovery_identity = known_identity
+            if discovery_identity is None:
+                try:
+                    discovery_identity = _identity(catalog, request, identity_cache_dir)
+                except (ValueError, SourceReadError):
+                    discovery_identity = None
+            if discovery_identity is not None and _discover_source_groups(
+                catalog, discovery_identity, budget, request, historical=historical, _progress=progress
+            ):
+                return _prepare_local_source(catalog,request,identity_cache_dir=identity_cache_dir,
+                    limits=limits,_discovery_done=True,_budget=budget, _progress=progress)
         return _result("not_found","no_matching_local_period",diagnostics=diagnostics)
     try:
         identity = identity or known_identity or _identity(catalog, request, identity_cache_dir)

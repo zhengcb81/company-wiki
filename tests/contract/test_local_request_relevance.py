@@ -24,7 +24,7 @@ def request(**kwargs):
 @pytest.mark.parametrize(
     "year,period,form,kind,reason", [
         (2022, "FY", "10-K", "annual_report", "no_matching_local_period"),
-        (2026, "Q1", "10-Q", "regulatory_filing", "no_registered_local_source"),
+        (2026, "Q1", "10-Q", "quarterly_report", "no_registered_local_source"),
     ],
 )
 def test_actual_wrong_scope_is_excluded_before_irrelevant_date_error(
@@ -301,7 +301,7 @@ def test_annual_kind_cannot_be_qualified_by_actual_quarter_form(tmp_path):
         assert result["source_ref"] is None and result["download_events"] == 0
         actual = SourceVersionReader(cat).describe_version(ref)
         assert (actual["document_kind"], actual["form_type"], actual["fiscal_period"]) == (
-            "regulatory_filing", "10-Q", "Q1",
+            "quarterly_report", "10-Q", "Q1",
         )
     finally:
         close(cat)

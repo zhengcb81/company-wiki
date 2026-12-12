@@ -127,7 +127,7 @@ def _sec_raw_observations(data: bytes):
             if observation not in dates:
                 dates.append(observation)
         if field == "entitycentralindexkey":
-            if not value.isdigit():
+            if not re.fullmatch(r"[0-9]+", value):
                 raise FiscalMetadataError("SEC primary has invalid CIK")
             value = str(int(value))
         observed[field].add(value)
@@ -317,6 +317,105 @@ def extract_sec_filing_identity(
         "date_observations": dates,
         **({"report_date": cover_end} if cover_end is not None else {}),
         "title": title,
+    }
+
+
+_PERIODIC_FORM_TOKEN = re.compile(r"10[-\s]?[KQ]|20[-\s]?F|40[-\s]?F|ANNUAL|QUARTERLY", re.IGNORECASE)
+
+
+def looks_periodic_sec_form(*labels: str | None) -> bool:
+    """Any periodic-looking form label (garbled, variant or legacy) is never non-periodic."""
+    return any(label and _PERIODIC_FORM_TOKEN.search(label) for label in labels)
+
+
+def extract_sec_xml_submission_identity(data: bytes) -> dict[str, Any]:
+    """Observe a non-periodic SEC EDGAR XML submission's issuer CIK and form.
+
+    Accepts only official EDGAR XML submission envelopes (``edgarSubmission``
+    under ``http://www.sec.gov/edgar/...`` or ``ownershipDocument`` for Forms
+    3/4/5) with unambiguous submission type and numeric issuer CIK. Never
+    invents fiscal scope or accepts fiscal forms from XML.
+    """
+    import xml.etree.ElementTree as ET
+
+    # EDGAR submission XML never needs a DTD; refuse entity-expansion constructs.
+    # It is also always ASCII-compatible: UTF-16/32 payloads (NUL-interleaved)
+    # could hide a DTD from the byte search below, so they are refused.
+    if b"\x00" in data[:256] or data[:2] in (b"\xff\xfe", b"\xfe\xff") or data[:4] in (
+        b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff",
+    ):
+        raise FiscalMetadataError("SEC XML submission must be ASCII-compatible")
+    head = data[:65536].upper()
+    if b"<!DOCTYPE" in head or b"<!ENTITY" in head or b"<!DOCTYPE" in data.upper():
+        raise FiscalMetadataError("SEC XML submission must not declare a DTD")
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError as exc:
+        raise FiscalMetadataError("SEC XML submission is unreadable") from exc
+
+    def _local_name(tag: str) -> str:
+        return tag.rsplit("}", 1)[-1] if "}" in tag else tag
+
+    def _namespace(tag: str) -> str:
+        return tag[1:].split("}", 1)[0] if tag.startswith("{") and "}" in tag else ""
+
+    root_local = _local_name(root.tag)
+    root_ns = _namespace(root.tag)
+
+    forms: set[str] = set()
+    ciks: set[str] = set()
+    if root_local == "edgarSubmission" and re.fullmatch(r"http://www\.sec\.gov/edgar/[A-Za-z0-9_]+", root_ns):
+        for header in root:
+            if _local_name(header.tag) == "headerData":
+                for child in header:
+                    if _local_name(child.tag) == "submissionType" and child.text:
+                        text = " ".join(child.text.split()).upper()
+                        if text:
+                            forms.add(text)
+        for element in root.iter():
+            if _local_name(element.tag) == "issuerInfo":
+                for child in element:
+                    if _local_name(child.tag).casefold() == "issuercik" and child.text:
+                        raw_cik = child.text.strip()
+                        if not re.fullmatch(r"[0-9]+", raw_cik):
+                            raise FiscalMetadataError("SEC XML submission has invalid issuer CIK")
+                        ciks.add(str(int(raw_cik)))
+    elif root_local == "ownershipDocument":
+        for child in root:
+            name = _local_name(child.tag)
+            if name == "documentType" and child.text:
+                text = " ".join(child.text.split()).upper()
+                if text:
+                    forms.add(text)
+            elif name == "issuer":
+                for sub in child:
+                    if _local_name(sub.tag).casefold() == "issuercik" and sub.text:
+                        raw_cik = sub.text.strip()
+                        if not re.fullmatch(r"[0-9]+", raw_cik):
+                            raise FiscalMetadataError("SEC XML submission has invalid issuer CIK")
+                        ciks.add(str(int(raw_cik)))
+    else:
+        raise FiscalMetadataError("SEC XML root is not a recognized EDGAR submission")
+
+    if len(forms) != 1 or len(ciks) != 1:
+        raise FiscalMetadataError("SEC XML form or issuer is missing or ambiguous")
+    form = next(iter(forms))
+    if (
+        not re.fullmatch(r"[A-Z0-9]+(?:[- ][A-Z0-9]+)*(?:/A)?", form)
+        or form.removesuffix("/A") in SEC_FISCAL_FORMS
+        or looks_periodic_sec_form(form)
+    ):
+        raise FiscalMetadataError("SEC XML form is invalid or unexpected")
+    return {
+        "kind": "primary_xml",
+        "cik": next(iter(ciks)),
+        "form_type": form,
+        "issuer_from_cover": False,
+        "form_from_cover": False,
+        "fiscal_year": None,
+        "fiscal_period": None,
+        "date_observations": [],
+        "title": None,
     }
 
 
