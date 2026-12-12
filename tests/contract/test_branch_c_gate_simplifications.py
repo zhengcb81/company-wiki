@@ -45,7 +45,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 def test_local_prepare_limits_defaults_and_budget_pass_through(tmp_path, monkeypatch) -> None:
     defaults = LocalPrepareLimits()
     assert defaults.timeout_seconds == 120.0
-    assert defaults.max_bytes == 536870912
+    assert defaults.max_bytes == 268435456
 
     companies = tmp_path / "companies"
     companies.mkdir()
