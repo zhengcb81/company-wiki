@@ -1965,7 +1965,7 @@ class SourceResolver:
             issuer_link_id=request.issuer_link_id,
         )
         if (tokens or request.issuer_link_id is not None or request.market != "US"
-                or request.document_kind not in {"annual_report", "regulatory_filing"}):
+                or request.document_kind not in {"annual_report", "quarterly_report", "regulatory_filing"}):
             return tokens
         # Current listing aliases may omit an archived SEC issuer after a
         # ticker was reassigned. This is a discovery hint; the original

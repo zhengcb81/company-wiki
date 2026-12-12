@@ -8,7 +8,10 @@ from company_wiki.source_catalog.resolver import SourceRequest
 
 @pytest.mark.parametrize(('form','kind'),(
     ('10-K','annual_report'),('10-K/A','annual_report'),('20-F','annual_report'),
-    ('20-F/A','annual_report'),('10-Q','regulatory_filing'),('10-Q/A','regulatory_filing')))
+    ('20-F/A','annual_report'),('40-F','annual_report'),('10-KT','annual_report'),
+    ('10-Q','quarterly_report'),('10-Q/A','quarterly_report'),('10-QT','quarterly_report'),
+    ('8-K','regulatory_filing'),('6-K','regulatory_filing'),('DEF14A','regulatory_filing'),
+    ('SCHEDULE 13G','regulatory_filing')))
 def test_sec_kind_is_a_function_of_primary_form(form,kind):
     assert sec_primary_document_kind(form)==kind
 
@@ -16,8 +19,11 @@ def test_sec_kind_is_a_function_of_primary_form(form,kind):
 @pytest.mark.parametrize(('requested','actual','matches'),(
     ('regulatory_filing','annual_report',True),('regulatory_filing','quarterly_report',True),
     ('regulatory_filing','semi_annual_report',True),('annual_report','regulatory_filing',False),
-    ('annual_report','quarterly_report',False),('regulatory_filing','investor_relations',False),
-    ('regulatory_filing','financial_statement_dataset',False)))
+    ('annual_report','quarterly_report',False),('quarterly_report','quarterly_report',True),
+    ('quarterly_report','annual_report',False),('quarterly_report','regulatory_filing',False),
+    ('regulatory_filing','investor_relations',False),
+    ('regulatory_filing','financial_statement_dataset',False),
+    ('quarterly_report','financial_statement_dataset',False)))
 def test_generic_request_does_not_relabel_or_cross_unrelated_families(requested,actual,matches):
     assert document_kind_matches(requested,actual) is matches
 

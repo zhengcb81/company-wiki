@@ -31,6 +31,7 @@ from .assertion_writes import (
     require_capture_entity,
     write_source_fact_projection,
 )
+from .document_kinds import SOURCE_FACT_KINDS
 from .download_budget import AcquisitionBudget
 from .lock import CatalogOperationLock
 from .models import CatalogOwner
@@ -697,10 +698,86 @@ class CanonicalSourceWriter:
             with store.fact_write_transaction() as writer:
                 write_source_fact_projection(writer, ref, assertion, projection)
 
+    def _record_third_party_dataset_capture(
+        self,
+        request: _ThirdPartyImportIntent,
+        candidate: ThirdPartyDatasetOriginal,
+        receipt: _OriginalStorageReceipt,
+        store: CatalogStore,
+    ) -> None:
+        """Bind a committed third-party dataset to its non-periodic source facts."""
+        if not candidate.entity or candidate.document_kind not in SOURCE_FACT_KINDS:
+            return
+        source_id = source_id_for_sha256(receipt.content_sha256)
+        document_id = source_id.replace("urn:company-wiki:source:", "urn:company-wiki:document:")
+        registered = store.registered_original(source_id)
+        if registered is None or registered[:2] != (receipt.content_sha256, receipt.byte_size):
+            raise CanonicalImportError("canonical_registered_version_conflict")
+        ref = SourceRef(document_id, source_id, receipt.content_sha256, receipt.byte_size, receipt.mime_type)
+        facts: dict[str, Any] = {
+            "entity": candidate.entity,
+            "market": candidate.market,
+            "security_id": candidate.security_id,
+            "document_kind": candidate.document_kind,
+            "published_date": None,
+            "provider": candidate.provider,
+            "provider_document_id": candidate.provider_document_id,
+            "source_url": candidate.source_url,
+            "language": candidate.language,
+            "title": candidate.title,
+        }
+        claim = {
+            "owner": "CanonicalSourceWriter",
+            "schema_version": "1.0",
+            "request": request.to_dict(),
+            "candidate": candidate.to_dict(),
+            "receipt": {
+                key: getattr(receipt, key)
+                for key in ("content_sha256", "byte_size", "mime_type", "adapter_name", "adapter_version")
+            },
+        }
+        claim_sha = hashlib.sha256(canonical_json(claim).encode("utf-8")).hexdigest()
+        evidence = {
+            key: {
+                "locator": "canonical-commit:/candidate/" + key,
+                "value": value,
+                "content_sha256": ref.content_sha256,
+                "commit_sha256": claim_sha,
+                "extraction_method": "provider-metadata-import/1",
+            }
+            for key, value in facts.items()
+        }
+        prior = get_verified_assertion(store, ref.source_id, ref.content_sha256, reader="steady")
+        if prior:
+            old = evidence_payload(prior["evidence_json"], prior["assertion_id"])
+            previous = old.get("source_fact_patch") or {}
+            for key, value in previous.items():
+                if (
+                    key in {"entity", "market", "security_id", "document_kind"}
+                    and key in facts and value is not None and facts[key] is not None
+                    and str(value).casefold() != str(facts[key]).casefold()
+                ):
+                    raise CanonicalImportError("canonical_scope_conflict:" + key)
+            facts = {key: value for key, value in facts.items() if key not in previous}
+            evidence = {key: value for key, value in evidence.items() if key in facts}
+        if not facts:
+            return
+        validate_source_facts(facts, evidence)
+        assertion, projection, _ = prepare_source_fact_write(
+            self.catalog, ref, {"display_name": candidate.entity}, facts, evidence,
+            assertion_store=store, capture_evidence={**claim, "sha256": claim_sha},
+        )
+        if assertion is not None:
+            with store.fact_write_transaction() as writer:
+                write_source_fact_projection(writer, ref, assertion, projection)
+
     def _record_validated_capture(self, request, candidate, receipt, store):
         """Internal writer event, never reconstructed from a scanner-side declaration."""
+        if isinstance(request, _ThirdPartyImportIntent) and isinstance(candidate, ThirdPartyDatasetOriginal):
+            self._record_third_party_dataset_capture(request, candidate, receipt, store)
+            return
         if not isinstance(request, SourceRequest) or not isinstance(candidate, DownloadCandidate):
-            # Shared originals and third-party datasets have their own attribution owners.
+            # Shared originals carry no single-company owner.
             return
 
         source_id = source_id_for_sha256(receipt.content_sha256)

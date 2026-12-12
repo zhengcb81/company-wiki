@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 import hashlib
+import sqlite3
 from types import SimpleNamespace
 from typing import Any
 
@@ -48,26 +49,53 @@ def _same(left, right):
     return " ".join(str(left).split()).casefold() == " ".join(str(right).split()).casefold()
 
 
+def scope_entity_exact(scope: SourceScope, request: SourceRequest) -> bool:
+    """True only when the scope names the requested entity, market and security exactly."""
+    return all(
+        getattr(request, key) is None
+        or (scope.facts.get(key) is not None and _same(getattr(request, key), scope.facts[key]))
+        for key in ("entity", "market", "security_id")
+    )
+
+
 def scope_relatedness(scope: SourceScope, request: SourceRequest) -> ScopeRelation:
     """A known different period is irrelevant; an unproven identity is not an empty lake."""
-    if scope.authority not in {"source-facts", "source-facts-partial", "historical-canonical-request"}:
+    if scope.authority not in {
+        "source-facts", "source-facts-partial",
+        "historical-canonical-request", "historical-third-party-dataset",
+    }:
         return ScopeRelation.UNKNOWN
     facts = scope.facts
-    for key in ("entity", "market", "security_id"):
-        expected = getattr(request, key)
-        actual = facts.get(key)
-        if expected is not None and (actual is None or not _same(expected, actual)):
-            return ScopeRelation.UNKNOWN
+    listing_match = (
+        request.market is not None and request.security_id is not None
+        and facts.get("market") is not None and facts.get("security_id") is not None
+        and _same(request.market, facts["market"])
+        and _same(request.security_id, facts["security_id"])
+        and bool(facts.get("entity"))
+    )
+    entity_exact = all(
+        getattr(request, key) is None
+        or (facts.get(key) is not None and _same(getattr(request, key), facts.get(key)))
+        for key in ("entity", "market", "security_id")
+    )
+    if not (entity_exact or listing_match):
+        return ScopeRelation.UNKNOWN
     if not facts.get("document_kind"):
         return ScopeRelation.UNKNOWN
     for key in ("document_kind", "fiscal_year", "fiscal_period", "form_type",
                 "provider", "provider_document_id", "language"):
         expected = getattr(request, key)
         actual = facts.get(key)
-        matches=document_kind_matches(expected,actual) if key == 'document_kind' and expected is not None and actual is not None else _same(expected,actual)
+        matches = (
+            document_kind_matches(expected, actual)
+            if key == "document_kind" and expected is not None and actual is not None
+            else _same(expected, actual)
+        )
         if expected is not None and actual is not None and not matches:
             return ScopeRelation.NOT_RELEVANT
-    if scope.authority == 'source-facts-partial':
+    if not entity_exact:
+        return ScopeRelation.UNKNOWN
+    if scope.authority in {"source-facts-partial", "historical-third-party-dataset"}:
         return ScopeRelation.UNKNOWN
     if any(getattr(request, key) is not None and facts.get(key) is None
            for key in ("fiscal_year", "fiscal_period", "form_type", "provider",
@@ -191,6 +219,31 @@ def source_scope_from_verified_assertion(ref, prior, *, market=None) -> SourceSc
     return None
 
 
+def _historical_third_party_dataset_scope(catalog, ref, document) -> SourceScope | None:
+    """Published financial-statement dataset rows already bind SHA-addressed JSON originals."""
+    if ref.mime_type != "application/json" or document.get("document_kind") != "financial_statement_dataset":
+        return None
+    try:
+        row = catalog.reader.fetchone(
+            "SELECT entity, market, security_id, provider FROM financial_statement_versions "
+            "WHERE document_id = ? AND source_id = ? LIMIT 1",
+            (ref.document_id, ref.source_id),
+        )
+    except sqlite3.OperationalError:
+        return None
+    if row is None or not (row["entity"] and row["market"] and row["security_id"]):
+        return None
+    facts = {
+        "entity": row["entity"],
+        "market": row["market"],
+        "security_id": row["security_id"],
+        "document_kind": "financial_statement_dataset",
+    }
+    if row["provider"]:
+        facts["provider"] = row["provider"]
+    return SourceScope(facts, {}, "historical-third-party-dataset")
+
+
 def qualified_source_scope(catalog, ref, document, *, historical=None) -> SourceScope:
     """Only a source-layer verified row or genuine historical commit may qualify scope."""
     metadata = document.get("metadata") or {}
@@ -202,6 +255,9 @@ def qualified_source_scope(catalog, ref, document, *, historical=None) -> Source
         return observed
     if sec_original(ref, market, document.get("document_kind")):
         return SourceScope({}, {}, "primary-original-required")
+    dataset_scope = _historical_third_party_dataset_scope(catalog, ref, document)
+    if dataset_scope is not None:
+        return dataset_scope
     if historical is not None:
         known = historical.scope(ref, document)
         if known is not None:
