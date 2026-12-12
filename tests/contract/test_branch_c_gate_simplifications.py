@@ -264,14 +264,7 @@ def test_metadata_retirement_accepts_semantic_metadata_reasons_and_rejects_withd
         }
     )
     assert metadata_retirement(
-        {
-            "retire_audit": [
-                {
-                    "reason": "sidecar missing source_url during catalog maintenance",
-                    "created_by": "catalog-maintainer-2026",
-                }
-            ]
-        }
+        {"retire_audit": [{"reason": "source_metadata_insufficient", "created_by": "any-actor"}]}
     )
     for reason, actor in [
         ("source revoked for incorrect issuer", "phase-15.6-governance"),
@@ -280,6 +273,10 @@ def test_metadata_retirement_accepts_semantic_metadata_reasons_and_rejects_withd
         ("metadata gap", "unknown"),
         ("explicit withdrawal", "operator"),
         ("sidecar missing source_url; tampered original", "catalog-maintainer-2026"),
+        ("wrong-issuer: sidecar metadata gap", "x"),
+        ("issuer_mismatch; sidecar", "x"),
+        ("sha256 mismatch; metadata gap", "x"),
+        ("legacy sidecar", "x"),
     ]:
         assert not metadata_retirement(
             {"retire_audit": [{"reason": reason, "created_by": actor}]}

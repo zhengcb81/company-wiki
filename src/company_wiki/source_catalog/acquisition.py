@@ -423,8 +423,6 @@ class AcquisitionCoordinator:
         "local_candidate_scope_unresolved",
         "local_original_missing",
         "trusted_scope_not_relevant",
-        "registered_identity_incomplete",
-        "registered_identity_conflict",
         "optional_sec_cache_ignored",
         "sec_publication_sidecar_ignored",
         "inactive_issuer",
@@ -446,11 +444,14 @@ class AcquisitionCoordinator:
         self, document_id: str, request: SourceRequest,
     ) -> bool:
         """True if an indexed document explicitly declares the exact requested period."""
-        row = self.catalog.reader.exact_source_version(document_id)
-        if row is None:
-            return False
-        row_dict = dict(row)
-        metadata = SourceResolver(self.catalog).project_source_metadata(row_dict)
+        try:
+            row = self.catalog.reader.exact_source_version(document_id)
+            if row is None:
+                return True  # unprovable: fail closed
+            row_dict = dict(row)
+            metadata = SourceResolver(self.catalog).project_source_metadata(row_dict)
+        except Exception:
+            return True  # unprovable: fail closed
         doc_kind = metadata.get("document_kind") or row_dict.get("document_kind")
         if doc_kind != request.document_kind:
             return False
@@ -480,13 +481,10 @@ class AcquisitionCoordinator:
             and request.provider_document_id
         ):
             diagnostics = local.get("diagnostics") or ()
-            diag_items = [
-                item
-                for item in diagnostics
-                if isinstance(item, dict) and isinstance(item.get("reason"), str)
-            ]
+            diag_items = list(diagnostics)
             if diag_items and all(
-                item["reason"] in self._NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS
+                isinstance(item, dict)
+                and item.get("reason") in self._NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS
                 for item in diag_items
             ):
                 if any(

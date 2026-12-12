@@ -89,51 +89,31 @@ def observe_document(catalog, document_id: str, *, budget: LocalReadBudget | Non
     }
 
 
-_NON_METADATA_RETIRE_TERMS = (
-    "withdrew",
-    "withdraw",
-    "revoked",
-    "revoke",
-    "retracted",
-    "retract",
-    "damaged",
-    "corrupt",
-    "tamper",
-    "incorrect issuer",
-    "wrong issuer",
-    "issuer conflict",
-    "forged",
-    "fraud",
-    "deleted",
-)
-_METADATA_RETIRE_TERMS = (
+# Machine-written retirement reasons that only record missing/insufficient
+# source metadata. Matching is exact (never substring) and fail-closed: any
+# free-text, withdrawal, tamper, wrong-issuer or unknown reason is NOT
+# metadata-only, whoever wrote it.
+_METADATA_ONLY_RETIRE_REASONS = frozenset({
+    "legacy sidecar lacks source_url; batch governance Phase 15.6 (F13)",
     "source_metadata_insufficient",
-    "lacks source_url",
-    "missing source_url",
-    "metadata_insufficient",
-    "metadata_incomplete",
-    "metadata gap",
-    "metadata-only",
-    "sidecar",
-)
+})
+_RECONCILIATION_RETIRE_REASON = "phase-15.6 audit reconciliation (reconcile-retire)"
 
 
 def metadata_retirement(observation: dict[str, Any]) -> bool:
-    """True when every retirement audit reflects metadata insufficiency, not withdrawal or corruption."""
+    """True only when every retirement audit is an exact metadata-insufficiency record."""
     audits = observation["retire_audit"]
     if not audits:
         return False
     proven = False
     for audit in audits:
-        reason = str(audit.get("reason") or "").strip().lower()
-        actor = str(audit.get("created_by") or "").strip().lower()
-        if not reason or not actor or actor == "unknown":
+        reason = audit.get("reason")
+        actor = audit.get("created_by")
+        if not isinstance(reason, str) or not isinstance(actor, str) or not actor.strip():
             return False
-        if any(term in reason for term in _NON_METADATA_RETIRE_TERMS):
-            return False
-        if any(term in reason for term in _METADATA_RETIRE_TERMS):
+        if reason in _METADATA_ONLY_RETIRE_REASONS:
             proven = True
-        elif "reconcile-retire" in reason and proven:
+        elif reason == _RECONCILIATION_RETIRE_REASON and proven:
             pass
         else:
             return False
