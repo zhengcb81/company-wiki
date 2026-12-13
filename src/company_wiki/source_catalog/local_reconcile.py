@@ -700,110 +700,132 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
         return (path.is_dir() if directory else path.is_file()) and inside_configured_roots(
             Path(os.path.realpath(path)), (root,))
 
-    for root in catalog.config.roots:
-        if not root_is_reusable_for_filing(root, catalog.config):
-            continue
-        def is_registered_primary(relative):
-            location = catalog.reader.location_registration(root.root_id, relative)
-            return (location is not None and location.role == "original_primary"
-                    and bool(location.source_id) and location.status in {"active", "retired"})
+    _noise_reasons = frozenset({
+        "local_metadata_incomplete",
+        "local_document_kind_unresolved",
+        "fiscal_period_unresolved",
+    })
+    _scan_limit_reasons = frozenset({
+        "local_candidate_limit",
+        "local_prepare_deadline",
+        "budget_exceeded",
+        "local_source_group_limit",
+        "local_discovery_entry_limit",
+    })
 
-        selected = discover_issuer_paths(
-            root, names=tuple(names), security_ids=security_ids,
-            is_local=lambda path, *, directory: local_path(path, root, directory=directory),
-            metadata_reader=budget.metadata_reader(root.path),
-            observe_group=budget.observe_group, observe_entry=budget.observe_entry,
-            is_registered_primary=is_registered_primary,
-            record_unresolved_primary=lambda reason: record_discovery_gap("blocked", reason),
-        )
-        def priority(relative):
-            # Hints order work only. Qualification below observes actual bytes.
-            name = Path(relative).name.casefold()
-            year_hit = request.fiscal_year is not None and str(request.fiscal_year) in name
-            period_tokens = {"FY": ("annual", "年报", "年度"), "H1": ("h1", "半年", "中期"),
-                             "Q1": ("q1", "一季"), "Q2": ("q2", "二季"),
-                             "Q3": ("q3", "三季"), "Q4": ("q4", "四季")}
-            period_hit = any(token in name for token in period_tokens.get(request.fiscal_period, ()))
-            return (not year_hit, not period_hit, relative)
+    def _first_serious_unresolved() -> tuple[str, str] | None:
+        return next((item for item in unresolved_originals if item[1] not in _noise_reasons), None)
 
-        for relative in sorted(selected, key=priority):
-            location = catalog.reader.location_registration(root.root_id, relative)
-            if location is None or location.role != "original_primary":
-                # Each completed registration/proof survives a later bound.
-                if budget.max_candidates is not None and budget.candidates >= budget.max_candidates:
-                    raise SourceReadError("unavailable", "local_candidate_limit")
-                registered = _register_local_sources(catalog, root_id=root.root_id, relative_paths={relative}, budget=budget)
-                changed = True
-                location = registered.get(relative)
-            document_id = location.document_id if location is not None and location.role == "original_primary" else None
-            if document_id in excluded:
+    try:
+        for root in catalog.config.roots:
+            if not root_is_reusable_for_filing(root, catalog.config):
                 continue
-            row = catalog.reader.exact_source_version(document_id) if document_id is not None else None
-            if row is None:
-                raise SourceReadError("unavailable", "local_original_registration_failed")
-            ref = SourceRef(row["document_id"], row["source_id"], row["content_sha256"], row["byte_size"], row["mime_type"])
-            metadata = observe_metadata(row["metadata_json"]).metadata
-            scope = qualified_source_scope(
-                catalog, ref,
-                {"document_kind": row["document_kind"], "metadata": metadata},
-                historical=historical,
+            def is_registered_primary(relative):
+                location = catalog.reader.location_registration(root.root_id, relative)
+                return (location is not None and location.role == "original_primary"
+                        and bool(location.source_id) and location.status in {"active", "retired"})
+
+            selected = discover_issuer_paths(
+                root, names=tuple(names), security_ids=security_ids,
+                is_local=lambda path, *, directory: local_path(path, root, directory=directory),
+                metadata_reader=budget.metadata_reader(root.path),
+                observe_group=budget.observe_group, observe_entry=budget.observe_entry,
+                is_registered_primary=is_registered_primary,
+                record_unresolved_primary=lambda reason: record_discovery_gap("blocked", reason),
             )
-            relation = scope_relatedness(scope, request)
-            if relation is ScopeRelation.NOT_RELEVANT:
-                continue
-            period_known = scope.facts.get("document_kind") not in PERIODIC_DOCUMENT_KINDS or (
-                type(scope.facts.get("fiscal_year")) is int and bool(scope.facts.get("fiscal_period")))
-            date_observed = bool(scope.facts.get("published_date")) or stored_availability_evidence(catalog, ref, budget=budget) is not None
-            if (relation is ScopeRelation.MATCH and scope.authority == "source-facts" and period_known
-                    and date_observed and row['document_kind'] == scope.facts['document_kind']):
-                # Discovery consumes stored scope proof. The final selected
-                # version is opened once below; do not re-open every old PDF.
-                continue
-            try:
-                # Requested names may locate files. An identity obtained from
-                # one original can qualify only that original, even when the
-                # next original is in the same issuer directory.
-                source_identity = identity or scope.identity() or _identity(catalog, request, identity_cache_dir)
+            def priority(relative):
+                # Hints order work only. Qualification below observes actual bytes.
+                name = Path(relative).name.casefold()
+                year_hit = request.fiscal_year is not None and str(request.fiscal_year) in name
+                period_tokens = {"FY": ("annual", "年报", "年度"), "H1": ("h1", "半年", "中期"),
+                                 "Q1": ("q1", "一季"), "Q2": ("q2", "二季"),
+                                 "Q3": ("q3", "三季"), "Q4": ("q4", "四季")}
+                period_hit = any(token in name for token in period_tokens.get(request.fiscal_period, ()))
+                return (not year_hit, not period_hit, relative)
 
-                def prove(original):
-                    # Persist original scope so bounded retries can skip a
-                    # proved old period without rereading the same original.
-                    return _facts_with_availability(catalog, original, source_identity, request, budget,
-                                                    progress=progress, match_scope=False)
+            for relative in sorted(selected, key=priority):
+                location = catalog.reader.location_registration(root.root_id, relative)
+                if location is None or location.role != "original_primary":
+                    # Each completed registration/proof survives a later bound.
+                    if budget.max_candidates is not None and budget.candidates >= budget.max_candidates:
+                        serious = _first_serious_unresolved()
+                        if serious is not None:
+                            raise SourceReadError(serious[0], serious[1])
+                        raise SourceReadError("unavailable", "local_candidate_limit")
+                    registered = _register_local_sources(catalog, root_id=root.root_id, relative_paths={relative}, budget=budget)
+                    changed = True
+                    location = registered.get(relative)
+                document_id = location.document_id if location is not None and location.role == "original_primary" else None
+                if document_id in excluded:
+                    continue
+                row = catalog.reader.exact_source_version(document_id) if document_id is not None else None
+                if row is None:
+                    raise SourceReadError("unavailable", "local_original_registration_failed")
+                ref = SourceRef(row["document_id"], row["source_id"], row["content_sha256"], row["byte_size"], row["mime_type"])
+                metadata = observe_metadata(row["metadata_json"]).metadata
+                scope = qualified_source_scope(
+                    catalog, ref,
+                    {"document_kind": row["document_kind"], "metadata": metadata},
+                    historical=historical,
+                )
+                relation = scope_relatedness(scope, request)
+                if relation is ScopeRelation.NOT_RELEVANT:
+                    continue
+                period_known = scope.facts.get("document_kind") not in PERIODIC_DOCUMENT_KINDS or (
+                    type(scope.facts.get("fiscal_year")) is int and bool(scope.facts.get("fiscal_period")))
+                date_observed = bool(scope.facts.get("published_date")) or stored_availability_evidence(catalog, ref, budget=budget) is not None
+                if (relation is ScopeRelation.MATCH and scope.authority == "source-facts" and period_known
+                        and date_observed and row['document_kind'] == scope.facts['document_kind']):
+                    # Discovery consumes stored scope proof. The final selected
+                    # version is opened once below; do not re-open every old PDF.
+                    continue
+                try:
+                    # Requested names may locate files. An identity obtained from
+                    # one original can qualify only that original, even when the
+                    # next original is in the same issuer directory.
+                    source_identity = identity or scope.identity() or _identity(catalog, request, identity_cache_dir)
 
-                operation = restore_document_facts(catalog, ref=ref, retirement_observation=observe_document(catalog, ref.document_id, budget=budget),
-                                                   budget=budget, fact_replay=prove, as_of_date=request.as_of_date)
-                if operation["status"] == "not_relevant":
-                    excluded.add(ref.document_id)
-                else:
-                    progress.record_operation(operation)
-                changed = True
-            except (SourceReadError, FiscalMetadataError, ValueError, OSError, CatalogOperationLockedError) as exc:
-                if isinstance(exc, SourceReadError) and exc.reason in {"budget_exceeded", "cancelled", "local_prepare_deadline"}:
-                    raise
-                if not isinstance(exc, SourceReadError) or exc.reason != "local_original_missing":
-                    progress.record_unresolved(ref, getattr(exc, "reason", "local_fact_validation_failed"))
-                    unresolved_originals.append((
-                        getattr(exc, "status", "unavailable" if isinstance(exc, CatalogOperationLockedError) else "blocked"),
-                        getattr(exc, "reason", getattr(exc, "error_code", "local_fact_validation_failed")),
-                    ))
-            if (request.mode != "latest_as_of" and not discovery_gaps and not unresolved_originals
-                    and SourceVersionReader(catalog).query_local(request).status == "found"):
-                return True
+                    def prove(original):
+                        # Persist original scope so bounded retries can skip a
+                        # proved old period without rereading the same original.
+                        return _facts_with_availability(catalog, original, source_identity, request, budget,
+                                                        progress=progress, match_scope=False)
+
+                    operation = restore_document_facts(catalog, ref=ref, retirement_observation=observe_document(catalog, ref.document_id, budget=budget),
+                                                       budget=budget, fact_replay=prove, as_of_date=request.as_of_date)
+                    if operation["status"] == "not_relevant":
+                        excluded.add(ref.document_id)
+                    else:
+                        progress.record_operation(operation)
+                    changed = True
+                except (SourceReadError, FiscalMetadataError, ValueError, OSError, CatalogOperationLockedError) as exc:
+                    if isinstance(exc, SourceReadError) and exc.reason in {"budget_exceeded", "cancelled", "local_prepare_deadline"}:
+                        if exc.reason != "cancelled":
+                            serious = _first_serious_unresolved()
+                            if serious is not None:
+                                raise SourceReadError(serious[0], serious[1]) from exc
+                        raise
+                    if not isinstance(exc, SourceReadError) or exc.reason != "local_original_missing":
+                        progress.record_unresolved(ref, getattr(exc, "reason", "local_fact_validation_failed"))
+                        unresolved_originals.append((
+                            getattr(exc, "status", "unavailable" if isinstance(exc, CatalogOperationLockedError) else "blocked"),
+                            getattr(exc, "reason", getattr(exc, "error_code", "local_fact_validation_failed")),
+                        ))
+                if (request.mode != "latest_as_of" and not discovery_gaps and not unresolved_originals
+                        and SourceVersionReader(catalog).query_local(request).status == "found"):
+                    return True
+    except SourceReadError as exc:
+        if exc.reason in _scan_limit_reasons:
+            serious = _first_serious_unresolved()
+            if serious is not None:
+                raise SourceReadError(serious[0], serious[1]) from exc
+        raise
     if unresolved_originals:
         # A specific candidate failed owner verification, including a registered
         # generic-kind original whose scope could not be proved. Prefer any
         # serious failure (issuer conflict, integrity, retirement) over benign
         # metadata noise so a genuine conflict is never masked.
-        noise = {
-            "local_metadata_incomplete",
-            "local_document_kind_unresolved",
-            "fiscal_period_unresolved",
-        }
-        status, reason = next(
-            (item for item in unresolved_originals if item[1] not in noise),
-            unresolved_originals[0],
-        )
+        status, reason = _first_serious_unresolved() or unresolved_originals[0]
         raise SourceReadError(status, reason)
     if discovery_gaps:
         # Missing group-level hints do not veto separately verified exact bytes.

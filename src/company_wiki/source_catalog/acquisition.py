@@ -36,6 +36,7 @@ from .resolver import (
 from .service import SourceCatalog
 from .local_inventory import LocalPrepareLimits
 from .local_reconcile import prepare_local_source_operation
+from .metadata_observation import observe_metadata
 from .security_identity import (
             SecurityIdentityError,
             SecurityMasterStore,
@@ -345,8 +346,11 @@ class AcquisitionCoordinator:
         if request.mode == "latest_as_of":
             decision = self._gap_plan_result(request, resolution, budget=budget,
                                              candidate_scope=candidate_scope)
-            if recheck_local and decision.result.status is AcquisitionStatus.SELECTED:
-                return replace(decision, result=replace(decision.result, _recheck_local_after_discovery=True))
+            if recheck_local:
+                if decision.result.status is AcquisitionStatus.SELECTED:
+                    return replace(decision, result=replace(decision.result, _recheck_local_after_discovery=True))
+                if self._local_block_has_deferred_same_kind_diagnostic(request, local):
+                    return self._blocked_local(local, resolution)
             return decision
         if not request.allow_download:
             return AcquisitionDecision(AcquisitionResult(
@@ -440,6 +444,7 @@ class AcquisitionCoordinator:
         "fiscal_period_unresolved",
         "local_candidate_scope_unresolved",
     })
+    _PERIOD_FIELDS = frozenset({"document_kind", "fiscal_year", "fiscal_period"})
 
     @classmethod
     def _local_block_is_scan_limit(
@@ -451,11 +456,33 @@ class AcquisitionCoordinator:
         reason = local.get("reason")
         if reason not in cls._LOCAL_SCAN_LIMIT_REASONS:
             return False
+        diagnostics = local.get("diagnostics")
+        if diagnostics is not None:
+            if not isinstance(diagnostics, (list, tuple)):
+                return False
+            for item in diagnostics:
+                if not isinstance(item, dict):
+                    return False
+                diag_reason = item.get("reason")
+                if not isinstance(diag_reason, str) or diag_reason not in cls._NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS:
+                    return False
         if request.mode in {"exact", "latest_as_of"}:
             return True
         # Legacy default mode (mode=None) preserves explicit byte-budget stops
         # before provider start while passing through scan timeouts/entry caps.
         return request.mode is None and reason != "budget_exceeded"
+
+    @classmethod
+    def _has_disputed_period_field(cls, fields: Any) -> bool:
+        if not fields:
+            return False
+        for field_path in fields:
+            if not isinstance(field_path, str):
+                return True
+            leaf = field_path.split(".", 1)[-1]
+            if leaf in cls._PERIOD_FIELDS:
+                return True
+        return False
 
     @staticmethod
     def _diagnostic_document_id(item: dict[str, Any]) -> tuple[bool, str | None]:
@@ -475,25 +502,42 @@ class AcquisitionCoordinator:
             return True, doc_id
         return True, None
 
+    def _load_diagnostic_metadata(
+        self, document_id: str,
+    ) -> tuple[dict[str, Any], dict[str, Any]] | None:
+        """Read and project one indexed document's metadata, returning None fail-closed on errors/disputes."""
+        try:
+            row = self.catalog.reader.exact_source_version(document_id)
+            if row is None:
+                return None
+            row_dict = dict(row)
+            obs = observe_metadata(row_dict.get("metadata_json"))
+            if obs.problems or self._has_disputed_period_field(obs.disputed_declarations):
+                return None
+            projected = obs.project_document(row_dict)
+            metadata = SourceResolver(self.catalog).project_source_metadata(projected)
+            if self._has_disputed_period_field(metadata.get("_conflicted_fields") or ()):
+                return None
+        except (SourceReadError, ValueError, KeyError, TypeError, OSError, sqlite3.Error):
+            return None
+        return projected, metadata
+
     def _diagnostic_matches_target_period(
         self, document_id: str, request: SourceRequest,
     ) -> bool:
         """True if an indexed document explicitly declares the exact requested period.
 
-        Fails closed (returns True) on missing catalog rows or lookup errors.
+        Fails closed (returns True) on missing catalog rows, corrupt/disputed
+        metadata, same-year unresolved fiscal_period, or lookup errors.
         For unperioded ``latest_as_of`` pre-discovery requests (no fiscal_year or
         fiscal_period yet), a valid indexed row is rechecked post-discovery
         against the selected candidate's concrete period.
         """
-        try:
-            row = self.catalog.reader.exact_source_version(document_id)
-            if row is None:
-                return True  # unprovable: fail closed
-            row_dict = dict(row)
-            metadata = SourceResolver(self.catalog).project_source_metadata(row_dict)
-        except (SourceReadError, ValueError, KeyError, TypeError, OSError, sqlite3.Error):
+        loaded = self._load_diagnostic_metadata(document_id)
+        if loaded is None:
             return True  # unprovable: fail closed
-        doc_kind = metadata.get("document_kind") or row_dict.get("document_kind")
+        projected, metadata = loaded
+        doc_kind = metadata.get("document_kind") or projected.get("document_kind")
         if doc_kind != request.document_kind:
             return False
         if (
@@ -502,11 +546,41 @@ class AcquisitionCoordinator:
             and request.fiscal_period is None
         ):
             return False
-        if request.fiscal_year is not None and metadata.get("fiscal_year") != request.fiscal_year:
-            return False
+        if request.fiscal_year is not None:
+            if metadata.get("fiscal_year") != request.fiscal_year:
+                return False
+            if metadata.get("fiscal_period") is None:
+                return True
         if request.fiscal_period is not None and metadata.get("fiscal_period") != request.fiscal_period:
             return False
         return True
+
+    def _local_block_has_deferred_same_kind_diagnostic(
+        self, request: SourceRequest, local: dict[str, Any],
+    ) -> bool:
+        """True if a deferred latest_as_of block contains a same-kind or unprovable diagnostic."""
+        diagnostics = local.get("diagnostics")
+        if not isinstance(diagnostics, (list, tuple)) or not diagnostics:
+            return True
+        for item in diagnostics:
+            if not isinstance(item, dict):
+                return True
+            reason = item.get("reason")
+            if not isinstance(reason, str) or reason not in self._NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS:
+                return True
+            if reason not in self._DOCUMENT_SCOPED_NOISE_DIAGNOSTICS:
+                continue
+            valid_id, doc_id = self._diagnostic_document_id(item)
+            if not valid_id or doc_id is None:
+                return True
+            loaded = self._load_diagnostic_metadata(doc_id)
+            if loaded is None:
+                return True
+            projected, metadata = loaded
+            doc_kind = metadata.get("document_kind") or projected.get("document_kind")
+            if doc_kind == request.document_kind:
+                return True
+        return False
 
     def _local_block_is_unrelated_noise(
         self, request: SourceRequest, local: dict[str, Any],
@@ -521,6 +595,7 @@ class AcquisitionCoordinator:
         diagnostics = local.get("diagnostics")
         if not isinstance(diagnostics, (list, tuple)) or not diagnostics:
             return False
+        saw_document_noise = False
         for item in diagnostics:
             if not isinstance(item, dict):
                 return False
@@ -535,7 +610,8 @@ class AcquisitionCoordinator:
                     return False
                 if self._diagnostic_matches_target_period(doc_id, request):
                     return False
-        return True
+                saw_document_noise = True
+        return saw_document_noise
 
     def _local_block_defers_to_post_discovery(
         self, request: SourceRequest, local: dict[str, Any],

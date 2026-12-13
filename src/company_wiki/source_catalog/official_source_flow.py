@@ -12,6 +12,7 @@ import math
 import json
 import logging
 import re
+import sys
 import uuid
 
 from urllib.parse import urlsplit
@@ -220,7 +221,7 @@ def _validate_docx(data):
 
 
 def _byte_cap(value):
-    if type(value) is not int or not 0 < value:
+    if type(value) is not int or not 0 < value <= sys.maxsize - 1:
         raise OfficialSourceError("invalid_byte_cap")
     return value
 
@@ -594,7 +595,7 @@ def capture_official_source(catalog, *, request, budget=None, transport=None):
     source = _metadata(request.get("source"))
     require_capture_text(request.get("request_id"), "request_id")
     cap, seconds = request.get("max_bytes"), request.get("max_seconds")
-    if (type(cap) is not int or not 0 < cap or isinstance(seconds, bool)
+    if (type(cap) is not int or not 0 < cap <= sys.maxsize - 1 or isinstance(seconds, bool)
             or not isinstance(seconds, (int, float)) or (not math.isfinite(seconds) or seconds <= 0)):
         raise OfficialSourceError("invalid_capture_limits")
     mime = request.get("mime_type")
