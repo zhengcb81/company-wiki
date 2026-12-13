@@ -11,6 +11,8 @@ from __future__ import annotations
 import hashlib
 import os
 from pathlib import Path
+import re
+import unicodedata
 
 from ..acquisition_sidecar import (
     ACQUISITION_SIDECAR_SUFFIX,
@@ -21,6 +23,29 @@ from .interface import NormalizedCandidate
 from ..source_group_scope import SourceRegistrationScope
 from ..models import DOCUMENT_EXTENSIONS
 from ..source_location import relative_segments
+
+
+_INVALID_WINDOWS_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
+_RESERVED_WINDOWS_NAMES = frozenset({
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    *(f"COM{index}" for index in range(1, 10)),
+    *(f"LPT{index}" for index in range(1, 10)),
+})
+
+
+def _safe_company_component(value: str, *, limit: int = 80) -> str:
+    """Match canonical_writer._safe_component so sanitized dirs are discoverable."""
+    normalized = unicodedata.normalize("NFC", value).strip()
+    normalized = _INVALID_WINDOWS_CHARS.sub("_", normalized)
+    normalized = re.sub(r"\s+", " ", normalized).strip(" .")
+    if not normalized:
+        normalized = "document"
+    if normalized.upper() in _RESERVED_WINDOWS_NAMES:
+        normalized = "_" + normalized
+    return normalized[:limit].rstrip(" .") or "document"
 
 
 class CompanyRawAdapter:
@@ -38,11 +63,27 @@ class CompanyRawAdapter:
     ) -> set[str]:
         """Finite issuer-local originals; the caller owns I/O and budget checks."""
         selected, seen_directories = set(), set()
-        for name in sorted(set(names)):
-            if relative_segments(name) != (name,):
+        candidate_names: set[str] = set()
+        for raw_name in names:
+            if not isinstance(raw_name, str) or not raw_name.strip():
                 continue
+            if relative_segments(raw_name) != (raw_name,):
+                continue
+            if not _INVALID_WINDOWS_CHARS.search(raw_name):
+                candidate_names.add(raw_name)
+            sanitized = _safe_company_component(raw_name, limit=80)
+            if (
+                sanitized
+                and relative_segments(sanitized) == (sanitized,)
+                and not _INVALID_WINDOWS_CHARS.search(sanitized)
+            ):
+                candidate_names.add(sanitized)
+        for name in sorted(candidate_names):
             base = root_path / name
-            if not is_local(base, directory=True):
+            try:
+                if not is_local(base, directory=True):
+                    continue
+            except OSError:
                 continue
             issuer_root = Path(os.path.realpath(base))
             stack = [base]

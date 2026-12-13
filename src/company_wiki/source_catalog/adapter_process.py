@@ -605,7 +605,7 @@ class JsonCommandAdapter:
                 document_kind=value["document_kind"],
                 form_type=value.get("form_type"),
                 filing_date=value["filing_date"],
-                fiscal_year=value["fiscal_year"],
+                fiscal_year=value.get("fiscal_year"),
                 fiscal_period=value.get("fiscal_period"),
                 language=value.get("language"),
                 amended=value.get("amended", False),

@@ -20,6 +20,7 @@ import unicodedata
 
 from company_wiki.document_normalization.layout_snapshots import project_layout_snapshot
 from company_wiki.document_normalization.layout_snapshots.identity import resolve_limits
+from company_wiki.parser_adapters import silence_pymupdf_diagnostics
 from company_wiki.resource_budget import WorkBudget, WorkBudgetExceeded
 
 _logger = logging.getLogger(__name__)
@@ -162,6 +163,7 @@ class PdfLayoutCollector:
         try:
             import pymupdf as fitz  # type: ignore[import-untyped]
 
+            silence_pymupdf_diagnostics(fitz)
             text_page = page.get_textpage(flags=fitz.TEXTFLAGS_DICT)
         except (AttributeError, RuntimeError, TypeError, ValueError):
             self._diag("NATIVE_TEXT_PAGE_UNAVAILABLE", page=page_number)
@@ -189,6 +191,7 @@ class PdfLayoutCollector:
                 and self.limits["max_fine_elements"] and self._take()):
             try:
                 import pymupdf as fitz  # type: ignore[import-untyped]
+                silence_pymupdf_diagnostics(fitz)
                 text_page = page.get_textpage(flags=fitz.TEXTFLAGS_DICT)
             except (AttributeError, RuntimeError, TypeError, ValueError):
                 self._diag("NATIVE_TEXT_PAGE_UNAVAILABLE", page=number)

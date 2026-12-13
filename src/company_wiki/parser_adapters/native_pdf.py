@@ -4,7 +4,29 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any, Literal
 
-__all__ = ["NativePdfError", "read_native_pdf_pages", "read_native_pdf_prefix", "validate_native_pdf"]
+__all__ = [
+    "NativePdfError",
+    "read_native_pdf_pages",
+    "read_native_pdf_prefix",
+    "silence_pymupdf_diagnostics",
+    "validate_native_pdf",
+]
+
+
+def silence_pymupdf_diagnostics(module: Any) -> None:
+    """Disable MuPDF's C-level stdout errors/warnings and stdout layout tips before reading PDFs."""
+    no_recommend = getattr(module, "no_recommend_layout", None)
+    if callable(no_recommend):
+        no_recommend()
+    tools = getattr(module, "TOOLS", None)
+    if tools is None:
+        return
+    display_errors = getattr(tools, "mupdf_display_errors", None)
+    if callable(display_errors):
+        display_errors(False)
+    display_warnings = getattr(tools, "mupdf_display_warnings", None)
+    if callable(display_warnings):
+        display_warnings(False)
 
 
 class NativePdfError(ValueError):
@@ -22,6 +44,7 @@ class NativePdfError(ValueError):
 def _open_pdf(data: bytes) -> Iterator[Any]:
     import pymupdf
 
+    silence_pymupdf_diagnostics(pymupdf)
     try:
         document = pymupdf.open(stream=data, filetype="pdf")
     except (RuntimeError, ValueError) as exc:

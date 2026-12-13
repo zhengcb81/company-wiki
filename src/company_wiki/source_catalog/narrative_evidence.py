@@ -21,6 +21,7 @@ from typing import Any, cast
 import unicodedata
 
 import company_wiki.source_catalog.narrative_native_ranges as native_ranges
+from company_wiki.parser_adapters import silence_pymupdf_diagnostics
 from company_wiki.source_contract import EvidenceCoordinates, EvidenceSpan, source_id_for_sha256
 from company_wiki.source_contract.source_version import VerifiedContent
 from company_wiki.resource_budget import WorkBudgetExceeded
@@ -1653,6 +1654,7 @@ def _fitz_module() -> Any:
         raise RuntimeError(
             "PDF parsing requires the optional PyMuPDF dependency"
         ) from exc
+    silence_pymupdf_diagnostics(fitz)
     return fitz
 
 

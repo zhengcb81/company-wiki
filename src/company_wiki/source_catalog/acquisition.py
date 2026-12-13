@@ -379,6 +379,7 @@ class AcquisitionCoordinator:
             self._require_bounded_adapter(adapter)
             budget.ensure_open()
             candidates = tuple(cast(Any, adapter).discover_bounded(adapter_request, budget))
+        candidates = self._narrow_pinned_accession_candidates(adapter_request, candidates)
         self._validate_candidates(adapter_request, candidates, catalog=self.catalog)
         candidates = tuple(c for c in candidates
                            if (candidate_scope is None or candidate_scope(c))
@@ -444,6 +445,14 @@ class AcquisitionCoordinator:
         "fiscal_period_unresolved",
         "local_candidate_scope_unresolved",
     })
+    _PINNED_METADATA_GAP_DIAGNOSTICS = frozenset({
+        "publication_date_unknown",
+        "registered_identity_incomplete",
+    })
+    _PINNED_DIFFERENT_PERIOD_CONFLICT_DIAGNOSTICS = frozenset({
+        "primary_issuer_conflict",
+        "registered_identity_conflict",
+    })
     _PERIOD_FIELDS = frozenset({"document_kind", "fiscal_year", "fiscal_period"})
 
     @classmethod
@@ -456,6 +465,11 @@ class AcquisitionCoordinator:
         reason = local.get("reason")
         if reason not in cls._LOCAL_SCAN_LIMIT_REASONS:
             return False
+        allowed_diagnostics = (
+            cls._NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS | cls._PINNED_METADATA_GAP_DIAGNOSTICS
+            if request.provider and request.provider_document_id
+            else cls._NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS
+        )
         diagnostics = local.get("diagnostics")
         if diagnostics is not None:
             if not isinstance(diagnostics, (list, tuple)):
@@ -464,7 +478,7 @@ class AcquisitionCoordinator:
                 if not isinstance(item, dict):
                     return False
                 diag_reason = item.get("reason")
-                if not isinstance(diag_reason, str) or diag_reason not in cls._NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS:
+                if not isinstance(diag_reason, str) or diag_reason not in allowed_diagnostics:
                     return False
         if request.mode in {"exact", "latest_as_of"}:
             return True
@@ -582,10 +596,39 @@ class AcquisitionCoordinator:
                 return True
         return False
 
+    def _diagnostic_has_same_accession(
+        self, document_id: str, request: SourceRequest,
+    ) -> bool:
+        """True if an indexed document declares the same accession as request (fail-closed)."""
+        if not request.provider_document_id:
+            return False
+        loaded = self._load_diagnostic_metadata(document_id)
+        if loaded is None:
+            return True
+        _projected, metadata = loaded
+        target_id = request.provider_document_id.casefold()
+        req_provider = request.provider.casefold() if request.provider else None
+        obs_provider = metadata.get("provider")
+        provider_compatible = (
+            req_provider is None
+            or not isinstance(obs_provider, str)
+            or not obs_provider.strip()
+            or obs_provider.strip().casefold() == req_provider
+        )
+        if not provider_compatible:
+            return False
+        for field_name in ("provider_document_id", "accession_number"):
+            observed = metadata.get(field_name)
+            if isinstance(observed, str) and observed.strip().casefold() == target_id:
+                return True
+        return False
+
     def _local_block_is_unrelated_noise(
         self, request: SourceRequest, local: dict[str, Any],
     ) -> bool:
-        """True only when a local metadata block is proven unrelated non-target noise."""
+        """True only when a local metadata block is proven unrelated non-target noise
+        or legacy metadata gaps resolved by an explicitly pinned official download.
+        """
         if request.mode not in {None, "exact", "latest_as_of"} or not request.allow_download:
             return False
         if local.get("status") == "ambiguous":
@@ -595,22 +638,46 @@ class AcquisitionCoordinator:
         diagnostics = local.get("diagnostics")
         if not isinstance(diagnostics, (list, tuple)) or not diagnostics:
             return False
+        pinned = bool(request.provider and request.provider_document_id)
         saw_document_noise = False
         for item in diagnostics:
             if not isinstance(item, dict):
                 return False
             reason = item.get("reason")
-            if not isinstance(reason, str) or reason not in self._NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS:
+            if not isinstance(reason, str):
                 return False
             valid_id, doc_id = self._diagnostic_document_id(item)
             if not valid_id:
                 return False
-            if reason in self._DOCUMENT_SCOPED_NOISE_DIAGNOSTICS:
+            if reason in self._NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS:
+                if reason in self._DOCUMENT_SCOPED_NOISE_DIAGNOSTICS:
+                    if doc_id is None:
+                        return False
+                    if self._diagnostic_has_same_accession(doc_id, request):
+                        return False
+                    if self._diagnostic_matches_target_period(doc_id, request):
+                        return False
+                    saw_document_noise = True
+                continue
+            if pinned and reason in self._PINNED_METADATA_GAP_DIAGNOSTICS:
                 if doc_id is None:
+                    return False
+                if self._load_diagnostic_metadata(doc_id) is None:
+                    return False
+                if self._diagnostic_has_same_accession(doc_id, request):
+                    return False
+                saw_document_noise = True
+                continue
+            if pinned and reason in self._PINNED_DIFFERENT_PERIOD_CONFLICT_DIAGNOSTICS:
+                if doc_id is None:
+                    return False
+                if self._diagnostic_has_same_accession(doc_id, request):
                     return False
                 if self._diagnostic_matches_target_period(doc_id, request):
                     return False
                 saw_document_noise = True
+                continue
+            return False
         return saw_document_noise
 
     def _local_block_defers_to_post_discovery(
@@ -622,7 +689,7 @@ class AcquisitionCoordinator:
         if (
             request.provider
             and request.provider_document_id
-            and local.get("reason") == "local_metadata_gap"
+            and local.get("reason") in self._LOCAL_METADATA_NOISE_BLOCK_REASONS
         ):
             return True
         return self._local_block_is_unrelated_noise(request, local)
@@ -633,7 +700,8 @@ class AcquisitionCoordinator:
         """Unrelated local-scan limits or metadata noise must not veto an explicit download.
 
         Genuine target integrity, tampering, issuer-conflict, root-admission,
-        ambiguity, and exact-period provenance conflicts still block fail-closed.
+        ambiguity, publication-after-as-of, and exact-accession conflicts still
+        block fail-closed.
         """
         if self._local_block_is_scan_limit(request, local):
             return True
@@ -694,6 +762,31 @@ class AcquisitionCoordinator:
                 else "issuer_scope_has_no_target_listing"
             )
         return replace(request, identity_scope="listing", security_id=security_ids[0]), None
+
+    @staticmethod
+    def _narrow_pinned_accession_candidates(
+        request: SourceRequest,
+        candidates: tuple[DownloadCandidate, ...],
+    ) -> tuple[DownloadCandidate, ...]:
+        """Drop sibling announcements when a pinned accession is present in the result.
+
+        If zero returned candidates match the requested accession (or any element
+        is not a DownloadCandidate), return ``candidates`` unchanged so
+        ``_validate_candidates`` still fails closed.
+        """
+        if not request.provider_document_id or len(candidates) <= 1:
+            return candidates
+        if not all(isinstance(candidate, DownloadCandidate) for candidate in candidates):
+            return candidates
+        target_doc_id = request.provider_document_id.casefold()
+        target_provider = request.provider.casefold() if request.provider else None
+        matched = tuple(
+            candidate
+            for candidate in candidates
+            if candidate.provider_document_id.casefold() == target_doc_id
+            and (target_provider is None or candidate.provider.casefold() == target_provider)
+        )
+        return matched if matched else candidates
 
     @staticmethod
     def _validate_candidates(
@@ -922,6 +1015,7 @@ class AcquisitionCoordinator:
             attach_acquisition_failure(exc, budget=budget, code="acquisition_validation_failed")
             acquisition_failure = published_acquisition_failure(exc)
             discovered = ()
+        discovered = self._narrow_pinned_accession_candidates(discovery_request, discovered)
         self._validate_candidates(discovery_request, discovered, catalog=self.catalog)
         discovered = tuple(c for c in discovered if candidate_scope is None or candidate_scope(c))
         candidate = None
@@ -931,14 +1025,36 @@ class AcquisitionCoordinator:
         if request.allow_download and provider_error is None:
             eligible = tuple(c for c in discovered if c.filing_date and c.filing_date <= request.as_of_date)
             if eligible:
-                period_order = {"Q1": 1, "H1": 2, "Q2": 2, "Q3": 3, "H2": 4, "Q4": 4, "FY": 4}
-                ranks = {c: (c.fiscal_year, period_order.get((c.fiscal_period or "").upper(), 0),
-                             c.filing_date, c.amended) for c in eligible}
-                top = tuple(c for c in dict.fromkeys(eligible) if ranks[c] == max(ranks.values()))
-                if len(top) == 1:
-                    candidate, status, reason = top[0], AcquisitionStatus.SELECTED, "latest_candidate_selected"
+                if request.provider_document_id:
+                    target_doc_id = request.provider_document_id.casefold()
+                    target_provider = request.provider.casefold() if request.provider else None
+                    pinned_matches = tuple(
+                        c for c in dict.fromkeys(eligible)
+                        if c.provider_document_id.casefold() == target_doc_id
+                        and (target_provider is None or c.provider.casefold() == target_provider)
+                    )
+                    if len(pinned_matches) == 1:
+                        candidate, status, reason = (
+                            pinned_matches[0], AcquisitionStatus.SELECTED, "latest_candidate_selected",
+                        )
+                    elif len(pinned_matches) > 1:
+                        status, reason = AcquisitionStatus.AMBIGUOUS, "latest_candidate_identity_ambiguous"
                 else:
-                    status, reason = AcquisitionStatus.AMBIGUOUS, "latest_candidate_identity_ambiguous"
+                    period_order = {"Q1": 1, "H1": 2, "Q2": 2, "Q3": 3, "H2": 4, "Q4": 4, "FY": 4}
+                    ranks = {
+                        c: (
+                            c.fiscal_year or 0,
+                            period_order.get((c.fiscal_period or "").upper(), 0),
+                            c.filing_date,
+                            c.amended,
+                        )
+                        for c in eligible
+                    }
+                    top = tuple(c for c in dict.fromkeys(eligible) if ranks[c] == max(ranks.values()))
+                    if len(top) == 1:
+                        candidate, status, reason = top[0], AcquisitionStatus.SELECTED, "latest_candidate_selected"
+                    else:
+                        status, reason = AcquisitionStatus.AMBIGUOUS, "latest_candidate_identity_ambiguous"
             elif candidate_scope is None and resolution.status in {
                 ResolutionStatus.REUSED_EXACT, ResolutionStatus.REUSED_EQUIVALENT,
             }:

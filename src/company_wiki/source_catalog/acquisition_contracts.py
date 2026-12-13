@@ -8,6 +8,8 @@ import json
 import re
 from typing import Any
 
+from .document_kinds import PERIODIC_DOCUMENT_KINDS
+
 
 __all__ = [
     "ACQUISITION_SCHEMA_VERSION",
@@ -72,7 +74,7 @@ class DownloadCandidate:
     source_url: str
     document_kind: str
     filing_date: str | None
-    fiscal_year: int
+    fiscal_year: int | None = None
     form_type: str | None = None
     fiscal_period: str | None = None
     language: str | None = None
@@ -129,10 +131,14 @@ class DownloadCandidate:
                 raise ValueError("adapter_payload_json must be valid JSON") from exc
             if not isinstance(adapter_payload, dict):
                 raise ValueError("adapter_payload_json must contain a JSON object")
-        if isinstance(self.fiscal_year, bool) or not isinstance(self.fiscal_year, int):
-            raise TypeError("fiscal_year must be an integer")
-        if not 1900 <= self.fiscal_year <= 2200:
-            raise ValueError("fiscal_year is outside the supported range")
+        if self.fiscal_year is None:
+            if self.document_kind in PERIODIC_DOCUMENT_KINDS:
+                raise TypeError("fiscal_year must be an integer")
+        else:
+            if isinstance(self.fiscal_year, bool) or not isinstance(self.fiscal_year, int):
+                raise TypeError("fiscal_year must be an integer")
+            if not 1900 <= self.fiscal_year <= 2200:
+                raise ValueError("fiscal_year is outside the supported range")
         if not isinstance(self.amended, bool):
             raise TypeError("amended must be boolean")
         if self.remote_size is not None and (

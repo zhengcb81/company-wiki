@@ -85,10 +85,11 @@ async def discover_sec(
         "annual_report": ("10-K", "10-K/A", "20-F", "20-F/A"),
         "quarterly_report": ("10-Q", "10-Q/A"),
     }.get(request.document_kind)
-    # US SEC primary issuers file 10-K/10-Q (not semi-annual reports); treat an
-    # unpinned semi_annual_report scan as an honest empty result rather than a
-    # partial-discovery failure on every US scheduled refresh tick.
-    if request.document_kind == "semi_annual_report" and not request.form_type:
+    # US SEC primary issuers file 10-K/10-Q (not semi-annual reports), and the
+    # SEC primary fiscal bridge does not enumerate prospectuses; treat unpinned
+    # scans for these kinds as honest empty results rather than partial
+    # discovery failures on every US scheduled refresh tick.
+    if request.document_kind in {"semi_annual_report", "prospectus"} and not request.form_type:
         return []
     forms = (request.form_type.upper(),) if request.form_type else allowed
     if not allowed or not forms or any(form not in allowed for form in forms):
@@ -206,6 +207,11 @@ def discover_hk(
         raise DayuBridgeError("unsupported_language", "HK SDK currently discovers Chinese originals only")
     allowed = {"annual_report": ("FY",), "semi_annual_report": ("H1",),
                "quarterly_report": ("Q1", "Q2", "Q3", "Q4")}.get(request.document_kind)
+    # The HKEX primary fiscal SDK enumerates periodic reports only (FY/H1/Q1-Q4),
+    # not prospectuses; treat an unpinned prospectus scan as an honest empty
+    # result rather than failing HK scheduled refresh ticks.
+    if request.document_kind == "prospectus" and not request.form_type:
+        return []
     periods = (request.fiscal_period.upper(),) if request.fiscal_period else allowed
     if not allowed or not periods or any(period not in allowed for period in periods):
         raise DayuBridgeError("unsupported_hk_period", "HK report kind and fiscal period do not match")

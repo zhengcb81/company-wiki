@@ -35,6 +35,7 @@ from company_wiki.parser_adapters import (
     PAGE_AWARE_PDF_PARSER_NAME,
     PageAwarePDFResult,
     adapt_pdf_pages,
+    silence_pymupdf_diagnostics,
 )
 from company_wiki.source_contract import (
     EvidenceCoordinates,
@@ -933,6 +934,7 @@ def _render_page_aware_markdown(result: PageAwarePDFResult) -> str:
 def _pdf_markdown(path: Path, manifest: SourceManifest) -> NormalizedDocument:
     import pymupdf as fitz
 
+    silence_pymupdf_diagnostics(fitz)
     parser_version = str(getattr(fitz, "VersionBind", "1.0.0"))
     with fitz.open(str(path)) as document:
         if bool(getattr(document, "needs_pass", False)):
