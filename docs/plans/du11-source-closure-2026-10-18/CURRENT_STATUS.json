@@ -76,19 +76,38 @@
           "companies_total": 214,
           "market_breakdown": {"CN": 203, "HK": 3, "US": 8},
           "lookback_days": 400,
+          "lookback_days_by_kind": {"prospectus": 13500},
+          "document_kinds": ["annual_report", "semi_annual_report", "quarterly_report", "prospectus"],
           "tick_seconds": 540,
           "max_cost_usd": "0",
           "transcripts_enabled": false,
           "backlog_enabled": false,
-          "state_revision": 9,
+          "state_revision": 10,
+          "bg_download_fixes_and_prospectus_20261213": {
+            "status": "CLOSED_ALL_3_REPOS_R2_ACCEPTED_AND_OS_SCHEDULER_CONFIGURED",
+            "prospectus_tool_boundary": "StockInfoDLSimple_only_for_CN_and_honest_empty_for_HK_US",
+            "repos": {
+              "company-wiki": {"branch": "master", "head": "f626b38bc", "audit_round": 2, "verdict": "ACCEPTED", "pushed": true},
+              "StockInfoDLSimple": {"branch": "v2-clean-rewrite", "head": "0734346", "audit_round": 2, "verdict": "ACCEPTED", "pushed": true},
+              "filing-fetch": {"branch": "main", "head": "450a68b", "audit_round": 2, "verdict": "ACCEPTED", "pushed": true}
+            },
+            "live_readonly_probes_20261213": {
+              "cn_688012_prospectus": {"rc": 0, "coverage": "complete", "count": 1, "provider": "cninfo", "provider_document_id": "1206447929"},
+              "us_nvda_prospectus": {"rc": 0, "coverage": "complete", "count": 0},
+              "hk_00700_prospectus": {"rc": 0, "coverage": "partial", "count": 0},
+              "cn_601137_readonly_ensure_mupdf_clean": {"rc": 0, "status": "reused", "clean_json": true}
+            },
+            "config_doctor": "OK",
+            "temp_worktrees_cleaned": true
+          },
           "windows_task": {
             "name": "FilingFetch-ScheduledRefresh-Pilot",
             "executable": "pythonw.exe",
             "triggers": ["on_logon", "every_30m_indefinitely"],
             "state": "Ready",
-            "last_run_local": "2026-12-13 11:44:55",
+            "last_run_local": "2026-12-13 21:44:55",
             "last_task_result": 0,
-            "next_run_local": "2026-12-13 12:14:54",
+            "next_run_local": "2026-12-13 22:14:54",
             "missed_runs": 0
           },
           "live_snapshot_20261213_1156": {

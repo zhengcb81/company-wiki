@@ -18,3 +18,27 @@
   - 任务状态：`State=Ready`，`LastTaskResult=0`，`NumberOfMissedRuns=0`，下次运行 `12:14:54`。
   - 发现进度（`sr-20261212T073000Z-f13d66d4cc`）：已完成 **`211 / 214` 家**增量发现，发现 **`829` 份历史财报候选**（`reused: 3`、`watermarks: 594`、`owner_cost_unknown: 0`、花费 `$0.00`、零 `unsupported_sec_form`），下一周期（12:14）将扫完最后 3 家并自动进入 829 份免费下载与本地阅读阶段。
 - **配置与卫生**：`scripts/config_doctor.py` 返回 `OK`（`config/source_catalog.yaml` 0 diff）；Branch C **100% 结案**。
+
+## 2026-12-13 — 后台下载 6 类实盘故障三仓根修 & 招股说明书（直调 StockInfoDLSimple）后台启用 ✅
+- **6 类实盘下载失败根修（三仓均经独立对抗二轮审查 `ACCEPTED`，0 P0 / 0 P1）**：
+  1. `company-wiki`（`master@f626b38bc`）：
+     - PyMuPDF 静默诊断（`silence_pymupdf_diagnostics()`），消除真实 CNINFO PDF 向 stdout 输出 `MuPDF error:` 导致 JSON 契约损坏（原 13 例 `JSONDecodeError`）；
+     - `CompanyRawAdapter` 过滤 Windows 非法路径字符（`*ST天宜`/`*ST东珠` `WinError 123`，原 3 例）并探测 `_safe_component` 清洗目录；
+     - `CanonicalSourceWriter` / `assertion_writes` / `canonical_scope` 支持去重历史原件的空 provenance 字段回填，同时以追加式 `canonical_commit_history` + 全量 SHA-256 绑定校验保持篡改 fail-closed（解决 `688012` `not_found`，原 2 例）；
+     - 精确下载按 `provider_document_id` 先行收敛候选，消除同报告期修正版兄弟公告误报 accession mismatch（原 18 例）；
+     - 精确下载在严格核验非同 accession / 非同报告期 / 非争议元数据前提下，不再被跨午夜旧本地文件 `publication_date_unknown`、`registered_identity_incomplete`、北交所旧代码 `primary_issuer_conflict`（`872808→920808`）或非目标历史招股书噪音误拦（原 72 例）；
+     - `gap_plan.py` 保留 `fiscal_year=None` 候选，完整支持 `prospectus`；US/HK `dayu_sdk_bridge` 对 `prospectus` 诚实返回空 `[]`（不引入任何外部工具）。
+  2. `StockInfoDLSimple`（`v2-clean-rewrite@0734346`）：
+     - 发现层支持按 `provider_document_id` 精确过滤；
+     - 原生新增 A 股 `prospectus`（CNINFO `category_sf_szsh` + `searchkey="招股说明书"` + `isHLtitle="false"` + HTML `<em>` 防御清洗 + 附属公告过滤 + 1990-01-01 默认回看并严守 `as_of_date` PIT 截止），`fiscal_year=None` / `fiscal_period=None`。
+  3. `filing-fetch`（`main@450a68b`）：
+     - `_acquire()` 增设 tick 尾部剩余时间保护 `_min_acquire_seconds()`，剩余不足安全窗口时干净让出而不永久落盘 `acquire_run`（原 18 例 `producer_deadline_exceeded`）；
+     - 新增按品类回看窗口 `lookback_days_by_kind`（上限 `36500` 天）与按 `since_date` 分组发现（含 `OwnerUnavailable` 分组隔离、mid-cursor 兼容及 `prospectus` `latest_as_of` 模式）。
+- **跨仓只读实机终验（零批量下载）**：
+  - CN `688012`（中微公司）`discover-incremental` (`prospectus`, `since_date=1990-01-01`)：`coverage=complete`，通过 `StockInfoDLSimple` 返回 `cninfo 1206447929` `首次公开发行股票并在科创板上市招股说明书`（零 `<em>` / `MuPDF` 污染）；
+  - US `NVDA` / HK `00700` `prospectus` 发现均诚实返回空 `[]`；
+  - CN `601137`（博威合金，原 PyMuPDF 污染样例）只读 `ensure` 返回洁净 JSON（`status=reused`）。
+- **OS 后台计划任务生效（不立即同步跑批）**：
+  - `scheduled_refresh.json` 新增 `"lookback_days_by_kind": {"prospectus": 13500}`（保持定期财报 `lookback_days=400`、`max_cost_usd="0"`）；
+  - `ff_scheduled_refresh.py configure` 升级至 **`revision: 10`**，`document_kinds` 扩展为 `["annual_report", "semi_annual_report", "quarterly_report", "prospectus"]`，`reason_codes: []`；
+  - Windows 计划任务 `\FilingFetch-ScheduledRefresh-Pilot`（`State=Ready`，`pythonw.exe` 每 30 分钟后台静默运行）将在下一周期自动接替旧 run、保留并重试此前 `723` 项待完成/可重试定期财报（含 121 项失败重试 + 28 项核对），并按 13,500 天窗口后台补抓全部 203 家 A 股招股说明书；`scripts/config_doctor.py` 返回 `OK`，`C:\Temp\bg-fix` 已清空。

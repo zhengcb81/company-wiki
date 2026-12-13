@@ -2,6 +2,14 @@
 
 本文件与 CURRENT_STATUS.json 记录现状，按 [task_plan.md](task_plan.md) 实施，复验见 [HANDOFF.md](HANDOFF.md)，长期循环见 [MAINLINE_LOOP_GOAL.md](MAINLINE_LOOP_GOAL.md)。
 
+## 2026-12-13　后台下载 6 类实盘故障三仓根修 & 招股说明书（StockInfoDLSimple）后台启用闭环 ✅
+
+针对 214 家全池 400 天后台补抓实盘暴露的 6 类失败根因（125 例）及 A 股招股说明书后台补抓需求（严格直调 `StockInfoDLSimple`，不引入任何其他外部工具），完成三仓根修、二轮独立对抗审查 `ACCEPTED`（0 P0 / 0 P1）、合并推送与 Windows 后台计划任务在线生效（不触发同步跑批，交由系统闲时静默执行）：
+
+- **三仓主线提交**：`company-wiki@master` (`f626b38bc`，PyMuPDF 静默诊断 / `*ST` 非法字符防护 / 追加式 `canonical_commit_history` provenance 回填 / pinned `provider_document_id` 收敛 / 跨日旧元数据与北交所旧代码冲突精准放行 / `prospectus` `gap_plan` 与 HK·US 诚实返回空 `[]`)、`StockInfoDLSimple@v2-clean-rewrite` (`0734346`，`provider_document_id` 精确过滤 + 原生 CNINFO `category_sf_szsh` 招股书发现与附属公告过滤 + `isHLtitle=false` 与 `<em>` 防御清洗)、`filing-fetch@main` (`450a68b`，tick 尾部安全让出保护 + `lookback_days_by_kind` 按品类回看与分组发现)。
+- **跨仓只读终验**：`company-wiki -> StockInfoDLSimple` 对 CN `688012` 招股书发现返回洁净 JSON（`cninfo 1206447929` `首次公开发行股票并在科创板上市招股说明书`，`coverage=complete`）；US `NVDA` / HK `00700` 诚实返回 `[]`；原 PyMuPDF 污染样例 `601137` 只读 `ensure` 返回洁净 JSON（`reused`）。
+- **OS 级后台配置生效**：`scheduled_refresh.json` 新增 `lookback_days_by_kind: {"prospectus": 13500}`；`ff_scheduled_refresh.py` 升级至 `revision: 10`（`document_kinds: ["annual_report", "semi_annual_report", "quarterly_report", "prospectus"]`，`max_cost_usd="0"`，`reason_codes: []`）；Windows 计划任务 `\FilingFetch-ScheduledRefresh-Pilot` 状态 `Ready`，将在平时开机后台周期内自动接替重试此前 121 失败/28 待核对/574 待抓取的定期财报，并补全 203 家 A 股招股说明书；`scripts/config_doctor.py` 返回 `OK`（`config/source_catalog.yaml` 0 diff），`C:\Temp\bg-fix` 已清空。详见 [Branch C 进度](../branch-c-gate-simplification-and-full-refresh-2026-12-12/progress.md)。
+
 ## 2026-12-13　Branch C（214 家 400 天 OS 级后台补抓）+ Branch D（全生态 12 仓三波次冗余门禁清理与提速）100% 闭环 ✅
 
 完成全生态 12 仓冗余门禁清理、下载提速与 CI/研究/看板/阅读仪式拆除（保留顶层成本护栏、原件不可变与 SHA-256 去重、零凭据/路径泄露、发行人身份与 PIT 4 条安全底线），并全面开启 214 家跟踪公司 400 天历史财报的 OS 级静默后台免费补抓：
