@@ -130,6 +130,83 @@ def test_narrative_read_default_skips_raw_pdf_open_and_opt_in_replays(
             artifact_path.write_bytes(original_artifact)
 
 
+def test_narrative_read_default_enforces_zero_io_root_admission_and_zero_arg_policy_stub(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with published_fixture(tmp_path, kind="pdf") as fixture:
+        transport = NarrativeTransportReader(fixture.artifacts, fixture.reader)
+        reference = transport.reference(fixture.source_ref)
+        req = NarrativeReadRequest.from_dict(fixture.read_request(reference))
+
+        raw_opens: list[Path] = []
+        real_open = Path.open
+
+        def spy_open(self: Path, *args, **kwargs):
+            if self == fixture.raw_path:
+                raw_opens.append(self)
+            return real_open(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", spy_open)
+
+        original_config = fixture.catalog.config
+        root = original_config.roots[0]
+
+        # 1. max_file_size violation -> blocked: root_admission_denied, 0 raw opens.
+        fixture.catalog.config = replace(original_config, roots=(replace(root, max_file_size=1),))
+        with pytest.raises(NarrativeTransportError) as exc_size:
+            transport.read(req)
+        assert (exc_size.value.status, exc_size.value.reason) == ("blocked", "root_admission_denied")
+
+        # 2. allowed_document_kinds mismatch -> blocked: root_admission_denied, 0 raw opens.
+        fixture.catalog.config = replace(
+            original_config, roots=(replace(root, allowed_document_kinds=("quarterly_report",)),)
+        )
+        with pytest.raises(NarrativeTransportError) as exc_kind:
+            transport.read(req)
+        assert (exc_kind.value.status, exc_kind.value.reason) == ("blocked", "root_admission_denied")
+
+        # 3. allowed_statuses mismatch -> blocked: root_admission_denied, 0 raw opens.
+        fixture.catalog.config = replace(
+            original_config, roots=(replace(root, allowed_statuses=("retired",)),)
+        )
+        with pytest.raises(NarrativeTransportError) as exc_status:
+            transport.read(req)
+        assert (exc_status.value.status, exc_status.value.reason) == ("blocked", "root_admission_denied")
+
+        # 4. Removed root -> unavailable: no_indexed_location, 0 raw opens.
+        fixture.catalog.config = replace(
+            original_config, roots=(replace(root, root_id="other_unmatched_root"),)
+        )
+        with pytest.raises(NarrativeTransportError) as exc_root:
+            transport.read(req)
+        assert (exc_root.value.status, exc_root.value.reason) == ("unavailable", "no_indexed_location")
+
+        # Restore root, then test 0-arg read_policy_sha256() stub fallback.
+        fixture.catalog.config = original_config
+
+        class ZeroArgPolicyReader:
+            query_ref = staticmethod(fixture.reader.query_ref)
+            check_version_admission = staticmethod(fixture.reader.check_version_admission)
+            describe_version = staticmethod(fixture.reader.describe_version)
+            availability_evidence = staticmethod(fixture.reader.availability_evidence)
+
+            def read_policy_sha256(self) -> str:
+                return "a" * 64
+
+        zero_arg_transport = NarrativeTransportReader(fixture.artifacts, ZeroArgPolicyReader())
+        res = zero_arg_transport.read(req)
+        assert res.data == fixture.payload
+        assert res.receipt["source_read_policy_sha256"] == "a" * 64
+
+        # 5. Deleted locations rows -> unavailable: no_indexed_location, 0 raw opens.
+        with fixture.catalog.store.transaction() as connection:
+            connection.execute("DELETE FROM locations")
+        with pytest.raises(NarrativeTransportError) as exc_loc:
+            transport.read(req)
+        assert (exc_loc.value.status, exc_loc.value.reason) == ("unavailable", "no_indexed_location")
+        assert raw_opens == []
+
+
 # ── 2. document_understanding lifts tighten-only ceilings ──────────────────────
 
 
@@ -264,6 +341,62 @@ def test_source_export_v2_allows_additive_fields_and_blocks_paths_or_bad_sha(
         _rehash_v2_wire(missing)
         with pytest.raises(SourceExportError, match="missing required"):
             SourceExportBundleV2.from_dict(missing)
+
+        # All 6 recursive physical-path bypass vectors MUST fail closed.
+        path_vectors = [
+            ("top_level_path", lambda w: w.__setitem__("source_path", "/secret/a.txt")),
+            ("counts_root", lambda w: w["counts"].__setitem__("root_dir", "/secret")),
+            (
+                "manifest_nested_dict_location",
+                lambda w: w["manifests"][0].__setitem__("extra", {"file_location": "/secret/a.txt"}),
+            ),
+            (
+                "manifest_nested_list_dict_path",
+                lambda w: w["manifests"][0].__setitem__("items", [{"raw_path": "/secret/a.txt"}]),
+            ),
+            (
+                "top_level_nested_dict_root",
+                lambda w: w.__setitem__("meta", {"storage": [{"storage_root": "/secret"}]}),
+            ),
+            (
+                "manifest_top_level_location",
+                lambda w: w["manifests"][0].__setitem__("disk_location", "/secret/a.txt"),
+            ),
+        ]
+        for label, mutate in path_vectors:
+            tampered = deepcopy(wire)
+            mutate(tampered)
+            _rehash_v2_wire(tampered)
+            with pytest.raises(SourceExportError, match="forbidden path"):
+                SourceExportBundleV2.from_dict(tampered)
+
+        # Non-string key in additive mapping MUST fail closed.
+        non_str_key = deepcopy(wire)
+        non_str_key["manifests"][0]["extra"] = {1: "bad"}
+        with pytest.raises(SourceExportError, match="forbidden path"):
+            SourceExportBundleV2.from_dict(non_str_key)
+
+        # NaN / Inf / non-JSON additive values MUST raise SourceExportError (not ValueError/TypeError).
+        for bad_val in (float("nan"), float("inf"), float("-inf"), object()):
+            bad_json = deepcopy(wire)
+            bad_json["additive_metric"] = bad_val
+            with pytest.raises(SourceExportError, match="canonical JSON"):
+                SourceExportBundleV2.from_dict(bad_json)
+
+        # build() also rejects nested forbidden path keys returned by describe_version().
+        manifest_nested_path = {
+            **reader.describe_version(ref),
+            "extra": {"nested": [{"storage_path": "/secret/a.txt"}]},
+        }
+        leaky_backend = SimpleNamespace(
+            open_version=reader.open_version,
+            verify_version=reader.verify_version,
+            describe_version=lambda _: manifest_nested_path,
+        )
+        with pytest.raises(SourceExportError, match="forbidden path"):
+            SourceExportBundleV2.build(
+                source_reader=leaky_backend, refs=(ref,), evidence_spans=()
+            )
     finally:
         catalog.close()
 

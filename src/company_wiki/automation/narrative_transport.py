@@ -380,16 +380,21 @@ class NarrativeTransportReader:
             read_at = opened.read_at
         else:
             # Trust the already-verified, SHA-256-immutable narrative bundle and
-            # current catalog metadata without re-opening or re-parsing raw files.
+            # current catalog metadata/root admission without re-opening raw files.
             describe_version = getattr(self._reader, "describe_version", None)
             if callable(describe_version):
+                admission_check = getattr(self._reader, "check_version_admission", None)
+                if callable(admission_check):
+                    admission_check(current, purpose="source_export")
                 manifest = describe_version(current)
                 policy_reader = getattr(self._reader, "read_policy_sha256", None)
-                source_read_policy_sha256 = (
-                    policy_reader(current)
-                    if callable(policy_reader)
-                    else bundle.expected_read_policy_sha256
-                )
+                if callable(policy_reader):
+                    try:
+                        source_read_policy_sha256 = policy_reader(current)
+                    except TypeError:
+                        source_read_policy_sha256 = policy_reader()
+                else:
+                    source_read_policy_sha256 = bundle.expected_read_policy_sha256
                 read_at = datetime.now(timezone.utc).isoformat()
             else:
                 opened, manifest = self._reader.open_described_version(

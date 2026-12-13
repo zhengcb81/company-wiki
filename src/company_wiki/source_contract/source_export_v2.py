@@ -45,16 +45,36 @@ _MANIFEST_FIELDS = _REF_FIELDS | _MANIFEST_TEXT_FIELDS | {"fiscal_year"}
 _FORBIDDEN_PATH_TOKENS = ("path", "root", "location")
 
 
+def _reject_forbidden_path_keys(value: Any, *, label: str) -> None:
+    """Recursively refuse any mapping key carrying physical-location tokens."""
+    stack: list[Any] = [value]
+    seen: set[int] = set()
+    while stack:
+        current = stack.pop()
+        if isinstance(current, Mapping):
+            obj_id = id(current)
+            if obj_id in seen:
+                continue
+            seen.add(obj_id)
+            for key, item in current.items():
+                if not isinstance(key, str) or any(
+                    token in key.lower() for token in _FORBIDDEN_PATH_TOKENS
+                ):
+                    raise SourceExportError(f"{label} contains forbidden path field")
+                stack.append(item)
+        elif isinstance(current, (list, tuple)):
+            obj_id = id(current)
+            if obj_id in seen:
+                continue
+            seen.add(obj_id)
+            stack.extend(current)
+
+
 def _manifest_ref(manifest: object) -> SourceRef:
     """Read the source reference from a pathless wire manifest (additive fields allowed)."""
     if not isinstance(manifest, dict) or not _MANIFEST_FIELDS.issubset(manifest):
         raise SourceExportError("v2 manifest missing required fields")
-    if any(
-        not isinstance(key, str)
-        or any(token in key.lower() for token in _FORBIDDEN_PATH_TOKENS)
-        for key in manifest
-    ):
-        raise SourceExportError("v2 manifest contains forbidden path field")
+    _reject_forbidden_path_keys(manifest, label="v2 manifest")
     try:
         ref = SourceRef.from_dict({
             "schema_version": SOURCE_REF_SCHEMA_VERSION,
@@ -72,10 +92,13 @@ def _manifest_ref(manifest: object) -> SourceRef:
 
 
 def _canonical_json(value: Any) -> str:
-    return json.dumps(
-        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
-        allow_nan=False,
-    )
+    try:
+        return json.dumps(
+            value, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+            allow_nan=False,
+        )
+    except (TypeError, ValueError) as exc:
+        raise SourceExportError(f"v2 bundle payload is not canonical JSON: {exc}") from exc
 
 
 def _is_groundable_text_shape(span: EvidenceSpan, mime_type: str) -> bool:
@@ -213,6 +236,7 @@ class SourceExportBundleV2:
             "manifests": [manifests[key] for key in sorted(manifests)],
             "evidence_spans": [spans[key].to_dict() for key in sorted(spans)],
         }
+        _reject_forbidden_path_keys(payload, label="v2 bundle")
         payload_json = _canonical_json(payload)
         digest = hashlib.sha256(payload_json.encode("utf-8")).hexdigest()
         return cls(payload_json, digest)
@@ -224,6 +248,7 @@ class SourceExportBundleV2:
             raise TypeError("source export input must be an object")
         if not _BUNDLE_FIELDS.issubset(wire):
             raise SourceExportError("v2 bundle missing required fields")
+        _reject_forbidden_path_keys(wire, label="v2 bundle")
         if (
             wire["schema_version"] != SOURCE_EXPORT_V2_SCHEMA_VERSION
             or wire["source_manifest_schema_version"]

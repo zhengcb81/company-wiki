@@ -64,6 +64,9 @@ _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _SUPPORTED_READ_PURPOSES = frozenset(
     {"preview", "filing_reuse", "source_export", "narrative_derivation"}
 )
+_ADMISSION_NONPRIMARY_ROLES = frozenset(
+    {"original_primary", "original_attachment", "indexed_only"}
+)
 _EXACT_SOURCE_FACT_FIELDS = (
     "document_kind", "canonical_entity_id", "market", "security_id",
     "fiscal_year", "fiscal_period", "period_end", "published_date", "form_type",
@@ -675,6 +678,72 @@ class SourceVersionReader:
         )
         assert isinstance(result, VerifiedVersionReceipt)
         return result
+
+    def check_version_admission(
+        self, ref: SourceRef, *, purpose: str = "source_export",
+    ) -> None:
+        """Verify catalog & current root admission without opening raw bytes."""
+        if not isinstance(ref, SourceRef):
+            raise TypeError("ref must be SourceRef")
+        if ref.schema_version != SOURCE_REF_SCHEMA_VERSION:
+            raise SourceReadError("unavailable", "unsupported_version")
+        if purpose not in _SUPPORTED_READ_PURPOSES:
+            raise SourceReadError("blocked", "unsupported_purpose")
+        current = self.query_exact_pair_ref(ref.document_id, ref.source_id, ref.content_sha256)
+        if current != ref:
+            raise SourceReadError("unavailable", "source_ref_changed")
+        try:
+            version_row = self.__catalog.reader.exact_source_version(ref.document_id)
+            candidates = self.__catalog.source_location_candidates(
+                ref.document_id, ref.source_id
+            )
+        except (CatalogReaderUnavailable, sqlite3.Error) as original_error:
+            raise SourceReadError("unavailable", "catalog_unavailable") from original_error
+        if version_row is None:
+            raise SourceReadError("not_indexed", "document_not_indexed")
+        if not candidates:
+            raise SourceReadError("unavailable", "no_indexed_location")
+        version_map = dict(version_row)
+        roots = {root.root_id: root for root in self.__catalog.config.roots}
+        denied_by_root = False
+        for location in sorted(candidates, key=lambda item: item.candidate_rank):
+            root = roots.get(location.root_id)
+            if root is None:
+                continue
+            allowed = location.candidate_rank > 0
+            if (
+                not allowed
+                and str(version_map.get("primary_source_id") or "") != ref.source_id
+                and location.role in _ADMISSION_NONPRIMARY_ROLES
+                and location.location_status == "active"
+                and ".rejections"
+                not in str(location.relative_path).replace("\\", "/").split("/")
+            ):
+                allowed = True
+            allowed = (
+                allowed
+                and not (
+                    root.allowed_document_kinds
+                    and version_map["document_kind"] not in root.allowed_document_kinds
+                )
+                and not (
+                    root.max_file_size is not None and ref.byte_size > root.max_file_size
+                )
+                and not (
+                    root.allowed_statuses
+                    and version_map["source_status"] not in root.allowed_statuses
+                )
+            )
+            if not allowed:
+                denied_by_root = True
+                continue
+            if relative_segments(location.relative_path) is None:
+                denied_by_root = True
+                continue
+            return
+        if denied_by_root:
+            raise SourceReadError("blocked", "root_admission_denied")
+        raise SourceReadError("unavailable", "no_indexed_location")
 
     def stream_version(
         self,
