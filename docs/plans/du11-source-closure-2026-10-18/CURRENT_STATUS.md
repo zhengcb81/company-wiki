@@ -2,6 +2,17 @@
 
 本文件与 CURRENT_STATUS.json 记录现状，按 [task_plan.md](task_plan.md) 实施，复验见 [HANDOFF.md](HANDOFF.md)，长期循环见 [MAINLINE_LOOP_GOAL.md](MAINLINE_LOOP_GOAL.md)。
 
+## 2026-12-13　Branch C（214 家 400 天 OS 级后台补抓）+ Branch D（全生态 12 仓三波次冗余门禁清理与提速）100% 闭环 ✅
+
+完成全生态 12 仓冗余门禁清理、下载提速与 CI/研究/看板/阅读仪式拆除（保留顶层成本护栏、原件不可变与 SHA-256 去重、零凭据/路径泄露、发行人身份与 PIT 4 条安全底线），并全面开启 214 家跟踪公司 400 天历史财报的 OS 级静默后台免费补抓：
+
+- **Branch C（214 家全池 400 天系统级后台补抓）**：`company-wiki` [PR #70](https://github.com/zhengcb81/company-wiki/pull/70)（`68bae3155`）合并 7 项下载门禁精简；`filing-fetch` 调度配置切直指主仓 `tools/` 并扩池至 `all-tracked-companies`（214 家：CN 203 / HK 3 / US 8，`lookback_days=400`、`max_cost_usd="0"`、`transcripts_enabled=false`、`backlog_enabled=false`，revision 9）。Windows 计划任务 `\FilingFetch-ScheduledRefresh-Pilot`（`pythonw.exe`，开机 + 每 30 分钟后台运行，不依赖任何 harness）状态 `Ready`、`LastTaskResult=0`、`Missed=0`，截至 11:56 已发现 **`211 / 214` 家 / `829` 份历史财报候选**（`$0.00`），下一周期自动转入下载与本地阅读。
+- **Branch D（12 仓三波次全量独审 `ACCEPTED` 合并）**：
+  - **Wave D1（7/7 仓）**：统一拆除 `anti_trick_gate_spec --no-slack` 与重型 CI 棘轮（净减 11,523 行），收敛为 `ruff + mypy + pytest + secret/redaction 扫描`。
+  - **Wave D2（4/4 仓）**：`dayu-agent@8304db2`、`filing-fetch@15aad44`、`company-wiki@3710b2c7d`、`StockInfoDLSimple@2dc55a4`；实盘 `CN 000002` 3 品类发现提速 **2.3×**、流量降 **161×**，Windows 子进程直启提速 **2.34×**。
+  - **Wave D3（9/9 仓）**：`revenue-forecast-audit@eb9739f`（本地）、`revenue-forecast@a6c41aa7`、`invest-skills@ba41522`、`StockWiki@9abe1a7`（本地）、`StockQAbyLLM@784edbc`、`company-wiki@6888ef967`、`earnings-transcripts@605f881`、`investment-dashboard@71a5021`、`invest-quick-scan@0d84532`；全面解除研究/看板/阅读仪式、过严版本锁与微上限。
+- **终验卫生**：全部 12 仓位于官方主线，`C:\Temp\d1`/`d2`/`d3` 已清空归零，`scripts/config_doctor.py` 返回 `OK`（`config/source_catalog.yaml` 0 diff）。详细总账见 [Branch C 进度](../branch-c-gate-simplification-and-full-refresh-2026-12-12/progress.md)、[Branch D 进度](../branch-d-ecosystem-gate-cleanup-2026-12-12/progress.md) 与 [S6 进度](../ecosystem-quality-audit-2026-11-27/progress.md)。
+
 ## 2026-12-12　三市场定时文档刷新试点升级与跨模块根修（`company-wiki` PR #68/#69）全闭环
 
 本机 Windows 计划任务 `\FilingFetch-ScheduledRefresh-Pilot`（`300750`/`00700`/`MSFT`，`max_cost_usd="0"`）已从 `sr-cwp-4154161d` 升级至 `company-wiki@master@d18a063f1`（`.runtime/sr-cwp-d18a063f`），根修 6 项跨模块阻塞（CN `coverage: dict` 崩溃、Low-IL 原子写死循环、美股 10-Q `quarterly_report` 口径、非定期 SEC HTML/XML 原生字节证明、影响 209 家公司的 `financial_statement_dataset` 断言归属与同证券别名非相关排除）：

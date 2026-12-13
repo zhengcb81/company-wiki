@@ -61,6 +61,97 @@
       "status": "S6_ALL_PHASES_0_TO_5_CLOSED_READY_FOR_W12",
       "phase_1_active_cards": [],
       "phase_2_active_cards": [],
+      "branch_c_and_d_gate_cleanup_20261213": {
+        "status": "CLOSED_BRANCH_C_LIVE_214_AND_BRANCH_D_ALL_3_WAVES",
+        "retained_core_safety_rails": [
+          "top_level_paid_and_llm_spend_caps",
+          "immutable_originals_sha256_dedup_and_symlink_rejection",
+          "zero_credential_and_physical_path_leaks",
+          "issuer_identity_alignment_and_historical_pit"
+        ],
+        "branch_c_live_background_refresh": {
+          "status": "CLOSED_RUNNING_OS_BACKGROUND_400D_BACKFILL",
+          "company_wiki_pr70_head": "68bae3155",
+          "roster": "all-tracked-companies",
+          "companies_total": 214,
+          "market_breakdown": {"CN": 203, "HK": 3, "US": 8},
+          "lookback_days": 400,
+          "tick_seconds": 540,
+          "max_cost_usd": "0",
+          "transcripts_enabled": false,
+          "backlog_enabled": false,
+          "state_revision": 9,
+          "windows_task": {
+            "name": "FilingFetch-ScheduledRefresh-Pilot",
+            "executable": "pythonw.exe",
+            "triggers": ["on_logon", "every_30m_indefinitely"],
+            "state": "Ready",
+            "last_run_local": "2026-12-13 11:44:55",
+            "last_task_result": 0,
+            "next_run_local": "2026-12-13 12:14:54",
+            "missed_runs": 0
+          },
+          "live_snapshot_20261213_1156": {
+            "run_id": "sr-20261212T073000Z-f13d66d4cc",
+            "discovered_companies": 211,
+            "candidates_found": 829,
+            "reused": 3,
+            "watermarks": 594,
+            "owner_cost_unknown": 0,
+            "unsupported_sec_form": 0
+          }
+        },
+        "branch_d_waves_closed": {
+          "wave_d1_ci_and_ratchet_removal_7_repos": {
+            "net_lines_removed": 11523,
+            "repos": {
+              "company-wiki": {"branch": "master", "head": "9a9963afd", "audit_round": 1, "pushed": true},
+              "revenue-forecast": {"branch": "main", "head": "3910ce8a", "audit_round": 2, "pushed": true},
+              "invest-quick-scan": {"branch": "master", "head": "3e0afd9", "audit_round": 2, "pushed": true},
+              "revenue-forecast-audit_local": {"branch": "main", "head": "218fb83e", "audit_round": 3, "pushed": false},
+              "StockWiki_local": {"branch": "master", "head": "1d0a3fc", "audit_round": 2, "pushed": false},
+              "StockQAbyLLM": {"branch": "master", "head": "da22344", "audit_round": 2, "pushed": true},
+              "investment-dashboard": {"branch": "main", "head": "60d64e9", "audit_round": 2, "pushed": true}
+            }
+          },
+          "wave_d2_downloader_speedup_4_repos": {
+            "live_benchmark_cn_000002": {
+              "wall_seconds_before": 11.3,
+              "wall_seconds_after": 5.8,
+              "adapter_speedup_x": 2.3,
+              "metadata_bytes_before": 79809,
+              "metadata_bytes_after": 495,
+              "windows_spawn_speedup_x": 2.34
+            },
+            "repos": {
+              "dayu-agent_local": {"branch": "main", "head": "8304db262696825bda9a30949e148bbca0f55b54", "audit_round": 2, "pushed": false},
+              "filing-fetch": {"branch": "main", "head": "15aad4495247b17cffa5221da92b4159314d95fd", "audit_round": 2, "pushed": true},
+              "company-wiki": {"branch": "master", "head": "3710b2c7d", "audit_round": 2, "pushed": true},
+              "StockInfoDLSimple": {"branch": "v2-clean-rewrite", "head": "2dc55a4118c2df2c7b4e59c4df5b5e09621f63e4", "audit_round": 2, "pushed": true}
+            }
+          },
+          "wave_d3_ceremony_and_microcap_removal_9_repos": {
+            "repos": {
+              "revenue-forecast-audit_local": {"branch": "main", "head": "eb9739fee2e8f3e4c897f570b78285a2c16a8692", "audit_round": 1, "pushed": false},
+              "revenue-forecast": {"branch": "main", "head": "a6c41aa7b7839f952b36e6fe3cefc922684a919e", "audit_round": 2, "pushed": true},
+              "invest-skills": {"branch": "main", "head": "ba41522b1732d0300f7c3f0a42ac2d18fdf08781", "audit_round": 2, "pushed": true},
+              "StockWiki_local": {"branch": "master", "head": "9abe1a747e7a89cad56d3d22923d3b52fad8e9bb", "audit_round": 2, "pushed": false},
+              "StockQAbyLLM": {"branch": "master", "head": "784edbce4469175f3a5abbf22a50c67b24645041", "audit_round": 2, "pushed": true},
+              "company-wiki": {"branch": "master", "head": "6888ef9678df045b07e6af502ce3def24a5d5553", "audit_round": 2, "pushed": true},
+              "earnings-transcripts": {"branch": "main", "head": "605f881cc4f21af5b5aa0c472ca5a4b7ec0492b6", "audit_round": 3, "pushed": true},
+              "investment-dashboard": {"branch": "main", "head": "71a5021ad219107a86fd2b2a92faea0998750492", "audit_round": 2, "pushed": true},
+              "invest-quick-scan": {"branch": "master", "head": "0d845326ef50770afd7a27bfeb5bfa14ab51e4a3", "audit_round": 2, "pushed": true}
+            }
+          }
+        },
+        "temp_worktrees_removed": ["C:/Temp/d1", "C:/Temp/d2", "C:/Temp/d3"],
+        "config_doctor": "OK",
+        "progress_docs": [
+          "../branch-c-gate-simplification-and-full-refresh-2026-12-12/progress.md",
+          "../branch-d-ecosystem-gate-cleanup-2026-12-12/progress.md",
+          "../ecosystem-quality-audit-2026-11-27/progress.md"
+        ]
+      },
       "scheduled_refresh_pilot_upgrade_20261212": {
         "status": "CLOSED_VERIFIED_LIVE_3MARKET_ZERO_COST",
         "company_wiki_head": "d18a063f132137dbacc567ba303a5fa1e63c51b2",

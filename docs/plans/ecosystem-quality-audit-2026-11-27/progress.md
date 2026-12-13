@@ -1,5 +1,21 @@
 # Progress Log — 全 12 模块深度审查与综合整改规划
 
+## 2026-12-13　Branch C（214 家 400 天 OS 级后台补抓）+ Branch D（全生态 12 仓三波次冗余门禁清理、下载提速与仪式拆除）100% 闭环 🎉
+
+在 S6 与 3 公司定时试点闭环后，完成 **Branch C**（下载门禁精简 + 214 家全池 400 天 OS 级静默后台补抓上线）与 **Branch D**（全生态 12 仓三波次冗余门禁清理、下载 5–10× 提速与研究/看板/阅读仪式拆除），**全部 4 条核心安全底线（顶层付费/LLM 成本护栏、原件不可变 + SHA-256 去重、零凭据/路径泄露、发行人身份与历史 PIT `published <= as_of`）100% 保留**，所有改动仓均经独立只读对抗审查至 `ACCEPTED`（0 P0 / 0 P1）：
+
+- **Branch C（下载卡点精简 + 214 家 400 天 OS 级后台补抓上线）**：
+  - `company-wiki` [PR #70](https://github.com/zhengcb81/company-wiki/pull/70)（`68bae3155`，R2 `ACCEPTED`，3 套 CI 全绿）合并 7 项下载门禁简化，并把 `filing-fetch` 实时调度配置切至主仓 `tools/`（告别冻快照），扩池至 `all-tracked-companies`（**214 家**：CN 203 / HK 3 / US 8，Alphabet 仅 `GOOG`），按用户授权放宽 `lookback_days=400`、`backlog_enabled=false`、`transcripts_enabled=false`、`max_cost_usd="0"`（revision 9）。
+  - Windows 计划任务 `\FilingFetch-ScheduledRefresh-Pilot`（`pythonw.exe`，开机 + 每 30 分钟静默后台运行，不依赖任何 agent/harness）：`State=Ready`、`LastTaskResult=0`、`Missed=0`；截至 2026-12-13 11:56 已自动发现 **`211 / 214` 家 / `829` 份历史财报候选**（`watermarks: 594`，花费 `$0.00`，0 `unsupported_sec_form`），下一周期（12:14）自动转入免费下载与本地阅读。详细日志见 [Branch C 进度](../branch-c-gate-simplification-and-full-refresh-2026-12-12/progress.md)。
+- **Branch D — Wave D1（7/7 仓统一拆除 `anti_trick_gate_spec --no-slack` 与重型 CI 仪式，净减 11,523 行）**：
+  - 全部 7 仓统一收敛为 `ruff + mypy + pytest + secret/redaction 扫描`（审计拦截修复 9 个 P0/P1）：`company-wiki@9a9963afd`、`revenue-forecast@3910ce8a`、`invest-quick-scan@3e0afd9`、`revenue-forecast-audit@218fb83e`（本地）、`StockWiki@1d0a3fc`（本地）、`StockQAbyLLM@da22344`、`investment-dashboard@60d64e9`。
+- **Branch D — Wave D2（4/4 仓下载与后台采集提速 + 补齐残余下载卡点）**：
+  - `dayu-agent@8304db2`（本地，SEC 429/503 冷却 600s→≤30s；CN/HK 默认 0 `HEAD`）、`filing-fetch@15aad44`（Windows 直启提速 2.34×、看门狗 ≥1800s、超窗跳过不毒 watermark、免费本地批量阅读）、`company-wiki@3710b2c7d`（未 pin 下载免无关噪声阻断、默认下载上限 16→100 MiB、实时读 `publication_date_unknown` 补齐）、`StockInfoDLSimple@2dc55a4`（静态版本号、健康 CLI 零热路径 `fsync`/收件箱、O(1) 日志、尊重 `discovery_since_date`、隔离 `orgId` 缓存、短重试）。
+  - 实盘基准（`CN 000002` 3 品类）：发现墙钟 `11.3s → 5.8s`（adapter `8.63s → 3.75s`，**2.3× 提速**）、流量 `79,809 B → 495 B`（**减少 161×**）。
+- **Branch D — Wave D3（9/9 仓研究/看板/阅读链路拆仪式、解版本锁、去微上限）**：
+  - `revenue-forecast-audit@eb9739f`（本地，R1）、`revenue-forecast@a6c41aa7`（R2）、`invest-skills@ba41522`（R2）、`StockWiki@9abe1a7`（本地，R2）、`StockQAbyLLM@784edbc`（R2）、`company-wiki@6888ef967`（R2）、`earnings-transcripts@605f881`（R3）、`investment-dashboard@71a5021`（R2）、`invest-quick-scan@0d84532`（R2）。
+- **Stage D4 终验卫生**：全部 12 仓位于官方主线，`C:\Temp\d1`/`d2`/`d3` 全部清空归零，`scripts/config_doctor.py` 返回 `OK`（`config/source_catalog.yaml` 0 diff）。详细分波总账见 [Branch D 进度](../branch-d-ecosystem-gate-cleanup-2026-12-12/progress.md)。
+
 ## 2026-12-12　三市场定时文档刷新试点升级与跨仓根修（`PR #68` + `PR #69`）全闭环 ✅
 
 将本机 Windows 计划任务 `\FilingFetch-ScheduledRefresh-Pilot`（3 公司免费试点：`300750` 宁德时代 CN、`00700` 腾讯控股 HK、`MSFT` 微软 US，`max_cost_usd="0"`）从 11-26 历史运行快照（`sr-cwp-4154161d`）全面升级至 `company-wiki@master@d18a063f1`，并在真实运行中连续挖出并根修 6 项跨模块生产缺陷（含影响全库 209 家公司 / 1,287 份财报数据集的静默阻断）：
