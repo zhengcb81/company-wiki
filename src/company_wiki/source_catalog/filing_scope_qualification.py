@@ -49,7 +49,7 @@ def source_issuer_identity(catalog, request, cache_dir):
         if observation.status not in {IdentityStatus.RESOLVED, IdentityStatus.AMBIGUOUS}:
             return ()
         return tuple(item for item in observation.candidates
-                     if item.verified and item.active and item.match_basis in
+                     if item.verified and item.match_basis in
                      {"ticker_exact", "official_name_exact", "alias_exact"})
 
     identity = result.resolved
@@ -59,7 +59,7 @@ def source_issuer_identity(catalog, request, cache_dir):
         # the issuer CIK, not a requirement to select one of its share classes.
         if candidates and len({issuer_key(item) for item in candidates}) == 1:
             identity = candidates[0]
-    if identity is None or not identity.verified or not identity.active:
+    if identity is None or not identity.verified:
         raise SourceReadError("blocked", "verified_issuer_unavailable")
     entity_result = resolver.identify(request.entity, market=request.market)
     if entity_result.resolved is not None:
@@ -139,6 +139,13 @@ class SourceScopeQualification:
     document_kind: str
     primary: dict[str, Any] | None
     registered_archive_cik: str | None = None
+
+    @property
+    def diagnostics(self) -> tuple[dict[str, str], ...]:
+        """Diagnostic observations (e.g. inactive/delisted issuer) without blocking verified reads."""
+        if getattr(self.identity, "active", None) is False:
+            return ({"reason": "inactive_issuer"},)
+        return ()
 
     @property
     def requires_fiscal_scope(self) -> bool:

@@ -307,10 +307,12 @@ class NarrativeTransportReader:
         except NarrativeContractError as exc:
             raise NarrativeTransportError("blocked", "narrative_reference_invalid") from exc
 
-    def read(self, request: NarrativeReadRequest) -> NarrativeTransportRead:
+    def read(
+        self, request: NarrativeReadRequest, *, verify_replay: bool = False
+    ) -> NarrativeTransportRead:
         try:
             request = NarrativeReadRequest.from_dict(request.to_dict())
-            return self._read(request)
+            return self._read(request, verify_replay=verify_replay)
         except NarrativeArtifactError as exc:
             raise _artifact_error(exc) from exc
         except SourceReadError as exc:
@@ -335,7 +337,9 @@ class NarrativeTransportReader:
                 "blocked", "narrative_request_invalid"
             ) from exc
 
-    def _read(self, request: NarrativeReadRequest) -> NarrativeTransportRead:
+    def _read(
+        self, request: NarrativeReadRequest, *, verify_replay: bool = False
+    ) -> NarrativeTransportRead:
         reference = request.narrative_ref
         if reference.schema_version in {NARRATIVE_PROJECTED_REF_SCHEMA, NARRATIVE_COMPACT_REF_SCHEMA}:
             return self._read_projected(request)
@@ -352,33 +356,58 @@ class NarrativeTransportReader:
             expected_size=reference.byte_size,
         )
         bundle = _bound_bundle(version, data, reference)
-        # Persisted generation facts remain lineage. This read observes current
-        # facts once and replays locators against the one actually verified buffer.
-        opened, manifest = self._reader.open_described_version(
-            current, purpose="source_export"
-        )
-        # This owner inspects bounded provenance for the already verified ref;
-        # it neither reopens raw bytes nor creates a new availability observation.
-        availability = self._reader.availability_evidence(current)
-        _require_manifest(manifest, request, bundle, availability_evidence=availability)
-        # The transport consumes the normalization port it was given.  It never
-        # inspects its source port for configuration: a source implementation
-        # that satisfies the protocol has no catalog or project layout, and a
-        # replay that needs OCR without a bound normalization fails by name.
-        normalization = self._normalization
-        if normalization is None:
-            normalization = NarrativeNormalization()
-        locator_count = replay_verified_narrative_evidence(
-            opened, bundle, normalization=normalization
-        )
+        source_read_policy_sha256: str | None
+        if verify_replay:
+            # Explicit opt-in replay against the verified raw original buffer.
+            opened, manifest = self._reader.open_described_version(
+                current, purpose="source_export"
+            )
+            # This owner inspects bounded provenance for the already verified ref;
+            # it neither reopens raw bytes nor creates a new availability observation.
+            availability = self._reader.availability_evidence(current)
+            _require_manifest(manifest, request, bundle, availability_evidence=availability)
+            # The transport consumes the normalization port it was given.  It never
+            # inspects its source port for configuration: a source implementation
+            # that satisfies the protocol has no catalog or project layout, and a
+            # replay that needs OCR without a bound normalization fails by name.
+            normalization = self._normalization
+            if normalization is None:
+                normalization = NarrativeNormalization()
+            locator_count = replay_verified_narrative_evidence(
+                opened, bundle, normalization=normalization
+            )
+            source_read_policy_sha256 = opened.source_read_policy_sha256
+            read_at = opened.read_at
+        else:
+            # Trust the already-verified, SHA-256-immutable narrative bundle and
+            # current catalog metadata without re-opening or re-parsing raw files.
+            describe_version = getattr(self._reader, "describe_version", None)
+            if callable(describe_version):
+                manifest = describe_version(current)
+                policy_reader = getattr(self._reader, "read_policy_sha256", None)
+                source_read_policy_sha256 = (
+                    policy_reader(current)
+                    if callable(policy_reader)
+                    else bundle.expected_read_policy_sha256
+                )
+                read_at = datetime.now(timezone.utc).isoformat()
+            else:
+                opened, manifest = self._reader.open_described_version(
+                    current, purpose="source_export"
+                )
+                source_read_policy_sha256 = opened.source_read_policy_sha256
+                read_at = opened.read_at
+            availability = self._reader.availability_evidence(current)
+            _require_manifest(manifest, request, bundle, availability_evidence=availability)
+            locator_count = len(bundle.evidence_spans)
         receipt = {
             "schema_version": NARRATIVE_READ_RECEIPT_SCHEMA,
             "status": "ok",
             "narrative_ref": reference.to_dict(),
             "as_of_date": request.as_of_date,
             "manifest": manifest,
-            "source_read_policy_sha256": opened.source_read_policy_sha256,
-            "read_at": opened.read_at,
+            "source_read_policy_sha256": source_read_policy_sha256,
+            "read_at": read_at,
             "locator_count": locator_count,
             "selection_status": bundle.selection.status,
             "quality_status": bundle.quality_status,

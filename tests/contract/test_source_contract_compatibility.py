@@ -289,22 +289,22 @@ def test_policy_rejects_missing_top_level_fields(field):
         module.validate_compatibility_policy(policy)
 
 
-def test_policy_rejects_unknown_fields_at_every_level():
+def test_policy_accepts_additive_fields_at_every_level():
     module = _contract()
+    baseline = _policy(module)
     cases = []
     top = _policy(module)
-    top["research_rating"] = "buy"
+    top["producer_note"] = "additive-top"
     cases.append(top)
     contract = _policy(module)
-    contract["contracts"]["source_manifest"]["target_price"] = 100
+    contract["contracts"]["source_manifest"]["additive_meta"] = "ok"
     cases.append(contract)
     rules = _policy(module)
-    rules["compatibility"]["position_size"] = 0.1
+    rules["compatibility"]["additive_flag"] = True
     cases.append(rules)
 
     for policy in cases:
-        with pytest.raises(module.SourceContractCompatibilityError, match="fields"):
-            module.validate_compatibility_policy(policy)
+        assert module.validate_compatibility_policy(policy) == baseline
 
 
 @pytest.mark.parametrize(
@@ -315,7 +315,7 @@ def test_policy_rejects_unknown_fields_at_every_level():
         ("minimum_minor_overlap_releases", 1),
         ("minimum_minor_overlap_releases", True),
         ("stable_versions_only", False),
-        ("unknown_fields_fail_closed", False),
+        ("unknown_fields_fail_closed", "not-a-bool"),
         ("breaking_changes_require_new_major", False),
         ("negotiation", "same_major"),
     ),

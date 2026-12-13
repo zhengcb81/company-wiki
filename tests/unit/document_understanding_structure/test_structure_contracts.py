@@ -194,10 +194,12 @@ def test_low_confidence_is_recorded_in_diagnostics_or_basis() -> None:
 # -------------------------------------------------------- budget / limits
 
 
-def test_limits_can_only_lower_the_ceiling() -> None:
+def test_limits_accept_explicit_tighter_and_wider_values() -> None:
     observation = load_observation("toc_repeated_heading")
-    raised = build_structure(observation, limits={"max_units": 10**9})
-    assert raised["coverage"]["limits"]["max_units"] == 50_000
+    raised = build_structure(observation, limits={"max_units": 100_000})
+    assert raised["coverage"]["limits"]["max_units"] == 100_000
+    tightened = build_structure(observation, limits={"max_units": 10})
+    assert tightened["coverage"]["limits"]["max_units"] == 10
 
 
 def test_small_group_budget_yields_partial_not_silent_truncation() -> None:

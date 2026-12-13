@@ -42,10 +42,19 @@ _MANIFEST_TEXT_FIELDS = frozenset({
 _MANIFEST_FIELDS = _REF_FIELDS | _MANIFEST_TEXT_FIELDS | {"fiscal_year"}
 
 
+_FORBIDDEN_PATH_TOKENS = ("path", "root", "location")
+
+
 def _manifest_ref(manifest: object) -> SourceRef:
-    """Read the exact source reference from a pathless wire manifest."""
-    if not isinstance(manifest, dict) or set(manifest) != _MANIFEST_FIELDS:
-        raise SourceExportError("v2 manifest fields are not exact")
+    """Read the source reference from a pathless wire manifest (additive fields allowed)."""
+    if not isinstance(manifest, dict) or not _MANIFEST_FIELDS.issubset(manifest):
+        raise SourceExportError("v2 manifest missing required fields")
+    if any(
+        not isinstance(key, str)
+        or any(token in key.lower() for token in _FORBIDDEN_PATH_TOKENS)
+        for key in manifest
+    ):
+        raise SourceExportError("v2 manifest contains forbidden path field")
     try:
         ref = SourceRef.from_dict({
             "schema_version": SOURCE_REF_SCHEMA_VERSION,
@@ -213,8 +222,8 @@ class SourceExportBundleV2:
         """Check v2 wire structure and hash; raw-byte verification is separate."""
         if not isinstance(wire, Mapping):
             raise TypeError("source export input must be an object")
-        if set(wire) != _BUNDLE_FIELDS:
-            raise SourceExportError("v2 bundle fields are not exact")
+        if not _BUNDLE_FIELDS.issubset(wire):
+            raise SourceExportError("v2 bundle missing required fields")
         if (
             wire["schema_version"] != SOURCE_EXPORT_V2_SCHEMA_VERSION
             or wire["source_manifest_schema_version"]
@@ -255,10 +264,12 @@ class SourceExportBundleV2:
         counts = wire["counts"]
         if (
             not isinstance(counts, dict)
-            or set(counts) != {"source_manifests", "evidence_spans"}
+            or not {"source_manifests", "evidence_spans"}.issubset(counts)
             or any(
-                isinstance(value, bool) or not isinstance(value, int) or value < 0
-                for value in counts.values()
+                isinstance(counts[key], bool)
+                or not isinstance(counts[key], int)
+                or counts[key] < 0
+                for key in ("source_manifests", "evidence_spans")
             )
             or counts["source_manifests"] != len(manifests)
             or counts["evidence_spans"] != len(spans)

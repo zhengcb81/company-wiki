@@ -111,6 +111,7 @@ def dispatch_transport_request(
     reader: NarrativeTransportReader,
     *,
     view_query: NarrativeEvidenceViewQuery | None = None,
+    verify_replay: bool = False,
 ) -> tuple[bytes, dict[str, Any]]:
     if (operation in EVIDENCE_VIEW_OPERATIONS and view_query is None) or (
         view_query is not None and view_query.operation != operation
@@ -139,11 +140,14 @@ def dispatch_transport_request(
             "narrative_ref": ref.to_dict(),
         }
     parsed = NarrativeReadRequest.from_dict(request)
-    result = (
-        NarrativeEvidenceViewReader(reader).read(parsed, view_query)
-        if view_query is not None
-        else reader.read(parsed)
-    )
+    if view_query is not None:
+        result = (
+            NarrativeEvidenceViewReader(reader).read(parsed, view_query, verify_replay=True)
+            if verify_replay
+            else NarrativeEvidenceViewReader(reader).read(parsed, view_query)
+        )
+    else:
+        result = reader.read(parsed, verify_replay=True) if verify_replay else reader.read(parsed)
     return result.data, result.receipt
 
 
@@ -161,6 +165,7 @@ def execute(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--locator")
     parser.add_argument("--query")
     parser.add_argument("--claim-id", action="append", dest="claim_ids")
+    parser.add_argument("--verify-replay", action="store_true")
     catalog: SourceCatalog | None = None
     artifacts: NarrativeArtifactReader | None = None
     try:
@@ -209,8 +214,14 @@ def execute(argv: Sequence[str] | None = None) -> int:
         # streams belong exclusively to artifact bytes and the JSON receipt.
         runtime_feedback.checkpoint("resolve-artifact")
         with _quiet_transport_operation():
-            data, receipt = dispatch_transport_request(
-                args.operation, request, reader, view_query=view_query
+            data, receipt = (
+                dispatch_transport_request(
+                    args.operation, request, reader, view_query=view_query, verify_replay=True
+                )
+                if args.verify_replay
+                else dispatch_transport_request(
+                    args.operation, request, reader, view_query=view_query
+                )
             )
         runtime_feedback.checkpoint("deliver-artifact")
         sys.stdout.buffer.write(data)

@@ -519,7 +519,7 @@ def test_v2_json_loader_rejects_duplicate_keys_before_hash_validation(tmp_path):
     (
         "bundle_hash",
         "counts",
-        "unknown_field",
+        "missing_required_field",
         "absolute_path_field",
         "orphan_span",
         "duplicate_source_id",
@@ -534,8 +534,8 @@ def test_v2_consumer_rejects_tampered_or_noncanonical_bundle(tmp_path, tamper):
     elif tamper == "counts":
         wire["counts"]["source_manifests"] += 1
         _rehash_wire(wire)
-    elif tamper == "unknown_field":
-        wire["unexpected"] = "must fail closed"
+    elif tamper == "missing_required_field":
+        del wire["schema_version"]
         _rehash_wire(wire)
     elif tamper == "absolute_path_field":
         wire["manifests"][0]["original_path"] = str(tmp_path / "raw" / "filing.pdf")

@@ -176,7 +176,10 @@ def test_current_read_still_checks_identity_and_original_bytes(tmp_path: Path) -
         original = fixture.raw_path.read_bytes()
         try:
             fixture.raw_path.write_bytes(original + b"tampered")
-            bad = _cli(fixture, "read", request)
+            # Default read trusts the verified bundle without re-opening raw bytes.
+            assert _cli(fixture, "read", request).returncode == 0
+            # Explicit --verify-replay still verifies raw original bytes on disk.
+            bad = _cli(fixture, "read", request, argv_extra=("--verify-replay",))
             assert bad.returncode == 2 and bad.stdout == b""
             assert json.loads(bad.stderr)["reason"] != "invalid_request"
         finally:

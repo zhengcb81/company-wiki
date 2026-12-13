@@ -41,6 +41,7 @@ class _NarrativeDispatch(Protocol):
     def __call__(
         self, operation: str, request: object, reader: NarrativeTransportReader, *,
         view_query: NarrativeEvidenceViewQuery | None,
+        verify_replay: bool = False,
     ) -> tuple[bytes, dict[str, Any]]: ...
 
 
@@ -327,8 +328,12 @@ def source_read(argv: Sequence[str] | None = None) -> int:
 def dispatch_transport_request(
     operation: str, request: object, reader: NarrativeTransportReader, *,
     view_query: NarrativeEvidenceViewQuery | None = None,
+    verify_replay: bool = False,
 ) -> tuple[bytes, dict[str, Any]]:
-    return _load("narrative-read", _NARRATIVE_DISPATCH)(operation, request, reader, view_query=view_query)
+    dispatch = _load("narrative-read", _NARRATIVE_DISPATCH)
+    if verify_replay:
+        return dispatch(operation, request, reader, view_query=view_query, verify_replay=True)
+    return dispatch(operation, request, reader, view_query=view_query)
 
 
 def run_incremental(argv: Sequence[str] | None, *, summary_owner: ReadingSummaryPort) -> int:

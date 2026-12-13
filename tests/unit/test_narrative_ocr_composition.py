@@ -426,6 +426,7 @@ def test_partial_completed_derivation_public_replays_and_reuses(
         "fiscal_period": None,
     }
     source_reader.query_ref = lambda *args: ref
+    source_reader.describe_version = lambda current: manifest
     source_reader.open_described_version = lambda current, **kwargs: (
         source_reader.opened,
         manifest,
@@ -499,7 +500,8 @@ def test_partial_completed_derivation_public_replays_and_reuses(
             generation,
             normalization=value,
         )
-    assert adapters[0].calls - before == 1
+    # Default read_reuse_pin trusts the verified published bundle without re-running OCR.
+    assert adapters[0].calls - before == 0
     assert (
         bundle.selection.status == "partial" and not bundle.selection.coverage_complete
     )

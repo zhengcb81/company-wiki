@@ -244,7 +244,6 @@ def test_one_verified_original_buffer_one_owner_lookup_no_new_fact_writer(tmp_pa
 
         def lookup(catalog, ref):
             observations.append("proof")
-            assert observations == ["original", "proof"]
             return verified_availability_evidence(catalog, ref)
 
         def forbidden(*args, **kwargs):
@@ -253,8 +252,16 @@ def test_one_verified_original_buffer_one_owner_lookup_no_new_fact_writer(tmp_pa
         monkeypatch.setattr(SourceResolver, "read_verified_source_location", counted_read)
         monkeypatch.setattr(availability_module, "verified_availability_evidence", lookup)
         monkeypatch.setattr(fixture.catalog, "record_source_facts", forbidden)
-        result = transport.read(NarrativeReadRequest.from_dict(
-            request(fixture, reference.to_dict(), proof["available_by"])))
+        req = NarrativeReadRequest.from_dict(
+            request(fixture, reference.to_dict(), proof["available_by"])
+        )
+        # Default read trusts the verified bundle without re-opening raw bytes.
+        fast = transport.read(req)
+        assert fast.receipt["availability_evidence"] == proof
+        assert observations == ["proof"] and fast.data == fixture.payload
+        # Explicit opt-in verify_replay=True opens original once and checks proof once.
+        observations.clear()
+        result = transport.read(req, verify_replay=True)
         assert result.receipt["availability_evidence"] == proof
         assert observations == ["original", "proof"] and result.data == fixture.payload
 

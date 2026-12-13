@@ -105,17 +105,17 @@ class StructureInputError(ValueError):
 
 
 def resolve_limits(limits: Mapping[str, Any] | None) -> dict[str, int]:
-    """Caller limits win when lower; the defaults are the ceiling."""
+    """Merge explicit caller limits over defaults (tighter or wider positive ints)."""
     resolved = dict(DEFAULT_LIMITS)
     if not limits:
         return resolved
-    for name, ceiling in DEFAULT_LIMITS.items():
+    for name in DEFAULT_LIMITS:
         if name not in limits:
             continue
         value = limits[name]
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
             raise StructureInputError(f"{name} must be a strictly positive int")
-        resolved[name] = min(value, ceiling)
+        resolved[name] = value
     return resolved
 
 

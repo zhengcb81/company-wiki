@@ -106,10 +106,16 @@ class NarrativeEvidenceViewReader:
         self,
         request: NarrativeReadRequest,
         query: NarrativeEvidenceViewQuery,
+        *,
+        verify_replay: bool = False,
     ) -> NarrativeTransportRead:
         if not isinstance(query, NarrativeEvidenceViewQuery):
             raise ValueError("a validated evidence view query is required")
-        verified = self._transport.read(request)
+        verified = (
+            self._transport.read(request, verify_replay=True)
+            if verify_replay
+            else self._transport.read(request)
+        )
         bundle = NarrativeBundle.from_dict(json.loads(verified.data))
         items = self._items(bundle, query)
         projected = bundle.subject.kind == "official_json"

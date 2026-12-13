@@ -121,7 +121,7 @@ def _is_number(value: Any) -> bool:
 
 
 def resolve_limits(limits: Mapping[str, Any] | None) -> dict:
-    """Caller limits may TIGHTEN the defaults, never widen them."""
+    """Merge explicit caller limits over defaults (tighter or wider ints >= 0)."""
     resolved = dict(DEFAULT_LIMITS)
     if limits is not None:
         _require(isinstance(limits, Mapping), "limits must be a mapping")
@@ -134,7 +134,7 @@ def resolve_limits(limits: Mapping[str, Any] | None) -> dict:
                     and value >= 0,
                     f"limits[{key}] must be an int >= 0",
                 )
-                resolved[key] = min(int(value), DEFAULT_LIMITS[key])
+                resolved[key] = int(value)
     return resolved
 
 

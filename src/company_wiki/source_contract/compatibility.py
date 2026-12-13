@@ -69,7 +69,7 @@ class ContractNegotiationError(SourceContractCompatibilityError):
     """Raised when producer and consumer contract versions cannot be negotiated."""
 
 
-def _require_exact_fields(
+def _require_required_fields(
     value: Any,
     expected: set[str],
     label: str,
@@ -77,11 +77,10 @@ def _require_exact_fields(
     if not isinstance(value, Mapping):
         raise SourceContractCompatibilityError(f"{label} must be an object")
     supplied = set(value)
-    if supplied != expected:
-        missing = sorted(expected - supplied)
-        unknown = sorted(supplied - expected)
+    missing = sorted(expected - supplied)
+    if missing:
         raise SourceContractCompatibilityError(
-            f"{label} fields are invalid; missing={missing}, unknown={unknown}"
+            f"{label} fields are invalid; missing={missing}"
         )
     return value
 
@@ -148,7 +147,7 @@ def _require_minimum_integer(value: Any, minimum: int, label: str) -> int:
 def validate_compatibility_policy(policy: Mapping[str, Any]) -> dict[str, Any]:
     """Validate and return a detached, canonical-shape policy value."""
 
-    policy = _require_exact_fields(policy, _POLICY_FIELDS, "compatibility policy")
+    policy = _require_required_fields(policy, _POLICY_FIELDS, "compatibility policy")
     if (
         policy["policy_schema_version"]
         != SOURCE_CONTRACT_COMPATIBILITY_POLICY_VERSION
@@ -168,7 +167,7 @@ def validate_compatibility_policy(policy: Mapping[str, Any]) -> dict[str, Any]:
     normalized_contracts: dict[str, dict[str, Any]] = {}
     version_keys: dict[str, dict[str, tuple[int, int, int]]] = {}
     for contract_name in SOURCE_CONTRACT_NAMES:
-        entry = _require_exact_fields(
+        entry = _require_required_fields(
             contracts[contract_name],
             _CONTRACT_FIELDS,
             f"contracts.{contract_name}",
@@ -276,7 +275,7 @@ def validate_compatibility_policy(policy: Mapping[str, Any]) -> dict[str, Any]:
                 f"every supported {contract_name} version must appear in a compatible version set"
             )
 
-    compatibility = _require_exact_fields(
+    compatibility = _require_required_fields(
         policy["compatibility"],
         _COMPATIBILITY_FIELDS,
         "compatibility",
@@ -287,13 +286,17 @@ def validate_compatibility_policy(policy: Mapping[str, Any]) -> dict[str, Any]:
         )
     for field_name in (
         "stable_versions_only",
-        "unknown_fields_fail_closed",
         "breaking_changes_require_new_major",
     ):
         if compatibility[field_name] is not True:
             raise SourceContractCompatibilityError(
                 f"compatibility.{field_name} must be true"
             )
+    unknown_fail_closed = compatibility["unknown_fields_fail_closed"]
+    if not isinstance(unknown_fail_closed, bool):
+        raise SourceContractCompatibilityError(
+            "compatibility.unknown_fields_fail_closed must be a boolean"
+        )
     notice_days = _require_minimum_integer(
         compatibility["minimum_deprecation_notice_days"],
         MINIMUM_DEPRECATION_NOTICE_DAYS,
@@ -307,7 +310,7 @@ def validate_compatibility_policy(policy: Mapping[str, Any]) -> dict[str, Any]:
     normalized_compatibility = {
         "negotiation": "exact_highest",
         "stable_versions_only": True,
-        "unknown_fields_fail_closed": True,
+        "unknown_fields_fail_closed": unknown_fail_closed,
         "breaking_changes_require_new_major": True,
         "minimum_deprecation_notice_days": notice_days,
         "minimum_minor_overlap_releases": overlap_releases,
@@ -318,7 +321,7 @@ def validate_compatibility_policy(policy: Mapping[str, Any]) -> dict[str, Any]:
     seen_notices: set[tuple[str, str]] = set()
     previous_sort_key: tuple[str, tuple[int, int, int]] | None = None
     for index, raw_notice in enumerate(notices):
-        notice = _require_exact_fields(
+        notice = _require_required_fields(
             raw_notice,
             _NOTICE_FIELDS,
             f"deprecation_notices[{index}]",

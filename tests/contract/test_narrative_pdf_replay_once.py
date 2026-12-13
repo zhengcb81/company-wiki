@@ -50,7 +50,11 @@ def test_native_pdf_entry_hashes_the_original_once(tmp_path, monkeypatch, entry)
             reference = transport.reference(fixture.source_ref)
             request = NarrativeReadRequest.from_dict(fixture.read_request(reference))
             checks = _count_original_hashes(monkeypatch, fixture.raw_bytes)
-            result = transport.read(request)
+            fast = transport.read(request)
+            assert fast.data == fixture.payload
+            assert fast.receipt["locator_count"] > 0
+            assert checks == []
+            result = transport.read(request, verify_replay=True)
             assert result.data == fixture.payload
             assert result.receipt["locator_count"] > 0
         else:
@@ -98,7 +102,11 @@ def test_native_html_entry_hashes_the_original_once(tmp_path, monkeypatch, entry
             reader = NarrativeTransportReader(fixture.artifacts, fixture.reader)
             request = NarrativeReadRequest.from_dict(fixture.read_request(reader.reference(fixture.source_ref)))
             checks = _count_original_hashes(monkeypatch, html)
-            result = reader.read(request)
+            fast = reader.read(request)
+            assert fast.data == fixture.payload
+            assert fast.receipt["locator_count"] > 0
+            assert checks == []
+            result = reader.read(request, verify_replay=True)
             assert result.data == fixture.payload
             assert result.receipt["locator_count"] > 0
         else:

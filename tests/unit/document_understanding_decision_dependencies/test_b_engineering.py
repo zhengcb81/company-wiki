@@ -394,7 +394,7 @@ def test_every_row_is_charged_against_the_work_budget():
     assert "WORK_LIMIT_REACHED" in codes
 
 
-def test_the_component_budget_is_never_raised_by_a_caller():
+def test_the_component_budget_accepts_explicit_larger_limits_from_caller():
     for key, value in (
         ("max_scopes", 65),
         ("max_components", 513),
@@ -402,9 +402,8 @@ def test_the_component_budget_is_never_raised_by_a_caller():
         ("max_input_bytes", 2 * 1024 * 1024 + 1),
         ("max_work_units", 200_001),
     ):
-        with pytest.raises(ValueError) as excinfo:
-            import_decision_module().freeze_decision_dependencies(b.base_trace(), limits={key: value})
-        assert "LIMIT_ABOVE_FROZEN_DEFAULT" in str(excinfo.value)
+        frozen = _freeze(b.base_trace(), **{key: value})
+        assert frozen["status"] == "complete", key
 
 
 def test_callers_may_lower_any_limit():

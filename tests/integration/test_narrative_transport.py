@@ -33,7 +33,7 @@ def test_duplicate_byte_bindings_cannot_hide_an_unbound_transcript_span(tmp_path
         transport = NarrativeTransportReader(fixture.artifacts, fixture.reader)
         reference = transport.reference(fixture.source_ref)
         with pytest.raises(NarrativeTransportError) as refused:
-            transport.read(_request(fixture, reference))
+            transport.read(_request(fixture, reference), verify_replay=True)
         assert refused.value.reason == "locator_replay_failed"
 
 
@@ -158,8 +158,11 @@ def test_reference_is_metadata_only_and_raw_integrity_is_checked_at_read(tmp_pat
         try:
             transport = NarrativeTransportReader(fixture.artifacts, fixture.reader)
             reference = transport.reference(fixture.source_ref)
+            # Default read trusts the SHA-256-verified narrative bundle without re-opening raw bytes.
+            assert transport.read(_request(fixture, reference)).data == fixture.payload
+            # Explicit opt-in verify_replay=True still checks raw bytes on disk.
             with pytest.raises(NarrativeTransportError):
-                transport.read(_request(fixture, reference))
+                transport.read(_request(fixture, reference), verify_replay=True)
         finally:
             fixture.raw_path.write_bytes(fixture.raw_bytes)
 
@@ -313,7 +316,7 @@ def test_resigned_semantically_valid_locator_with_fabricated_text_is_rejected(tm
         transport = NarrativeTransportReader(fixture.artifacts, fixture.reader)
         reference = transport.reference(fixture.source_ref)
         with pytest.raises(NarrativeTransportError) as refused:
-            transport.read(_request(fixture, reference))
+            transport.read(_request(fixture, reference), verify_replay=True)
         assert refused.value.reason == "locator_replay_failed"
 
 
@@ -326,5 +329,5 @@ def test_json_resigned_byte_binding_drift_is_rejected(tmp_path: Path) -> None:
         transport = NarrativeTransportReader(fixture.artifacts, fixture.reader)
         reference = transport.reference(fixture.source_ref)
         with pytest.raises(NarrativeTransportError) as refused:
-            transport.read(_request(fixture, reference))
+            transport.read(_request(fixture, reference), verify_replay=True)
         assert refused.value.reason == "locator_replay_failed"

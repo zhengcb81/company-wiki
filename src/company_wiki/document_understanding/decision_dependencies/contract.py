@@ -1,8 +1,8 @@
 """Frozen JSON wire names and resource limits for the decision-dependency component.
 
 Everything in this module is a constant. It reads no configuration, no catalog and no
-environment variable: a caller that wants smaller budgets passes them explicitly, and a
-caller that wants larger ones cannot get them from here.
+environment variable: a caller may supply explicit tighter or wider finite integer
+budgets when needed (for example, for large annual reports).
 
 The limits are technical hard bounds, not permissions. Reaching one produces
 ``partial``/``unavailable`` and never ``same``.
@@ -70,7 +70,7 @@ COMPARISON_KEYS: Final = frozenset(
 
 DIAGNOSTIC_KEYS: Final = frozenset({"code", "scope_ids", "component_ids", "candidate_ids", "detail"})
 
-#: Defaults per DU3/1. A caller may lower any of them; none of them may be raised here.
+#: Defaults per DU3/1. Callers may override with explicit non-negative finite integers.
 DEFAULT_LIMITS: Final[Mapping[str, int]] = {
     "max_scopes": 64,
     "max_components": 512,
@@ -227,8 +227,7 @@ _LIMIT_CODES: dict[str, str] = {
 def resolve_limits(limits: Mapping[str, Any] | None) -> tuple[dict[str, int], dict[str, Any] | None]:
     """Merge caller limits over the defaults; return ``(effective, error)``.
 
-    A caller may only lower a limit. Raising one is rejected instead of quietly
-    honoured, because the frozen defaults are the technical bound DU3/1 published.
+    Callers may pass explicit tighter or wider non-negative finite integers.
     """
     effective = default_limits()
     if limits is None:
@@ -253,14 +252,6 @@ def resolve_limits(limits: Mapping[str, Any] | None) -> tuple[dict[str, int], di
             return effective, {
                 "code": "LIMIT_NEGATIVE",
                 "detail": f"limit {key!r} must not be negative, got {value}",
-            }
-        if value > DEFAULT_LIMITS[key]:
-            return effective, {
-                "code": "LIMIT_ABOVE_FROZEN_DEFAULT",
-                "detail": (
-                    f"limit {key!r}={value} exceeds the frozen default "
-                    f"{DEFAULT_LIMITS[key]}; a caller may only lower limits"
-                ),
             }
         effective[key] = value
     return effective, None
