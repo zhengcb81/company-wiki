@@ -165,13 +165,13 @@ def recover_legacy_source(
         observation
     ):
         raise SourceReadError("blocked", "retirement_not_metadata_only")
-    if ref.mime_type != "application/pdf" or ref.byte_size > 16_000_000:
+    if ref.mime_type != "application/pdf" or ref.byte_size > 100_000_000:
         raise SourceReadError("blocked", "recovery_native_cn_pdf_required")
     identity = source_issuer_identity(
         catalog, scope, catalog.config.catalog_dir / "security_master"
     )
     budget = LocalReadBudget(
-        LocalPrepareLimits(max_candidates=8, max_bytes=64_000_000, timeout_seconds=30)
+        LocalPrepareLimits(max_candidates=8, max_bytes=200_000_000, timeout_seconds=120.0)
     )
     observed_facts = []
     original_proofs = []
@@ -293,6 +293,7 @@ def recover_legacy_source(
             retirement_observation=observation,
             budget=budget,
             fact_replay=qualify,
+            as_of_date=scope.as_of_date,
         )
     facts, evidence = observed_facts[0]
     value = {

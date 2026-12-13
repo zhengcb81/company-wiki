@@ -185,7 +185,7 @@ def validate_import_request_v2(value: Any) -> ImportRequestV2:
         raise SourceSubjectError("invalid_request_id")
     max_bytes = value.get("max_bytes")
     if (isinstance(max_bytes, bool) or not isinstance(max_bytes, int)
-            or not 0 < max_bytes <= 128 * 1024 * 1024):
+            or not 0 < max_bytes):
         raise SourceSubjectError("invalid_byte_cap")
     sha = value.get("content_sha256")
     if not isinstance(sha, str) or not _SHA256_RE.fullmatch(sha):

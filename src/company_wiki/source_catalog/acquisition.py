@@ -331,17 +331,17 @@ class AcquisitionCoordinator:
                     status=AcquisitionStatus.REUSED, resolution=resolution,
                     reason="existing_local_source_reconciled_before_adapter"), verified)
         elif local["blocks_download"]:
-            # Local scan resource/timeout limits never veto an exact download.
-            # Unrelated-file metadata gaps still defer to post-discovery
-            # recheck when a provider accession is pinned so true URL/accession
-            # conflicts on an existing local file are still caught fail-closed.
+            # Local scan resource/timeout limits never veto an explicit download.
+            # Unrelated-file metadata noise and pinned-accession metadata gaps
+            # defer to post-discovery recheck so true URL/accession or target-
+            # period conflicts on an existing local file are still caught
+            # fail-closed.
             if self._local_block_is_scan_limit(request, local):
                 recheck_local = False
+            elif self._local_block_defers_to_post_discovery(request, local):
+                recheck_local = True
             else:
-                recheck_local = bool(request.allow_download and request.provider and request.provider_document_id
-                                     and local["reason"] == "local_metadata_gap")
-                if not recheck_local:
-                    return self._blocked_local(local, resolution)
+                return self._blocked_local(local, resolution)
         if request.mode == "latest_as_of":
             decision = self._gap_plan_result(request, resolution, budget=budget,
                                              candidate_scope=candidate_scope)
@@ -417,6 +417,12 @@ class AcquisitionCoordinator:
         "local_discovery_entry_limit",
         "local_reconcile_busy",
     })
+    _LOCAL_METADATA_NOISE_BLOCK_REASONS = frozenset({
+        "local_metadata_gap",
+        "local_metadata_incomplete",
+        "local_document_kind_unresolved",
+        "fiscal_period_unresolved",
+    })
     _NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS = frozenset({
         "local_metadata_incomplete",
         "local_document_kind_unresolved",
@@ -428,23 +434,57 @@ class AcquisitionCoordinator:
         "sec_publication_sidecar_ignored",
         "inactive_issuer",
     })
+    _DOCUMENT_SCOPED_NOISE_DIAGNOSTICS = frozenset({
+        "local_metadata_incomplete",
+        "local_document_kind_unresolved",
+        "fiscal_period_unresolved",
+        "local_candidate_scope_unresolved",
+    })
 
     @classmethod
     def _local_block_is_scan_limit(
         cls, request: SourceRequest, local: dict[str, Any],
     ) -> bool:
-        """Local-scan timeout/budget ceilings never veto an explicit exact download."""
-        return (
-            request.mode == "exact"
-            and bool(request.allow_download)
-            and local.get("status") != "ambiguous"
-            and local.get("reason") in cls._LOCAL_SCAN_LIMIT_REASONS
-        )
+        """Local-scan timeout/budget ceilings never veto an explicit download."""
+        if not request.allow_download or local.get("status") == "ambiguous":
+            return False
+        reason = local.get("reason")
+        if reason not in cls._LOCAL_SCAN_LIMIT_REASONS:
+            return False
+        if request.mode in {"exact", "latest_as_of"}:
+            return True
+        # Legacy default mode (mode=None) preserves explicit byte-budget stops
+        # before provider start while passing through scan timeouts/entry caps.
+        return request.mode is None and reason != "budget_exceeded"
+
+    @staticmethod
+    def _diagnostic_document_id(item: dict[str, Any]) -> tuple[bool, str | None]:
+        """Extract a validated document_id from a diagnostic entry, failing closed on bad shapes."""
+        if "document_id" in item and item["document_id"] is not None:
+            doc_id = item["document_id"]
+            if not isinstance(doc_id, str) or not doc_id.strip():
+                return False, None
+            return True, doc_id
+        if "source_ref" in item and item["source_ref"] is not None:
+            source_ref = item["source_ref"]
+            if not isinstance(source_ref, dict):
+                return False, None
+            doc_id = source_ref.get("document_id")
+            if not isinstance(doc_id, str) or not doc_id.strip():
+                return False, None
+            return True, doc_id
+        return True, None
 
     def _diagnostic_matches_target_period(
         self, document_id: str, request: SourceRequest,
     ) -> bool:
-        """True if an indexed document explicitly declares the exact requested period."""
+        """True if an indexed document explicitly declares the exact requested period.
+
+        Fails closed (returns True) on missing catalog rows or lookup errors.
+        For unperioded ``latest_as_of`` pre-discovery requests (no fiscal_year or
+        fiscal_period yet), a valid indexed row is rechecked post-discovery
+        against the selected candidate's concrete period.
+        """
         try:
             row = self.catalog.reader.exact_source_version(document_id)
             if row is None:
@@ -456,54 +496,86 @@ class AcquisitionCoordinator:
         doc_kind = metadata.get("document_kind") or row_dict.get("document_kind")
         if doc_kind != request.document_kind:
             return False
+        if (
+            request.mode == "latest_as_of"
+            and request.fiscal_year is None
+            and request.fiscal_period is None
+        ):
+            return False
         if request.fiscal_year is not None and metadata.get("fiscal_year") != request.fiscal_year:
             return False
         if request.fiscal_period is not None and metadata.get("fiscal_period") != request.fiscal_period:
             return False
         return True
 
+    def _local_block_is_unrelated_noise(
+        self, request: SourceRequest, local: dict[str, Any],
+    ) -> bool:
+        """True only when a local metadata block is proven unrelated non-target noise."""
+        if request.mode not in {None, "exact", "latest_as_of"} or not request.allow_download:
+            return False
+        if local.get("status") == "ambiguous":
+            return False
+        if local.get("reason") not in self._LOCAL_METADATA_NOISE_BLOCK_REASONS:
+            return False
+        diagnostics = local.get("diagnostics")
+        if not isinstance(diagnostics, (list, tuple)) or not diagnostics:
+            return False
+        for item in diagnostics:
+            if not isinstance(item, dict):
+                return False
+            reason = item.get("reason")
+            if not isinstance(reason, str) or reason not in self._NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS:
+                return False
+            valid_id, doc_id = self._diagnostic_document_id(item)
+            if not valid_id:
+                return False
+            if reason in self._DOCUMENT_SCOPED_NOISE_DIAGNOSTICS:
+                if doc_id is None:
+                    return False
+                if self._diagnostic_matches_target_period(doc_id, request):
+                    return False
+        return True
+
+    def _local_block_defers_to_post_discovery(
+        self, request: SourceRequest, local: dict[str, Any],
+    ) -> bool:
+        """Allow discovery before a locked post-discovery local recheck."""
+        if not request.allow_download or local.get("status") == "ambiguous":
+            return False
+        if (
+            request.provider
+            and request.provider_document_id
+            and local.get("reason") == "local_metadata_gap"
+        ):
+            return True
+        return self._local_block_is_unrelated_noise(request, local)
+
     def _local_block_allows_exact_download(
         self, request: SourceRequest, local: dict[str, Any],
     ) -> bool:
-        """Unrelated local-scan limits or metadata noise must not veto an exact download.
+        """Unrelated local-scan limits or metadata noise must not veto an explicit download.
 
         Genuine target integrity, tampering, issuer-conflict, root-admission,
         ambiguity, and exact-period provenance conflicts still block fail-closed.
         """
         if self._local_block_is_scan_limit(request, local):
             return True
-        if request.mode != "exact" or not request.allow_download:
-            return False
-        if local.get("status") == "ambiguous":
-            return False
-        if (
-            local.get("reason") == "local_metadata_gap"
-            and request.provider
-            and request.provider_document_id
-        ):
-            diagnostics = local.get("diagnostics") or ()
-            diag_items = list(diagnostics)
-            if diag_items and all(
-                isinstance(item, dict)
-                and item.get("reason") in self._NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS
-                for item in diag_items
-            ):
-                if any(
-                    isinstance(item.get("document_id"), str)
-                    and self._diagnostic_matches_target_period(item["document_id"], request)
-                    for item in diag_items
-                ):
-                    return False
-                return True
-        return False
+        return self._local_block_is_unrelated_noise(request, local)
 
     @staticmethod
     def _blocked_local(local: dict[str, Any], resolution: ResolutionResult,
                        selection: AcquisitionResult | None = None) -> AcquisitionDecision:
+        diagnostics = local.get("diagnostics", ())
+        causes = sorted({
+            item["reason"]
+            for item in (diagnostics if isinstance(diagnostics, (list, tuple)) else ())
+            if isinstance(item, dict) and isinstance(item.get("reason"), str)
+        })
         observation = {
             "status": local["status"], "reason": local["reason"],
             "blocks_download": True,
-            "causes": sorted({item["reason"] for item in local.get("diagnostics", ())}),
+            "causes": causes,
         }
         local_read_budgets = [item for item in local.get("operations", ())
                               if isinstance(item, dict) and item.get("operation") == "local_read_budget"]

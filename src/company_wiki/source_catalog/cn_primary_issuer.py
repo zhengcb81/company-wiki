@@ -30,7 +30,7 @@ from ..document_model.citation_locator import match_native_citation, native_pdf_
 SCHEMA_VERSION = "company-wiki-cn-primary-issuer/1"
 VERIFIER = "cn-primary-uscc/1"
 NORMALIZATION = "unicode-whitespace-remove/1"
-MAX_BYTES = 16_000_000
+MAX_BYTES = 100_000_000
 MAX_PAGES = 1_000
 MAX_TEXT_CHARACTERS = 8_000_000
 SUPPORTED_CN_FILING_KINDS = frozenset(

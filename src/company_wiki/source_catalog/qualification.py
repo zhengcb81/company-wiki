@@ -93,8 +93,8 @@ def latest_source_index(versions: list[dict]) -> int | None:
     """
     if not versions:
         return None
-    periods = {"Q1": 1, "H1": 2, "Q2": 2, "Q3": 3, "FY": 4, "Q4": 4}
-    keys = [(v.get("fiscal_year"), periods.get(str(v.get("fiscal_period") or ""))) for v in versions]
+    periods = {"Q1": 1, "H1": 2, "Q2": 2, "Q3": 3, "H2": 4, "FY": 4, "Q4": 4}
+    keys = [(v.get("fiscal_year"), periods.get(str(v.get("fiscal_period") or "").upper())) for v in versions]
     proved = all(v.get("scope_verified") and type(key[0]) is int and key[1] is not None
                  for v, key in zip(versions, keys))
     if proved:
@@ -104,8 +104,15 @@ def latest_source_index(versions: list[dict]) -> int | None:
         if any(v.get("scope_verified") for v in versions):
             return 0 if len(versions) == 1 else None
         if any(not v.get("published_date") for v in versions):
-            return 0 if len(versions) == 1 else None
-        choices = list(range(len(versions)))
+            if len(versions) == 1:
+                return 0
+            if all(type(key[0]) is int and key[1] is not None for key in keys):
+                latest = max(keys)
+                choices = [i for i, key in enumerate(keys) if key == latest]
+            else:
+                return None
+        else:
+            choices = list(range(len(versions)))
     if len(choices) > 1 and any(not versions[i].get("published_date") for i in choices):
         return None
     if proved and len(choices) > 1:

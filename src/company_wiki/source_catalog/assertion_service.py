@@ -12,7 +12,7 @@ Contracts:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
 from company_wiki.source_contract.source_version import SourceReadError, SourceRef
@@ -86,8 +86,20 @@ def record_source_facts(catalog: Any, *, ref: Any, facts: dict[str, Any],
                 "assertion_id": assertion_id, "document_id": ref.document_id, "source_id": ref.source_id}
 
 
+def _is_live_as_of(as_of_date: str | None) -> bool:
+    """True when as_of_date is an exact ISO date on or after today (UTC)."""
+    if not isinstance(as_of_date, str):
+        return False
+    try:
+        cutoff = date.fromisoformat(as_of_date)
+    except ValueError:
+        return False
+    return cutoff.isoformat() == as_of_date and cutoff >= datetime.now(tz=timezone.utc).date()
+
+
 def restore_document_facts(catalog, *, ref, facts=None, evidence=None, retirement_observation,
-                           budget=None, fact_replay=None, capture_entity: str | None = None):
+                           budget=None, fact_replay=None, capture_entity: str | None = None,
+                           as_of_date: str | None = None):
     """Verify inactive bytes, supersede facts and restore only verified locations atomically.
 
     The observation is an optimistic concurrency pin; it does not authorize an
@@ -130,9 +142,12 @@ def restore_document_facts(catalog, *, ref, facts=None, evidence=None, retiremen
         if facts.get("published_date") is None:
             date_proof = evidence.get("published_date", {})
             captured = date_proof.get("availability_capture")
-            if (open_source_evidence(date_proof.get("verified_open"), ref) is None
-                    and (not isinstance(captured, dict)
-                         or capture_source_evidence(canonical_json(captured).encode(), ref) is None)):
+            has_availability = (
+                open_source_evidence(date_proof.get("verified_open"), ref) is not None
+                or (isinstance(captured, dict)
+                    and capture_source_evidence(canonical_json(captured).encode(), ref) is not None)
+            )
+            if not has_availability and not _is_live_as_of(as_of_date):
                 raise SourceReadError("blocked", "publication_date_unknown")
         row = observed["version"]
         metadata = observe_metadata(row["metadata_json"]).metadata

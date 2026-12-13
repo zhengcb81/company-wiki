@@ -772,7 +772,7 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
                                                     progress=progress, match_scope=False)
 
                 operation = restore_document_facts(catalog, ref=ref, retirement_observation=observe_document(catalog, ref.document_id, budget=budget),
-                                                   budget=budget, fact_replay=prove)
+                                                   budget=budget, fact_replay=prove, as_of_date=request.as_of_date)
                 if operation["status"] == "not_relevant":
                     excluded.add(ref.document_id)
                 else:
@@ -792,8 +792,18 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
                 return True
     if unresolved_originals:
         # A specific candidate failed owner verification, including a registered
-        # generic-kind original whose scope could not be proved. Keep that cause.
-        status, reason = unresolved_originals[0]
+        # generic-kind original whose scope could not be proved. Prefer any
+        # serious failure (issuer conflict, integrity, retirement) over benign
+        # metadata noise so a genuine conflict is never masked.
+        noise = {
+            "local_metadata_incomplete",
+            "local_document_kind_unresolved",
+            "fiscal_period_unresolved",
+        }
+        status, reason = next(
+            (item for item in unresolved_originals if item[1] not in noise),
+            unresolved_originals[0],
+        )
         raise SourceReadError(status, reason)
     if discovery_gaps:
         # Missing group-level hints do not veto separately verified exact bytes.
@@ -1031,6 +1041,7 @@ def _prepare_local_source(
                 retirement_observation=observed,
                 budget=budget,
                 fact_replay=qualify,
+                as_of_date=request.as_of_date,
             )
             if operation["status"] == "not_relevant":
                 progress.not_relevant_documents.add(ref.document_id)

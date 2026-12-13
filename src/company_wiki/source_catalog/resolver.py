@@ -2291,7 +2291,14 @@ class SourceResolver:
         for handle in eligible:
             ref = SourceRef(handle.document_id, handle.source_id, handle.content_sha256, handle.byte_size, handle.mime_type)
             scope = qualified_source_scope(self.catalog, ref, {"document_kind": handle.document_kind})
-            versions.append({**scope.facts, "scope_verified": scope.authority == "source-facts",
+            scope_verified = scope.authority == "source-facts"
+            scope_entry = dict(scope.facts)
+            if not scope_verified:
+                if scope_entry.get("fiscal_year") is None and handle.fiscal_year is not None:
+                    scope_entry["fiscal_year"] = handle.fiscal_year
+                if not scope_entry.get("fiscal_period") and handle.fiscal_period:
+                    scope_entry["fiscal_period"] = handle.fiscal_period
+            versions.append({**scope_entry, "scope_verified": scope_verified,
                              "published_date": handle.published_date, "provider_document_id": handle.provider_document_id,
                              "source_id": handle.source_id})
         index = latest_source_index(versions)

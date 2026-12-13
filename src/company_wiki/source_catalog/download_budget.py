@@ -25,7 +25,7 @@ def _decimal_amount(value: Decimal | str, name: str) -> Decimal:
 
 
 # Shared default for a bounded provider response when the caller supplies no byte limit.
-DEFAULT_RESPONSE_BYTES = 16 * 1024 * 1024
+DEFAULT_RESPONSE_BYTES = 100 * 1024 * 1024
 
 
 def _positive_seconds(value: float) -> None:

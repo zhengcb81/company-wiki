@@ -348,7 +348,14 @@ class SourceVersionReader:
             published = str(document["published_date"] or "")
             found.append((published, provider_document_id or "", ref))
             scope = qualified_source_scope(self.__catalog, ref, document)
-            found_scopes.append({**scope.facts, "scope_verified": scope.authority == "source-facts",
+            scope_verified = scope.authority == "source-facts"
+            scope_entry = dict(scope.facts)
+            if not scope_verified:
+                if scope_entry.get("fiscal_year") is None and metadata.get("fiscal_year") is not None:
+                    scope_entry["fiscal_year"] = metadata.get("fiscal_year")
+                if not scope_entry.get("fiscal_period") and metadata.get("fiscal_period"):
+                    scope_entry["fiscal_period"] = metadata.get("fiscal_period")
+            found_scopes.append({**scope_entry, "scope_verified": scope_verified,
                                  "published_date": published, "provider_document_id": provider_document_id,
                                  "source_id": source_id})
         if not found:

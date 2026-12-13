@@ -537,10 +537,10 @@ def test_ensure_cli_read_only_binding_is_advisory_and_does_not_dispatch(tmp_path
     [
         ({"max_download_bytes": 5_000_000, "max_download_seconds": 90,
           "max_download_cost_usd": "0"}, None, 5_000_000, 30, "0"),
-        ({"max_download_seconds": 17}, None, 16 * 1024 * 1024, 17, "0"),
+        ({"max_download_seconds": 17}, None, 100 * 1024 * 1024, 17, "0"),
         ({"max_download_bytes": 50_000}, None, 50_000, 30, "0"),
-        ({"max_download_cost_usd": "0.01"}, None, 16 * 1024 * 1024, 30, "0.01"),
-        ({}, None, 16 * 1024 * 1024, 30, "0"),
+        ({"max_download_cost_usd": "0.01"}, None, 100 * 1024 * 1024, 30, "0.01"),
+        ({}, None, 100 * 1024 * 1024, 30, "0"),
         ({"max_download_bytes": 10_000, "max_download_seconds": 30, "max_download_cost_usd": "1"},
          {"max_response_bytes": 4096, "max_seconds": 15, "max_cost_usd": 0.02}, 4096, 15, "0.02"),
     ],

@@ -135,7 +135,7 @@ def execute(argv=None):
             ):
                 raise ValueError("explicit_config_and_absolute_input_file_required")
             cap = request.get("max_bytes")
-            if type(cap) is not int or not 0 < cap <= 128 * 1024 * 1024:
+            if type(cap) is not int or not 0 < cap:
                 raise ValueError("invalid_byte_cap")
             with args.input_file.open("rb") as handle:
                 original = handle.read(cap + 1)

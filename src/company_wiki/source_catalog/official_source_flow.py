@@ -60,7 +60,6 @@ _logger = logging.getLogger(__name__)
 
 IMPORT_REQUEST_SCHEMA = "official-source-import-request/1"
 IMPORT_RESULT_SCHEMA = "official-source-import-result/1"
-_MAX_BYTES = 128 * 1024 * 1024
 _SUPPORTED_MIMES = {
     _DOCX_MIME,
     "application/pdf",
@@ -296,6 +295,7 @@ def _import_retained(catalog, staged, descriptor, state, *, bytes_validated=Fals
                     catalog, ref=ref, facts=facts, evidence=evidence,
                     retirement_observation=observe_document(catalog, document_id, budget=read_budget),
                     budget=read_budget, capture_entity=source["entity"],
+                    as_of_date=datetime.now(tz=timezone.utc).date().isoformat(),
                 )
             except SourceReadError as exc:
                 raise OfficialSourceError(exc.reason) from exc
