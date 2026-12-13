@@ -210,7 +210,7 @@ def discover_hk(
     # The HKEX primary fiscal SDK enumerates periodic reports only (FY/H1/Q1-Q4),
     # not prospectuses; treat an unpinned prospectus scan as an honest empty
     # result rather than failing HK scheduled refresh ticks.
-    if request.document_kind == "prospectus" and not request.form_type:
+    if request.document_kind == "prospectus" and not request.form_type and not request.fiscal_period:
         return []
     periods = (request.fiscal_period.upper(),) if request.fiscal_period else allowed
     if not allowed or not periods or any(period not in allowed for period in periods):

@@ -185,6 +185,26 @@ class HistoricalCaptureScopes:
         return None
 
 
+def _verified_canonical_commit_digest(commit: Any, ref: Any) -> str | None:
+    """Verify one canonical capture commit against the immutable version ref."""
+    if not isinstance(commit, dict):
+        return None
+    digest = hashlib.sha256(
+        canonical_json({k: v for k, v in commit.items() if k != "sha256"}).encode()
+    ).hexdigest()
+    receipt = commit.get("receipt") or {}
+    if (
+        commit.get("owner") == "CanonicalSourceWriter"
+        and commit.get("schema_version") == "1.0"
+        and commit.get("sha256") == digest
+        and isinstance(receipt, dict)
+        and (receipt.get("content_sha256"), receipt.get("byte_size"), receipt.get("mime_type"))
+            == (ref.content_sha256, ref.byte_size, ref.mime_type)
+    ):
+        return digest
+    return None
+
+
 def source_scope_from_verified_assertion(ref, prior, *, market=None) -> SourceScope | None:
     """Project fields of the active exact assertion, excluding scan metadata."""
     if prior and prior["document_id"] == ref.document_id and prior["evidence_basis"] == "source-facts":
@@ -200,21 +220,31 @@ def source_scope_from_verified_assertion(ref, prior, *, market=None) -> SourceSc
                 return SourceScope(observed_sec_scope_fields(ref,facts,evidence),evidence,'source-facts-partial')
             facts={**facts,'document_kind':sec_primary_document_kind(facts['form_type'])}
         commit = payload.get("canonical_commit")
-        if commit is not None:
-            valid = isinstance(commit,dict)
+        commit_history = payload.get("canonical_commit_history")
+        if commit is not None or commit_history is not None:
+            valid_digests: set[str] = set()
+            primary_digest = _verified_canonical_commit_digest(commit, ref)
+            valid = primary_digest is not None
+            if primary_digest is not None:
+                valid_digests.add(primary_digest)
+            if valid and commit_history is not None:
+                if not isinstance(commit_history, list):
+                    valid = False
+                else:
+                    for prior_commit in commit_history:
+                        prior_digest = _verified_canonical_commit_digest(prior_commit, ref)
+                        if prior_digest is None:
+                            valid = False
+                            break
+                        valid_digests.add(prior_digest)
             if valid:
-                digest = hashlib.sha256(canonical_json(
-                    {k:v for k,v in commit.items() if k != "sha256"}).encode()).hexdigest()
-                receipt = commit.get("receipt") or {}
-                valid = (commit.get("owner") == "CanonicalSourceWriter"
-                    and commit.get("schema_version") == "1.0" and commit.get("sha256") == digest
-                    and isinstance(receipt,dict)
-                    and (receipt.get("content_sha256"),receipt.get("byte_size"),receipt.get("mime_type"))
-                        == (ref.content_sha256,ref.byte_size,ref.mime_type)
-                    and all(proof.get("commit_sha256") == digest for proof in evidence.values()
-                            if proof.get("extraction_method") == "provider-metadata-import/1"))
+                valid = all(
+                    proof.get("commit_sha256") in valid_digests
+                    for proof in evidence.values()
+                    if proof.get("extraction_method") == "provider-metadata-import/1"
+                )
             if not valid:
-                raise SourceReadError("blocked","canonical_capture_binding_conflict")
+                raise SourceReadError("blocked", "canonical_capture_binding_conflict")
         return SourceScope(facts, evidence, "source-facts")
     return None
 

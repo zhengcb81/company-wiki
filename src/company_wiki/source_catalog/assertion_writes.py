@@ -117,6 +117,15 @@ def prepare_source_fact_write(
         "source_fact_evidence": field_evidence,
     }
     if capture_evidence is not None:
+        prior_commit = previous_evidence.get("canonical_commit")
+        if prior_commit is not None and prior_commit != capture_evidence:
+            prior_history = previous_evidence.get("canonical_commit_history")
+            if prior_history is not None and not isinstance(prior_history, list):
+                raise ValueError("canonical_commit_history must be a list")
+            history = list(prior_history) if prior_history else []
+            if prior_commit not in history:
+                history.append(prior_commit)
+            assembled_evidence["canonical_commit_history"] = history
         assembled_evidence["canonical_commit"] = capture_evidence
 
     def semantic_evidence(value: dict[str, Any]) -> dict[str, Any]:

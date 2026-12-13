@@ -144,20 +144,25 @@ def build_gap_plan(
             publication_unknown.append(candidate)
 
     local_by_year: dict[int, list[Any]] = {}
+    unperioded_locals: list[Any] = []
     for handle in local_handles:
         year = getattr(handle, "fiscal_year", None)
         if year is not None:
             local_by_year.setdefault(year, []).append(handle)
+        else:
+            unperioded_locals.append(handle)
 
     missing: list[Any] = []
     newer_revision: list[Any] = []
     reuse: list[Any] = []
     remote_by_year: dict[int, list[Any]] = {}
+    unperioded_remotes: list[Any] = []
     for candidate in eligible_remote:
         year = _candidate_year(candidate)
         if year is None:
-            continue
-        remote_by_year.setdefault(year, []).append(candidate)
+            unperioded_remotes.append(candidate)
+        else:
+            remote_by_year.setdefault(year, []).append(candidate)
 
     for year, locals_here in local_by_year.items():
         remotes_here = remote_by_year.get(year, [])
@@ -183,6 +188,19 @@ def build_gap_plan(
     for year, remotes_here in remote_by_year.items():
         if year not in local_by_year:
             missing.extend(remotes_here)
+
+    if unperioded_locals:
+        reuse.extend(unperioded_locals)
+    if unperioded_remotes:
+        all_local_accessions = {
+            str(getattr(h, "provider_document_id", "") or "").strip().casefold()
+            for h in local_handles
+            if str(getattr(h, "provider_document_id", "") or "").strip()
+        }
+        for candidate in unperioded_remotes:
+            accession = _candidate_accession(candidate).strip().casefold()
+            if not accession or accession not in all_local_accessions:
+                missing.append(candidate)
 
     # "not_published": as of the as_of_date, the provider has nothing
     # eligible beyond the local latest. A future-dated candidate is excluded
