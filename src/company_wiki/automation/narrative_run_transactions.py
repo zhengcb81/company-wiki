@@ -865,3 +865,33 @@ def read_fallback_run_ids(
         (len(prefix), prefix),
     ).fetchall()
     return tuple(str(row[0]) for row in rows)
+
+
+def read_failed_narrative_jobs(
+    connection: sqlite3.Connection,
+) -> list[dict[str, Any]]:
+    """Read terminal failed narrative jobs with their owning run id."""
+    rows = connection.execute(
+        """
+        SELECT j.subject_id, j.status, j.updated_at, j.last_error_code, r.run_id
+        FROM jobs j
+        LEFT JOIN narrative_run_jobs r ON r.job_id = j.job_id
+        WHERE j.job_type IN (
+            'source.narrative_select',
+            'source.narrative_summarize',
+            'source.narrative_verify'
+        )
+          AND j.status IN ('dead_letter', 'blocked_human')
+        ORDER BY j.updated_at DESC, j.job_id ASC
+        """
+    ).fetchall()
+    return [
+        {
+            "subject_id": row[0],
+            "status": row[1],
+            "updated_at": row[2],
+            "last_error_code": row[3],
+            "run_id": row[4],
+        }
+        for row in rows
+    ]

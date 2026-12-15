@@ -345,7 +345,7 @@ def projection_generation_manifest(
     }:
         raise ValueError("projection generation language is unsupported")
     profile = _projection_identity_text(request.profile, "profile")
-    if profile not in {"P1", "P2", "P4", "P2M2"}:
+    if profile not in {"P1", "P2", "P4", "P2M2", "P4M4"}:
         raise ValueError("projection generation profile is unsupported")
     if not isinstance(execution_versions, Mapping):
         raise ValueError("projection generation execution_versions must be a mapping")

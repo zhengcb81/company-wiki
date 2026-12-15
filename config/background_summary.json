@@ -1,0 +1,58 @@
+{
+  "profile": "P4M4",
+  "selector_version": "0.9.0",
+  "reading_model_projection": "reading-model-input/7",
+  "max_seconds": 360,
+  "max_tokens": 600000,
+  "max_cost_usd": "0.80",
+  "daily_max_cost_usd": "2.00",
+  "model": {
+    "timeout_seconds": 180,
+    "max_request_bytes": 524288,
+    "max_response_bytes": 262144
+  },
+  "pricing": {
+    "version": "flash-default/2026-12",
+    "input_micro_usd_per_million_tokens": 300000,
+    "output_micro_usd_per_million_tokens": 1200000
+  },
+  "pricing_by_provider": {
+    "minimax": {
+      "version": "minimax-m3.1-flash/2026-12",
+      "input_micro_usd_per_million_tokens": 300000,
+      "output_micro_usd_per_million_tokens": 1200000
+    },
+    "glm": {
+      "version": "glm-5.3-flash/2026-12",
+      "input_micro_usd_per_million_tokens": 200000,
+      "output_micro_usd_per_million_tokens": 800000
+    },
+    "mimo": {
+      "version": "mimo-v2.6-flash/2026-12",
+      "input_micro_usd_per_million_tokens": 150000,
+      "output_micro_usd_per_million_tokens": 600000
+    }
+  },
+  "worker": {
+    "document_kinds": [
+      "annual_report",
+      "prospectus",
+      "semi_annual_report",
+      "quarterly_report"
+    ],
+    "mime_types": [
+      "application/pdf",
+      "text/html",
+      "application/xhtml+xml",
+      "text/plain"
+    ],
+    "batch_size": 4,
+    "max_batches_per_tick": 4,
+    "tick_seconds": 600,
+    "min_batch_remaining_seconds": 180,
+    "candidate_scan_limit": 8000,
+    "failure_cooldown_days": 7,
+    "transient_cooldown_hours": 6,
+    "max_terminal_failures": 2
+  }
+}

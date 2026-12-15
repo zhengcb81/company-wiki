@@ -253,3 +253,56 @@ class CatalogCandidateReads:
                 (*parameters, limit),
             )
             return [dict(row) for row in rows]
+
+    def unsummarized_core_filings(
+        self,
+        *,
+        document_kinds: tuple[str, ...],
+        mime_types: tuple[str, ...],
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Read active core filings lacking a visible narrative bundle."""
+        if not document_kinds or not all(
+            isinstance(kind, str) and kind.strip() for kind in document_kinds
+        ):
+            raise ValueError("document_kinds must be a non-empty tuple of strings")
+        if not mime_types or not all(
+            isinstance(mime, str) and mime.strip() for mime in mime_types
+        ):
+            raise ValueError("mime_types must be a non-empty tuple of strings")
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+            raise ValueError("limit must be a positive integer")
+        with self.__session.snapshot():
+            kind_marks = ",".join("?" for _ in document_kinds)
+            mime_marks = ",".join("?" for _ in mime_types)
+            rows = self.__session.fetchall(
+                f"""SELECT d.document_id, d.primary_source_id, d.document_kind,
+                           d.published_date, d.title, d.last_seen_at,
+                           s.content_sha256, s.byte_size, s.mime_type
+                    FROM documents d
+                    JOIN sources s ON s.source_id = d.primary_source_id
+                    WHERE d.source_status = 'active'
+                      AND d.primary_source_id IS NOT NULL
+                      AND d.document_kind IN ({kind_marks})
+                      AND s.mime_type IN ({mime_marks})
+                      AND EXISTS (
+                          SELECT 1 FROM locations l
+                          WHERE l.document_id = d.document_id
+                            AND l.source_id = d.primary_source_id
+                            AND l.location_status = 'active'
+                      )
+                      AND NOT EXISTS (
+                          SELECT 1 FROM narrative_artifact_versions v
+                          WHERE v.document_id = d.document_id
+                            AND v.source_id = d.primary_source_id
+                            AND v.source_sha256 = s.content_sha256
+                            AND v.artifact_role = 'narrative_bundle'
+                            AND v.status = 'visible'
+                      )
+                    ORDER BY COALESCE(d.published_date, '') DESC,
+                             COALESCE(d.last_seen_at, '') DESC,
+                             d.document_id ASC
+                    LIMIT ?""",
+                (*document_kinds, *mime_types, limit),
+            )
+            return [dict(row) for row in rows]

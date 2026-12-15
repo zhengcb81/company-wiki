@@ -6,13 +6,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
+from typing import Any
 
 from . import migrations
 from .narrative_accounting_values import RunRecord, VerifiedModelPublication
 from .narrative_run_binding import NarrativeRunError
 from .narrative_run_transactions import (
     base_generation, generation_execution_finished, has_metered_request,
-    read_daily_charged_micro_usd, read_run, verified_model_publications,
+    read_daily_charged_micro_usd, read_failed_narrative_jobs, read_run,
+    verified_model_publications,
 )
 
 
@@ -71,3 +73,7 @@ class NarrativeRunReader:
             utc_day_start=utc_day_start,
             utc_day_end=utc_day_end,
         )
+
+    def failed_narrative_jobs(self) -> list[dict[str, Any]]:
+        """Read terminal failed narrative jobs with their owning run id."""
+        return read_failed_narrative_jobs(self._connection)

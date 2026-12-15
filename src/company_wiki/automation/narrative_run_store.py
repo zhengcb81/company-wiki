@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import json
-from typing import Callable, TypeVar, TYPE_CHECKING
+from typing import Any, Callable, TypeVar, TYPE_CHECKING
 
 from company_wiki.id_scope import normalize_id_scope
 from company_wiki.file_mutex import os_file_mutex
@@ -57,6 +57,7 @@ from .narrative_run_transactions import (
     read_delivered_outbox as _read_delivered_outbox,
     read_effect_for_job as _read_effect_for_job,
     read_effect_row as _read_effect_row,
+    read_failed_narrative_jobs as _read_failed_narrative_jobs,
     read_fallback_run_ids as _read_fallback_run_ids,
     read_final_attempt_row as _read_final_attempt_row,
     read_job_binding as _read_job_binding,
@@ -155,6 +156,14 @@ class NarrativeRunStore:
                 utc_day_start=start, utc_day_end=end,
             )
 
+    @classmethod
+    def read_failed_narrative_jobs(cls, db_path: Path) -> list[dict[str, Any]]:
+        """Read terminal failed narrative jobs without creating an absent DB."""
+        if not db_path.exists():
+            return []
+        with NarrativeRunReader.open(db_path) as reader:
+            return reader.failed_narrative_jobs()
+
     def daily_charged_micro_usd(self, utc_day: str | None = None) -> int:
         """Read conservative charged micro-USD for a UTC day across all runs."""
         start, end = _utc_day_bounds(utc_day)
@@ -163,6 +172,10 @@ class NarrativeRunStore:
                 connection, utc_day_start=start, utc_day_end=end,
             )
         )
+
+    def failed_narrative_jobs(self) -> list[dict[str, Any]]:
+        """Read terminal failed narrative jobs across all runs."""
+        return self._read(_read_failed_narrative_jobs)
 
     def fallback_run_ids(self, run_id: str) -> tuple[str, ...]:
         """List read-only fallback sub-run ids associated with ``run_id``."""

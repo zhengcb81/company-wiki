@@ -131,6 +131,17 @@ def profile_slots(profile: str) -> tuple[WorkerSlot, ...]:
             WorkerSlot("model", 1),
             WorkerSlot("model", 2),
         )
+    if profile == "P4M4":
+        return (
+            WorkerSlot("compute", 1),
+            WorkerSlot("compute", 2),
+            WorkerSlot("compute", 3),
+            WorkerSlot("compute", 4),
+            WorkerSlot("model", 1),
+            WorkerSlot("model", 2),
+            WorkerSlot("model", 3),
+            WorkerSlot("model", 4),
+        )
     raise ValueError(f"unknown worker profile: {profile}")
 
 
