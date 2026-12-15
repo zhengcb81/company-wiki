@@ -82,7 +82,49 @@
           "max_cost_usd": "0",
           "transcripts_enabled": false,
           "backlog_enabled": false,
-          "state_revision": 10,
+          "reading_level": "summary",
+          "daily_summary_max_cost_usd": "2.00",
+          "llm_provider_order": [
+            {"rank": 1, "provider": "minimax", "model": "MiniMax-M3.1-Flash"},
+            {"rank": 2, "provider": "glm", "model": "glm-5.3-flash"},
+            {"rank": 3, "provider": "mimo", "model": "mimo-v2.6-flash"}
+          ],
+          "state_revision": 11,
+          "bg_llm_summary_upgrade_20261215": {
+            "status": "CLOSED_VERIFIED_AND_ENABLED_IN_OS_SCHEDULER",
+            "repos": {
+              "company-wiki_llm_order": {"branch": "master", "head": "c8047c083", "audit_round": 1, "verdict": "ACCEPTED", "pushed": true},
+              "company-wiki_summary_upgrade": {"branch": "master", "head": "a2df63fa9", "audit_round": 2, "verdict": "ACCEPTED", "pushed": true},
+              "filing-fetch_discover_guard": {"branch": "main", "head": "81ac4ba", "audit_round": 1, "verdict": "ACCEPTED", "pushed": true},
+              "filing-fetch_reading_guard": {"branch": "main", "head": "d9aa99d", "audit_round": 1, "verdict": "ACCEPTED", "pushed": true}
+            },
+            "deployment": {
+              "profile": "P2M2",
+              "selector_version": "0.9.0",
+              "reading_model_projection": "reading-model-input/7",
+              "reading_max_sources": 2,
+              "reading_timeout_seconds": 420,
+              "reading_documents_per_tick": 10,
+              "http_timeout_seconds": 180,
+              "batch_max_cost_usd": "0.50",
+              "daily_max_cost_usd": "2.00"
+            },
+            "live_1doc_smoke_20261215": {
+              "target": "600519 FY2026 Q3 PDF (193430 bytes)",
+              "run_id": "sr-read-smoke-600519-q1",
+              "rc": 0,
+              "state": "summarized",
+              "artifact_version_id": "narrative-e130f6d5396b4ecdaf7c2367319a3ddf",
+              "elapsed_seconds": 31.2,
+              "tokens": 5138,
+              "cost_usd": "0.002129",
+              "cost_state": "settled",
+              "unknown_reservations": 0,
+              "daily_charged_usd_after": "0.002129"
+            },
+            "config_doctor": "OK",
+            "temp_worktrees_cleaned": true
+          },
           "bg_download_fixes_and_prospectus_20261213": {
             "status": "CLOSED_ALL_3_REPOS_R2_ACCEPTED_AND_OS_SCHEDULER_CONFIGURED",
             "prospectus_tool_boundary": "StockInfoDLSimple_only_for_CN_and_honest_empty_for_HK_US",

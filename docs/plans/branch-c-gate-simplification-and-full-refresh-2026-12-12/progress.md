@@ -42,3 +42,15 @@
   - `scheduled_refresh.json` 新增 `"lookback_days_by_kind": {"prospectus": 13500}`（保持定期财报 `lookback_days=400`、`max_cost_usd="0"`）；
   - `ff_scheduled_refresh.py configure` 升级至 **`revision: 10`**，`document_kinds` 扩展为 `["annual_report", "semi_annual_report", "quarterly_report", "prospectus"]`，`reason_codes: []`；
   - Windows 计划任务 `\FilingFetch-ScheduledRefresh-Pilot`（`State=Ready`，`pythonw.exe` 每 30 分钟后台静默运行）将在下一周期自动接替旧 run、保留并重试此前 `723` 项待完成/可重试定期财报（含 121 项失败重试 + 28 项核对），并按 13,500 天窗口后台补抓全部 203 家 A 股招股说明书；`scripts/config_doctor.py` 返回 `OK`，`C:\Temp\bg-fix` 已清空。
+
+## 2026-12-15 — 统一三商顺位（minimax → glm-5.3-flash → mimo）& 后台 LLM 文档预处理升级上线 ✅
+- **统一 LLM 调用顺位生效（`company-wiki@master@c8047c083`，独立审查 `ACCEPTED`）**：
+  - `config/models.yaml` 与 `config.yaml` 确立 **`1. minimax (MiniMax-M3.1-Flash) → 2. glm (glm-5.3-flash, https://api.z.ai/api/paas/v4, ZAI_API_KEY) → 3. mimo (mimo-v2.6-flash)`**，`runtime_config.py` / `config.py` / `llm_client.py` 升级为有序多级 `fallbacks` 链，并打通 `--llm-provider glm` 与 `NarrativeHTTPModel`。
+- **后台 LLM 预处理 6 项升级（两仓均经独立对抗审查 `ACCEPTED`，0 P0 / 0 P1）**：
+  - `company-wiki@master@a2df63fa9`：新增 `P2M2`（2 compute + 2 model 并发）profile；中文输入 token 保守预占界收紧 `2×+`（纯 ASCII 保持完全不变）；新增基于 `automation.sqlite3` 的每日 UTC 硬预算上限（`$2.00/天`，超限返回 `STATE_DEFERRED` 且修复次日 `resume_existing` 恢复链路，防死锁）；`scheduled_summary.py` 透传 `0.9.0` + `reading-model-input/7` 与字节上限、按 `run_id` 隔离 `work_dir`（根除多批 `BATCH_WORK_DIRECTORY_CONFLICT`）、接入 `minimax → glm → mimo` 批次级受控切商（含异常保护、剩余 `max_tokens` 递减与子批用量聚合）。
+  - `filing-fetch@main@81ac4ba` & `d9aa99d`：先后为 `_discover()`（`<45s` 让出）与 `ScheduledReading.run_stage()`（`summary <180s`、`local <30s` 让出，且绝不阻断 `paid_recovery`/`status_only` 恢复）补齐 tick 尾部安全让出保护。
+- **实机 1 文档受控冒烟验证（`600519` 贵州茅台 FY2026 Q3 PDF，193 KB）**：
+  - 直跑生产 `company_wiki.json` 声明的 `incremental_read` 命令：`rc=0`、耗时 `31.2s`、`state="summarized"`，产出 verified `narrative_bundle`（`narrative-e130f6d5396b4ecdaf7c2367319a3ddf`，106 KB），`5,138 tokens`、花费 **`$0.002129`**、`cost_state="settled"`、`unknown_reservations=0`；`read-incremental-status` 回读一致；日账本记录 `$0.002129 / $2.00`。
+- **OS 后台正式启用**：
+  - `filing-fetch/.ff_jobs/scheduled/deployment/` 已落盘 `summary_batch_config.json`（`P2M2`、`0.9.0`、`reading-model-input/7`、单批上限 `$0.50`、日硬上限 `$2.00`、三商定价、HTTP 超时 `180s`），`company_wiki.json` 接入 `incremental_read`/`status`/`resume`，`scheduled_refresh.json` 配置 `reading: {timeout_seconds: 420, max_sources: 2}`、`reading_documents: 10`；
+  - `ff_scheduled_refresh.py configure` 升至 **`revision: 11`**（`reading_level: "summary"`、`backlog_enabled: false`、`reason_codes: []`），Windows 计划任务 `\FilingFetch-ScheduledRefresh-Pilot` 状态 `Ready`，`scripts/config_doctor.py` 返回 `OK`，`C:\Temp\llm-bg` 已清空。

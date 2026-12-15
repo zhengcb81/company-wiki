@@ -2,6 +2,16 @@
 
 本文件与 CURRENT_STATUS.json 记录现状，按 [task_plan.md](task_plan.md) 实施，复验见 [HANDOFF.md](HANDOFF.md)，长期循环见 [MAINLINE_LOOP_GOAL.md](MAINLINE_LOOP_GOAL.md)。
 
+## 2026-12-15　统一 LLM 三商顺位（minimax → glm-5.3-flash → mimo）& 后台 LLM 文档预处理升级上线（日上限 `$2.00`）✅
+
+按用户授权完成全局 LLM 调用顺位切换及后台 LLM 文档预处理 6 项升级（两仓均通过独立对抗审查 `ACCEPTED`，0 P0 / 0 P1，合入推送并经 1 份实机文档受控冒烟验真）：
+
+- **主线提交**：
+  - `company-wiki@master`：`c8047c083`（统一三商顺位 `1. minimax/MiniMax-M3.1-Flash → 2. glm/glm-5.3-flash → 3. mimo/mimo-v2.6-flash` 与有序 `fallbacks` 链）+ `a2df63fa9`（`P2M2` 双模型并发、中文输入 token 预占收紧、`automation.sqlite3` 每日 `$2.00` 硬熔断与次日 `resume_existing` 防死锁恢复、`0.9.0` + `reading-model-input/7` 透传、按 `run_id` 隔离 `work_dir` 与三商批次级受控切商）。
+  - `filing-fetch@main`：`81ac4ba`（`_discover()` tick 尾部让出保护）+ `d9aa99d`（`ScheduledReading` `summary <180s` / `local <30s` 尾部让出保护，不阻断 `paid_recovery`）。
+- **1 份实机文档冒烟验真（`600519` 贵州茅台 FY2026 Q3 PDF，193 KB）**：走生产 `company_wiki.json` 声明命令，`rc=0`、耗时 `31.2s`，产出 verified `narrative_bundle`（`narrative-e130f6d5396b4ecdaf7c2367319a3ddf`，106 KB），`5,138 tokens`、花费 `$0.002129`、`cost_state="settled"`、`unknown=0`，日账本实测 `$0.002129 / $2.00`。
+- **OS 后台正式启用**：`filing-fetch/.ff_jobs/scheduled/deployment/` 落盘 `summary_batch_config.json`（`P2M2`、`0.9.0`、`reading-model-input/7`、单批 `$0.50`、日硬上限 `$2.00`、三商定价、HTTP 超时 `180s`），`company_wiki.json` 接线 `incremental_read`/`status`/`resume`，`scheduled_refresh.json` 配置 `reading: {timeout_seconds: 420, max_sources: 2}`、`reading_documents: 10`；计划任务 `\FilingFetch-ScheduledRefresh-Pilot` 升至 **`revision: 11`**（`reading_level: "summary"`、`backlog_enabled: false`、`reason_codes: []`、`State=Ready`），`scripts/config_doctor.py` 返回 `OK`。详见 [Branch C 进度](../branch-c-gate-simplification-and-full-refresh-2026-12-12/progress.md)。
+
 ## 2026-12-13　后台下载 6 类实盘故障三仓根修 & 招股说明书（StockInfoDLSimple）后台启用闭环 ✅
 
 针对 214 家全池 400 天后台补抓实盘暴露的 6 类失败根因（125 例）及 A 股招股说明书后台补抓需求（严格直调 `StockInfoDLSimple`，不引入任何其他外部工具），完成三仓根修、二轮独立对抗审查 `ACCEPTED`（0 P0 / 0 P1）、合并推送与 Windows 后台计划任务在线生效（不触发同步跑批，交由系统闲时静默执行）：
