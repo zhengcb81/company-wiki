@@ -3,7 +3,7 @@
   "selector_version": "0.9.0",
   "reading_model_projection": "reading-model-input/7",
   "max_seconds": 360,
-  "max_tokens": 600000,
+  "max_tokens": 1500000,
   "max_cost_usd": "0.80",
   "daily_max_cost_usd": "2.00",
   "model": {

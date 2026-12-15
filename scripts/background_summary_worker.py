@@ -27,6 +27,7 @@ from company_wiki.automation.background_summary import (  # noqa: E402
 _CLEAN_EXIT_STATUSES = frozenset({
     "completed",
     "already_running",
+    "batch_owner_busy",
     "daily_summary_budget_exceeded",
     "queue_empty",
     "tick_time_budget_reached",

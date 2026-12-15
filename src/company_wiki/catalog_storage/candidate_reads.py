@@ -289,7 +289,7 @@ class CatalogCandidateReads:
                           SELECT 1 FROM locations l
                           WHERE l.document_id = d.document_id
                             AND l.source_id = d.primary_source_id
-                            AND l.location_status = 'active'
+                            AND +l.location_status = 'active'
                       )
                       AND NOT EXISTS (
                           SELECT 1 FROM narrative_artifact_versions v
@@ -299,9 +299,16 @@ class CatalogCandidateReads:
                             AND v.artifact_role = 'narrative_bundle'
                             AND v.status = 'visible'
                       )
-                    ORDER BY COALESCE(d.published_date, '') DESC,
-                             COALESCE(d.last_seen_at, '') DESC,
-                             d.document_id ASC
+                    ORDER BY
+                      CASE d.document_kind
+                        WHEN 'annual_report' THEN 0
+                        WHEN 'prospectus' THEN 1
+                        WHEN 'semi_annual_report' THEN 2
+                        WHEN 'quarterly_report' THEN 3
+                        ELSE 9
+                      END ASC,
+                      COALESCE(d.published_date, substr(d.last_seen_at, 1, 10), '') DESC,
+                      d.document_id ASC
                     LIMIT ?""",
                 (*document_kinds, *mime_types, limit),
             )

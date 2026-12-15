@@ -103,7 +103,7 @@ _KIND_RANK: dict[str, int] = {
 
 _PUBLISHED_YEAR_RE = re.compile(r"^(\d{4})")
 _TITLE_YEAR_RE = re.compile(r"(?<!\d)(199\d|20[0-3]\d)")
-_FALLBACK_SUFFIX_RE = re.compile(r"-fb\d+-[^-]+$")
+_FALLBACK_SUFFIX_RE = re.compile(r"-fb\d+-.+$")
 
 _TRANSIENT_CODES = frozenset({
     "MODEL_RATE_LIMIT",
@@ -113,6 +113,9 @@ _TRANSIENT_CODES = frozenset({
     "MODEL_HTTP_TRANSPORT",
     "MODEL_HTTP_INCOMPLETE",
     "MODEL_CREDENTIALS_INVALID",
+    "MODEL_BUDGET_DENIED",
+    "MODEL_ADMISSION_UNAVAILABLE",
+    "LEASE_LOST",
 })
 
 
@@ -391,6 +394,18 @@ def _persist_tick_observability(catalog_dir: Path, payload: dict[str, Any]) -> N
         log_stream.write(line)
 
 
+def _batch_owner_busy(automation_db: Path) -> bool:
+    """Non-blocking probe for ``automation.sqlite3.batch-owner.lock`` without creating it."""
+    lock_path = automation_db.with_name(automation_db.name + ".batch-owner.lock")
+    try:
+        with os_file_mutex(lock_path, timeout_seconds=0.1, create=False):
+            return False
+    except FileNotFoundError:
+        return False
+    except FileMutexLockedError:
+        return True
+
+
 def run_background_summary_tick(
     *,
     config_path: Path,
@@ -511,6 +526,7 @@ def run_background_summary_tick(
         attempted_this_tick: set[str] = set()
         batches_out: list[dict[str, Any]] = []
         stop_reason = "max_batches_reached"
+        last_spent_today = NarrativeRunStore.read_daily_charged_micro_usd(auto_db)
 
         catalog: SourceCatalog | None = None
         receipts: IncrementalRunReceipts | None = None
@@ -526,8 +542,9 @@ def run_background_summary_tick(
 
         try:
             for batch_idx in range(eff_max_batches):
-                spent_today = NarrativeRunStore.read_daily_charged_micro_usd(auto_db)
-                if daily_cap is not None and daily_cap - spent_today <= 0:
+                if batch_idx > 0:
+                    last_spent_today = NarrativeRunStore.read_daily_charged_micro_usd(auto_db)
+                if daily_cap is not None and daily_cap - last_spent_today <= 0:
                     stop_reason = "daily_summary_budget_exceeded"
                     break
 
@@ -548,6 +565,10 @@ def run_background_summary_tick(
                 ][:eff_batch_size]
                 if not batch_rows:
                     stop_reason = "queue_empty"
+                    break
+
+                if read_executor is None and _batch_owner_busy(auto_db):
+                    stop_reason = "batch_owner_busy"
                     break
 
                 source_refs = tuple(
@@ -600,18 +621,9 @@ def run_background_summary_tick(
                         new_summary_configured=True,
                     )
 
-                for ref in source_refs:
-                    attempted_this_tick.add(ref.document_id)
-
                 batch_items = [
                     item for item in (receipt.get("items") or []) if isinstance(item, dict)
                 ]
-                for item in batch_items:
-                    state = str(item.get("state") or "")
-                    if state in counts:
-                        counts[state] += 1
-                batches_out.append(_compact_batch_record(run_id, receipt))
-
                 usage_raw = receipt.get("usage")
                 usage_dict: dict[str, Any] = (
                     usage_raw if isinstance(usage_raw, dict) else {}
@@ -620,6 +632,27 @@ def run_background_summary_tick(
                 summary_batch_usage: dict[str, Any] = (
                     summary_batch_raw if isinstance(summary_batch_raw, dict) else {}
                 )
+                lock_contended = (
+                    summary_batch_usage.get("error") == "summary_batch_FileMutexLockedError"
+                    or any(
+                        "summary_batch_FileMutexLockedError"
+                        in [str(c) for c in (item.get("reason_codes") or [])]
+                        for item in batch_items
+                    )
+                )
+                if lock_contended:
+                    stop_reason = "batch_owner_busy"
+                    break
+
+                for ref in source_refs:
+                    attempted_this_tick.add(ref.document_id)
+
+                for item in batch_items:
+                    state = str(item.get("state") or "")
+                    if state in counts:
+                        counts[state] += 1
+                batches_out.append(_compact_batch_record(run_id, receipt))
+
                 daily_exceeded = (
                     summary_batch_usage.get("error") == "daily_summary_budget_exceeded"
                     or any(
@@ -643,26 +676,34 @@ def run_background_summary_tick(
                 catalog.close()
 
         finished_utc = now_fn()
-        final_spent = NarrativeRunStore.read_daily_charged_micro_usd(auto_db)
-        with ReadOnlyCatalogReader(catalog_config.database_path) as post_reader:
-            remaining_rows = post_reader.candidate_reads.unsummarized_core_filings(
-                document_kinds=settings.document_kinds,
-                mime_types=settings.mime_types,
-                limit=settings.candidate_scan_limit,
+        if batches_out:
+            final_spent = NarrativeRunStore.read_daily_charged_micro_usd(auto_db)
+            with ReadOnlyCatalogReader(catalog_config.database_path) as post_reader:
+                remaining_rows = post_reader.candidate_reads.unsummarized_core_filings(
+                    document_kinds=settings.document_kinds,
+                    mime_types=settings.mime_types,
+                    limit=settings.candidate_scan_limit,
+                )
+            post_failed = NarrativeRunStore.read_failed_narrative_jobs(auto_db)
+            post_cooled = cooled_down_subjects(
+                post_failed,
+                now_utc=finished_utc,
+                failure_cooldown_days=settings.failure_cooldown_days,
+                transient_cooldown_hours=settings.transient_cooldown_hours,
+                max_terminal_failures=settings.max_terminal_failures,
             )
-        post_failed = NarrativeRunStore.read_failed_narrative_jobs(auto_db)
-        post_cooled = cooled_down_subjects(
-            post_failed,
-            now_utc=finished_utc,
-            failure_cooldown_days=settings.failure_cooldown_days,
-            transient_cooldown_hours=settings.transient_cooldown_hours,
-            max_terminal_failures=settings.max_terminal_failures,
-        )
+            remaining_count = len(remaining_rows)
+            cooled_count = len(post_cooled)
+        else:
+            final_spent = last_spent_today
+            remaining_count = len(raw_candidates)
+            cooled_count = len(cooled_down)
 
         if not batches_out and stop_reason in {
             "daily_summary_budget_exceeded",
             "queue_empty",
             "tick_time_budget_reached",
+            "batch_owner_busy",
         }:
             tick_status = stop_reason
         elif (
@@ -687,11 +728,12 @@ def run_background_summary_tick(
             "daily_cap_micro_usd": daily_cap,
             "daily_spent_usd": _format_micro_usd(final_spent),
             "daily_cap_usd": daily_cap_usd,
-            "unsummarized_remaining": len(remaining_rows),
-            "cooled_down_count": len(post_cooled),
+            "unsummarized_remaining": remaining_count,
+            "cooled_down_count": cooled_count,
             "batches": batches_out,
         }
-        _persist_tick_observability(catalog_config.catalog_dir, payload)
+        if tick_status != "batch_owner_busy":
+            _persist_tick_observability(catalog_config.catalog_dir, payload)
         return payload
 
     if dry_run:
@@ -807,13 +849,13 @@ def _xml_node(
 
 
 def _resolve_windows_launcher(python_executable: Path) -> Path:
-    resolved = python_executable.resolve()
-    if resolved.name.lower() == "pythonw.exe":
-        return resolved
-    sibling = resolved.with_name("pythonw.exe")
+    abs_path = Path(os.path.abspath(os.fspath(python_executable)))
+    if abs_path.name.lower() == "pythonw.exe":
+        return abs_path
+    sibling = abs_path.with_name("pythonw.exe")
     if sibling.is_file():
         return sibling
-    return resolved
+    return abs_path
 
 
 def _current_windows_user_sid() -> str | None:

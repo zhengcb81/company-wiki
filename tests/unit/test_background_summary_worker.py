@@ -386,6 +386,7 @@ def test_versioned_background_summary_json_is_valid_and_consumable(
     assert raw["profile"] == "P4M4"
     assert raw["selector_version"] == "0.9.0"
     assert raw["reading_model_projection"] == "reading-model-input/7"
+    assert raw["max_tokens"] == 1_500_000
     assert settings.daily_cap_micro_usd == 2_000_000
     assert settings.batch_size == 4
     assert settings.max_batches_per_tick == 4
@@ -418,6 +419,7 @@ def test_versioned_background_summary_json_is_valid_and_consumable(
     assert req.profile == "P4M4"
     assert req.selector_version == "0.9.0"
     assert req.reading_model_projection == "reading-model-input/7"
+    assert req.max_tokens == 1_500_000
     assert req.max_micro_usd == 800_000
 
 
@@ -1382,3 +1384,396 @@ def test_tick_default_canonical_composition_wires_receipts_and_summary_owner(
     assert result["batches"][0]["tokens"] == 1234
     assert result["batches"][0]["cost_usd"] == "0.005000"
     assert (catalog_dir / "reading-runs").is_dir()
+
+
+# --------------------------------------------------------------------------- #
+# 6. Round 1 Audit Regression Tests (P0-1, P1-1, P1-2, P2-2, P2-3, P2-4)
+# --------------------------------------------------------------------------- #
+@pytest.mark.unit
+def test_unsummarized_core_filings_query_plan_avoids_idx_locations_status(
+    tmp_path: Path,
+) -> None:
+    db_path = tmp_path / "plan.sqlite3"
+    store = CatalogStore(db_path)
+    _seed_catalog_doc(
+        store,
+        doc_id="doc-plan-1",
+        sha=SHA_1,
+        title="2026 AR",
+        document_kind="annual_report",
+    )
+
+    with ReadOnlyCatalogReader(db_path) as reader:
+        # Confirm both indexes exist on the production schema.
+        index_names = {
+            row["name"]
+            for row in reader.fetchall(
+                "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='locations'"
+            )
+        }
+        assert "idx_locations_status" in index_names
+        assert "idx_locations_source" in index_names
+
+        captured: list[tuple[str, tuple[Any, ...]]] = []
+        orig_fetchall = reader._session.fetchall
+
+        def spy_fetchall(sql: str, params: Any = ()) -> Any:
+            captured.append((sql, tuple(params)))
+            return orig_fetchall(sql, params)
+
+        reader._session.fetchall = spy_fetchall  # type: ignore[method-assign]
+        rows = reader.candidate_reads.unsummarized_core_filings(
+            document_kinds=("annual_report", "prospectus"),
+            mime_types=("application/pdf",),
+            limit=10,
+        )
+        assert len(rows) == 1
+        assert len(captured) == 1
+        sql, params = captured[0]
+        plan_rows = orig_fetchall("EXPLAIN QUERY PLAN " + sql, params)
+        plan_text = "\n".join(str(row["detail"]) for row in plan_rows)
+        assert "idx_locations_status" not in plan_text
+        assert (
+            "idx_locations_source" in plan_text or "idx_locations_document" in plan_text
+        ), plan_text
+
+
+@pytest.mark.unit
+def test_unsummarized_core_filings_kind_priority_keeps_undated_core_ahead_of_quarterly(
+    tmp_path: Path,
+) -> None:
+    db_path = tmp_path / "order.sqlite3"
+    store = CatalogStore(db_path)
+    _seed_catalog_doc(
+        store,
+        doc_id="doc-dated-q1",
+        sha=SHA_1,
+        title="2026 Q1",
+        document_kind="quarterly_report",
+        published_date="2026-04-28",
+        last_seen_at="2026-04-29T00:00:00Z",
+    )
+    _seed_catalog_doc(
+        store,
+        doc_id="doc-undated-ar",
+        sha=SHA_2,
+        title="2025年年度报告",
+        document_kind="annual_report",
+        published_date=None,
+        last_seen_at="2026-01-01T00:00:00Z",
+    )
+    _seed_catalog_doc(
+        store,
+        doc_id="doc-undated-prosp",
+        sha=SHA_3,
+        title="招股说明书",
+        document_kind="prospectus",
+        published_date=None,
+        last_seen_at="2026-01-02T00:00:00Z",
+    )
+
+    with ReadOnlyCatalogReader(db_path) as reader:
+        rows = reader.candidate_reads.unsummarized_core_filings(
+            document_kinds=(
+                "annual_report",
+                "prospectus",
+                "semi_annual_report",
+                "quarterly_report",
+            ),
+            mime_types=("application/pdf",),
+            limit=2,
+        )
+    assert [r["document_id"] for r in rows] == ["doc-undated-ar", "doc-undated-prosp"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "error_code",
+    ["MODEL_BUDGET_DENIED", "MODEL_ADMISSION_UNAVAILABLE", "LEASE_LOST"],
+)
+def test_budget_admission_and_lease_errors_are_transient_and_never_permanently_banned(
+    error_code: str,
+) -> None:
+    now = datetime(2026, 12, 15, 12, 0, 0, tzinfo=timezone.utc)
+
+    def iso(dt: datetime) -> str:
+        return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    # 5 distinct logical runs older than transient_cooldown_hours (6h) -> MUST be eligible!
+    expired_jobs = [
+        {
+            "subject_id": "doc-healthy",
+            "status": "dead_letter",
+            "updated_at": iso(now - timedelta(hours=7 + idx)),
+            "last_error_code": error_code,
+            "run_id": f"bg-sum-run-{idx}",
+        }
+        for idx in range(5)
+    ]
+    assert (
+        cooled_down_subjects(
+            expired_jobs,
+            now_utc=now,
+            failure_cooldown_days=7,
+            transient_cooldown_hours=6,
+            max_terminal_failures=2,
+        )
+        == set()
+    )
+
+    # Recent occurrence within transient_cooldown_hours -> briefly cooled down.
+    recent_jobs = [
+        *expired_jobs,
+        {
+            "subject_id": "doc-healthy",
+            "status": "dead_letter",
+            "updated_at": iso(now - timedelta(hours=2)),
+            "last_error_code": error_code,
+            "run_id": "bg-sum-run-recent",
+        },
+    ]
+    assert cooled_down_subjects(
+        recent_jobs,
+        now_utc=now,
+        failure_cooldown_days=7,
+        transient_cooldown_hours=6,
+        max_terminal_failures=2,
+    ) == {"doc-healthy"}
+
+
+@pytest.mark.unit
+def test_hyphenated_fallback_provider_names_fold_into_single_logical_run() -> None:
+    now = datetime(2026, 12, 15, 12, 0, 0, tzinfo=timezone.utc)
+    old_ts = (now - timedelta(days=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    jobs = [
+        {
+            "subject_id": "doc-hyphen",
+            "status": "dead_letter",
+            "updated_at": old_ts,
+            "last_error_code": "SUMMARY_INVALID",
+            "run_id": "bg-sum-h1",
+        },
+        {
+            "subject_id": "doc-hyphen",
+            "status": "dead_letter",
+            "updated_at": old_ts,
+            "last_error_code": "SUMMARY_INVALID",
+            "run_id": "bg-sum-h1-fb1-z-ai-glm",
+        },
+        {
+            "subject_id": "doc-hyphen",
+            "status": "dead_letter",
+            "updated_at": old_ts,
+            "last_error_code": "SUMMARY_INVALID",
+            "run_id": "bg-sum-h1-fb2-xiaomi-mimo-v2",
+        },
+    ]
+    # All 3 fold into 1 logical run (< max_terminal_failures=2) and >7d old -> eligible!
+    assert (
+        cooled_down_subjects(
+            jobs,
+            now_utc=now,
+            failure_cooldown_days=7,
+            transient_cooldown_hours=6,
+            max_terminal_failures=2,
+        )
+        == set()
+    )
+
+
+@pytest.mark.unit
+def test_batch_owner_lock_pre_probe_and_mid_receipt_overlap_are_clean_exits(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import sys
+
+    scripts_dir = str(REPO_ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import background_summary_worker as cli_mod
+
+    catalog_yaml, summary_cfg, llm_yaml, auto_db, catalog_dir = _setup_worker_env(
+        tmp_path,
+        docs=[
+            {"doc_id": "doc-1", "sha": SHA_1, "title": "2026 AR 1", "document_kind": "annual_report"},
+            {"doc_id": "doc-2", "sha": SHA_2, "title": "2026 AR 2", "document_kind": "annual_report"},
+        ],
+        worker_overrides={"batch_size": 1, "max_batches_per_tick": 2},
+    )
+    status_path = catalog_dir / "background-summary-status.json"
+    runs_path = catalog_dir / "background-summary-runs.jsonl"
+    sentinel = json.dumps({"sentinel": "preserve-on-busy"})
+    status_path.write_text(sentinel, encoding="utf-8")
+
+    # Case 1: Pre-batch batch-owner.lock held -> batch_owner_busy, exit 0, no status clobber!
+    owner_lock = auto_db.with_name(auto_db.name + ".batch-owner.lock")
+    with os_file_mutex(owner_lock, timeout_seconds=0.1):
+        rc = cli_mod.main(
+            [
+                "tick",
+                "--config",
+                str(catalog_yaml),
+                "--summary-config",
+                str(summary_cfg),
+                "--llm-config",
+                str(llm_yaml),
+                "--automation-db",
+                str(auto_db),
+            ]
+        )
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert out["status"] == "batch_owner_busy"
+    assert out["stop_reason"] == "batch_owner_busy"
+    assert out["batches_executed"] == 0
+    assert status_path.read_text(encoding="utf-8") == sentinel
+    assert not runs_path.exists()
+
+    # Case 2: Mid-receipt summary_batch_FileMutexLockedError on batch 0 -> batch_owner_busy, no clobber!
+    def busy_first_exec(req: IncrementalReadRequest) -> dict[str, Any]:
+        return {
+            "items": [
+                {
+                    "source_ref": req.sources[0].to_dict(),
+                    "state": "uncertain",
+                    "reused": False,
+                    "reason_codes": ["summary_batch_FileMutexLockedError"],
+                }
+            ],
+            "usage": {
+                "cost_usd": "0",
+                "tokens": 0,
+                "model_requests": 0,
+                "summary_batch": {
+                    "status": "failed",
+                    "error": "summary_batch_FileMutexLockedError",
+                },
+            },
+        }
+
+    res_busy0 = run_background_summary_tick(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        llm_config_path=llm_yaml,
+        automation_db=auto_db,
+        read_executor=busy_first_exec,
+    )
+    assert res_busy0["status"] == "batch_owner_busy"
+    assert res_busy0["stop_reason"] == "batch_owner_busy"
+    assert res_busy0["batches_executed"] == 0
+    assert status_path.read_text(encoding="utf-8") == sentinel
+    assert not runs_path.exists()
+
+    # Case 3: Batch 0 succeeds, batch 1 hits FileMutexLockedError -> completed with stop_reason=batch_owner_busy!
+    call_no = {"n": 0}
+
+    def ok_then_busy_exec(req: IncrementalReadRequest) -> dict[str, Any]:
+        call_no["n"] += 1
+        if call_no["n"] == 1:
+            return {
+                "items": [
+                    {
+                        "source_ref": req.sources[0].to_dict(),
+                        "state": STATE_SUMMARIZED,
+                        "reused": False,
+                        "reason_codes": [],
+                    }
+                ],
+                "usage": {"cost_usd": "0.020000", "tokens": 500, "model_requests": 1},
+            }
+        return busy_first_exec(req)
+
+    res_partial = run_background_summary_tick(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        llm_config_path=llm_yaml,
+        automation_db=auto_db,
+        read_executor=ok_then_busy_exec,
+    )
+    assert res_partial["status"] == "completed"
+    assert res_partial["stop_reason"] == "batch_owner_busy"
+    assert res_partial["batches_executed"] == 1
+    assert res_partial["counts"][STATE_SUMMARIZED] == 1
+    assert json.loads(status_path.read_text(encoding="utf-8")) == res_partial
+    assert len(runs_path.read_text(encoding="utf-8").splitlines()) == 1
+
+
+@pytest.mark.unit
+def test_resolve_windows_launcher_preserves_venv_dir_without_dereferencing_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    venv_scripts = tmp_path / "venv" / "Scripts"
+    base_dir = tmp_path / "base_python"
+    venv_scripts.mkdir(parents=True)
+    base_dir.mkdir(parents=True)
+
+    venv_py = venv_scripts / "python.exe"
+    venv_pyw = venv_scripts / "pythonw.exe"
+    base_py = base_dir / "python.exe"
+    base_pyw = base_dir / "pythonw.exe"
+    base_py.write_bytes(b"")
+    base_pyw.write_bytes(b"")
+    venv_pyw.write_bytes(b"")
+    venv_py.write_bytes(b"")
+
+    # Simulate symlink resolution where Path.resolve() would escape to base_dir.
+    orig_resolve = Path.resolve
+
+    def fake_resolve(self: Path, strict: bool = False) -> Path:
+        if self == venv_py:
+            return base_py
+        return orig_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", fake_resolve)
+    launcher = bg_mod._resolve_windows_launcher(venv_py)
+    assert launcher == venv_pyw
+    assert launcher.parent == venv_scripts
+
+    # Without sibling pythonw.exe in venv, stays on venv python.exe (does NOT jump to base pythonw.exe).
+    venv_pyw.unlink()
+    launcher_no_pyw = bg_mod._resolve_windows_launcher(venv_py)
+    assert launcher_no_pyw == venv_py
+
+
+@pytest.mark.unit
+def test_zero_batch_tick_skips_redundant_post_loop_db_queries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalog_yaml, summary_cfg, llm_yaml, auto_db, _ = _setup_worker_env(
+        tmp_path,
+        docs=[{"doc_id": "doc-1", "sha": SHA_1, "title": "2026 AR", "document_kind": "annual_report"}],
+    )
+    query_counts = {"daily": 0, "failed": 0, "filings": 0}
+
+    orig_daily = NarrativeRunStore.read_daily_charged_micro_usd
+    orig_failed = NarrativeRunStore.read_failed_narrative_jobs
+    from company_wiki.catalog_storage.candidate_reads import CatalogCandidateReads
+
+    orig_filings = CatalogCandidateReads.unsummarized_core_filings
+
+    def spy_daily(cls: Any, db: Path, day: str | None = None) -> int:
+        query_counts["daily"] += 1
+        return 2_000_000  # Exhaust daily cap immediately so 0 batches execute.
+
+    def spy_failed(cls: Any, db: Path) -> list[dict[str, Any]]:
+        query_counts["failed"] += 1
+        return orig_failed(db)
+
+    def spy_filings(self: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        query_counts["filings"] += 1
+        return orig_filings(self, **kwargs)
+
+    monkeypatch.setattr(NarrativeRunStore, "read_daily_charged_micro_usd", classmethod(spy_daily))
+    monkeypatch.setattr(NarrativeRunStore, "read_failed_narrative_jobs", classmethod(spy_failed))
+    monkeypatch.setattr(CatalogCandidateReads, "unsummarized_core_filings", spy_filings)
+    assert orig_daily is not None
+
+    result = run_background_summary_tick(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        llm_config_path=llm_yaml,
+        automation_db=auto_db,
+    )
+    assert result["status"] == "daily_summary_budget_exceeded"
+    assert result["batches_executed"] == 0
+    assert query_counts == {"daily": 1, "failed": 1, "filings": 1}
