@@ -329,10 +329,10 @@ def test_glm_narrative_model_options_wired_cleanly(monkeypatch):
     cfg = Config.load(llm_provider="glm", validation_scope="llm")
     opts = model_options_from_config(cfg.llm, purpose="narrative")
     assert opts["model_id"] == "glm-5.3-flash"
-    assert opts["endpoint"] == "https://api.z.ai/api/paas/v4/chat/completions"
+    assert opts["endpoint"] == "https://api.z.ai/api/coding/paas/v4/chat/completions"
     assert opts["api_key_env"] == "ZAI_API_KEY"
     assert opts["output_token_field"] == "max_tokens"
-    assert opts["thinking"] == "disabled"
+    assert opts["reasoning_effort"] == "low"
 
 
 @pytest.mark.parametrize("environment_present", [True, False])

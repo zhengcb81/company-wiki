@@ -25,7 +25,7 @@ llm:
   generation_policy:
     glm:
       narrative:
-        thinking: "disabled"
+        reasoning_effort: "low"
     mimo:
       narrative:
         thinking: "disabled"

@@ -52,7 +52,7 @@ def test_primary_and_secondary_defaults_are_exact() -> None:
 
     assert llm.fallback.provider == "glm"
     assert llm.fallback.model == "glm-5.3-flash"
-    assert llm.fallback.base_url == "https://api.z.ai/api/paas/v4"
+    assert llm.fallback.base_url == "https://api.z.ai/api/coding/paas/v4"
     assert llm.fallback.api_key_env == "ZAI_API_KEY"
     assert llm.fallback.usage_scope == "general"
 

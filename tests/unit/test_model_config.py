@@ -22,7 +22,7 @@ def test_repository_model_config_is_the_single_valid_source():
     assert minimax.api_key_env == "MINIMAX_API_KEY"
     glm = profiles["glm"]
     assert glm.model == "glm-5.3-flash"
-    assert glm.base_url == "https://api.z.ai/api/paas/v4"
+    assert glm.base_url == "https://api.z.ai/api/coding/paas/v4"
     assert glm.api_key_env == "ZAI_API_KEY"
     for profile in profiles.values():
         assert profile.model and profile.model == profile.model.strip()
