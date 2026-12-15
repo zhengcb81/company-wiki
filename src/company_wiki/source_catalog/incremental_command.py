@@ -212,7 +212,11 @@ def _run_read(args: argparse.Namespace, request: dict, summary_owner: ReadingSum
 
             summary_runner = configured_summary if parsed.reading_level == READING_LEVEL_SUMMARY else None
             if resume:
-                return receipts.resume_existing(parsed, summary_runner=summary_runner)
+                return receipts.resume_existing(
+                    parsed,
+                    summary_runner=summary_runner,
+                    new_summary_configured=args.summary_batch_config is not None,
+                )
             return receipts.read(
                 parsed, summary_runner=summary_runner,
                 new_summary_configured=args.summary_batch_config is not None,

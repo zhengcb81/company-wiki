@@ -93,14 +93,24 @@ class IncrementalRunReceipts:
                 new_summary_configured=new_summary_configured,
             )
 
-    def resume_existing(self, request: IncrementalReadRequest, *, summary_runner=None) -> dict:
+    def resume_existing(
+        self,
+        request: IncrementalReadRequest,
+        *,
+        summary_runner=None,
+        new_summary_configured: bool = False,
+    ) -> dict:
         path = self._path(request.run_id)
         if not path.is_file():
             return self._resume_refusal(request, "not_found")
         try:
             with os_file_mutex(path.with_suffix(".lock"), timeout_seconds=0.2, create=False):
                 return self._read_locked(
-                    request, path, summary_runner=summary_runner, resume_existing=True,
+                    request,
+                    path,
+                    summary_runner=summary_runner,
+                    new_summary_configured=new_summary_configured,
+                    resume_existing=True,
                 )
         except FileNotFoundError:
             return self._resume_refusal(request, "not_found")
@@ -145,10 +155,26 @@ class IncrementalRunReceipts:
                 return self._resume_refusal(request, "scope_mismatch")
             raise IncrementalReadError("reading_run_scope_changed")
         execution = record.get("summary_execution")
+        deferred_pre_admission = False
         if resume_existing and summary and not self._summary_owner.matches_existing(
             self._automation_db, request.run_id, execution,
         ):
-            return self._resume_refusal(request, "ledger_unavailable")
+            prior_receipt = record.get("receipt")
+            prior_summary_batch = (
+                prior_receipt.get("usage", {}).get("summary_batch")
+                if isinstance(prior_receipt, dict) and isinstance(prior_receipt.get("usage"), dict)
+                else None
+            )
+            if (
+                new_summary_configured
+                and "summary_execution" not in record
+                and isinstance(prior_summary_batch, dict)
+                and prior_summary_batch.get("status") == "deferred"
+                and not self._ledger_exists_or_unavailable(request.run_id)
+            ):
+                deferred_pre_admission = True
+            else:
+                return self._resume_refusal(request, "ledger_unavailable")
         prior_usage = (record.get("receipt") or {}).get("usage")
 
         def admit(plan):
@@ -157,7 +183,7 @@ class IncrementalRunReceipts:
                 _publish_json(path, record)
 
         def generate(**kwargs):
-            if resume_existing:
+            if resume_existing and not deferred_pre_admission:
                 return summary_runner(
                     **kwargs, saved_execution=execution, on_admitted=admit, resume_existing=True,
                 )
@@ -178,6 +204,12 @@ class IncrementalRunReceipts:
         ))
         _publish_json(path, {**record, "receipt": receipt})
         return {**receipt, "resume_status": "resumed"} if resume_existing else receipt
+
+    def _ledger_exists_or_unavailable(self, run_id: str) -> bool:
+        try:
+            return self._summary_owner.exists(self._automation_db, run_id)
+        except Exception:  # noqa: BLE001 - corrupt/unreadable ledger fails closed
+            return True
 
     def status(self, run_id: object) -> dict:
         record = _read_json(self._path(run_id))

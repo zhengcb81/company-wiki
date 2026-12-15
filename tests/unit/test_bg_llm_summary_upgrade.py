@@ -1591,9 +1591,616 @@ def test_load_llm_chain_never_reads_yaml_api_keys(
 
 
 @pytest.mark.unit
+def test_resume_existing_recovers_proven_daily_budget_deferral_and_keeps_fail_closed_guards(
+    tmp_path: Path,
+) -> None:
+    raw_dir = tmp_path / "companies"
+    raw_dir.mkdir()
+    catalog_dir = tmp_path / "catalog"
+    catalog = SourceCatalog(
+        CatalogConfig(
+            project_root=tmp_path,
+            catalog_dir=catalog_dir,
+            roots=(RootSpec("companies", raw_dir, "company_raw"),),
+        )
+    )
+    try:
+        service = IncrementalReadService(catalog=catalog)
+        ref = _source_ref("doc-day2-resume", SHA_A)
+        request = IncrementalReadRequest.from_dict(
+            {
+                "schema_version": INCREMENTAL_READ_REQUEST_SCHEMA,
+                "run_id": "day1-deferred-day2-resume",
+                "reading_level": "summary",
+                "sources": [ref],
+                "limits": None,
+            }
+        )
+        owner = ConfiguredReadingSummaries()
+        receipts_dir = catalog_dir / "reading-runs"
+        automation_db = tmp_path / "automation.sqlite3"
+        receipts = IncrementalRunReceipts(
+            service,
+            directory=receipts_dir,
+            automation_db=automation_db,
+            summary_owner=owner,
+        )
+
+        # Day 1: deferred due to daily budget cap before admission.
+        def defer_runner(**_kwargs: Any) -> dict[str, Any]:
+            raise _DailySummaryBudgetExceeded("daily_summary_budget_exceeded")
+
+        day1 = receipts.read(
+            request,
+            summary_runner=defer_runner,
+            new_summary_configured=True,
+        )
+        assert day1["items"][0]["state"] == STATE_DEFERRED
+        assert day1["usage"]["cost_state"] == "settled"
+
+        # Guard 1: resume_existing WITHOUT new_summary_configured stays fail-closed.
+        no_cfg = receipts.resume_existing(
+            request,
+            summary_runner=defer_runner,
+            new_summary_configured=False,
+        )
+        assert no_cfg["resume_status"] == "ledger_unavailable"
+
+        # Guard 2: if a run already exists in automation_db for run_id, stays fail-closed.
+        auto = AutomationStore(automation_db)
+        job = _seed_summarize_job(auto, "preexisting-day1", ts="2026-12-15T10:00:00Z")
+        NarrativeRunStore(automation_db).create_run(
+            run_id=request.run_id,
+            input_hash=SHA_A,
+            job_ids=(job.job_id,),
+            model_id="MiniMax-M3.1-Flash",
+            prompt_version="prompt-1",
+            pricing_version="price-1",
+            input_micro_usd_per_million_tokens=300_000,
+            output_micro_usd_per_million_tokens=1_200_000,
+            max_tokens=100_000,
+            max_micro_usd=1_000_000,
+            max_output_bytes=1_000_000,
+            created_at="2026-12-15T10:00:00Z",
+        )
+        existing_db_refusal = receipts.resume_existing(
+            request,
+            summary_runner=defer_runner,
+            new_summary_configured=True,
+        )
+        assert existing_db_refusal["resume_status"] == "ledger_unavailable"
+        automation_db.unlink()
+
+        # Guard 3: tampered non-deferred receipt stays fail-closed.
+        receipt_file = next(receipts_dir.glob("*.json"))
+        original_bytes = receipt_file.read_bytes()
+        tampered = json.loads(original_bytes)
+        tampered["receipt"]["usage"]["summary_batch"]["status"] = "failed"
+        receipt_file.write_text(json.dumps(tampered), encoding="utf-8")
+        assert (
+            receipts.resume_existing(
+                request,
+                summary_runner=defer_runner,
+                new_summary_configured=True,
+            )["resume_status"]
+            == "ledger_unavailable"
+        )
+        # Guard 4: tampered explicit summary_execution=None stays fail-closed.
+        tampered_exec = json.loads(original_bytes)
+        tampered_exec["summary_execution"] = None
+        receipt_file.write_text(json.dumps(tampered_exec), encoding="utf-8")
+        assert (
+            receipts.resume_existing(
+                request,
+                summary_runner=defer_runner,
+                new_summary_configured=True,
+            )["resume_status"]
+            == "ledger_unavailable"
+        )
+        receipt_file.write_bytes(original_bytes)
+
+        # Day 2: resume_existing WITH new_summary_configured=True admits and executes cleanly!
+        observed_kwargs: list[dict[str, Any]] = []
+
+        def day2_runner(**kwargs: Any) -> dict[str, Any]:
+            observed_kwargs.append(kwargs)
+            kwargs["on_admitted"](
+                {
+                    "request": {"run_id": request.run_id},
+                    "work_dir": str(tmp_path / "work"),
+                    "native_run": {},
+                    "execution_sha256": SHA_A,
+                }
+            )
+            return {
+                "schema_version": "narrative-batch-result/1",
+                "run_id": request.run_id,
+                "status": "completed",
+                "documents": [
+                    {
+                        "document_id": "doc-day2-resume",
+                        "status": "completed",
+                        "artifact_ref": {
+                            "artifact_version_id": "art-day2",
+                            "content_sha256": SHA_B,
+                            "byte_size": 300,
+                        },
+                        "errors": [],
+                    }
+                ],
+                "budget": {"tokens": 250, "estimated_micro_usd": 120},
+            }
+
+        resumed = receipts.resume_existing(
+            request,
+            summary_runner=day2_runner,
+            new_summary_configured=True,
+        )
+        assert resumed["resume_status"] == "resumed"
+        assert resumed["items"][0]["state"] == STATE_SUMMARIZED
+        assert resumed["items"][0]["result_ref"]["artifact_version_id"] == "art-day2"
+        assert len(observed_kwargs) == 1
+        assert observed_kwargs[0]["saved_execution"] is None
+        assert "resume_existing" not in observed_kwargs[0]
+        saved_after = json.loads(receipt_file.read_text(encoding="utf-8"))
+        assert "summary_execution" in saved_after
+    finally:
+        catalog.close()
+
+
+@pytest.mark.unit
+def test_multi_batch_same_base_work_dir_avoids_storage_baseline_conflict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+    monkeypatch.setenv("MINIMAX_API_KEY", "test-env-minimax")
+    monkeypatch.setenv("ZAI_API_KEY", "test-env-glm")
+    monkeypatch.delenv("MIMO_API_KEY", raising=False)
+
+    llm_cfg = _write_three_tier_llm_yaml(tmp_path / "llm.yaml")
+    batch_cfg = tmp_path / "summary-batch.json"
+    batch_cfg.write_text(
+        json.dumps(
+            {
+                "profile": "P2M2",
+                "max_seconds": 300,
+                "max_tokens": 100_000,
+                "max_cost_usd": "1.00",
+                "pricing": {
+                    "version": "p/1",
+                    "input_micro_usd_per_million_tokens": 300_000,
+                    "output_micro_usd_per_million_tokens": 1_200_000,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    config_path = tmp_path / "config" / "source_catalog.yaml"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text("", encoding="utf-8")
+    shared_base_work_dir = tmp_path / "reading-run-work"
+    args = _make_args(
+        llm_config=llm_cfg,
+        batch_config=batch_cfg,
+        work_dir=shared_base_work_dir,
+    )
+
+    used_work_dirs: list[tuple[str, Path]] = []
+
+    def baseline_enforcing_run_batch(
+        batch: NarrativeBatchRequest, **kwargs: Any
+    ) -> dict[str, Any]:
+        work_dir: Path = kwargs["work_dir"]
+        work_dir.mkdir(parents=True, exist_ok=True)
+        baseline = work_dir / "storage-baseline.json"
+        if baseline.exists():
+            saved = json.loads(baseline.read_text(encoding="utf-8"))
+            if saved.get("input_hash") != batch.input_hash:
+                raise ValueError("BATCH_WORK_DIRECTORY_CONFLICT")
+        else:
+            baseline.write_text(
+                json.dumps({"input_hash": batch.input_hash}),
+                encoding="utf-8",
+            )
+        used_work_dirs.append((batch.run_id, work_dir))
+        if kwargs.get("on_admitted"):
+            kwargs["on_admitted"]()
+        doc_id = batch.sources[0].document_id
+        if "-fb1-" not in batch.run_id:
+            return {
+                "schema_version": "narrative-batch-result/1",
+                "run_id": batch.run_id,
+                "status": "failed",
+                "documents": [
+                    {
+                        "document_id": doc_id,
+                        "status": "dead_letter",
+                        "artifact_ref": None,
+                        "errors": ["MODEL_HTTP_INCOMPLETE"],
+                    }
+                ],
+                "budget": {"tokens": 500, "estimated_micro_usd": 1_000},
+            }
+        return {
+            "schema_version": "narrative-batch-result/1",
+            "run_id": batch.run_id,
+            "status": "completed",
+            "documents": [
+                {
+                    "document_id": doc_id,
+                    "status": "completed",
+                    "artifact_ref": {
+                        "artifact_version_id": f"art-{batch.run_id}",
+                        "content_sha256": SHA_A,
+                        "byte_size": 200,
+                    },
+                    "errors": [],
+                }
+            ],
+            "budget": {"tokens": 400, "estimated_micro_usd": 800},
+        }
+
+    monkeypatch.setattr(scheduled_mod, "run_batch", baseline_enforcing_run_batch)
+    owner = ConfiguredReadingSummaries()
+    admitted_plans: list[dict[str, Any]] = []
+
+    r1 = owner.run(
+        args,
+        config_path,
+        600,
+        tmp_path / "auto.sqlite3",
+        run_id="sr-read-batch1",
+        sources=[_source_ref("doc-b1", SHA_A)],
+        saved_execution=None,
+        on_admitted=admitted_plans.append,
+    )
+    r2 = owner.run(
+        args,
+        config_path,
+        600,
+        tmp_path / "auto.sqlite3",
+        run_id="sr-read-batch2",
+        sources=[_source_ref("doc-b2", SHA_B)],
+        saved_execution=None,
+        on_admitted=admitted_plans.append,
+    )
+
+    assert r1["status"] == "completed"
+    assert r2["status"] == "completed"
+    assert [rid for rid, _ in used_work_dirs] == [
+        "sr-read-batch1",
+        "sr-read-batch1-fb1-glm",
+        "sr-read-batch2",
+        "sr-read-batch2-fb1-glm",
+    ]
+    # Every run and fallback sub-run got its own deterministic subdir under shared_base_work_dir.
+    dirs = [wd for _, wd in used_work_dirs]
+    assert len(set(dirs)) == 4
+    assert all(wd.parent == shared_base_work_dir.resolve() for wd in dirs)
+    assert admitted_plans[0]["work_dir"] == str(dirs[0])
+    assert admitted_plans[1]["work_dir"] == str(dirs[2])
+
+
+@pytest.mark.unit
+def test_fallback_exception_advances_to_next_provider_and_preserves_primary_successes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+    monkeypatch.setenv("MINIMAX_API_KEY", "test-env-minimax")
+    monkeypatch.setenv("ZAI_API_KEY", "test-env-glm")
+    monkeypatch.setenv("MIMO_API_KEY", "test-env-mimo")
+
+    llm_cfg = _write_three_tier_llm_yaml(tmp_path / "llm.yaml")
+    batch_cfg = tmp_path / "summary-batch.json"
+    batch_cfg.write_text(
+        json.dumps(
+            {
+                "profile": "P2M2",
+                "max_seconds": 300,
+                "max_tokens": 100_000,
+                "max_cost_usd": "1.00",
+                "pricing": {
+                    "version": "p/1",
+                    "input_micro_usd_per_million_tokens": 300_000,
+                    "output_micro_usd_per_million_tokens": 1_200_000,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    config_path = tmp_path / "config" / "source_catalog.yaml"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text("", encoding="utf-8")
+    args = _make_args(llm_config=llm_cfg, batch_config=batch_cfg, work_dir=tmp_path / "work")
+    sources = [_source_ref("doc-ok", SHA_A), _source_ref("doc-fail", SHA_B)]
+
+    # Case A: primary succeeds on doc-ok & fails on doc-fail, fb1 raises RuntimeError, fb2 recovers doc-fail.
+    def run_fb1_raises_fb2_recovers(batch: NarrativeBatchRequest, **_kwargs: Any) -> dict[str, Any]:
+        if batch.run_id == "exc-run-a":
+            return {
+                "schema_version": "narrative-batch-result/1",
+                "run_id": batch.run_id,
+                "status": "partial",
+                "documents": [
+                    {
+                        "document_id": "doc-ok",
+                        "status": "completed",
+                        "artifact_ref": {
+                            "artifact_version_id": "art-primary-ok",
+                            "content_sha256": SHA_A,
+                            "byte_size": 150,
+                        },
+                        "errors": [],
+                    },
+                    {
+                        "document_id": "doc-fail",
+                        "status": "dead_letter",
+                        "artifact_ref": None,
+                        "errors": ["MODEL_RATE_LIMIT"],
+                    },
+                ],
+                "budget": {"tokens": 2000, "estimated_micro_usd": 500},
+            }
+        if batch.run_id == "exc-run-a-fb1-glm":
+            raise RuntimeError("transient mutex lock in fallback 1")
+        if batch.run_id == "exc-run-a-fb2-mimo":
+            return {
+                "schema_version": "narrative-batch-result/1",
+                "run_id": batch.run_id,
+                "status": "completed",
+                "documents": [
+                    {
+                        "document_id": "doc-fail",
+                        "status": "completed",
+                        "artifact_ref": {
+                            "artifact_version_id": "art-mimo-recovered",
+                            "content_sha256": SHA_B,
+                            "byte_size": 180,
+                        },
+                        "errors": [],
+                    }
+                ],
+                "budget": {"tokens": 1500, "estimated_micro_usd": 400},
+            }
+        raise AssertionError(f"unexpected run_id {batch.run_id}")
+
+    monkeypatch.setattr(scheduled_mod, "run_batch", run_fb1_raises_fb2_recovers)
+    owner = ConfiguredReadingSummaries()
+    rec_a = owner.run(
+        args,
+        config_path,
+        600,
+        tmp_path / "auto-a.sqlite3",
+        run_id="exc-run-a",
+        sources=sources,
+        saved_execution=None,
+        on_admitted=lambda _p: None,
+    )
+    assert rec_a["status"] == "completed"
+    docs_a = {d["document_id"]: d for d in rec_a["documents"]}
+    assert docs_a["doc-ok"]["artifact_ref"]["artifact_version_id"] == "art-primary-ok"
+    assert docs_a["doc-fail"]["artifact_ref"]["artifact_version_id"] == "art-mimo-recovered"
+
+    # Case B: BOTH fb1 and fb2 raise RuntimeError -> doc-ok's artifact_ref is STILL preserved!
+    def run_all_fallbacks_raise(batch: NarrativeBatchRequest, **_kwargs: Any) -> dict[str, Any]:
+        if batch.run_id == "exc-run-b":
+            return {
+                "schema_version": "narrative-batch-result/1",
+                "run_id": batch.run_id,
+                "status": "partial",
+                "documents": [
+                    {
+                        "document_id": "doc-ok",
+                        "status": "completed",
+                        "artifact_ref": {
+                            "artifact_version_id": "art-primary-preserved",
+                            "content_sha256": SHA_A,
+                            "byte_size": 150,
+                        },
+                        "errors": [],
+                    },
+                    {
+                        "document_id": "doc-fail",
+                        "status": "dead_letter",
+                        "artifact_ref": None,
+                        "errors": ["MODEL_TIMEOUT"],
+                    },
+                ],
+                "budget": {"tokens": 2000, "estimated_micro_usd": 500},
+            }
+        raise RuntimeError(f"crash in {batch.run_id}")
+
+    monkeypatch.setattr(scheduled_mod, "run_batch", run_all_fallbacks_raise)
+    rec_b = owner.run(
+        args,
+        config_path,
+        600,
+        tmp_path / "auto-b.sqlite3",
+        run_id="exc-run-b",
+        sources=sources,
+        saved_execution=None,
+        on_admitted=lambda _p: None,
+    )
+    assert rec_b["status"] == "partial"
+    docs_b = {d["document_id"]: d for d in rec_b["documents"]}
+    assert docs_b["doc-ok"]["artifact_ref"]["artifact_version_id"] == "art-primary-preserved"
+    assert docs_b["doc-fail"]["artifact_ref"] is None
+    assert docs_b["doc-fail"]["errors"] == ["MODEL_TIMEOUT"]
+
+
+@pytest.mark.unit
+def test_incompatible_fallback_provider_is_skipped_while_invalid_primary_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+    monkeypatch.setenv("MINIMAX_API_KEY", "test-env-minimax")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-env-claude")
+    monkeypatch.setenv("MIMO_API_KEY", "test-env-mimo")
+
+    batch_cfg = tmp_path / "summary-batch.json"
+    raw_batch = {
+        "pricing": {
+            "version": "p/1",
+            "input_micro_usd_per_million_tokens": 100_000,
+            "output_micro_usd_per_million_tokens": 200_000,
+        }
+    }
+    batch_cfg.write_text(json.dumps(raw_batch), encoding="utf-8")
+
+    # Incompatible fallback (claude) is skipped cleanly; mimo remains.
+    fallback_claude = tmp_path / "llm-fb-claude.yaml"
+    fallback_claude.write_text(
+        yaml.safe_dump(
+            {
+                "llm": {
+                    "provider": "minimax",
+                    "fallback": {"provider": "claude", "enabled": True, "usage_scope": "general"},
+                    "fallbacks": [
+                        {"provider": "claude", "enabled": True, "usage_scope": "general"},
+                        {"provider": "mimo", "enabled": True, "usage_scope": "general"},
+                    ],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    cands = scheduled_mod._resolve_candidate_providers(
+        _make_args(llm_config=fallback_claude, batch_config=batch_cfg),
+        raw_batch,
+    )
+    assert [llm.provider for llm, _ in cands] == ["minimax", "mimo"]
+
+    # Incompatible PRIMARY (claude) still raises cleanly before running.
+    primary_claude = tmp_path / "llm-primary-claude.yaml"
+    primary_claude.write_text(
+        yaml.safe_dump(
+            {
+                "llm": {
+                    "provider": "claude",
+                    "fallback": {"provider": "mimo", "enabled": True, "usage_scope": "general"},
+                    "fallbacks": [
+                        {"provider": "mimo", "enabled": True, "usage_scope": "general"},
+                    ],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="OpenAI-compatible"):
+        scheduled_mod._resolve_candidate_providers(
+            _make_args(llm_config=primary_claude, batch_config=batch_cfg),
+            raw_batch,
+        )
+
+
+@pytest.mark.unit
+def test_read_fallback_run_ids_is_case_sensitive(tmp_path: Path) -> None:
+    db_path = tmp_path / "case-sensitive.sqlite3"
+    auto = AutomationStore(db_path)
+    today = datetime.now(timezone.utc).date().isoformat()
+    t1 = f"{today}T09:00:00Z"
+    t2 = f"{today}T09:30:00Z"
+    gen = auto.set_runtime_gate(RuntimeState.ENABLED, updated_at=t1).control_generation
+    store = NarrativeRunStore(db_path)
+
+    _seed_reservation(
+        auto, store, gen, run_id="RunA", job_name="cs-primary",
+        reserved_at=t1, lease_until=t2, input_tokens_bound=10_000,
+        settle_usage=ModelUsage(10_000, 0),
+    )
+    _seed_reservation(
+        auto, store, gen, run_id="RunA-fb1-glm", job_name="cs-match",
+        reserved_at=t1, lease_until=t2, input_tokens_bound=20_000,
+        settle_usage=ModelUsage(20_000, 0),
+    )
+    _seed_reservation(
+        auto, store, gen, run_id="runa-fb1-glm", job_name="cs-lower-mismatch",
+        reserved_at=t1, lease_until=t2, input_tokens_bound=50_000,
+        settle_usage=ModelUsage(50_000, 0),
+    )
+
+    assert store.fallback_run_ids("RunA") == ("RunA-fb1-glm",)
+    usage = ConfiguredReadingSummaries().usage(db_path, "RunA")
+    assert usage is not None
+    assert usage["tokens"] == 30_000
+    assert usage["model_attempts"] == 2
+
+
+@pytest.mark.unit
+def test_fallback_decrements_max_tokens_and_stops_when_token_budget_exhausted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+    monkeypatch.setenv("MINIMAX_API_KEY", "test-env-minimax")
+    monkeypatch.setenv("ZAI_API_KEY", "test-env-glm")
+    monkeypatch.setenv("MIMO_API_KEY", "test-env-mimo")
+
+    llm_cfg = _write_three_tier_llm_yaml(tmp_path / "llm.yaml")
+    batch_cfg = tmp_path / "summary-batch.json"
+    batch_cfg.write_text(
+        json.dumps(
+            {
+                "profile": "P2M2",
+                "max_seconds": 300,
+                "max_tokens": 10_000,
+                "max_cost_usd": "2.00",
+                "pricing": {
+                    "version": "p/1",
+                    "input_micro_usd_per_million_tokens": 300_000,
+                    "output_micro_usd_per_million_tokens": 1_200_000,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    config_path = tmp_path / "config" / "source_catalog.yaml"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text("", encoding="utf-8")
+    args = _make_args(llm_config=llm_cfg, batch_config=batch_cfg, work_dir=tmp_path / "work")
+
+    seen_token_caps: list[tuple[str, int]] = []
+
+    def fake_run_batch(batch: NarrativeBatchRequest, **_kwargs: Any) -> dict[str, Any]:
+        seen_token_caps.append((batch.run_id, batch.max_tokens))
+        spent_tokens = 6_000 if batch.run_id == "tok-cap-run" else 4_000
+        return {
+            "schema_version": "narrative-batch-result/1",
+            "run_id": batch.run_id,
+            "status": "failed",
+            "documents": [
+                {
+                    "document_id": "doc-1",
+                    "status": "dead_letter",
+                    "artifact_ref": None,
+                    "errors": ["MODEL_HTTP_INCOMPLETE"],
+                }
+            ],
+            "budget": {"tokens": spent_tokens, "estimated_micro_usd": 1_000},
+        }
+
+    monkeypatch.setattr(scheduled_mod, "run_batch", fake_run_batch)
+    ConfiguredReadingSummaries().run(
+        args,
+        config_path,
+        600,
+        tmp_path / "auto.sqlite3",
+        run_id="tok-cap-run",
+        sources=[_source_ref("doc-1", SHA_A)],
+        saved_execution=None,
+        on_admitted=lambda _p: None,
+    )
+    # Primary gets 10_000 and spends 6_000 -> fb1 gets remaining 4_000 and spends 4_000 -> fb2 skipped (0 remaining)!
+    assert seen_token_caps == [
+        ("tok-cap-run", 10_000),
+        ("tok-cap-run-fb1-glm", 4_000),
+    ]
+
+
+@pytest.mark.unit
 def test_money_helper_and_batch_request_exports_remain_consistent() -> None:
     assert batch_request_mod._money("2.00") == 2_000_000
     assert scheduled_mod._format_micro_usd(2_000_000) == "2"
     assert scheduled_mod._format_micro_usd(1_500_000) == "1.5"
     assert scheduled_mod._format_micro_usd(1) == "0.000001"
     assert STATE_FAILED == "failed"
+    assert "MODEL_HTTP_INCOMPLETE" in scheduled_mod._FALLBACK_ELIGIBLE_ERRORS

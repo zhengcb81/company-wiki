@@ -858,10 +858,10 @@ def read_daily_charged_micro_usd(
 def read_fallback_run_ids(
     connection: sqlite3.Connection, run_id: str,
 ) -> tuple[str, ...]:
-    """Return fallback sub-run ids matching ``<run_id>-fb%``."""
-    escaped = run_id.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    """Return fallback sub-run ids matching ``<run_id>-fb...`` (case-sensitive)."""
+    prefix = f"{run_id}-fb"
     rows = connection.execute(
-        "SELECT run_id FROM narrative_runs WHERE run_id LIKE ? ESCAPE '\\' ORDER BY run_id",
-        (f"{escaped}-fb%",),
+        "SELECT run_id FROM narrative_runs WHERE substr(run_id, 1, ?) = ? ORDER BY run_id",
+        (len(prefix), prefix),
     ).fetchall()
     return tuple(str(row[0]) for row in rows)

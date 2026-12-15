@@ -6,6 +6,7 @@ import argparse
 from decimal import Decimal
 import hashlib
 import json
+import logging
 from pathlib import Path
 import sqlite3
 import time
@@ -24,6 +25,8 @@ from .narrative_run_store import NarrativeRunError, NarrativeRunStore
 
 __all__ = ["ConfiguredReadingSummaries"]
 
+_logger = logging.getLogger(__name__)
+
 _FALLBACK_MIN_REMAINING_SECONDS = 45.0
 _FALLBACK_ELIGIBLE_ERRORS = frozenset({
     "MODEL_RATE_LIMIT",
@@ -33,6 +36,7 @@ _FALLBACK_ELIGIBLE_ERRORS = frozenset({
     "MODEL_OUTPUT_TRUNCATED",
     "MODEL_TRANSPORT_FAILED",
     "MODEL_HTTP_TRANSPORT",
+    "MODEL_HTTP_INCOMPLETE",
     "MODEL_CREDENTIALS_INVALID",
     "MODEL_RESPONSE_INVALID",
 })
@@ -54,6 +58,12 @@ class _DailySummaryBudgetExceeded(ValueError):
 
 def _format_micro_usd(micro_usd: int) -> str:
     return format(Decimal(micro_usd) / 1_000_000, "f")
+
+
+def _run_work_dir(base_work_dir: Path, run_id: str) -> Path:
+    return (
+        base_work_dir / hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:16]
+    ).resolve()
 
 
 def _load_batch_config(args: argparse.Namespace) -> dict[str, Any]:
@@ -97,10 +107,23 @@ def _resolve_candidate_providers(
 ) -> list[tuple[LLMConfig, dict[str, Any]]]:
     chain = Config.load_llm_chain(args.llm_config, llm_provider=args.llm_provider)
     priced: list[tuple[LLMConfig, dict[str, Any]]] = []
-    for llm in chain:
+    for idx, llm in enumerate(chain):
         pricing = _pricing_for_provider(batch_config, llm.provider)
-        if pricing is not None:
-            priced.append((llm, pricing))
+        if pricing is None:
+            continue
+        try:
+            llm.generation_options("narrative")
+            model_options_from_config(llm)
+        except ValueError as exc:
+            if idx == 0:
+                raise
+            _logger.warning(
+                "skipping incompatible summary fallback provider=%s error_type=%s",
+                llm.provider,
+                type(exc).__name__,
+            )
+            continue
+        priced.append((llm, pricing))
     if not priced:
         raise ValueError("explicit versioned pricing is required")
     if len(priced) > 1:
@@ -156,6 +179,27 @@ def _receipt_estimated_micro_usd(receipt: dict[str, Any]) -> int:
         return 0
     value = budget.get("estimated_micro_usd")
     return value if type(value) is int and value >= 0 else 0
+
+
+def _receipt_tokens(receipt: dict[str, Any]) -> int:
+    budget = receipt.get("budget")
+    if not isinstance(budget, dict):
+        return 0
+    value = budget.get("tokens")
+    return value if type(value) is int and value >= 0 else 0
+
+
+def _subrun_charged_totals(automation_db: Path, sub_run_id: str) -> tuple[int, int]:
+    if not automation_db.exists():
+        return 0, 0
+    try:
+        store = NarrativeRunStore(automation_db)
+        if store.get_run(sub_run_id) is None:
+            return 0, 0
+        snapshot = store.budget_snapshot(sub_run_id)
+        return snapshot.charged_micro_usd, snapshot.charged_tokens
+    except (NarrativeRunError, AutomationMigrationError, OSError, ValueError, sqlite3.Error):
+        return 0, 0
 
 
 def _merge_fallback_receipt(
@@ -282,6 +326,7 @@ def _build_summary_request(
     llm: LLMConfig | None = None,
     pricing: dict[str, Any] | None = None,
     max_cost_usd: str | int | float | None = None,
+    max_tokens: int | None = None,
 ) -> dict[str, Any]:
     """Compose the existing configured batch entry for the summary tier.
 
@@ -318,7 +363,11 @@ def _build_summary_request(
         "sources": sources,
         "profile": batch_config.get("profile", "P2"),
         "max_seconds": min(batch_config.get("max_seconds", 600), max_seconds),
-        "max_tokens": batch_config.get("max_tokens", 200_000),
+        "max_tokens": (
+            batch_config.get("max_tokens", 200_000)
+            if max_tokens is None
+            else max_tokens
+        ),
         "max_cost_usd": (
             batch_config.get("max_cost_usd", "2")
             if max_cost_usd is None
@@ -399,7 +448,8 @@ class ConfiguredReadingSummaries:
             pricing=primary_pricing,
             max_cost_usd=_format_micro_usd(effective_max_micro_usd),
         )
-        work_dir = (args.work_dir or automation_db.parent / "reading-run-work").resolve()
+        base_work_dir = (args.work_dir or automation_db.parent / "reading-run-work").resolve()
+        work_dir = _run_work_dir(base_work_dir, run_id)
         batch = NarrativeBatchRequest.from_dict(raw)
         execution = {"request": batch.to_dict(), "work_dir": str(work_dir)}
 
@@ -420,6 +470,7 @@ class ConfiguredReadingSummaries:
 
         total_max_seconds = batch.max_seconds
         spent_in_call = _receipt_estimated_micro_usd(receipt)
+        tokens_spent = _receipt_tokens(receipt)
         failed_sources = _failed_fallback_sources(receipt, sources)
         for idx, (fb_llm, fb_pricing) in enumerate(candidates[1:], start=1):
             if not failed_sources:
@@ -430,36 +481,51 @@ class ConfiguredReadingSummaries:
             remaining_batch_micro_usd = effective_max_micro_usd - spent_in_call
             if remaining_batch_micro_usd <= 0:
                 break
-            fb_max_micro_usd = remaining_batch_micro_usd
-            if daily_max_micro_usd is not None:
-                spent_today = NarrativeRunStore.read_daily_charged_micro_usd(automation_db)
-                remaining_daily = daily_max_micro_usd - spent_today
-                if remaining_daily <= 0:
-                    break
-                fb_max_micro_usd = min(fb_max_micro_usd, remaining_daily)
+            remaining_tokens = batch.max_tokens - tokens_spent
+            if remaining_tokens <= 0:
+                break
             fb_run_id = f"{run_id}-fb{idx}-{fb_llm.provider}"
-            fb_raw = _build_summary_request(
-                args,
-                remaining_seconds,
-                fb_run_id,
-                failed_sources,
-                batch_config=batch_config,
-                llm=fb_llm,
-                pricing=fb_pricing,
-                max_cost_usd=_format_micro_usd(fb_max_micro_usd),
-            )
-            fb_batch = NarrativeBatchRequest.from_dict(fb_raw)
-            fb_work_dir = (
-                work_dir.parent / f"{work_dir.name or 'work'}-fb{idx}-{fb_llm.provider}"
-            ).resolve()
-            fb_receipt = run_batch(
-                fb_batch, project_root=config_path.parents[1], catalog_config_path=config_path,
-                db_path=automation_db, work_dir=fb_work_dir, on_admitted=None,
-                require_existing_run=None,
-            )
+            try:
+                fb_max_micro_usd = remaining_batch_micro_usd
+                if daily_max_micro_usd is not None:
+                    spent_today = NarrativeRunStore.read_daily_charged_micro_usd(automation_db)
+                    remaining_daily = daily_max_micro_usd - spent_today
+                    if remaining_daily <= 0:
+                        break
+                    fb_max_micro_usd = min(fb_max_micro_usd, remaining_daily)
+                fb_raw = _build_summary_request(
+                    args,
+                    remaining_seconds,
+                    fb_run_id,
+                    failed_sources,
+                    batch_config=batch_config,
+                    llm=fb_llm,
+                    pricing=fb_pricing,
+                    max_cost_usd=_format_micro_usd(fb_max_micro_usd),
+                    max_tokens=remaining_tokens,
+                )
+                fb_batch = NarrativeBatchRequest.from_dict(fb_raw)
+                fb_work_dir = _run_work_dir(base_work_dir, fb_run_id)
+                fb_receipt = run_batch(
+                    fb_batch, project_root=config_path.parents[1], catalog_config_path=config_path,
+                    db_path=automation_db, work_dir=fb_work_dir, on_admitted=None,
+                    require_existing_run=None,
+                )
+            except Exception as exc:  # noqa: BLE001 - preserve already-succeeded primary items
+                _logger.warning(
+                    "summary fallback sub-batch failed run_id=%s provider=%s error_type=%s",
+                    fb_run_id,
+                    fb_llm.provider,
+                    type(exc).__name__,
+                )
+                sub_micro, sub_tokens = _subrun_charged_totals(automation_db, fb_run_id)
+                spent_in_call += sub_micro
+                tokens_spent += sub_tokens
+                continue
             if not isinstance(fb_receipt, dict):
                 break
             spent_in_call += _receipt_estimated_micro_usd(fb_receipt)
+            tokens_spent += _receipt_tokens(fb_receipt)
             receipt = _merge_fallback_receipt(receipt, fb_receipt)
             failed_sources = _failed_fallback_sources(fb_receipt, failed_sources)
         return receipt

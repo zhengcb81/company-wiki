@@ -141,7 +141,7 @@ assert configuration.paths.downloader_dir is None
 """
     allowed = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR"}
     environment = {key: value for key, value in os.environ.items() if key.upper() in allowed}
-    environment.update(DEEPSEEK_API_KEY="offline-config-fixture", PYTHONUTF8="1",
+    environment.update(DEEPSEEK_API_KEY="test-offline-config-fixture", PYTHONUTF8="1",
                        PYTHONPATH=str(Path(__file__).resolve().parents[2] / "src"))
     result = subprocess.run(
         [sys.executable, "-B", "-c", code, str(configuration)],
@@ -201,7 +201,8 @@ class TestConfigDefaults:
         llm = LLMConfig()
         assert llm.provider == "minimax"
         assert llm.model == "MiniMax-M3.1-Flash"
-        assert llm.fallback.model == "mimo-v2.6-flash"
+        assert llm.fallback.provider == "glm"
+        assert llm.fallback.model == "glm-5.3-flash"
         assert llm.max_tokens == 8192
         assert llm.temperature == 1.0
 
