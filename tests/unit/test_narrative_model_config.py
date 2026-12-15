@@ -69,13 +69,13 @@ def test_default_loader_keeps_project_dotenv_authoritative(tmp_path, monkeypatch
     monkeypatch.setenv("TAVILY_API_KEY", "fixture-search")
     monkeypatch.setenv("WIKI_ROOT", str(tmp_path))
     (tmp_path / "config.yaml").write_text("llm:\n  provider: minimax\n", encoding="utf-8")
-    (tmp_path / ".env").write_text("MINIMAX_API_KEY=project-fixture-key\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("MINIMAX_API_KEY=test-project-fixture-key\n", encoding="utf-8")
     config = Config.load()
-    assert config.llm.api_key == "project-fixture-key"
+    assert config.llm.api_key == "test-project-fixture-key"
     options = model_options_from_config(config.llm)
     assert options["endpoint"] == config.llm.base_url.rstrip("/") + "/chat/completions"
     assert options["max_output_tokens"] == config.llm.max_tokens == 8192
-    assert "project-fixture-key" not in json.dumps(options)
+    assert "test-project-fixture-key" not in json.dumps(options)
 
 
 @pytest.mark.parametrize("path_mode", ["default", "absolute", "relative"])
@@ -93,8 +93,8 @@ def test_same_project_config_path_keeps_one_credential_policy(
     for name in ("MINIMAX", "MIMO", "DEEPSEEK"):
         monkeypatch.setenv(name + "_API_KEY", "inherited-fixture")
     (tmp_path / ".env").write_text(
-        "MINIMAX_API_KEY=managed-fixture\nMIMO_API_KEY=managed-fixture\n"
-        "DEEPSEEK_API_KEY=dotenv-fallback-fixture\n", encoding="utf-8",
+        "MINIMAX_API_KEY=test-managed-fixture\nMIMO_API_KEY=test-managed-fixture\n"
+        "DEEPSEEK_API_KEY=test-dotenv-fallback-fixture\n", encoding="utf-8",
     )
     path = tmp_path / "config.yaml"
     path.write_text("llm:\n  provider: " + provider + "\n", encoding="utf-8")
@@ -102,7 +102,7 @@ def test_same_project_config_path_keeps_one_credential_policy(
         "default": None, "absolute": path, "relative": Path("config.yaml"),
     }[path_mode]
     loaded = Config.load(selected, validation_scope="llm")
-    expected = "inherited-fixture" if provider == "deepseek" else "managed-fixture"
+    expected = "inherited-fixture" if provider == "deepseek" else "test-managed-fixture"
     assert loaded.llm.api_key == expected
     assert os.environ[loaded.llm.api_key_env] == expected
 
@@ -118,7 +118,7 @@ def test_custom_config_and_explicit_dotenv_disable_preserve_inherited_keys(
     monkeypatch.delenv("PYTEST_CURRENT_TEST")
     monkeypatch.delenv("PYTHON_DOTENV_DISABLED", raising=False)
     monkeypatch.setenv("MIMO_API_KEY", "inherited-fixture")
-    (tmp_path / ".env").write_text("MIMO_API_KEY=managed-fixture\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("MIMO_API_KEY=test-managed-fixture\n", encoding="utf-8")
     if disabled:
         monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "true")
     path = tmp_path / ("config.yaml" if disabled else "custom.yaml")
@@ -241,6 +241,9 @@ def test_provider_selection_respects_disabled_fallback_and_unknown_provider():
     config = Config()
     config.llm.fallback.enabled = False
     with pytest.raises(ValueError, match="disabled"):
+        config.llm_for_provider("glm")
+    config.llm.fallbacks[1].enabled = False
+    with pytest.raises(ValueError, match="disabled"):
         config.llm_for_provider("mimo")
     with pytest.raises(ValueError):
         config.llm_for_provider("misspelled-provider")
@@ -288,7 +291,7 @@ def test_configured_entrypoint_selects_provider_through_authoritative_loader(mon
 
 
 @pytest.mark.parametrize("provider,expected", [
-    ("mimo", "mimo-v2.6-flash"), ("deepseek", "deepseek-flash"),
+    ("glm", "glm-5.3-flash"), ("mimo", "mimo-v2.6-flash"), ("deepseek", "deepseek-flash"),
 ])
 def test_user_selected_flash_profiles_are_consistent_across_active_defaults(tmp_path, provider, expected):
     from llm_client import LLMClient
@@ -297,21 +300,39 @@ def test_user_selected_flash_profiles_are_consistent_across_active_defaults(tmp_
     legacy_client = object.__new__(LLMClient)  # No SDK, key read or network.
     assert selected.model == direct.model == expected
     assert legacy_client._get_default_model(provider) == expected
-    if provider == "mimo":
+    if provider == "glm":
         from company_wiki.config import LLMFallbackConfig
         assert LLMFallbackConfig().model == expected
 
 
-def test_production_yaml_requests_user_selected_mimo_flash():
+def test_production_yaml_requests_user_selected_glm_then_mimo_flash():
     from pathlib import Path
     import yaml
     from company_wiki.model_config import load_model_profiles
     path = Path(__file__).resolve().parents[2] / "config.yaml"
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    # The provider is selected in config.yaml; its model comes from the single
+    # The providers are selected in config.yaml; their models come from the single
     # model table in config/models.yaml.
-    assert raw["llm"]["fallback"]["provider"] == "mimo"
-    assert load_model_profiles(path)["mimo"].model == "mimo-v2.6-flash"
+    assert raw["llm"]["provider"] == "minimax"
+    assert raw["llm"]["fallback"]["provider"] == "glm"
+    assert [item["provider"] for item in raw["llm"]["fallbacks"]] == ["glm", "mimo"]
+    profiles = load_model_profiles(path)
+    assert profiles["glm"].model == "glm-5.3-flash"
+    assert profiles["glm"].api_key_env == "ZAI_API_KEY"
+    assert profiles["mimo"].model == "mimo-v2.6-flash"
+
+
+def test_glm_narrative_model_options_wired_cleanly(monkeypatch):
+    from company_wiki.automation.narrative_http_model import model_options_from_config
+
+    monkeypatch.setenv("ZAI_API_KEY", "fixture-zai-key")
+    cfg = Config.load(llm_provider="glm", validation_scope="llm")
+    opts = model_options_from_config(cfg.llm, purpose="narrative")
+    assert opts["model_id"] == "glm-5.3-flash"
+    assert opts["endpoint"] == "https://api.z.ai/api/paas/v4/chat/completions"
+    assert opts["api_key_env"] == "ZAI_API_KEY"
+    assert opts["output_token_field"] == "max_tokens"
+    assert opts["thinking"] == "disabled"
 
 
 @pytest.mark.parametrize("environment_present", [True, False])

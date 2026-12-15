@@ -78,7 +78,7 @@ def _parser() -> argparse.ArgumentParser:
         "--llm-config", type=Path,
         help="LLM provider configuration; enables the summary reading tier",
     )
-    parser.add_argument("--llm-provider", choices=("minimax", "mimo", "deepseek", "openai"))
+    parser.add_argument("--llm-provider", choices=("minimax", "glm", "mimo", "deepseek", "openai"))
     parser.add_argument("--allow-local-model-http", action="store_true")
     parser.add_argument(
         "--summary-batch-config", type=Path,

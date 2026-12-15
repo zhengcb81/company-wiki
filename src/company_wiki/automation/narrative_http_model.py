@@ -175,7 +175,7 @@ def model_options_from_config(llm: _LLMConfig, *, purpose: str = "narrative") ->
     This is composition, not another config loader or provider defaults table.
     The token-field and reasoning policy matches the existing LLMClient.
     """
-    if llm.provider not in {"minimax", "mimo", "deepseek", "openai"}:
+    if llm.provider not in {"minimax", "glm", "mimo", "deepseek", "openai"}:
         raise ValueError("configured provider is not OpenAI-compatible")
     options: dict[str, Any] = {
         "model_id": llm.model,

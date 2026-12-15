@@ -23,6 +23,9 @@ llm:
   # 原文摘要是有界证据提取。供应商默认推理会挤占同一输出额度；
   # 用已有用途配置显式选择，通用研究/编码用途仍沿各自配置。
   generation_policy:
+    glm:
+      narrative:
+        thinking: "disabled"
     mimo:
       narrative:
         thinking: "disabled"
@@ -33,10 +36,17 @@ llm:
       narrative:
         reasoning_effort: "low"
   fallback:
-    provider: "mimo"  # 模型与 endpoint 由 config/models.yaml 提供
+    provider: "glm"  # 第2顺位：模型与 endpoint 由 config/models.yaml 提供 (glm-5.3-flash)
     enabled: true
     # Human Owner 明确决定允许其作为通用次模型，包含研究工作负载。
     usage_scope: "general"
+  fallbacks:
+    - provider: "glm"   # 第2顺位：glm-5.3-flash
+      enabled: true
+      usage_scope: "general"
+    - provider: "mimo"  # 第3顺位：mimo-v2.6-flash
+      enabled: true
+      usage_scope: "general"
 
 # ── 搜索配置 ──────────────────────────────
 # tavily_api_key 从环境变量 TAVILY_API_KEY 读取，不在此处设置

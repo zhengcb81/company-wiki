@@ -141,6 +141,7 @@ class LLMClient:
         self._call_count = 0
         self.workload = workload
         self.fallback_client = None
+        self.fallback_clients: list["LLMClient"] = []
         self.fallback_status = "not_configured"
         self._generation_options = {}
 
@@ -179,24 +180,45 @@ class LLMClient:
             self._reasoning_split = self.provider == "minimax"
 
         if enable_fallback and config and hasattr(config, "llm"):
-            fallback = getattr(config.llm, "fallback", None)
-            if fallback is None:
-                self.fallback_status = "not_configured"
-            elif not fallback.enabled:
-                self.fallback_status = "disabled"
-            elif not fallback.api_key:
-                self.fallback_status = "missing_api_key"
+            raw_fallbacks = getattr(config.llm, "fallbacks", None)
+            if raw_fallbacks is None:
+                single = getattr(config.llm, "fallback", None)
+                candidates = [single] if single is not None else []
             else:
-                self.fallback_client = LLMClient(
-                    provider=fallback.provider,
-                    api_key=fallback.api_key,
-                    model=fallback.model,
-                    base_url=fallback.base_url,
-                    config=config,
-                    workload=workload,
-                    enable_fallback=False,
+                candidates = list(raw_fallbacks)
+            seen_providers = {self.provider}
+            saw_disabled = False
+            saw_missing_key = False
+            for entry in candidates:
+                if entry is None or entry.provider in seen_providers:
+                    continue
+                seen_providers.add(entry.provider)
+                if not entry.enabled:
+                    saw_disabled = True
+                    continue
+                if not entry.api_key:
+                    saw_missing_key = True
+                    continue
+                self.fallback_clients.append(
+                    LLMClient(
+                        provider=entry.provider,
+                        api_key=entry.api_key,
+                        model=entry.model,
+                        base_url=entry.base_url,
+                        config=config,
+                        workload=workload,
+                        enable_fallback=False,
+                    )
                 )
+            if self.fallback_clients:
+                self.fallback_client = self.fallback_clients[0]
                 self.fallback_status = "ready"
+            elif saw_missing_key:
+                self.fallback_status = "missing_api_key"
+            elif saw_disabled:
+                self.fallback_status = "disabled"
+            else:
+                self.fallback_status = "not_configured"
 
         # 限流和重试配置
         self._min_interval = 1.0
@@ -216,6 +238,10 @@ class LLMClient:
         """根据环境变量检测 provider"""
         if os.getenv("MINIMAX_API_KEY"):
             return "minimax"
+        if os.getenv("ZAI_API_KEY"):
+            return "glm"
+        if os.getenv("MIMO_API_KEY"):
+            return "mimo"
         if os.getenv("DEEPSEEK_API_KEY"):
             return "deepseek"
         if os.getenv("OPENAI_API_KEY"):
@@ -437,13 +463,17 @@ class LLMClient:
             success=False,
             error=f"重试 {max_retries} 次后仍失败: {last_error}",
         )
-        if self.fallback_client is not None:
+        fallback_chain = list(self.fallback_clients)
+        if not fallback_chain and self.fallback_client is not None:
+            fallback_chain = [self.fallback_client]
+        last_failure = primary_failure
+        for fb_client in fallback_chain:
             logger.warning(
                 "Primary LLM exhausted retries; trying policy-approved fallback %s/%s",
-                self.fallback_client.provider,
-                self.fallback_client.model,
+                fb_client.provider,
+                fb_client.model,
             )
-            return self.fallback_client.chat_with_retry(
+            fb_response = fb_client.chat_with_retry(
                 user,
                 system,
                 max_retries=max_retries,
@@ -451,7 +481,10 @@ class LLMClient:
                 temperature=temperature,
                 json_mode=json_mode,
             )
-        return primary_failure
+            if fb_response.success:
+                return fb_response
+            last_failure = fb_response
+        return last_failure
 
     def generate(
         self,

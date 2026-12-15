@@ -17,7 +17,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         description=__doc__, add_help=False, allow_abbrev=False,
     )
     parser.add_argument("--llm-config", type=Path)
-    parser.add_argument("--llm-provider", choices=("minimax", "mimo", "deepseek", "openai"))
+    parser.add_argument("--llm-provider", choices=("minimax", "glm", "mimo", "deepseek", "openai"))
     parser.add_argument("--allow-local-model-http", action="store_true")
     args, batch_args = parser.parse_known_args(argv)
     if "--help" in batch_args or "-h" in batch_args:

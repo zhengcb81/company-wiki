@@ -191,7 +191,7 @@ def _load_model_profiles(base_dir: Optional[Path] = None) -> Dict[str, Dict[str,
 class LLMFallbackConfig:
     """Secondary provider profile with an explicit workload policy."""
 
-    provider: str = "mimo"
+    provider: str = "glm"
     api_key: str = ""
     api_key_env: str = ""
     model: str = ""
@@ -200,17 +200,18 @@ class LLMFallbackConfig:
     usage_scope: str = "general"
 
     def __post_init__(self) -> None:
-        profile = _load_model_profiles().get(self.provider)
-        if profile is None:
-            raise ValueError(
-                f"provider {self.provider!r} is not defined in config/models.yaml"
-            )
-        if not self.model:
-            self.model = profile["model"]
-        if not self.base_url:
-            self.base_url = profile["base_url"]
-        if not self.api_key_env:
-            self.api_key_env = profile["api_key_env"]
+        if not (self.model and self.base_url and self.api_key_env):
+            profile = _load_model_profiles().get(self.provider)
+            if profile is None:
+                raise ValueError(
+                    f"provider {self.provider!r} is not defined in config/models.yaml"
+                )
+            if not self.model:
+                self.model = profile["model"]
+            if not self.base_url:
+                self.base_url = profile["base_url"]
+            if not self.api_key_env:
+                self.api_key_env = profile["api_key_env"]
         if not self.api_key:
             self.api_key = os.getenv(self.api_key_env, "")
 
@@ -228,22 +229,40 @@ class LLMConfig:
     temperature: float = 1.0
     reasoning_split: bool = True
     fallback: LLMFallbackConfig = field(default_factory=LLMFallbackConfig)
+    fallbacks: Optional[List[LLMFallbackConfig]] = None
     generation_policy: Dict[str, Dict[str, Dict[str, str]]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        profile = _load_model_profiles().get(self.provider)
-        if profile is None:
-            raise ValueError(
-                f"provider {self.provider!r} is not defined in config/models.yaml"
-            )
-        if not self.model:
-            self.model = profile["model"]
-        if not self.base_url:
-            self.base_url = profile["base_url"]
-        if not self.api_key_env:
-            self.api_key_env = profile["api_key_env"]
+        profiles: Optional[Dict[str, Dict[str, str]]] = None
+        if not (self.model and self.base_url and self.api_key_env):
+            profiles = _load_model_profiles()
+            profile = profiles.get(self.provider)
+            if profile is None:
+                raise ValueError(
+                    f"provider {self.provider!r} is not defined in config/models.yaml"
+                )
+            if not self.model:
+                self.model = profile["model"]
+            if not self.base_url:
+                self.base_url = profile["base_url"]
+            if not self.api_key_env:
+                self.api_key_env = profile["api_key_env"]
         if not self.api_key:
             self.api_key = os.getenv(self.api_key_env, "")
+        if self.fallbacks is None:
+            chain = [self.fallback]
+            if (
+                self.fallback.provider == "glm"
+                and self.fallback.enabled
+                and self.fallback.usage_scope == "general"
+            ):
+                if profiles is None:
+                    profiles = _load_model_profiles()
+                if "mimo" in profiles:
+                    chain.append(LLMFallbackConfig(provider="mimo"))
+            self.fallbacks = chain
+        else:
+            self.fallbacks = list(self.fallbacks)
 
     def generation_options(self, purpose: str = "general") -> Dict[str, Any]:
         """Resolve explicit provider/purpose options without credentials or defaults."""
@@ -253,7 +272,7 @@ class LLMConfig:
         if not isinstance(purpose, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", purpose):
             raise ValueError("generation_policy purpose must be a named workload")
         for provider, purposes in policy.items():
-            if provider not in {"minimax", "mimo", "deepseek", "openai", "claude"}:
+            if provider not in {"minimax", "glm", "mimo", "deepseek", "openai", "claude"}:
                 raise ValueError("generation_policy contains an unknown provider")
             if not isinstance(purposes, dict):
                 raise ValueError("generation_policy provider must contain purpose mappings")
@@ -394,25 +413,35 @@ class Config:
     def llm_for_provider(self, provider: Optional[str] = None) -> LLMConfig:
         """Select an existing provider profile without changing persisted config.
 
-        Primary and configured fallback retain their exact model/endpoint. Other
+        Primary and configured fallbacks retain their exact model/endpoint. Other
         providers use this loader's defaults with the shared generation settings.
         Credentials stay runtime-only. Selection is explicit; this does not retry.
         """
         if provider is None or provider == self.llm.provider:
             return self.llm
         fallback = self.llm.fallback
-        if provider == fallback.provider:
-            if not fallback.enabled:
-                raise ValueError("configured fallback is disabled")
-            return replace(self.llm, provider=fallback.provider, api_key=fallback.api_key,
-                           api_key_env=fallback.api_key_env, model=fallback.model,
-                           base_url=fallback.base_url)
+        fallbacks = list(self.llm.fallbacks or [fallback])
+        configured_entries = list(fallbacks)
+        if all(entry.provider != fallback.provider for entry in configured_entries):
+            configured_entries.insert(0, fallback)
+        for entry in configured_entries:
+            if provider == entry.provider:
+                if not entry.enabled:
+                    raise ValueError("configured fallback is disabled")
+                return replace(
+                    self.llm,
+                    provider=entry.provider,
+                    api_key=entry.api_key,
+                    api_key_env=entry.api_key_env,
+                    model=entry.model,
+                    base_url=entry.base_url,
+                )
         generation = {name: getattr(self.llm, name) for name in (
             "max_tokens", "max_document_chars", "temperature", "reasoning_split", "generation_policy")}
         selected = self._build_config({"llm": {"provider": provider, **generation}},
                                       self.paths.wiki_root)
         selected.validate(strict=False)
-        return replace(selected.llm, fallback=fallback)
+        return replace(selected.llm, fallback=fallback, fallbacks=fallbacks)
 
     @staticmethod
     def _apply_env_overrides(raw: Dict[str, Any], *, llm_only: bool = False) -> Dict[str, Any]:
@@ -426,6 +455,11 @@ class Config:
             fallback_raw = llm_raw.get("fallback")
             if isinstance(fallback_raw, dict):
                 fallback_raw.pop("api_key", None)
+            fallbacks_raw = llm_raw.get("fallbacks")
+            if isinstance(fallbacks_raw, list):
+                for entry in fallbacks_raw:
+                    if isinstance(entry, dict):
+                        entry.pop("api_key", None)
 
         # Search API Key
         if not llm_only and os.getenv("TAVILY_API_KEY"):
@@ -436,6 +470,37 @@ class Config:
             raw.setdefault("paths", {})["wiki_root"] = os.getenv("WIKI_ROOT")
 
         return raw
+
+    @staticmethod
+    def _build_fallback_entry(
+        entry_raw: Dict[str, Any],
+        model_profiles: Dict[str, Dict[str, str]],
+        *,
+        default_provider: str,
+        explicit: bool,
+    ) -> LLMFallbackConfig:
+        if not isinstance(entry_raw, dict):
+            raise ValueError("llm fallback entry must be a mapping")
+        fallback_provider = entry_raw.get("provider", default_provider)
+        fallback_profile = model_profiles.get(fallback_provider)
+        if fallback_profile is None and not explicit:
+            fallback_profile = model_profiles.get("glm") or model_profiles.get("mimo")
+            if fallback_profile is not None:
+                fallback_provider = "glm" if "glm" in model_profiles else "mimo"
+        if fallback_profile is None:
+            raise ValueError(
+                f"fallback provider {fallback_provider!r} is not defined in config/models.yaml"
+            )
+        fallback_env = fallback_profile["api_key_env"]
+        return LLMFallbackConfig(
+            provider=fallback_provider,
+            api_key=os.getenv(fallback_env, ""),
+            api_key_env=fallback_env,
+            model=entry_raw.get("model", fallback_profile["model"]),
+            base_url=entry_raw.get("base_url", fallback_profile["base_url"]),
+            enabled=bool(entry_raw.get("enabled", True)),
+            usage_scope=entry_raw.get("usage_scope", "general"),
+        )
 
     @staticmethod
     def _build_config(raw: Dict[str, Any], base_dir: Path, *, llm_only: bool = False,
@@ -450,20 +515,27 @@ class Config:
             # unrelated components. Defaults remain in this one provider table.
             selected_provider = llm_provider or provider
             if selected_provider != provider:
-                configured_fallback = llm_raw.get("fallback", {})
                 selected = {
                     name: llm_raw[name] for name in (
                         "max_tokens", "max_document_chars", "temperature",
                         "reasoning_split", "generation_policy",
                     ) if name in llm_raw
                 }
-                if (isinstance(configured_fallback, dict)
-                        and configured_fallback.get("provider", "mimo") == selected_provider):
-                    if not configured_fallback.get("enabled", True):
-                        raise ValueError("configured fallback is disabled")
-                    for name in ("model", "base_url"):
-                        if name in configured_fallback:
-                            selected[name] = configured_fallback[name]
+                fallback_candidates: List[Dict[str, Any]] = []
+                if isinstance(llm_raw.get("fallbacks"), list):
+                    fallback_candidates.extend(
+                        item for item in llm_raw["fallbacks"] if isinstance(item, dict)
+                    )
+                if isinstance(llm_raw.get("fallback"), dict):
+                    fallback_candidates.append(llm_raw["fallback"])
+                for configured_fallback in fallback_candidates:
+                    if configured_fallback.get("provider", "glm") == selected_provider:
+                        if not configured_fallback.get("enabled", True):
+                            raise ValueError("configured fallback is disabled")
+                        for name in ("model", "base_url"):
+                            if name in configured_fallback:
+                                selected[name] = configured_fallback[name]
+                        break
                 llm_raw = {**selected, "provider": selected_provider}
                 provider = selected_provider
         selected_profile = model_profiles.get(provider) or model_profiles.get("minimax")
@@ -472,25 +544,65 @@ class Config:
         api_key_env = selected_profile["api_key_env"]
         default_model = selected_profile["model"]
         default_base_url = selected_profile["base_url"]
-        fallback = LLMFallbackConfig()
-        if not llm_only:
-            fallback_raw = llm_raw.get("fallback", {})
-            fallback_provider = fallback_raw.get("provider", "mimo")
-            fallback_profile = model_profiles.get(fallback_provider) or model_profiles.get("mimo")
-            if fallback_profile is None:
-                raise ValueError("config/models.yaml defines neither the fallback provider nor mimo")
-            fallback_env = fallback_profile["api_key_env"]
-            fallback_model = fallback_profile["model"]
-            fallback_base_url = fallback_profile["base_url"]
-            fallback = LLMFallbackConfig(
-                provider=fallback_provider,
-                api_key=os.getenv(fallback_env, ""),
-                api_key_env=fallback_env,
-                model=fallback_raw.get("model", fallback_model),
-                base_url=fallback_raw.get("base_url", fallback_base_url),
-                enabled=bool(fallback_raw.get("enabled", True)),
-                usage_scope=fallback_raw.get("usage_scope", "general"),
+        if llm_only:
+            fb_provider = (
+                "glm" if "glm" in model_profiles
+                else ("mimo" if "mimo" in model_profiles else provider)
             )
+            fb_profile = model_profiles[fb_provider]
+            fallback = LLMFallbackConfig(
+                provider=fb_provider,
+                api_key="",
+                api_key_env=fb_profile["api_key_env"],
+                model=fb_profile["model"],
+                base_url=fb_profile["base_url"],
+                enabled=True,
+                usage_scope="general",
+            )
+            fallbacks: Optional[List[LLMFallbackConfig]] = [fallback]
+        else:
+            has_fallbacks = "fallbacks" in llm_raw and llm_raw["fallbacks"] is not None
+            has_fallback = "fallback" in llm_raw and llm_raw["fallback"] is not None
+            if has_fallbacks:
+                fallbacks_raw = llm_raw["fallbacks"]
+                if not isinstance(fallbacks_raw, list):
+                    raise ValueError("llm.fallbacks must be a list")
+                fallbacks = [
+                    Config._build_fallback_entry(
+                        item, model_profiles, default_provider="glm", explicit=True,
+                    )
+                    for item in fallbacks_raw
+                ]
+                if has_fallback:
+                    fallback = Config._build_fallback_entry(
+                        llm_raw["fallback"], model_profiles, default_provider="glm", explicit=True,
+                    )
+                    if fallbacks and fallbacks[0].provider != fallback.provider:
+                        raise ValueError(
+                            "llm.fallback.provider must match llm.fallbacks[0].provider"
+                        )
+                elif fallbacks:
+                    fallback = fallbacks[0]
+                else:
+                    fallback = Config._build_fallback_entry(
+                        {"enabled": False}, model_profiles, default_provider="glm", explicit=False,
+                    )
+            elif has_fallback:
+                fallback = Config._build_fallback_entry(
+                    llm_raw["fallback"], model_profiles, default_provider="glm", explicit=True,
+                )
+                fallbacks = [fallback]
+            else:
+                fallback = Config._build_fallback_entry(
+                    {}, model_profiles, default_provider="glm", explicit=False,
+                )
+                fallbacks = [fallback]
+                if fallback.provider == "glm" and "mimo" in model_profiles:
+                    fallbacks.append(
+                        Config._build_fallback_entry(
+                            {"provider": "mimo"}, model_profiles, default_provider="mimo", explicit=False,
+                        )
+                    )
         llm = LLMConfig(
             provider=provider,
             api_key=os.getenv(api_key_env, ""),
@@ -504,6 +616,7 @@ class Config:
             # letting ``bool("false") is True`` coerce a misconfiguration.
             reasoning_split=llm_raw.get("reasoning_split", True),
             fallback=fallback,
+            fallbacks=fallbacks,
             generation_policy=copy.deepcopy(llm_raw.get("generation_policy", {})),
         )
 
@@ -587,16 +700,22 @@ class Config:
             errors.append(f"缺少 LLM API Key (设置 {self.llm.api_key_env} 环境变量)")
 
         # LLM provider 白名单
-        valid_providers = {"minimax", "mimo", "deepseek", "openai", "claude"}
+        valid_providers = {"minimax", "glm", "mimo", "deepseek", "openai", "claude"}
         if self.llm.provider and self.llm.provider not in valid_providers:
             errors.append(f"不支持的 LLM provider: {self.llm.provider} (支持: {valid_providers})")
         if not llm_only:
-            if self.llm.fallback.provider not in valid_providers:
-                errors.append(f"不支持的备用 LLM provider: {self.llm.fallback.provider}")
-            if self.llm.fallback.usage_scope != "general":
-                errors.append(
-                    f"不支持的备用 LLM usage_scope: {self.llm.fallback.usage_scope}"
-                )
+            fallback_entries = [self.llm.fallback, *(self.llm.fallbacks or ())]
+            seen_entries: set[int] = set()
+            for entry in fallback_entries:
+                if id(entry) in seen_entries:
+                    continue
+                seen_entries.add(id(entry))
+                if entry.provider not in valid_providers:
+                    errors.append(f"不支持的备用 LLM provider: {entry.provider}")
+                if entry.usage_scope != "general":
+                    errors.append(
+                        f"不支持的备用 LLM usage_scope: {entry.usage_scope}"
+                    )
 
         try:
             self.llm.generation_options()

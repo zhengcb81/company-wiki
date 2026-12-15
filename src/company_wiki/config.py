@@ -29,7 +29,7 @@ class ConfigError(Exception):
 @dataclass
 class LLMFallbackConfig:
     # Provider selection only; model/base_url come from config/models.yaml.
-    provider: str = "mimo"
+    provider: str = "glm"
     model: str = ""
     base_url: str = ""
     enabled: bool = True
@@ -58,9 +58,11 @@ class LLMConfig:
     max_document_chars: int = 800000
     reasoning_split: bool = True
     fallback: LLMFallbackConfig = field(default_factory=LLMFallbackConfig)
+    fallbacks: Optional[list[LLMFallbackConfig]] = None
 
     def __post_init__(self) -> None:
-        profile = load_model_profiles().get(self.provider)
+        profiles = load_model_profiles()
+        profile = profiles.get(self.provider)
         if profile is None:
             raise ModelConfigError(
                 f"provider {self.provider!r} is not defined in config/models.yaml"
@@ -69,6 +71,18 @@ class LLMConfig:
             self.model = profile.model
         if not self.base_url:
             self.base_url = profile.base_url
+        if self.fallbacks is None:
+            chain = [self.fallback]
+            if (
+                self.fallback.provider == "glm"
+                and self.fallback.enabled
+                and self.fallback.usage_scope == "general"
+                and "mimo" in profiles
+            ):
+                chain.append(LLMFallbackConfig(provider="mimo"))
+            self.fallbacks = chain
+        else:
+            self.fallbacks = list(self.fallbacks)
 
 
 @dataclass
@@ -144,26 +158,58 @@ def load_config(
     except ModelConfigError as exc:
         raise ConfigError(str(exc)) from exc
     llm_raw = raw.get("llm", {})
-    fallback_raw = llm_raw.get("fallback", {})
     provider = llm_raw.get("provider", "minimax")
     profile = profiles.get(provider)
     if profile is None:
         raise ConfigError(
             f"llm.provider {provider!r} is not defined in config/models.yaml"
         )
-    fallback_provider = fallback_raw.get("provider", "mimo")
-    fallback_profile = profiles.get(fallback_provider)
-    if fallback_profile is None:
-        raise ConfigError(
-            f"llm.fallback.provider {fallback_provider!r} is not defined in config/models.yaml"
+
+    def _parse_fallback(entry_raw: object, *, default_provider: str, label: str) -> LLMFallbackConfig:
+        if not isinstance(entry_raw, dict):
+            raise ConfigError(f"{label} must be a mapping")
+        fb_provider = entry_raw.get("provider", default_provider)
+        fb_profile = profiles.get(fb_provider)
+        if fb_profile is None:
+            raise ConfigError(
+                f"{label}.provider {fb_provider!r} is not defined in config/models.yaml"
+            )
+        return LLMFallbackConfig(
+            provider=fb_provider,
+            model=entry_raw.get("model", fb_profile.model),
+            base_url=entry_raw.get("base_url", fb_profile.base_url),
+            enabled=bool(entry_raw.get("enabled", True)),
+            usage_scope=entry_raw.get("usage_scope", "general"),
         )
-    fallback = LLMFallbackConfig(
-        provider=fallback_provider,
-        model=fallback_raw.get("model", fallback_profile.model),
-        base_url=fallback_raw.get("base_url", fallback_profile.base_url),
-        enabled=bool(fallback_raw.get("enabled", True)),
-        usage_scope=fallback_raw.get("usage_scope", "general"),
-    )
+
+    has_fallbacks = "fallbacks" in llm_raw and llm_raw["fallbacks"] is not None
+    has_fallback = "fallback" in llm_raw and llm_raw["fallback"] is not None
+    if has_fallbacks:
+        fallbacks_raw = llm_raw["fallbacks"]
+        if not isinstance(fallbacks_raw, list):
+            raise ConfigError("llm.fallbacks must be a list")
+        fallbacks = [
+            _parse_fallback(item, default_provider="glm", label=f"llm.fallbacks[{idx}]")
+            for idx, item in enumerate(fallbacks_raw)
+        ]
+        if has_fallback:
+            fallback = _parse_fallback(llm_raw["fallback"], default_provider="glm", label="llm.fallback")
+            if fallbacks and fallbacks[0].provider != fallback.provider:
+                raise ConfigError("llm.fallback.provider must match llm.fallbacks[0].provider")
+        elif fallbacks:
+            fallback = fallbacks[0]
+        else:
+            default_fb = "glm" if "glm" in profiles else "mimo"
+            fallback = _parse_fallback({"provider": default_fb, "enabled": False}, default_provider=default_fb, label="llm.fallback")
+    elif has_fallback:
+        fallback = _parse_fallback(llm_raw["fallback"], default_provider="glm", label="llm.fallback")
+        fallbacks = [fallback]
+    else:
+        default_fb = "glm" if "glm" in profiles else "mimo"
+        fallback = _parse_fallback({}, default_provider=default_fb, label="llm.fallback")
+        fallbacks = [fallback]
+        if fallback.provider == "glm" and "mimo" in profiles:
+            fallbacks.append(_parse_fallback({"provider": "mimo"}, default_provider="mimo", label="llm.fallbacks[1]"))
     llm = LLMConfig(
         provider=provider,
         model=llm_raw.get("model", profile.model),
@@ -173,6 +219,7 @@ def load_config(
         max_document_chars=llm_raw.get("max_document_chars", 800000),
         reasoning_split=bool(llm_raw.get("reasoning_split", True)),
         fallback=fallback,
+        fallbacks=fallbacks,
     )
 
     # 3. 解析搜索配置
