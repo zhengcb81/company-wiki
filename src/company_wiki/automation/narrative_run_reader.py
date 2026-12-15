@@ -11,8 +11,8 @@ from . import migrations
 from .narrative_accounting_values import RunRecord, VerifiedModelPublication
 from .narrative_run_binding import NarrativeRunError
 from .narrative_run_transactions import (
-    base_generation, generation_execution_finished, has_metered_request, read_run,
-    verified_model_publications,
+    base_generation, generation_execution_finished, has_metered_request,
+    read_daily_charged_micro_usd, read_run, verified_model_publications,
 )
 
 
@@ -60,4 +60,14 @@ class NarrativeRunReader:
         return generation_execution_finished(
             self._connection, run_id, has_paid_response=self._has_paid_response,
             unconfirmed_item_key=unconfirmed_item_key,
+        )
+
+    def daily_charged_micro_usd(
+        self, *, utc_day_start: str, utc_day_end: str,
+    ) -> int:
+        """Read conservative charged micro-USD for a UTC day window."""
+        return read_daily_charged_micro_usd(
+            self._connection,
+            utc_day_start=utc_day_start,
+            utc_day_end=utc_day_end,
         )

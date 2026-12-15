@@ -828,3 +828,40 @@ def read_final_attempt_row(
         "SELECT attempt_id,outcome,finished_at,result_json FROM attempts WHERE job_id=? "
         "ORDER BY attempt_no DESC,attempt_id DESC LIMIT 1", (job_id,),
     ).fetchone()
+
+
+def read_daily_charged_micro_usd(
+    connection: sqlite3.Connection,
+    *,
+    utc_day_start: str,
+    utc_day_end: str,
+) -> int:
+    """Sum conservative charged micro-USD across all runs in a UTC day window."""
+    require_utc_timestamp(utc_day_start)
+    require_utc_timestamp(utc_day_end)
+    row = connection.execute(
+        """
+        SELECT COALESCE(SUM(
+          CASE
+            WHEN usage_status = 'known' AND estimated_micro_usd IS NOT NULL THEN estimated_micro_usd
+            ELSE reserved_micro_usd
+          END
+        ), 0) AS total_micro_usd
+        FROM narrative_model_reservations
+        WHERE reserved_at >= ? AND reserved_at < ?
+        """,
+        (utc_day_start, utc_day_end),
+    ).fetchone()
+    return int(row[0]) if row is not None else 0
+
+
+def read_fallback_run_ids(
+    connection: sqlite3.Connection, run_id: str,
+) -> tuple[str, ...]:
+    """Return fallback sub-run ids matching ``<run_id>-fb%``."""
+    escaped = run_id.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    rows = connection.execute(
+        "SELECT run_id FROM narrative_runs WHERE run_id LIKE ? ESCAPE '\\' ORDER BY run_id",
+        (f"{escaped}-fb%",),
+    ).fetchall()
+    return tuple(str(row[0]) for row in rows)

@@ -218,8 +218,8 @@ class NarrativeBatchRequest:
             if item.source_ref is not None:
                 sources[item.source_ref.document_id] = item.source_ref
         profile = value["profile"]
-        if not isinstance(profile, str) or profile not in {"P1", "P2", "P4"}:
-            raise ValueError("batch profile must be P1, P2 or P4")
+        if not isinstance(profile, str) or profile not in {"P1", "P2", "P4", "P2M2"}:
+            raise ValueError("batch profile must be P1, P2, P4 or P2M2")
         seconds = value["max_seconds"]
         if (
             isinstance(seconds, bool)

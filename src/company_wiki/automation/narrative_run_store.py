@@ -6,6 +6,7 @@ Admission and accounting use the existing database transaction/lease boundaries.
 
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import json
 from typing import Callable, TypeVar, TYPE_CHECKING
@@ -52,9 +53,11 @@ from .narrative_run_transactions import (
     published_model_request,
     read_attempt_lease_identity as _read_attempt_lease_identity,
     read_attempt_row as _read_attempt_row,
+    read_daily_charged_micro_usd as _read_daily_charged_micro_usd,
     read_delivered_outbox as _read_delivered_outbox,
     read_effect_for_job as _read_effect_for_job,
     read_effect_row as _read_effect_row,
+    read_fallback_run_ids as _read_fallback_run_ids,
     read_final_attempt_row as _read_final_attempt_row,
     read_job_binding as _read_job_binding,
     read_job_bindings as _read_job_bindings,
@@ -105,6 +108,22 @@ if TYPE_CHECKING:
 T = TypeVar("T")
 
 
+def _utc_day_bounds(utc_day: str | None = None) -> tuple[str, str]:
+    if utc_day is None:
+        day = datetime.now(timezone.utc).date()
+    else:
+        if not isinstance(utc_day, str):
+            raise ValueError("utc_day must be a canonical YYYY-MM-DD date")
+        try:
+            day = date.fromisoformat(utc_day)
+        except ValueError as exc:
+            raise ValueError("utc_day must be a canonical YYYY-MM-DD date") from exc
+        if day.isoformat() != utc_day:
+            raise ValueError("utc_day must be a canonical YYYY-MM-DD date")
+    next_day = day + timedelta(days=1)
+    return f"{day.isoformat()}T00:00:00Z", f"{next_day.isoformat()}T00:00:00Z"
+
+
 class NarrativeRunStore:
     """Read an initialized current AUTO database; never initialize or migrate it."""
 
@@ -122,6 +141,34 @@ class NarrativeRunStore:
         """Inspect the frozen run before any additive upgrade by its writer."""
         with NarrativeRunReader.open(db_path) as reader:
             return reader.get_run(run_id)
+
+    @classmethod
+    def read_daily_charged_micro_usd(
+        cls, db_path: Path, utc_day: str | None = None,
+    ) -> int:
+        """Read conservative charged micro-USD for a UTC day without creating the DB."""
+        start, end = _utc_day_bounds(utc_day)
+        if not db_path.exists():
+            return 0
+        with NarrativeRunReader.open(db_path) as reader:
+            return reader.daily_charged_micro_usd(
+                utc_day_start=start, utc_day_end=end,
+            )
+
+    def daily_charged_micro_usd(self, utc_day: str | None = None) -> int:
+        """Read conservative charged micro-USD for a UTC day across all runs."""
+        start, end = _utc_day_bounds(utc_day)
+        return self._read(
+            lambda connection: _read_daily_charged_micro_usd(
+                connection, utc_day_start=start, utc_day_end=end,
+            )
+        )
+
+    def fallback_run_ids(self, run_id: str) -> tuple[str, ...]:
+        """List read-only fallback sub-run ids associated with ``run_id``."""
+        return self._read(
+            lambda connection: _read_fallback_run_ids(connection, run_id)
+        )
 
     def _read(self, operation: Callable[[sqlite3.Connection], T]) -> T:
         return self._unit_of_work.read(operation)

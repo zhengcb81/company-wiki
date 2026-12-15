@@ -48,6 +48,11 @@ def _utc_now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _conservative_input_tokens_bound(body: bytes) -> int:
+    char_bound = int(len(body.decode("utf-8", errors="replace")) * 1.2) + 512
+    return min(len(body) + 128, char_bound)
+
+
 class NarrativeModelCaller(Protocol):
     def generate(
         self, context: JobExecutionContext, request: NarrativeModelRequest, *,
@@ -180,7 +185,7 @@ class BudgetedNarrativeCaller:
                     model_id=self._model.model_id,
                     prompt_version=request.prompt_version,
                     pricing_version=run.pricing_version,
-                    input_tokens_bound=len(body) + 128,
+                    input_tokens_bound=_conservative_input_tokens_bound(body),
                     max_output_tokens=self._model.max_output_tokens,
                     output_bytes_bound=self._output_bound,
                     now=self._clock(),

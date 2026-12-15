@@ -544,6 +544,13 @@ class IncrementalReadService:
             )
         except Exception as exc:  # noqa: BLE001 - one engine failure stays per-batch
             code = getattr(exc, "error_code", None) or f"summary_batch_{type(exc).__name__}"
+            if getattr(exc, "defer_items", False):
+                _logger.info("incremental summary batch deferred code=%s", code)
+                return (
+                    [ReadItemResult(ref, STATE_DEFERRED, None, False, (str(code),))
+                     for ref in sources],
+                    {"status": "deferred", "error": str(code)},
+                )
             _logger.debug("incremental summary batch failed code=%s", code, exc_info=True)
             return (
                 [ReadItemResult(ref, STATE_UNCERTAIN, None, False, (str(code),))

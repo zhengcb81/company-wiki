@@ -410,6 +410,111 @@ class Config:
         config._raw = raw_config
         return config
 
+    @classmethod
+    def load_llm_chain(
+        cls,
+        config_path: Optional[Path] = None,
+        *,
+        llm_provider: Optional[str] = None,
+    ) -> List[LLMConfig]:
+        """Load ordered LLM provider configs without validating search/paths/wiki_root."""
+        if llm_provider is not None:
+            return [
+                cls.load(
+                    config_path,
+                    llm_provider=llm_provider,
+                    validation_scope="llm",
+                ).llm
+            ]
+
+        explicit_config = config_path is not None
+        project_config = project_config_path()
+        resolved_path = Path(config_path) if config_path is not None else project_config
+        if resolved_path.resolve() == project_config.resolve():
+            _ensure_dotenv()
+
+        raw_config: Dict[str, Any] = {}
+        if resolved_path.exists():
+            with open(resolved_path, "r", encoding="utf-8") as f:
+                raw_config = yaml.safe_load(f) or {}
+        elif not explicit_config:
+            raise ValueError(
+                "project configuration is missing: "
+                f"{project_config}. The installed package does not carry "
+                "deployment configuration: set WIKI_ROOT to the project root "
+                "that holds config.yaml and config/models.yaml, or select the "
+                "configuration file explicitly."
+            )
+        else:
+            logger.warning(f"配置文件不存在: {resolved_path}，使用默认值")
+
+        raw_config = cls._apply_env_overrides(raw_config, llm_only=True)
+        llm_raw = raw_config.get("llm")
+        if llm_raw is None:
+            llm_raw = {}
+        if not isinstance(llm_raw, dict):
+            raise ValueError("llm configuration must be a mapping")
+        model_profiles = _load_model_profiles(resolved_path.parent)
+        provider = llm_raw.get("provider", "minimax")
+        selected_profile = model_profiles.get(provider) or model_profiles.get("minimax")
+        if selected_profile is None:
+            raise ValueError(
+                "config/models.yaml defines neither the selected provider nor minimax"
+            )
+        api_key_env = selected_profile["api_key_env"]
+        fallback, fallbacks = cls._build_llm_fallbacks(llm_raw, model_profiles)
+        primary = LLMConfig(
+            provider=provider,
+            api_key=os.getenv(api_key_env, ""),
+            api_key_env=api_key_env,
+            model=llm_raw.get("model", selected_profile["model"]),
+            base_url=llm_raw.get("base_url", selected_profile["base_url"]),
+            max_tokens=llm_raw.get("max_tokens", 8192),
+            max_document_chars=llm_raw.get("max_document_chars", 800000),
+            temperature=llm_raw.get("temperature", 1.0),
+            reasoning_split=llm_raw.get("reasoning_split", True),
+            fallback=fallback,
+            fallbacks=fallbacks,
+            generation_policy=copy.deepcopy(llm_raw.get("generation_policy", {})),
+        )
+        config = Config(
+            llm=primary,
+            paths=PathsConfig(
+                wiki_root=resolved_path.parent,
+                downloader_dir=None,
+                windows_downloads=None,
+            ),
+            _raw=raw_config,
+        )
+        config.validate(strict=False, llm_only=True, validate_fallbacks=True)
+
+        chain: List[LLMConfig] = [primary]
+        seen: set[str] = {primary.provider}
+        fallback_entries: List[LLMFallbackConfig] = (
+            list(primary.fallbacks) if primary.fallbacks is not None else [primary.fallback]
+        )
+        if (
+            primary.fallback.enabled
+            and all(entry.provider != primary.fallback.provider for entry in fallback_entries)
+        ):
+            fallback_entries.insert(0, primary.fallback)
+        for entry in fallback_entries:
+            if not entry.enabled or entry.provider in seen:
+                continue
+            seen.add(entry.provider)
+            chain.append(
+                replace(
+                    primary,
+                    provider=entry.provider,
+                    api_key=entry.api_key,
+                    api_key_env=entry.api_key_env,
+                    model=entry.model,
+                    base_url=entry.base_url,
+                    generation_policy=copy.deepcopy(primary.generation_policy),
+                )
+            )
+        return chain
+
     def llm_for_provider(self, provider: Optional[str] = None) -> LLMConfig:
         """Select an existing provider profile without changing persisted config.
 
@@ -503,6 +608,55 @@ class Config:
         )
 
     @staticmethod
+    def _build_llm_fallbacks(
+        llm_raw: Dict[str, Any],
+        model_profiles: Dict[str, Dict[str, str]],
+    ) -> tuple[LLMFallbackConfig, List[LLMFallbackConfig]]:
+        has_fallbacks = "fallbacks" in llm_raw and llm_raw["fallbacks"] is not None
+        has_fallback = "fallback" in llm_raw and llm_raw["fallback"] is not None
+        if has_fallbacks:
+            fallbacks_raw = llm_raw["fallbacks"]
+            if not isinstance(fallbacks_raw, list):
+                raise ValueError("llm.fallbacks must be a list")
+            fallbacks = [
+                Config._build_fallback_entry(
+                    item, model_profiles, default_provider="glm", explicit=True,
+                )
+                for item in fallbacks_raw
+            ]
+            if has_fallback:
+                fallback = Config._build_fallback_entry(
+                    llm_raw["fallback"], model_profiles, default_provider="glm", explicit=True,
+                )
+                if fallbacks and fallbacks[0].provider != fallback.provider:
+                    raise ValueError(
+                        "llm.fallback.provider must match llm.fallbacks[0].provider"
+                    )
+            elif fallbacks:
+                fallback = fallbacks[0]
+            else:
+                fallback = Config._build_fallback_entry(
+                    {"enabled": False}, model_profiles, default_provider="glm", explicit=False,
+                )
+        elif has_fallback:
+            fallback = Config._build_fallback_entry(
+                llm_raw["fallback"], model_profiles, default_provider="glm", explicit=True,
+            )
+            fallbacks = [fallback]
+        else:
+            fallback = Config._build_fallback_entry(
+                {}, model_profiles, default_provider="glm", explicit=False,
+            )
+            fallbacks = [fallback]
+            if fallback.provider == "glm" and "mimo" in model_profiles:
+                fallbacks.append(
+                    Config._build_fallback_entry(
+                        {"provider": "mimo"}, model_profiles, default_provider="mimo", explicit=False,
+                    )
+                )
+        return fallback, fallbacks
+
+    @staticmethod
     def _build_config(raw: Dict[str, Any], base_dir: Path, *, llm_only: bool = False,
                       llm_provider: Optional[str] = None) -> 'Config':
         """构建配置对象"""
@@ -561,48 +715,7 @@ class Config:
             )
             fallbacks: Optional[List[LLMFallbackConfig]] = [fallback]
         else:
-            has_fallbacks = "fallbacks" in llm_raw and llm_raw["fallbacks"] is not None
-            has_fallback = "fallback" in llm_raw and llm_raw["fallback"] is not None
-            if has_fallbacks:
-                fallbacks_raw = llm_raw["fallbacks"]
-                if not isinstance(fallbacks_raw, list):
-                    raise ValueError("llm.fallbacks must be a list")
-                fallbacks = [
-                    Config._build_fallback_entry(
-                        item, model_profiles, default_provider="glm", explicit=True,
-                    )
-                    for item in fallbacks_raw
-                ]
-                if has_fallback:
-                    fallback = Config._build_fallback_entry(
-                        llm_raw["fallback"], model_profiles, default_provider="glm", explicit=True,
-                    )
-                    if fallbacks and fallbacks[0].provider != fallback.provider:
-                        raise ValueError(
-                            "llm.fallback.provider must match llm.fallbacks[0].provider"
-                        )
-                elif fallbacks:
-                    fallback = fallbacks[0]
-                else:
-                    fallback = Config._build_fallback_entry(
-                        {"enabled": False}, model_profiles, default_provider="glm", explicit=False,
-                    )
-            elif has_fallback:
-                fallback = Config._build_fallback_entry(
-                    llm_raw["fallback"], model_profiles, default_provider="glm", explicit=True,
-                )
-                fallbacks = [fallback]
-            else:
-                fallback = Config._build_fallback_entry(
-                    {}, model_profiles, default_provider="glm", explicit=False,
-                )
-                fallbacks = [fallback]
-                if fallback.provider == "glm" and "mimo" in model_profiles:
-                    fallbacks.append(
-                        Config._build_fallback_entry(
-                            {"provider": "mimo"}, model_profiles, default_provider="mimo", explicit=False,
-                        )
-                    )
+            fallback, fallbacks = Config._build_llm_fallbacks(llm_raw, model_profiles)
         llm = LLMConfig(
             provider=provider,
             api_key=os.getenv(api_key_env, ""),
@@ -683,7 +796,13 @@ class Config:
             paths=paths,
         )
 
-    def validate(self, strict: bool = True, *, llm_only: bool = False) -> None:
+    def validate(
+        self,
+        strict: bool = True,
+        *,
+        llm_only: bool = False,
+        validate_fallbacks: Optional[bool] = None,
+    ) -> None:
         """
         验证配置
 
@@ -694,6 +813,7 @@ class Config:
             ValueError: 配置验证失败
         """
         errors = []
+        check_fallbacks = (not llm_only) if validate_fallbacks is None else validate_fallbacks
 
         # 验证 LLM 配置
         if strict and not self.llm.api_key:
@@ -703,7 +823,7 @@ class Config:
         valid_providers = {"minimax", "glm", "mimo", "deepseek", "openai", "claude"}
         if self.llm.provider and self.llm.provider not in valid_providers:
             errors.append(f"不支持的 LLM provider: {self.llm.provider} (支持: {valid_providers})")
-        if not llm_only:
+        if check_fallbacks:
             fallback_entries = [self.llm.fallback, *(self.llm.fallbacks or ())]
             seen_entries: set[int] = set()
             for entry in fallback_entries:
