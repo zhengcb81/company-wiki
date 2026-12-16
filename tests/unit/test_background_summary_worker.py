@@ -2717,3 +2717,488 @@ def test_claim_next_outbox_uses_read_first_fast_path_and_preserves_gate_errors(
         is None
     )
     assert write_calls == 0
+
+
+# --------------------------------------------------------------------------- #
+# 8. Round 1 Audit Regression Tests (P0-1, P1-1, P1-2, P2-1)
+# --------------------------------------------------------------------------- #
+@pytest.mark.unit
+def test_read_unfinished_runs_excludes_quiescent_blocked_and_includes_non_idle_blocked(
+    tmp_path: Path,
+) -> None:
+    from company_wiki.automation import models as auto_models
+
+    t0 = "2026-12-16T01:00:00Z"
+    t1 = "2026-12-16T01:05:00Z"
+    db_path = tmp_path / "blocked-runs.sqlite3"
+
+    # 1. Quiescent blocked run (only planned/ready jobs, no active work) -> EXCLUDED!
+    _seed_narrative_run_with_jobs(
+        db_path,
+        run_id="bg-sum-20261216T010000Z-blkquiet",
+        jobs_spec=[
+            ("j-bq-1", "doc-bq-1", JobStatus.PLANNED),
+            ("j-bq-2", "doc-bq-2", JobStatus.READY),
+        ],
+        created_at=t0,
+        input_hash=SHA_1,
+    )
+    runs = NarrativeRunStore(db_path)
+    runs.block_run("bg-sum-20261216T010000Z-blkquiet", error_code="MODEL_BUDGET_DENIED", updated_at=t1)
+
+    # 2. Non-idle blocked run with a running job -> INCLUDED!
+    _seed_narrative_run_with_jobs(
+        db_path,
+        run_id="bg-sum-20261216T010100Z-blkrun01",
+        jobs_spec=[("j-br-1", "doc-br-1", JobStatus.RUNNING)],
+        created_at="2026-12-16T01:01:00Z",
+        input_hash=SHA_2,
+    )
+    runs.block_run("bg-sum-20261216T010100Z-blkrun01", error_code="MODEL_BUDGET_DENIED", updated_at=t1)
+
+    # 3. Non-idle blocked run with an unfinished attempt (finished_at IS NULL) -> INCLUDED!
+    _seed_narrative_run_with_jobs(
+        db_path,
+        run_id="bg-sum-20261216T010200Z-blkatt01",
+        jobs_spec=[("j-ba-1", "doc-ba-1", JobStatus.READY)],
+        created_at="2026-12-16T01:02:00Z",
+        input_hash=SHA_3,
+    )
+    auto = AutomationStore(db_path)
+    gen = auto.set_runtime_gate(auto_models.RuntimeState.ENABLED, updated_at=t0).control_generation
+    claimed = auto.claim_next_ready(
+        worker_id="w-1",
+        attempt_id="att-ba-1",
+        lease_token="tok-ba-1",
+        now="2026-12-16T01:02:00Z",
+        lease_until="2026-12-16T01:10:00Z",
+        expected_generation=gen,
+        allowed_job_ids=("j-ba-1",),
+    )
+    assert claimed is not None
+    # Force job status back to READY while leaving the attempt unfinished to isolate the attempts predicate.
+    with auto._unit_of_work.open_writer() as conn:
+        conn.execute("UPDATE jobs SET status='ready' WHERE job_id='j-ba-1'")
+        conn.commit()
+    runs.block_run("bg-sum-20261216T010200Z-blkatt01", error_code="MODEL_BUDGET_DENIED", updated_at=t1)
+
+    # 4. Non-idle blocked run with an unfinalized pending effect -> INCLUDED!
+    _seed_narrative_run_with_jobs(
+        db_path,
+        run_id="bg-sum-20261216T010300Z-blkeff01",
+        jobs_spec=[("j-be-1", "doc-be-1", JobStatus.PLANNED)],
+        created_at="2026-12-16T01:03:00Z",
+        input_hash=SHA_4,
+    )
+    auto.put_effect(
+        auto_models.Effect(
+            effect_id="eff-be-1",
+            effect_key=auto_models.make_effect_key("narrative_bundle.publish", "urn:test:be1", SHA_4, "2.0"),
+            job_id="j-be-1",
+            effect_type="narrative_bundle.publish",
+            target="urn:test:be1",
+            before_hash=None,
+            intended_after_hash=SHA_4,
+            actual_after_hash=None,
+            status=auto_models.EffectStatus.PENDING,
+            created_at=t0,
+            verified_at=None,
+        )
+    )
+    runs.block_run("bg-sum-20261216T010300Z-blkeff01", error_code="MODEL_BUDGET_DENIED", updated_at=t1)
+
+    found = NarrativeRunStore.read_unfinished_runs(db_path)
+    assert [row["run_id"] for row in found] == [
+        "bg-sum-20261216T010100Z-blkrun01",
+        "bg-sum-20261216T010200Z-blkatt01",
+        "bg-sum-20261216T010300Z-blkeff01",
+    ]
+
+    # End-to-end tick: quiescent blocked run does NOT trigger Phase 1 resume; Phase 2 runs cleanly!
+    catalog_yaml, summary_cfg, llm_yaml, tick_db, catalog_dir = _setup_worker_env(
+        tmp_path / "tick_quiescent",
+        docs=[
+            {"doc_id": "doc-bq-1", "sha": SHA_1, "title": "2026 AR 1", "document_kind": "annual_report", "published_date": "2026-04-10"},
+            {"doc_id": "doc-fresh-1", "sha": SHA_2, "title": "2026 AR 2", "document_kind": "annual_report", "published_date": "2026-04-09"},
+        ],
+        worker_overrides={"batch_size": 2, "max_batches_per_tick": 1},
+    )
+    quiescent_id = "bg-sum-20261216T010000Z-quietrun"
+    _seed_narrative_run_with_jobs(
+        tick_db,
+        run_id=quiescent_id,
+        jobs_spec=[("j-q-1", "doc-bq-1", JobStatus.PLANNED)],
+        created_at=t0,
+        input_hash=SHA_1,
+    )
+    NarrativeRunStore(tick_db).block_run(quiescent_id, error_code="MODEL_BUDGET_DENIED", updated_at=t1)
+    _write_saved_reading_run_receipt(
+        catalog_dir / "reading-runs",
+        run_id=quiescent_id,
+        auto_db=tick_db,
+        docs=[("doc-bq-1", SHA_1)],
+        include_execution=True,
+    )
+    resumed: list[str] = []
+    fresh: list[list[str]] = []
+    res = run_background_summary_tick(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        llm_config_path=llm_yaml,
+        automation_db=tick_db,
+        resume_executor=lambda req: resumed.append(req.run_id) or {},
+        read_executor=lambda req: fresh.append([s.document_id for s in req.sources]) or {
+            "items": [
+                {"source_ref": s.to_dict(), "state": STATE_SUMMARIZED, "reused": False, "reason_codes": []}
+                for s in req.sources
+            ],
+            "usage": {"cost_usd": "0.010000", "tokens": 500, "model_requests": len(req.sources)},
+        },
+    )
+    assert resumed == []
+    assert fresh == [["doc-bq-1", "doc-fresh-1"]]
+    assert res["status"] == "completed"
+    assert res["batches_executed"] == 1
+
+
+@pytest.mark.unit
+def test_tick_and_status_skip_already_visibly_summarized_unfinished_run_and_reused_noop(
+    tmp_path: Path,
+) -> None:
+    # Part A: Open unfinished run whose docs ALREADY have visible narrative_bundles in catalog.sqlite3.
+    catalog_yaml, summary_cfg, llm_yaml, auto_db, catalog_dir = _setup_worker_env(
+        tmp_path / "already_visible",
+        docs=[
+            {
+                "doc_id": "doc-vis-1",
+                "sha": SHA_1,
+                "title": "2026 AR Vis 1",
+                "document_kind": "annual_report",
+                "bundle_status": "visible",
+            },
+            {
+                "doc_id": "doc-vis-2",
+                "sha": SHA_2,
+                "title": "2026 AR Vis 2",
+                "document_kind": "annual_report",
+                "bundle_status": "visible",
+            },
+            {
+                "doc_id": "doc-fresh-3",
+                "sha": SHA_3,
+                "title": "2026 AR Fresh 3",
+                "document_kind": "annual_report",
+            },
+        ],
+        worker_overrides={"batch_size": 2, "max_batches_per_tick": 1},
+    )
+    superseded_run_id = "bg-sum-20261216T020000Z-supersed"
+    _seed_narrative_run_with_jobs(
+        auto_db,
+        run_id=superseded_run_id,
+        jobs_spec=[
+            ("j-vis-1", "doc-vis-1", JobStatus.RUNNING),
+            ("j-vis-2", "doc-vis-2", JobStatus.PLANNED),
+        ],
+        created_at="2026-12-16T02:00:00Z",
+        input_hash=SHA_1,
+    )
+    _write_saved_reading_run_receipt(
+        catalog_dir / "reading-runs",
+        run_id=superseded_run_id,
+        auto_db=auto_db,
+        docs=[("doc-vis-1", SHA_1), ("doc-vis-2", SHA_2)],
+        include_execution=True,
+    )
+
+    status_report = read_background_summary_status(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        automation_db=auto_db,
+    )
+    assert status_report["unfinished_run_ids"] == []
+
+    dry_res = run_background_summary_tick(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        llm_config_path=llm_yaml,
+        automation_db=auto_db,
+        dry_run=True,
+    )
+    assert dry_res["pending_resume_run_ids"] == []
+    assert dry_res["selected_document_ids"] == ["doc-fresh-3"]
+
+    resumed_a: list[str] = []
+    fresh_a: list[list[str]] = []
+    tick_a = run_background_summary_tick(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        llm_config_path=llm_yaml,
+        automation_db=auto_db,
+        resume_executor=lambda req: resumed_a.append(req.run_id) or {},
+        read_executor=lambda req: fresh_a.append([s.document_id for s in req.sources]) or {
+            "items": [
+                {"source_ref": s.to_dict(), "state": STATE_SUMMARIZED, "reused": False, "reason_codes": []}
+                for s in req.sources
+            ],
+            "usage": {"cost_usd": "0.010000", "tokens": 400, "model_requests": 1},
+        },
+    )
+    assert resumed_a == []
+    assert fresh_a == [["doc-fresh-3"]]
+    assert tick_a["batches_executed"] == 1
+    assert tick_a["counts"][STATE_SUMMARIZED] == 1
+
+    # Part B: Belt-and-suspenders reused-only no-op (all reused=True, usage.summary_batch is None)
+    # must NOT inflate counts["summarized"] or consume the max_batches_per_tick slot!
+    cat_b, sum_b, llm_b, db_b, dir_b = _setup_worker_env(
+        tmp_path / "reused_noop",
+        docs=[
+            {"doc_id": "doc-race-1", "sha": SHA_1, "title": "2026 AR Race", "document_kind": "annual_report"},
+            {"doc_id": "doc-fresh-b", "sha": SHA_2, "title": "2026 AR Fresh B", "document_kind": "annual_report"},
+        ],
+        worker_overrides={"batch_size": 1, "max_batches_per_tick": 1},
+    )
+    race_run_id = "bg-sum-20261216T020500Z-racenoop"
+    _seed_narrative_run_with_jobs(
+        db_b,
+        run_id=race_run_id,
+        jobs_spec=[("j-race-1", "doc-race-1", JobStatus.RUNNING)],
+        created_at="2026-12-16T02:05:00Z",
+        input_hash=SHA_1,
+    )
+    _write_saved_reading_run_receipt(
+        dir_b / "reading-runs",
+        run_id=race_run_id,
+        auto_db=db_b,
+        docs=[("doc-race-1", SHA_1)],
+        include_execution=True,
+    )
+
+    fresh_b: list[list[str]] = []
+    tick_b = run_background_summary_tick(
+        config_path=cat_b,
+        summary_config_path=sum_b,
+        llm_config_path=llm_b,
+        automation_db=db_b,
+        resume_executor=lambda req: {
+            "run_id": req.run_id,
+            "resume_status": "resumed",
+            "items": [
+                {"source_ref": s.to_dict(), "state": STATE_SUMMARIZED, "reused": True, "reason_codes": []}
+                for s in req.sources
+            ],
+            "usage": {"cost_usd": "0", "tokens": 0, "model_requests": 0},
+        },
+        read_executor=lambda req: fresh_b.append([s.document_id for s in req.sources]) or {
+            "items": [
+                {"source_ref": s.to_dict(), "state": STATE_SUMMARIZED, "reused": False, "reason_codes": []}
+                for s in req.sources
+            ],
+            "usage": {"cost_usd": "0.010000", "tokens": 300, "model_requests": 1},
+        },
+    )
+    assert fresh_b == [["doc-fresh-b"]]
+    assert tick_b["batches_executed"] == 1
+    assert tick_b["counts"][STATE_SUMMARIZED] == 1
+
+
+@pytest.mark.unit
+def test_wall_seconds_caps_run_batch_deadline_and_scheduled_summary_forwards_max_seconds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import contextmanager
+
+    from company_wiki.automation import narrative_batch as batch_mod
+    from company_wiki.automation import scheduled_summary as scheduled_mod
+
+    # 1. Helper validation & clamping.
+    assert batch_mod._resolve_wall_seconds(360, None) == 360.0
+    assert batch_mod._resolve_wall_seconds(360, 45) == 45.0
+    assert batch_mod._resolve_wall_seconds(360, 600) == 360.0
+    for bad in (0, -5, True, float("inf"), float("nan")):
+        with pytest.raises(ValueError, match="wall_seconds"):
+            batch_mod._resolve_wall_seconds(360, bad)  # type: ignore[arg-type]
+
+    # 2. run_batch_with_ports caps runtime deadline without mutating frozen request/input_hash.
+    req = NarrativeBatchRequest.from_dict(
+        {
+            "schema_version": "narrative-batch-request/1",
+            "run_id": "bg-sum-wall-cap-1",
+            "sources": [
+                {
+                    "schema_version": "2.0",
+                    "document_id": "doc-wall",
+                    "source_id": source_id_for_sha256(SHA_1),
+                    "content_sha256": SHA_1,
+                    "byte_size": 1024,
+                    "mime_type": "application/pdf",
+                }
+            ],
+            "profile": "P4M4",
+            "max_seconds": 360,
+            "max_tokens": 100_000,
+            "max_cost_usd": "0.80",
+            "model": {
+                "model_id": "MiniMax-M3.1-Flash",
+                "endpoint": "https://api.minimaxi.com/v1/chat/completions",
+                "api_key_env": "MINIMAX_API_KEY",
+            },
+            "pricing": {
+                "version": "minimax-m3.1-flash/2026-12",
+                "input_micro_usd_per_million_tokens": 300_000,
+                "output_micro_usd_per_million_tokens": 1_200_000,
+            },
+        }
+    )
+    orig_hash = req.input_hash
+    db_path = tmp_path / "auto.sqlite3"
+    work_dir = tmp_path / "work"
+    cfg_path = tmp_path / "config" / "source_catalog.yaml"
+    cfg_path.parent.mkdir(parents=True)
+    cfg_path.write_text("schema_version: '1.0'\n", encoding="utf-8")
+
+    captured_deadlines: list[float] = []
+    monkeypatch.setattr(batch_mod.time, "monotonic", lambda: 1000.0)
+
+    class _StopEarly(RuntimeError):
+        pass
+
+    @contextmanager
+    def spy_open_ports(*, project_root: Path, catalog_config_path: Path, deadline: float):
+        captured_deadlines.append(deadline)
+        raise _StopEarly("captured")
+        yield  # pragma: no cover
+
+    with pytest.raises(_StopEarly):
+        batch_mod.run_batch_with_ports(
+            req,
+            project_root=tmp_path,
+            catalog_config_path=cfg_path,
+            db_path=db_path,
+            work_dir=work_dir,
+            open_ports=spy_open_ports,  # type: ignore[arg-type]
+            wall_seconds=42.5,
+        )
+    assert captured_deadlines == [1042.5]
+    assert req.max_seconds == 360
+    assert req.input_hash == orig_hash
+
+    # 3. ConfiguredReadingSummaries.run forwards caller max_seconds as wall_seconds on resume_existing.
+    forwarded: list[dict[str, Any]] = []
+
+    def spy_run_batch(batch: NarrativeBatchRequest, **kwargs: Any) -> dict[str, Any]:
+        forwarded.append(
+            {
+                "batch_max_seconds": batch.max_seconds,
+                "batch_input_hash": batch.input_hash,
+                "wall_seconds": kwargs.get("wall_seconds"),
+            }
+        )
+        return {"schema_version": "narrative-batch-result/1", "run_id": batch.run_id, "status": "completed", "documents": []}
+
+    monkeypatch.setattr(scheduled_mod, "run_batch", spy_run_batch)
+    owner = scheduled_mod.ConfiguredReadingSummaries()
+    saved_execution = {
+        "request": req.to_dict(),
+        "work_dir": str(work_dir),
+        "native_run": {},
+        "execution_sha256": SHA_1,
+    }
+    owner.run(
+        argparse.Namespace(),
+        cfg_path,
+        42.5,
+        db_path,
+        run_id=req.run_id,
+        sources=[req.sources[0].to_dict()],
+        saved_execution=saved_execution,
+        on_admitted=lambda _plan: None,
+        resume_existing=True,
+    )
+    assert forwarded == [
+        {
+            "batch_max_seconds": 360,
+            "batch_input_hash": orig_hash,
+            "wall_seconds": 42.5,
+        }
+    ]
+
+
+@pytest.mark.unit
+def test_tick_mid_resume_ledger_unavailable_with_busy_lock_yields_batch_owner_busy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalog_yaml, summary_cfg, llm_yaml, auto_db, catalog_dir = _setup_worker_env(
+        tmp_path,
+        docs=[
+            {"doc_id": "doc-int-1", "sha": SHA_1, "title": "2026 AR 1", "document_kind": "annual_report", "published_date": "2026-04-10"},
+            {"doc_id": "doc-fresh-2", "sha": SHA_2, "title": "2026 AR 2", "document_kind": "annual_report", "published_date": "2026-04-09"},
+        ],
+        worker_overrides={"batch_size": 2, "max_batches_per_tick": 2},
+    )
+    status_path = catalog_dir / "background-summary-status.json"
+    runs_path = catalog_dir / "background-summary-runs.jsonl"
+    sentinel = json.dumps({"sentinel": "keep-on-mid-resume-busy"})
+    status_path.write_text(sentinel, encoding="utf-8")
+
+    interrupted_run_id = "bg-sum-20261216T030000Z-midbusy1"
+    _seed_narrative_run_with_jobs(
+        auto_db,
+        run_id=interrupted_run_id,
+        jobs_spec=[("j-mb-1", "doc-int-1", JobStatus.RUNNING)],
+        created_at="2026-12-16T03:00:00Z",
+        input_hash=SHA_1,
+    )
+    _write_saved_reading_run_receipt(
+        catalog_dir / "reading-runs",
+        run_id=interrupted_run_id,
+        auto_db=auto_db,
+        docs=[("doc-int-1", SHA_1)],
+        include_execution=True,
+    )
+
+    # Simulate another process acquiring batch-owner.lock right AFTER pre-resume probe
+    # so resume_existing returns ledger_unavailable and post-check sees _batch_owner_busy == True.
+    probe_results = iter([False, True])
+    monkeypatch.setattr(bg_mod, "_batch_owner_busy", lambda _db: next(probe_results))
+
+    owner_run_calls: list[str] = []
+
+    class BusyRaceOwner:
+        def exists(self, _db: Path, _run_id: str) -> bool:
+            return True
+
+        def usage(self, _db: Path, _run_id: str) -> dict[str, Any]:
+            return {
+                "model_requests": 0,
+                "model_attempts": 0,
+                "tokens": 0,
+                "estimated_micro_usd": 0,
+                "cost_usd": "0",
+                "cost_state": "settled",
+                "unknown_reservations": 0,
+                "unsettled_reservations": 0,
+            }
+
+        def matches_existing(self, _db: Path, _run_id: str, _exec: object) -> bool:
+            # Forces IncrementalRunReceipts.resume_existing to return ledger_unavailable.
+            return False
+
+        def run(self, *_args: Any, **kwargs: Any) -> dict[str, Any]:
+            owner_run_calls.append(str(kwargs.get("run_id")))
+            return {}
+
+    result = run_background_summary_tick(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        llm_config_path=llm_yaml,
+        automation_db=auto_db,
+        summary_owner=BusyRaceOwner(),
+    )
+    assert owner_run_calls == []
+    assert result["status"] == "batch_owner_busy"
+    assert result["stop_reason"] == "batch_owner_busy"
+    assert result["batches_executed"] == 0
+    assert status_path.read_text(encoding="utf-8") == sentinel
+    assert not runs_path.exists()

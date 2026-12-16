@@ -418,6 +418,7 @@ class ConfiguredReadingSummaries:
                     batch, project_root=config_path.parents[1], catalog_config_path=config_path,
                     db_path=automation_db, work_dir=work_dir, on_admitted=capture_resume_admission,
                     require_existing_run=require_original if resume_existing else None,
+                    wall_seconds=max_seconds,
                 )
             except (FileNotFoundError, FileMutexLockedError) as exc:
                 if not resume_existing:

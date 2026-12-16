@@ -519,12 +519,33 @@ def run_background_summary_tick(
 
     def _run_body() -> dict[str, Any]:
         runs_dir = catalog_config.catalog_dir / "reading-runs"
+        unfinished_runs = NarrativeRunStore.read_unfinished_runs(
+            auto_db, run_id_prefix="bg-sum-"
+        )
+        resumable_runs: list[tuple[dict[str, Any], IncrementalReadRequest]] = []
+        blocked_unfinished_subjects: set[str] = set()
         with ReadOnlyCatalogReader(catalog_config.database_path) as reader:
             raw_candidates = reader.candidate_reads.unsummarized_core_filings(
                 document_kinds=settings.document_kinds,
                 mime_types=settings.mime_types,
                 limit=settings.candidate_scan_limit,
             )
+            for run_info in unfinished_runs:
+                u_run_id = str(run_info["run_id"])
+                u_subjects = tuple(str(s) for s in (run_info.get("subject_ids") or ()))
+                saved_req = _load_resumable_read_request(runs_dir, u_run_id)
+                if saved_req is not None:
+                    source_triples = tuple(
+                        (ref.document_id, ref.source_id, ref.content_sha256)
+                        for ref in saved_req.sources
+                    )
+                    if reader.candidate_reads.all_sources_have_visible_narrative_bundle(
+                        source_triples
+                    ):
+                        continue
+                    resumable_runs.append((run_info, saved_req))
+                else:
+                    blocked_unfinished_subjects.update(u_subjects)
         unsummarized_ids = {str(row["document_id"]) for row in raw_candidates}
         ranked = rank_unsummarized_candidates(raw_candidates, now_utc=started_utc)
         failed_jobs = NarrativeRunStore.read_failed_narrative_jobs(auto_db)
@@ -535,19 +556,6 @@ def run_background_summary_tick(
             transient_cooldown_hours=settings.transient_cooldown_hours,
             max_terminal_failures=settings.max_terminal_failures,
         )
-        unfinished_runs = NarrativeRunStore.read_unfinished_runs(
-            auto_db, run_id_prefix="bg-sum-"
-        )
-        resumable_runs: list[tuple[dict[str, Any], IncrementalReadRequest]] = []
-        blocked_unfinished_subjects: set[str] = set()
-        for run_info in unfinished_runs:
-            u_run_id = str(run_info["run_id"])
-            u_subjects = tuple(str(s) for s in (run_info.get("subject_ids") or ()))
-            saved_req = _load_resumable_read_request(runs_dir, u_run_id)
-            if saved_req is not None:
-                resumable_runs.append((run_info, saved_req))
-            else:
-                blocked_unfinished_subjects.update(u_subjects)
 
         counts = {
             STATE_SUMMARIZED: 0,
@@ -711,6 +719,14 @@ def run_background_summary_tick(
 
                 resume_status = receipt.get("resume_status")
                 if resume_status != "resumed":
+                    if (
+                        resume_status == "ledger_unavailable"
+                        and resume_executor is None
+                        and _batch_owner_busy(auto_db)
+                    ):
+                        stop_reason = "batch_owner_busy"
+                        halt_tick = True
+                        break
                     _logger.warning(
                         "Skipping unresumable unfinished run %s (resume_status=%s)",
                         u_run_id,
@@ -719,9 +735,24 @@ def run_background_summary_tick(
                     blocked_unfinished_subjects.update(resumed_subjects)
                     continue
 
+                usage_raw = receipt.get("usage")
+                usage_dict: dict[str, Any] = (
+                    usage_raw if isinstance(usage_raw, dict) else {}
+                )
+                reused_only_noop = (
+                    bool(batch_items)
+                    and all(bool(item.get("reused", False)) for item in batch_items)
+                    and usage_dict.get("summary_batch") is None
+                )
+                if reused_only_noop:
+                    attempted_this_tick.update(resumed_subjects)
+                    continue
+
                 budget_checked_dirty = True
                 attempted_this_tick.update(resumed_subjects)
                 for item in batch_items:
+                    if bool(item.get("reused", False)):
+                        continue
                     state = str(item.get("state") or "")
                     if state in counts:
                         counts[state] += 1
@@ -975,8 +1006,13 @@ def read_background_summary_status(
 
     spent_today = NarrativeRunStore.read_daily_charged_micro_usd(auto_db)
     daily_cap = settings.daily_cap_micro_usd
+    unfinished_runs = NarrativeRunStore.read_unfinished_runs(
+        auto_db, run_id_prefix="bg-sum-"
+    )
+    runs_dir = catalog_config.catalog_dir / "reading-runs"
 
     unsummarized_rows: list[dict[str, Any]] = []
+    visible_unfinished_ids: list[str] = []
     if catalog_config.database_path.exists():
         with ReadOnlyCatalogReader(catalog_config.database_path) as reader:
             unsummarized_rows = reader.candidate_reads.unsummarized_core_filings(
@@ -984,6 +1020,22 @@ def read_background_summary_status(
                 mime_types=settings.mime_types,
                 limit=settings.candidate_scan_limit,
             )
+            for run_info in unfinished_runs:
+                u_run_id = str(run_info["run_id"])
+                saved_req = _load_resumable_read_request(runs_dir, u_run_id)
+                if saved_req is not None:
+                    source_triples = tuple(
+                        (ref.document_id, ref.source_id, ref.content_sha256)
+                        for ref in saved_req.sources
+                    )
+                    if reader.candidate_reads.all_sources_have_visible_narrative_bundle(
+                        source_triples
+                    ):
+                        continue
+                visible_unfinished_ids.append(u_run_id)
+    else:
+        visible_unfinished_ids = [str(r["run_id"]) for r in unfinished_runs]
+
     by_kind: dict[str, int] = {}
     for row in unsummarized_rows:
         kind = str(row.get("document_kind") or "unknown")
@@ -997,9 +1049,6 @@ def read_background_summary_status(
         failure_cooldown_days=settings.failure_cooldown_days,
         transient_cooldown_hours=settings.transient_cooldown_hours,
         max_terminal_failures=settings.max_terminal_failures,
-    )
-    unfinished_runs = NarrativeRunStore.read_unfinished_runs(
-        auto_db, run_id_prefix="bg-sum-"
     )
 
     last_tick: dict[str, Any] | None = None
@@ -1022,7 +1071,7 @@ def read_background_summary_status(
         "unsummarized_total": len(unsummarized_rows),
         "unsummarized_by_kind": by_kind,
         "cooled_down_count": len(cooled_down & unsummarized_ids),
-        "unfinished_run_ids": [str(r["run_id"]) for r in unfinished_runs],
+        "unfinished_run_ids": visible_unfinished_ids,
         "last_tick": last_tick,
     }
 

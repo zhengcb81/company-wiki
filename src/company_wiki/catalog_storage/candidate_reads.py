@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -313,3 +314,26 @@ class CatalogCandidateReads:
                 (*document_kinds, *mime_types, limit),
             )
             return [dict(row) for row in rows]
+
+    def all_sources_have_visible_narrative_bundle(
+        self,
+        sources: Sequence[tuple[str, str, str]],
+    ) -> bool:
+        """Return True iff every ``(document_id, source_id, source_sha256)`` has a visible bundle."""
+        if not sources:
+            return False
+        with self.__session.snapshot():
+            for document_id, source_id, source_sha256 in sources:
+                row = self.__session.fetchone(
+                    """SELECT 1 FROM narrative_artifact_versions v
+                       WHERE v.document_id = ?
+                         AND v.source_id = ?
+                         AND v.source_sha256 = ?
+                         AND v.artifact_role = 'narrative_bundle'
+                         AND v.status = 'visible'
+                       LIMIT 1""",
+                    (document_id, source_id, source_sha256),
+                )
+                if row is None:
+                    return False
+            return True

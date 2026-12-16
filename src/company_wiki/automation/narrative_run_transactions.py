@@ -902,7 +902,13 @@ def read_unfinished_runs(
     *,
     run_id_prefix: str = "bg-sum-",
 ) -> list[dict[str, Any]]:
-    """Read unfinished narrative runs matching ``run_id_prefix`` with their subject ids."""
+    """Read unfinished narrative runs matching ``run_id_prefix`` with their subject ids.
+
+    An ``open`` run is unfinished while any job is non-terminal.  A ``blocked``
+    run is unfinished only when execution or delivery is not quiescent (mirroring
+    ``_blocked_history_is_idle``): active jobs, unfinished attempts, unfinalized
+    effects, or pending/leased/failed outbox entries.
+    """
     if not isinstance(run_id_prefix, str):
         raise ValueError("run_id_prefix must be a string")
     rows = connection.execute(
@@ -910,12 +916,51 @@ def read_unfinished_runs(
         SELECT r.run_id, r.state, r.created_at, r.updated_at
         FROM narrative_runs r
         WHERE substr(r.run_id, 1, ?) = ?
-          AND EXISTS (
-            SELECT 1
-            FROM narrative_run_jobs rj
-            JOIN jobs j ON j.job_id = rj.job_id
-            WHERE rj.run_id = r.run_id
-              AND j.status NOT IN ('succeeded', 'dead_letter', 'blocked_human', 'cancelled')
+          AND (
+            (
+              r.state = 'open'
+              AND EXISTS (
+                SELECT 1
+                FROM narrative_run_jobs rj
+                JOIN jobs j ON j.job_id = rj.job_id
+                WHERE rj.run_id = r.run_id
+                  AND j.status NOT IN ('succeeded', 'dead_letter', 'blocked_human', 'cancelled')
+              )
+            )
+            OR (
+              r.state = 'blocked'
+              AND (
+                EXISTS (
+                  SELECT 1
+                  FROM narrative_run_jobs rj
+                  JOIN jobs j ON j.job_id = rj.job_id
+                  WHERE rj.run_id = r.run_id
+                    AND j.status IN ('leased', 'running', 'verifying')
+                )
+                OR EXISTS (
+                  SELECT 1
+                  FROM narrative_run_jobs rj
+                  JOIN attempts a ON a.job_id = rj.job_id
+                  WHERE rj.run_id = r.run_id
+                    AND a.finished_at IS NULL
+                )
+                OR EXISTS (
+                  SELECT 1
+                  FROM narrative_run_jobs rj
+                  JOIN effects e ON e.job_id = rj.job_id
+                  WHERE rj.run_id = r.run_id
+                    AND e.status NOT IN ('verified', 'failed', 'cancelled')
+                )
+                OR EXISTS (
+                  SELECT 1
+                  FROM narrative_run_jobs rj
+                  JOIN effects e ON e.job_id = rj.job_id
+                  JOIN outbox o ON o.effect_id = e.effect_id
+                  WHERE rj.run_id = r.run_id
+                    AND o.status IN ('pending', 'leased', 'failed')
+                )
+              )
+            )
           )
         ORDER BY r.created_at ASC, r.run_id ASC
         """,

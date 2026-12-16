@@ -7,6 +7,7 @@ from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 from functools import cache
 import json
+import math
 from pathlib import Path
 import re
 import time
@@ -1084,15 +1085,31 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _resolve_wall_seconds(
+    request_max_seconds: int | float, wall_seconds: float | None
+) -> float:
+    if wall_seconds is None:
+        return float(request_max_seconds)
+    if (
+        isinstance(wall_seconds, bool)
+        or not isinstance(wall_seconds, (int, float))
+        or not math.isfinite(wall_seconds)
+        or wall_seconds <= 0
+    ):
+        raise ValueError("wall_seconds must be a positive finite number")
+    return min(float(request_max_seconds), float(wall_seconds))
+
+
 def run_batch(request: NarrativeBatchRequest, *, project_root: Path, catalog_config_path: Path,
               db_path: Path, work_dir: Path,
               on_admitted: Callable[[], None] | None = None,
-              require_existing_run: Callable[[], None] | None = None) -> dict[str, Any]:
+              require_existing_run: Callable[[], None] | None = None,
+              wall_seconds: float | None = None) -> dict[str, Any]:
     """Run or resume through the default local source owner."""
     return run_batch_with_ports(
         request, project_root=project_root, catalog_config_path=catalog_config_path,
         db_path=db_path, work_dir=work_dir, open_ports=open_local_batch_ports, on_admitted=on_admitted,
-        require_existing_run=require_existing_run,
+        require_existing_run=require_existing_run, wall_seconds=wall_seconds,
     )
 
 
@@ -1107,9 +1124,11 @@ def run_batch_with_ports(
     on_admitted: Callable[[], None] | None = None,
     require_existing_run: Callable[[], None] | None = None,
     store_ports: BatchStorePorts | None = None,
+    wall_seconds: float | None = None,
 ) -> dict[str, Any]:
     """Run or resume this exact finite request under its source owner's ports."""
-    deadline = time.monotonic() + request.max_seconds
+    effective_seconds = _resolve_wall_seconds(request.max_seconds, wall_seconds)
+    deadline = time.monotonic() + effective_seconds
     project_root, catalog_config_path, db_path, work_dir = (
         path.resolve() for path in (project_root, catalog_config_path, db_path, work_dir))
     if store_ports is None:
