@@ -96,7 +96,7 @@ class AutomationStore:
         self,
         db_path: Path,
         *,
-        timeout_seconds: float = 5.0,
+        timeout_seconds: float = 30.0,
         backup_hook: BackupHook | None = None,
         migrate: bool = True,
     ) -> None:
@@ -590,6 +590,19 @@ class AutomationStore:
                 for value in allowed_effect_types
             ):
                 raise ValueError("allowed_effect_types must contain non-empty names")
+
+        # A no-work poll is a WAL read. Repeat the selection under the writer
+        # before claiming because another worker can win after this snapshot.
+        if not self._unit_of_work.read(
+            lambda connection: effect_repo.has_claimable_outbox(
+                connection,
+                now=now,
+                expected_generation=expected_generation,
+                allowed_effect_types=allowed_effect_types,
+                allowed_job_ids=allowed_job_ids,
+            )
+        ):
+            return None
 
         return self._write_transaction(lambda connection: effect_repo.claim_next_outbox(
             connection,

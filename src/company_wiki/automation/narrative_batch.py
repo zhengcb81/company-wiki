@@ -1626,10 +1626,10 @@ def _run_prepared(
                 ),
                 model_job_types=("source.narrative_summarize",),
                 allowed_job_ids=run.job_ids,
-                heartbeat_interval_seconds=1,
-                lease_seconds=15,
-                idle_sleep_seconds=0.05,
-                maintenance_interval_seconds=0.05,
+                heartbeat_interval_seconds=3,
+                lease_seconds=30,
+                idle_sleep_seconds=0.15,
+                maintenance_interval_seconds=0.15,
                 stop_grace_seconds=2,
                 child_log_max_bytes=262144,
             )
@@ -1694,7 +1694,7 @@ def _run_prepared(
             if all(job.status in terminal for job in jobs):
                 status = _finished_status(jobs, completed=all(job.status is JobStatus.SUCCEEDED for job in jobs))
                 break
-            time.sleep(0.05)
+            time.sleep(0.15)
     except (KeyboardInterrupt, RuntimeGateClosedError):
         # Pause/cancel may occur after the loop's gate snapshot but before a
         # dispatcher write. It is normal control flow; keep pending work and

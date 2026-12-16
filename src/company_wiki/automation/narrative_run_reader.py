@@ -14,7 +14,7 @@ from .narrative_run_binding import NarrativeRunError
 from .narrative_run_transactions import (
     base_generation, generation_execution_finished, has_metered_request,
     read_daily_charged_micro_usd, read_failed_narrative_jobs, read_run,
-    verified_model_publications,
+    read_unfinished_runs, verified_model_publications,
 )
 
 
@@ -77,3 +77,9 @@ class NarrativeRunReader:
     def failed_narrative_jobs(self) -> list[dict[str, Any]]:
         """Read terminal failed narrative jobs with their owning run id."""
         return read_failed_narrative_jobs(self._connection)
+
+    def unfinished_runs(
+        self, *, run_id_prefix: str = "bg-sum-",
+    ) -> list[dict[str, Any]]:
+        """Read unfinished narrative runs matching ``run_id_prefix`` with their subjects."""
+        return read_unfinished_runs(self._connection, run_id_prefix=run_id_prefix)

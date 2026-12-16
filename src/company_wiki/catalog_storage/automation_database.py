@@ -15,18 +15,20 @@ __all__ = [
     "open_automation_writable_connection",
 ]
 
-_CONNECT_TIMEOUT_S = 5.0
+_CONNECT_TIMEOUT_S = 30.0
 
 
 def _configure_connection(connection: sqlite3.Connection, *, read_only: bool,
-                          busy_timeout_ms: int = 5000) -> None:
+                          busy_timeout_ms: int = 30000) -> None:
     connection.execute("PRAGMA foreign_keys = ON")
-    if busy_timeout_ms == 5000:
-        connection.execute("PRAGMA busy_timeout = 5000")
+    if busy_timeout_ms == 30000:
+        connection.execute("PRAGMA busy_timeout = 30000")
     else:
         connection.execute(f"PRAGMA busy_timeout = {busy_timeout_ms}")
     if not read_only:
-        connection.execute("PRAGMA journal_mode = WAL")
+        mode_row = connection.execute("PRAGMA journal_mode").fetchone()
+        if mode_row is None or str(mode_row[0]).lower() != "wal":
+            connection.execute("PRAGMA journal_mode = WAL")
         connection.execute("PRAGMA synchronous = FULL")
 
 

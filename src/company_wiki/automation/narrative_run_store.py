@@ -77,6 +77,7 @@ from .narrative_run_transactions import (
     read_storage_bytes as _read_storage_bytes,
     read_succeeded_attempt_for_job as _read_succeeded_attempt_for_job,
     read_succeeded_dependency as _read_succeeded_dependency,
+    read_unfinished_runs as _read_unfinished_runs,
     read_budget as _budget,
     read_reservation as _reservation,
     read_run as _run,
@@ -164,6 +165,16 @@ class NarrativeRunStore:
         with NarrativeRunReader.open(db_path) as reader:
             return reader.failed_narrative_jobs()
 
+    @classmethod
+    def read_unfinished_runs(
+        cls, db_path: Path, *, run_id_prefix: str = "bg-sum-",
+    ) -> list[dict[str, Any]]:
+        """Read unfinished narrative runs matching ``run_id_prefix`` without creating an absent DB."""
+        if not db_path.exists():
+            return []
+        with NarrativeRunReader.open(db_path) as reader:
+            return reader.unfinished_runs(run_id_prefix=run_id_prefix)
+
     def daily_charged_micro_usd(self, utc_day: str | None = None) -> int:
         """Read conservative charged micro-USD for a UTC day across all runs."""
         start, end = _utc_day_bounds(utc_day)
@@ -176,6 +187,16 @@ class NarrativeRunStore:
     def failed_narrative_jobs(self) -> list[dict[str, Any]]:
         """Read terminal failed narrative jobs across all runs."""
         return self._read(_read_failed_narrative_jobs)
+
+    def unfinished_runs(
+        self, *, run_id_prefix: str = "bg-sum-",
+    ) -> list[dict[str, Any]]:
+        """Read unfinished narrative runs matching ``run_id_prefix``."""
+        return self._read(
+            lambda connection: _read_unfinished_runs(
+                connection, run_id_prefix=run_id_prefix,
+            )
+        )
 
     def fallback_run_ids(self, run_id: str) -> tuple[str, ...]:
         """List read-only fallback sub-run ids associated with ``run_id``."""
@@ -482,6 +503,13 @@ class NarrativeRunStore:
         """
         _name(run_id, "run_id")
         require_utc_timestamp(settled_at)
+
+        def has_pending(connection: sqlite3.Connection) -> bool:
+            _required_run(connection, run_id)
+            return bool(_read_reserved_finished_attempts(connection, run_id))
+
+        if not self._read(has_pending):
+            return ()
 
         def write(connection):
             _required_run(connection, run_id)

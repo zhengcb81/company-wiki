@@ -15,6 +15,7 @@ import csv
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+import hashlib
 import json
 import logging
 import math
@@ -351,7 +352,9 @@ def cooled_down_subjects(
     return excluded
 
 
-def _compact_batch_record(run_id: str, receipt: Mapping[str, Any]) -> dict[str, Any]:
+def _compact_batch_record(
+    run_id: str, receipt: Mapping[str, Any], *, resumed: bool = False
+) -> dict[str, Any]:
     items_out: list[dict[str, Any]] = []
     for item in receipt.get("items") or []:
         if not isinstance(item, dict):
@@ -374,13 +377,73 @@ def _compact_batch_record(run_id: str, receipt: Mapping[str, Any]) -> dict[str, 
         )
     usage_raw = receipt.get("usage")
     usage: dict[str, Any] = usage_raw if isinstance(usage_raw, dict) else {}
-    return {
+    record: dict[str, Any] = {
         "run_id": run_id,
         "items": items_out,
         "cost_usd": str(usage.get("cost_usd", "0")),
         "tokens": int(usage.get("tokens", 0) or 0),
         "model_requests": int(usage.get("model_requests", 0) or 0),
     }
+    if resumed:
+        record["resumed"] = True
+    return record
+
+
+def _load_resumable_read_request(
+    runs_dir: Path, run_id: str
+) -> IncrementalReadRequest | None:
+    """Load the exact saved IncrementalReadRequest for an unfinished primary run."""
+    if not run_id or _FALLBACK_SUFFIX_RE.search(run_id):
+        return None
+    receipt_path = runs_dir / (
+        hashlib.sha256(run_id.encode("utf-8")).hexdigest() + ".json"
+    )
+    if not receipt_path.is_file():
+        return None
+    try:
+        record = json.loads(receipt_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(record, dict) or not isinstance(record.get("request"), dict):
+        return None
+    try:
+        saved_request = IncrementalReadRequest.from_dict(record["request"])
+    except (ValueError, KeyError, TypeError):
+        return None
+    if saved_request.run_id != run_id:
+        return None
+    return saved_request
+
+
+def _receipt_items_and_flags(
+    receipt: Mapping[str, Any],
+) -> tuple[list[dict[str, Any]], bool, bool]:
+    batch_items = [
+        item for item in (receipt.get("items") or []) if isinstance(item, dict)
+    ]
+    usage_raw = receipt.get("usage")
+    usage_dict: dict[str, Any] = usage_raw if isinstance(usage_raw, dict) else {}
+    summary_batch_raw = usage_dict.get("summary_batch")
+    summary_batch_usage: dict[str, Any] = (
+        summary_batch_raw if isinstance(summary_batch_raw, dict) else {}
+    )
+    lock_contended = (
+        summary_batch_usage.get("error") == "summary_batch_FileMutexLockedError"
+        or any(
+            "summary_batch_FileMutexLockedError"
+            in [str(c) for c in (item.get("reason_codes") or [])]
+            for item in batch_items
+        )
+    )
+    daily_exceeded = (
+        summary_batch_usage.get("error") == "daily_summary_budget_exceeded"
+        or any(
+            "daily_summary_budget_exceeded"
+            in [str(c) for c in (item.get("reason_codes") or [])]
+            for item in batch_items
+        )
+    )
+    return batch_items, lock_contended, daily_exceeded
 
 
 def _persist_tick_observability(catalog_dir: Path, payload: dict[str, Any]) -> None:
@@ -421,6 +484,7 @@ def run_background_summary_tick(
     allow_local_model_http: bool = False,
     summary_owner: ReadingSummaryPort | None = None,
     read_executor: Callable[[IncrementalReadRequest], dict[str, Any]] | None = None,
+    resume_executor: Callable[[IncrementalReadRequest], dict[str, Any]] | None = None,
     now_fn: Callable[[], datetime] = _utc_now,
     monotonic_fn: Callable[[], float] = time.monotonic,
 ) -> dict[str, Any]:
@@ -454,12 +518,14 @@ def run_background_summary_tick(
     tick_id = f"bg-tick-{started_utc.strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(4)}"
 
     def _run_body() -> dict[str, Any]:
+        runs_dir = catalog_config.catalog_dir / "reading-runs"
         with ReadOnlyCatalogReader(catalog_config.database_path) as reader:
             raw_candidates = reader.candidate_reads.unsummarized_core_filings(
                 document_kinds=settings.document_kinds,
                 mime_types=settings.mime_types,
                 limit=settings.candidate_scan_limit,
             )
+        unsummarized_ids = {str(row["document_id"]) for row in raw_candidates}
         ranked = rank_unsummarized_candidates(raw_candidates, now_utc=started_utc)
         failed_jobs = NarrativeRunStore.read_failed_narrative_jobs(auto_db)
         cooled_down = cooled_down_subjects(
@@ -469,6 +535,19 @@ def run_background_summary_tick(
             transient_cooldown_hours=settings.transient_cooldown_hours,
             max_terminal_failures=settings.max_terminal_failures,
         )
+        unfinished_runs = NarrativeRunStore.read_unfinished_runs(
+            auto_db, run_id_prefix="bg-sum-"
+        )
+        resumable_runs: list[tuple[dict[str, Any], IncrementalReadRequest]] = []
+        blocked_unfinished_subjects: set[str] = set()
+        for run_info in unfinished_runs:
+            u_run_id = str(run_info["run_id"])
+            u_subjects = tuple(str(s) for s in (run_info.get("subject_ids") or ()))
+            saved_req = _load_resumable_read_request(runs_dir, u_run_id)
+            if saved_req is not None:
+                resumable_runs.append((run_info, saved_req))
+            else:
+                blocked_unfinished_subjects.update(u_subjects)
 
         counts = {
             STATE_SUMMARIZED: 0,
@@ -482,13 +561,25 @@ def run_background_summary_tick(
 
         if dry_run:
             spent_today = NarrativeRunStore.read_daily_charged_micro_usd(auto_db)
+            pending_resume_run_ids = [
+                str(info["run_id"]) for info, _ in resumable_runs
+            ]
+            resume_subjects = {
+                subject
+                for info, req in resumable_runs
+                for subject in (
+                    *(str(s) for s in (info.get("subject_ids") or ())),
+                    *(ref.document_id for ref in req.sources),
+                )
+            }
+            excluded_dry = cooled_down | blocked_unfinished_subjects | resume_subjects
             eligible = [
-                row for row in ranked if str(row["document_id"]) not in cooled_down
+                row for row in ranked if str(row["document_id"]) not in excluded_dry
             ]
             selected = eligible[:eff_batch_size]
             if daily_cap is not None and daily_cap - spent_today <= 0:
                 dry_stop = "daily_summary_budget_exceeded"
-            elif not selected:
+            elif not pending_resume_run_ids and not selected:
                 dry_stop = "queue_empty"
             else:
                 dry_stop = "dry_run"
@@ -503,6 +594,7 @@ def run_background_summary_tick(
                 "stop_reason": dry_stop,
                 "batches_executed": 0,
                 "counts": counts,
+                "pending_resume_run_ids": pending_resume_run_ids,
                 "selected_document_ids": [str(row["document_id"]) for row in selected],
                 "daily_spent_micro_usd": spent_today,
                 "daily_cap_micro_usd": daily_cap,
@@ -510,7 +602,7 @@ def run_background_summary_tick(
                 "daily_cap_usd": daily_cap_usd,
                 "unsummarized_remaining": len(raw_candidates),
                 "eligible_count": len(eligible),
-                "cooled_down_count": len(cooled_down),
+                "cooled_down_count": len(cooled_down & unsummarized_ids),
                 "batches": [],
             }
 
@@ -527,29 +619,140 @@ def run_background_summary_tick(
         batches_out: list[dict[str, Any]] = []
         stop_reason = "max_batches_reached"
         last_spent_today = NarrativeRunStore.read_daily_charged_micro_usd(auto_db)
+        budget_checked_dirty = False
+        halt_tick = False
 
+        need_receipts = (read_executor is None) or (
+            bool(resumable_runs) and resume_executor is None
+        )
         catalog: SourceCatalog | None = None
         receipts: IncrementalRunReceipts | None = None
-        if read_executor is None:
+        if need_receipts:
             catalog = SourceCatalog(catalog_config)
             service = IncrementalReadService(catalog=catalog)
             receipts = IncrementalRunReceipts(
                 service,
-                directory=catalog_config.catalog_dir / "reading-runs",
+                directory=runs_dir,
                 automation_db=auto_db,
                 summary_owner=owner,
             )
 
         try:
-            for batch_idx in range(eff_max_batches):
-                if batch_idx > 0:
+            # Phase 1: auto-resume interrupted primary bg-sum-* runs before picking fresh docs.
+            for run_info, saved_request in resumable_runs:
+                if len(batches_out) >= eff_max_batches:
+                    stop_reason = "max_batches_reached"
+                    halt_tick = True
+                    break
+                if budget_checked_dirty:
                     last_spent_today = NarrativeRunStore.read_daily_charged_micro_usd(auto_db)
+                    budget_checked_dirty = False
+                if daily_cap is not None and daily_cap - last_spent_today <= 0:
+                    stop_reason = "daily_summary_budget_exceeded"
+                    halt_tick = True
+                    break
+
+                remaining_tick_seconds = eff_tick_seconds - (monotonic_fn() - started_mono)
+                if not batches_out:
+                    if remaining_tick_seconds <= 0:
+                        stop_reason = "tick_time_budget_reached"
+                        halt_tick = True
+                        break
+                elif remaining_tick_seconds < settings.min_batch_remaining_seconds:
+                    stop_reason = "tick_time_budget_reached"
+                    halt_tick = True
+                    break
+
+                if resume_executor is None and _batch_owner_busy(auto_db):
+                    stop_reason = "batch_owner_busy"
+                    halt_tick = True
+                    break
+
+                u_run_id = saved_request.run_id
+                resumed_subjects = {
+                    *(str(s) for s in (run_info.get("subject_ids") or ())),
+                    *(ref.document_id for ref in saved_request.sources),
+                }
+                effective_resume_seconds = min(
+                    settings.batch_max_seconds, remaining_tick_seconds
+                )
+
+                if resume_executor is not None:
+                    receipt = resume_executor(saved_request)
+                else:
+                    assert receipts is not None
+
+                    def _resume_summary_runner(
+                        *,
+                        _max_seconds: float = float(effective_resume_seconds),
+                        **kwargs: Any,
+                    ) -> dict[str, Any]:
+                        return owner.run(
+                            args_ns,
+                            resolved_config,
+                            _max_seconds,
+                            auto_db,
+                            **kwargs,
+                        )
+
+                    receipt = receipts.resume_existing(
+                        saved_request,
+                        summary_runner=_resume_summary_runner,
+                        new_summary_configured=True,
+                    )
+
+                batch_items, lock_contended, daily_exceeded = _receipt_items_and_flags(
+                    receipt
+                )
+                if lock_contended:
+                    stop_reason = "batch_owner_busy"
+                    halt_tick = True
+                    break
+
+                resume_status = receipt.get("resume_status")
+                if resume_status != "resumed":
+                    _logger.warning(
+                        "Skipping unresumable unfinished run %s (resume_status=%s)",
+                        u_run_id,
+                        resume_status,
+                    )
+                    blocked_unfinished_subjects.update(resumed_subjects)
+                    continue
+
+                budget_checked_dirty = True
+                attempted_this_tick.update(resumed_subjects)
+                for item in batch_items:
+                    state = str(item.get("state") or "")
+                    if state in counts:
+                        counts[state] += 1
+                batches_out.append(
+                    _compact_batch_record(u_run_id, receipt, resumed=True)
+                )
+
+                if daily_exceeded:
+                    stop_reason = "daily_summary_budget_exceeded"
+                    halt_tick = True
+                    break
+
+                if batch_items and all(
+                    item.get("state") in {STATE_FAILED, STATE_UNCERTAIN}
+                    for item in batch_items
+                ):
+                    stop_reason = "batch_failed"
+                    halt_tick = True
+                    break
+
+            # Phase 2: process fresh unsummarized candidates with remaining tick budget.
+            while not halt_tick and len(batches_out) < eff_max_batches:
+                if budget_checked_dirty:
+                    last_spent_today = NarrativeRunStore.read_daily_charged_micro_usd(auto_db)
+                    budget_checked_dirty = False
                 if daily_cap is not None and daily_cap - last_spent_today <= 0:
                     stop_reason = "daily_summary_budget_exceeded"
                     break
 
                 remaining_tick_seconds = eff_tick_seconds - (monotonic_fn() - started_mono)
-                if batch_idx == 0:
+                if not batches_out:
                     if remaining_tick_seconds <= 0:
                         stop_reason = "tick_time_budget_reached"
                         break
@@ -562,6 +765,7 @@ def run_background_summary_tick(
                     for row in ranked
                     if str(row["document_id"]) not in cooled_down
                     and str(row["document_id"]) not in attempted_this_tick
+                    and str(row["document_id"]) not in blocked_unfinished_subjects
                 ][:eff_batch_size]
                 if not batch_rows:
                     stop_reason = "queue_empty"
@@ -606,11 +810,15 @@ def run_background_summary_tick(
                 else:
                     assert receipts is not None
 
-                    def _summary_runner(**kwargs: Any) -> dict[str, Any]:
+                    def _summary_runner(
+                        *,
+                        _max_seconds: float = float(read_request.limits.max_seconds),
+                        **kwargs: Any,
+                    ) -> dict[str, Any]:
                         return owner.run(
                             args_ns,
                             resolved_config,
-                            read_request.limits.max_seconds,
+                            _max_seconds,
                             auto_db,
                             **kwargs,
                         )
@@ -621,29 +829,14 @@ def run_background_summary_tick(
                         new_summary_configured=True,
                     )
 
-                batch_items = [
-                    item for item in (receipt.get("items") or []) if isinstance(item, dict)
-                ]
-                usage_raw = receipt.get("usage")
-                usage_dict: dict[str, Any] = (
-                    usage_raw if isinstance(usage_raw, dict) else {}
-                )
-                summary_batch_raw = usage_dict.get("summary_batch")
-                summary_batch_usage: dict[str, Any] = (
-                    summary_batch_raw if isinstance(summary_batch_raw, dict) else {}
-                )
-                lock_contended = (
-                    summary_batch_usage.get("error") == "summary_batch_FileMutexLockedError"
-                    or any(
-                        "summary_batch_FileMutexLockedError"
-                        in [str(c) for c in (item.get("reason_codes") or [])]
-                        for item in batch_items
-                    )
+                batch_items, lock_contended, daily_exceeded = _receipt_items_and_flags(
+                    receipt
                 )
                 if lock_contended:
                     stop_reason = "batch_owner_busy"
                     break
 
+                budget_checked_dirty = True
                 for ref in source_refs:
                     attempted_this_tick.add(ref.document_id)
 
@@ -653,14 +846,6 @@ def run_background_summary_tick(
                         counts[state] += 1
                 batches_out.append(_compact_batch_record(run_id, receipt))
 
-                daily_exceeded = (
-                    summary_batch_usage.get("error") == "daily_summary_budget_exceeded"
-                    or any(
-                        "daily_summary_budget_exceeded"
-                        in [str(c) for c in (item.get("reason_codes") or [])]
-                        for item in batch_items
-                    )
-                )
                 if daily_exceeded:
                     stop_reason = "daily_summary_budget_exceeded"
                     break
@@ -692,12 +877,13 @@ def run_background_summary_tick(
                 transient_cooldown_hours=settings.transient_cooldown_hours,
                 max_terminal_failures=settings.max_terminal_failures,
             )
+            remaining_ids = {str(row["document_id"]) for row in remaining_rows}
             remaining_count = len(remaining_rows)
-            cooled_count = len(post_cooled)
+            cooled_count = len(post_cooled & remaining_ids)
         else:
             final_spent = last_spent_today
             remaining_count = len(raw_candidates)
-            cooled_count = len(cooled_down)
+            cooled_count = len(cooled_down & unsummarized_ids)
 
         if not batches_out and stop_reason in {
             "daily_summary_budget_exceeded",
@@ -802,6 +988,7 @@ def read_background_summary_status(
     for row in unsummarized_rows:
         kind = str(row.get("document_kind") or "unknown")
         by_kind[kind] = by_kind.get(kind, 0) + 1
+    unsummarized_ids = {str(row["document_id"]) for row in unsummarized_rows}
 
     failed_jobs = NarrativeRunStore.read_failed_narrative_jobs(auto_db)
     cooled_down = cooled_down_subjects(
@@ -810,6 +997,9 @@ def read_background_summary_status(
         failure_cooldown_days=settings.failure_cooldown_days,
         transient_cooldown_hours=settings.transient_cooldown_hours,
         max_terminal_failures=settings.max_terminal_failures,
+    )
+    unfinished_runs = NarrativeRunStore.read_unfinished_runs(
+        auto_db, run_id_prefix="bg-sum-"
     )
 
     last_tick: dict[str, Any] | None = None
@@ -831,7 +1021,8 @@ def read_background_summary_status(
         "daily_cap_usd": _format_micro_usd(daily_cap) if daily_cap is not None else None,
         "unsummarized_total": len(unsummarized_rows),
         "unsummarized_by_kind": by_kind,
-        "cooled_down_count": len(cooled_down),
+        "cooled_down_count": len(cooled_down & unsummarized_ids),
+        "unfinished_run_ids": [str(r["run_id"]) for r in unfinished_runs],
         "last_tick": last_tick,
     }
 

@@ -895,3 +895,56 @@ def read_failed_narrative_jobs(
         }
         for row in rows
     ]
+
+
+def read_unfinished_runs(
+    connection: sqlite3.Connection,
+    *,
+    run_id_prefix: str = "bg-sum-",
+) -> list[dict[str, Any]]:
+    """Read unfinished narrative runs matching ``run_id_prefix`` with their subject ids."""
+    if not isinstance(run_id_prefix, str):
+        raise ValueError("run_id_prefix must be a string")
+    rows = connection.execute(
+        """
+        SELECT r.run_id, r.state, r.created_at, r.updated_at
+        FROM narrative_runs r
+        WHERE substr(r.run_id, 1, ?) = ?
+          AND EXISTS (
+            SELECT 1
+            FROM narrative_run_jobs rj
+            JOIN jobs j ON j.job_id = rj.job_id
+            WHERE rj.run_id = r.run_id
+              AND j.status NOT IN ('succeeded', 'dead_letter', 'blocked_human', 'cancelled')
+          )
+        ORDER BY r.created_at ASC, r.run_id ASC
+        """,
+        (len(run_id_prefix), run_id_prefix),
+    ).fetchall()
+    results: list[dict[str, Any]] = []
+    for row in rows:
+        run_id = str(row[0])
+        subject_rows = connection.execute(
+            """
+            SELECT DISTINCT j.subject_id
+            FROM narrative_run_jobs rj
+            JOIN jobs j ON j.job_id = rj.job_id
+            WHERE rj.run_id = ?
+            ORDER BY j.subject_id ASC
+            """,
+            (run_id,),
+        ).fetchall()
+        results.append(
+            {
+                "run_id": run_id,
+                "state": str(row[1]),
+                "created_at": str(row[2]),
+                "updated_at": str(row[3]),
+                "subject_ids": tuple(
+                    str(subject_row[0])
+                    for subject_row in subject_rows
+                    if subject_row[0] is not None
+                ),
+            }
+        )
+    return results

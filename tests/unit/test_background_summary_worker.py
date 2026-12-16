@@ -1777,3 +1777,943 @@ def test_zero_batch_tick_skips_redundant_post_loop_db_queries(
     assert result["status"] == "daily_summary_budget_exceeded"
     assert result["batches_executed"] == 0
     assert query_counts == {"daily": 1, "failed": 1, "filings": 1}
+
+
+# --------------------------------------------------------------------------- #
+# 7. WAL Lock Storm Fix & Auto-Resume Unfinished bg-sum-* Runs
+# --------------------------------------------------------------------------- #
+def _seed_narrative_run_with_jobs(
+    db_path: Path,
+    *,
+    run_id: str,
+    jobs_spec: list[tuple[str, str, JobStatus]],
+    created_at: str = "2026-12-16T10:00:00Z",
+    input_hash: str = SHA_1,
+) -> None:
+    auto = AutomationStore(db_path)
+    job_ids: list[str] = []
+    for idx, (job_id, subject_id, status) in enumerate(jobs_spec):
+        ev_id = f"ev-{run_id}-{idx}"
+        auto.put_event(
+            Event(
+                ev_id,
+                "source.revision_registered",
+                "source_revision",
+                subject_id,
+                input_hash,
+                "{}",
+                "p",
+                created_at,
+                created_at,
+            )
+        )
+        job = Job(
+            job_id=job_id,
+            job_key=make_job_key(
+                "source.narrative_select",
+                "source_revision",
+                subject_id,
+                input_hash,
+                f"p-{run_id}-{idx}",
+                "1.0.0",
+            ),
+            job_type="source.narrative_select",
+            subject_type="source_revision",
+            subject_id=subject_id,
+            input_hash=input_hash,
+            policy_version=f"p-{run_id}-{idx}",
+            handler_version="1.0.0",
+            risk_class=RiskClass.LOW,
+            status=status,
+            priority=10,
+            not_before=created_at,
+            max_attempts=1,
+            created_from_event_id=ev_id,
+            created_at=created_at,
+            updated_at=created_at,
+            last_error_code=None,
+            last_error_detail=None,
+        )
+        auto.put_job(job)
+        job_ids.append(job_id)
+    NarrativeRunStore(db_path).create_run(
+        run_id=run_id,
+        input_hash=input_hash,
+        job_ids=tuple(job_ids),
+        model_id="MiniMax-M3.1-Flash",
+        prompt_version="p1",
+        pricing_version="pr1",
+        input_micro_usd_per_million_tokens=300_000,
+        output_micro_usd_per_million_tokens=1_200_000,
+        max_tokens=100_000,
+        max_micro_usd=1_000_000,
+        max_output_bytes=1_000_000,
+        created_at=created_at,
+    )
+
+
+def _write_saved_reading_run_receipt(
+    runs_dir: Path,
+    *,
+    run_id: str,
+    auto_db: Path,
+    docs: list[tuple[str, str]],
+    include_execution: bool = True,
+) -> IncrementalReadRequest:
+    from company_wiki.source_catalog.incremental_read import (
+        READING_LEVEL_SUMMARY,
+        ReadLimits,
+    )
+    from company_wiki.source_catalog.narrative_contracts import SourceRefValue
+
+    refs = tuple(
+        SourceRefValue.from_dict(
+            {
+                "schema_version": "2.0",
+                "document_id": doc_id,
+                "source_id": source_id_for_sha256(sha),
+                "content_sha256": sha,
+                "byte_size": 1024,
+                "mime_type": "application/pdf",
+            }
+        )
+        for doc_id, sha in docs
+    )
+    request = IncrementalReadRequest(
+        run_id=run_id,
+        reading_level=READING_LEVEL_SUMMARY,
+        sources=refs,
+        limits=ReadLimits(max_sources=len(refs), max_seconds=360.0),
+    )
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256(run_id.encode("utf-8")).hexdigest()
+    receipt_path = runs_dir / f"{digest}.json"
+    lock_path = runs_dir / f"{digest}.lock"
+    record: dict[str, Any] = {
+        "request": request.to_dict(),
+        "automation_db": str(auto_db.resolve()),
+    }
+    if include_execution:
+        record["summary_execution"] = {
+            "request": {"run_id": run_id},
+            "work_dir": str((runs_dir.parent / "reading-run-work" / digest[:16]).resolve()),
+            "native_run": {},
+            "execution_sha256": SHA_1,
+        }
+    receipt_path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+    lock_path.write_bytes(b"")
+    return request
+
+
+@pytest.mark.unit
+def test_automation_database_30s_timeout_and_skips_redundant_wal_switch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+
+    from company_wiki.catalog_storage import automation_database
+
+    assert automation_database._CONNECT_TIMEOUT_S == 30.0
+
+    db_path = tmp_path / "auto-wal.sqlite3"
+    default_store = AutomationStore(db_path)
+    assert default_store._timeout == 30.0
+    custom_store = AutomationStore(db_path, timeout_seconds=7.5, migrate=False)
+    assert custom_store._timeout == 7.5
+
+    # Track SQL statements executed by open_automation_writable_connection on a fresh DB vs WAL DB.
+    fresh_db = tmp_path / "fresh.sqlite3"
+    executed_by_open: list[list[str]] = []
+    real_connect = sqlite3.connect
+
+    def traced_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        conn = real_connect(*args, **kwargs)
+        log: list[str] = []
+        executed_by_open.append(log)
+        conn.set_trace_callback(log.append)
+        return conn
+
+    monkeypatch.setattr(automation_database.sqlite3, "connect", traced_connect)
+
+    # First open on fresh non-WAL database MUST switch journal_mode to WAL and set 30s busy_timeout.
+    first_conn = automation_database.open_automation_writable_connection(fresh_db)
+    try:
+        assert first_conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+        assert 20_000 <= first_conn.execute("PRAGMA busy_timeout").fetchone()[0] <= 30_000
+    finally:
+        first_conn.close()
+    assert any("journal_mode = WAL" in stmt for stmt in executed_by_open[0])
+
+    # Second open on already-WAL database MUST NOT re-issue PRAGMA journal_mode = WAL.
+    second_conn = automation_database.open_automation_writable_connection(fresh_db, create=False)
+    try:
+        assert second_conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+        assert 20_000 <= second_conn.execute("PRAGMA busy_timeout").fetchone()[0] <= 30_000
+    finally:
+        second_conn.close()
+    assert any("PRAGMA journal_mode" in stmt for stmt in executed_by_open[1])
+    assert not any("journal_mode = WAL" in stmt for stmt in executed_by_open[1])
+
+    # Read-only connection uses 30s default busy_timeout.
+    ro_conn = automation_database.open_automation_readonly_connection(fresh_db)
+    try:
+        assert ro_conn.execute("PRAGMA busy_timeout").fetchone()[0] == 30_000
+    finally:
+        ro_conn.close()
+
+
+@pytest.mark.unit
+def test_read_unfinished_runs_filters_prefix_terminal_statuses_and_absent_db(
+    tmp_path: Path,
+) -> None:
+    missing_db = tmp_path / "absent-auto.sqlite3"
+    assert NarrativeRunStore.read_unfinished_runs(missing_db) == []
+    assert not missing_db.exists()
+
+    db_path = tmp_path / "auto-unfinished.sqlite3"
+    # 1. Older unfinished bg-sum-* run (running + planned) -> included first, sorted subject_ids.
+    _seed_narrative_run_with_jobs(
+        db_path,
+        run_id="bg-sum-20261216T010000Z-aaaa1111",
+        jobs_spec=[
+            ("j-1b", "doc-b", JobStatus.RUNNING),
+            ("j-1a", "doc-a", JobStatus.PLANNED),
+        ],
+        created_at="2026-12-16T01:00:00Z",
+        input_hash=SHA_1,
+    )
+    # 2. Newer unfinished bg-sum-* run (succeeded + ready) -> included second.
+    _seed_narrative_run_with_jobs(
+        db_path,
+        run_id="bg-sum-20261216T020000Z-bbbb2222",
+        jobs_spec=[
+            ("j-2c", "doc-c", JobStatus.SUCCEEDED),
+            ("j-2d", "doc-d", JobStatus.READY),
+        ],
+        created_at="2026-12-16T02:00:00Z",
+        input_hash=SHA_2,
+    )
+    # 3. All-terminal bg-sum-* run (succeeded/dead_letter/blocked_human/cancelled) -> excluded!
+    _seed_narrative_run_with_jobs(
+        db_path,
+        run_id="bg-sum-20261216T003000Z-cccc3333",
+        jobs_spec=[
+            ("j-3a", "doc-term-1", JobStatus.SUCCEEDED),
+            ("j-3b", "doc-term-2", JobStatus.DEAD_LETTER),
+            ("j-3c", "doc-term-3", JobStatus.BLOCKED_HUMAN),
+            ("j-3d", "doc-term-4", JobStatus.CANCELLED),
+        ],
+        created_at="2026-12-16T00:30:00Z",
+        input_hash=SHA_3,
+    )
+    # 4. Non-matching prefix & uppercase prefix -> excluded!
+    _seed_narrative_run_with_jobs(
+        db_path,
+        run_id="sr-read-20261216T010000Z-dddd4444",
+        jobs_spec=[("j-4a", "doc-sr", JobStatus.RUNNING)],
+        created_at="2026-12-16T00:40:00Z",
+        input_hash=SHA_4,
+    )
+    _seed_narrative_run_with_jobs(
+        db_path,
+        run_id="BG-SUM-20261216T010000Z-eeee5555",
+        jobs_spec=[("j-5a", "doc-upper", JobStatus.RUNNING)],
+        created_at="2026-12-16T00:50:00Z",
+        input_hash=SHA_5,
+    )
+
+    found = NarrativeRunStore.read_unfinished_runs(db_path)
+    assert [row["run_id"] for row in found] == [
+        "bg-sum-20261216T010000Z-aaaa1111",
+        "bg-sum-20261216T020000Z-bbbb2222",
+    ]
+    assert found[0]["subject_ids"] == ("doc-a", "doc-b")
+    assert found[1]["subject_ids"] == ("doc-c", "doc-d")
+    assert NarrativeRunStore(db_path).unfinished_runs() == found
+
+
+@pytest.mark.unit
+def test_tick_auto_resumes_interrupted_run_before_fresh_candidates_and_surfaces_status(
+    tmp_path: Path,
+) -> None:
+    catalog_yaml, summary_cfg, llm_yaml, auto_db, catalog_dir = _setup_worker_env(
+        tmp_path,
+        docs=[
+            {"doc_id": "doc-1", "sha": SHA_1, "title": "2026 AR 1", "document_kind": "annual_report", "published_date": "2026-04-10"},
+            {"doc_id": "doc-2", "sha": SHA_2, "title": "2026 AR 2", "document_kind": "annual_report", "published_date": "2026-04-09"},
+            {"doc_id": "doc-3", "sha": SHA_3, "title": "2026 AR 3", "document_kind": "annual_report", "published_date": "2026-04-08"},
+        ],
+        worker_overrides={"batch_size": 2, "max_batches_per_tick": 3},
+    )
+    interrupted_run_id = "bg-sum-20261216T191854Z-3fed641b"
+    _seed_narrative_run_with_jobs(
+        auto_db,
+        run_id=interrupted_run_id,
+        jobs_spec=[
+            ("job-int-1", "doc-1", JobStatus.RUNNING),
+            ("job-int-2", "doc-2", JobStatus.PLANNED),
+        ],
+        created_at="2026-12-16T19:18:54Z",
+        input_hash=SHA_1,
+    )
+    _write_saved_reading_run_receipt(
+        catalog_dir / "reading-runs",
+        run_id=interrupted_run_id,
+        auto_db=auto_db,
+        docs=[("doc-1", SHA_1), ("doc-2", SHA_2)],
+        include_execution=True,
+    )
+
+    # Read-only status surfaces the interrupted run immediately.
+    status_before = read_background_summary_status(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        automation_db=auto_db,
+    )
+    assert status_before["unfinished_run_ids"] == [interrupted_run_id]
+
+    # Dry-run reports pending_resume_run_ids without executing or picking resumed docs as fresh.
+    dry_res = run_background_summary_tick(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        llm_config_path=llm_yaml,
+        automation_db=auto_db,
+        dry_run=True,
+    )
+    assert dry_res["stop_reason"] == "dry_run"
+    assert dry_res["pending_resume_run_ids"] == [interrupted_run_id]
+    assert dry_res["selected_document_ids"] == ["doc-3"]
+
+    # Real canonical composition (no read_executor/resume_executor) resumes first, then runs fresh batch.
+    owner_calls: list[dict[str, Any]] = []
+
+    class StubResumeOwner:
+        def exists(self, _db: Path, run_id: str) -> bool:
+            return run_id == interrupted_run_id
+
+        def usage(self, _db: Path, _run_id: str) -> dict[str, Any]:
+            return {
+                "model_requests": 1,
+                "model_attempts": 1,
+                "tokens": 1000,
+                "estimated_micro_usd": 4000,
+                "cost_usd": "0.004000",
+                "cost_state": "settled",
+                "unknown_reservations": 0,
+                "unsettled_reservations": 0,
+            }
+
+        def matches_existing(self, _db: Path, run_id: str, execution: object) -> bool:
+            return run_id == interrupted_run_id and isinstance(execution, dict)
+
+        def run(
+            self,
+            args: Any,
+            config_path: Path,
+            max_seconds: float,
+            automation_db: Path,
+            *,
+            run_id: str,
+            sources: list[dict[str, Any]],
+            saved_execution: Any,
+            on_admitted: Any,
+            resume_existing: bool = False,
+        ) -> dict[str, Any]:
+            owner_calls.append(
+                {
+                    "run_id": run_id,
+                    "doc_ids": [src["document_id"] for src in sources],
+                    "resume_existing": resume_existing,
+                    "has_saved_execution": saved_execution is not None,
+                }
+            )
+            if not resume_existing:
+                on_admitted(
+                    {
+                        "request": {"run_id": run_id},
+                        "work_dir": "w",
+                        "native_run": {},
+                        "execution_sha256": SHA_3,
+                    }
+                )
+            return {
+                "schema_version": "narrative-batch-result/1",
+                "run_id": run_id,
+                "status": "completed",
+                "documents": [
+                    {
+                        "document_id": src["document_id"],
+                        "status": "completed",
+                        "artifact_ref": {
+                            "artifact_version_id": f"art-{src['document_id']}",
+                            "content_sha256": src["content_sha256"],
+                            "byte_size": 256,
+                        },
+                        "errors": [],
+                    }
+                    for src in sources
+                ],
+                "budget": {"tokens": 1000, "estimated_micro_usd": 4000},
+            }
+
+    result = run_background_summary_tick(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        llm_config_path=llm_yaml,
+        automation_db=auto_db,
+        summary_owner=StubResumeOwner(),
+    )
+    assert len(owner_calls) == 2
+    assert owner_calls[0] == {
+        "run_id": interrupted_run_id,
+        "doc_ids": ["doc-1", "doc-2"],
+        "resume_existing": True,
+        "has_saved_execution": True,
+    }
+    assert owner_calls[1]["run_id"].startswith("bg-sum-")
+    assert owner_calls[1]["run_id"] != interrupted_run_id
+    assert owner_calls[1]["doc_ids"] == ["doc-3"]
+    assert owner_calls[1]["resume_existing"] is False
+    assert owner_calls[1]["has_saved_execution"] is False
+
+    assert result["status"] == "completed"
+    assert result["batches_executed"] == 2
+    assert result["counts"][STATE_SUMMARIZED] == 3
+    assert result["batches"][0]["run_id"] == interrupted_run_id
+    assert result["batches"][0]["resumed"] is True
+    assert "resumed" not in result["batches"][1]
+
+
+@pytest.mark.unit
+def test_tick_skips_unresumable_and_fallback_unfinished_runs_without_deadlocking(
+    tmp_path: Path,
+) -> None:
+    catalog_yaml, summary_cfg, llm_yaml, auto_db, catalog_dir = _setup_worker_env(
+        tmp_path,
+        docs=[
+            {"doc_id": "doc-no-file", "sha": SHA_1, "title": "2026 AR 1", "document_kind": "annual_report", "published_date": "2026-04-10"},
+            {"doc_id": "doc-fb-stuck", "sha": SHA_2, "title": "2026 AR 2", "document_kind": "annual_report", "published_date": "2026-04-09"},
+            {"doc_id": "doc-bad-ledger", "sha": SHA_3, "title": "2026 AR 3", "document_kind": "annual_report", "published_date": "2026-04-08"},
+            {"doc_id": "doc-healthy", "sha": SHA_4, "title": "2026 AR 4", "document_kind": "annual_report", "published_date": "2026-04-07"},
+        ],
+        worker_overrides={"batch_size": 4, "max_batches_per_tick": 2},
+    )
+    # 1. Unfinished run with NO reading-runs file.
+    _seed_narrative_run_with_jobs(
+        auto_db,
+        run_id="bg-sum-20261216T010000Z-nofile01",
+        jobs_spec=[("j-nofile", "doc-no-file", JobStatus.RUNNING)],
+        created_at="2026-12-16T01:00:00Z",
+        input_hash=SHA_1,
+    )
+    # 2. Unfinished fallback sub-run (-fb1-glm) -> never directly resumable.
+    _seed_narrative_run_with_jobs(
+        auto_db,
+        run_id="bg-sum-20261216T010500Z-parent01-fb1-glm",
+        jobs_spec=[("j-fb", "doc-fb-stuck", JobStatus.RUNNING)],
+        created_at="2026-12-16T01:05:00Z",
+        input_hash=SHA_2,
+    )
+    # 3. Unfinished run WITH a reading-runs file whose resume returns ledger_unavailable.
+    bad_ledger_run_id = "bg-sum-20261216T011000Z-badled01"
+    _seed_narrative_run_with_jobs(
+        auto_db,
+        run_id=bad_ledger_run_id,
+        jobs_spec=[("j-bad", "doc-bad-ledger", JobStatus.RUNNING)],
+        created_at="2026-12-16T01:10:00Z",
+        input_hash=SHA_3,
+    )
+    _write_saved_reading_run_receipt(
+        catalog_dir / "reading-runs",
+        run_id=bad_ledger_run_id,
+        auto_db=auto_db,
+        docs=[("doc-bad-ledger", SHA_3)],
+        include_execution=True,
+    )
+
+    resumed_attempted: list[str] = []
+    fresh_executed: list[list[str]] = []
+
+    def fake_resume(req: IncrementalReadRequest) -> dict[str, Any]:
+        resumed_attempted.append(req.run_id)
+        return {
+            "run_id": req.run_id,
+            "resume_status": "ledger_unavailable",
+            "items": [],
+            "usage": {"cost_usd": "0", "tokens": 0, "model_requests": 0},
+        }
+
+    def fake_fresh(req: IncrementalReadRequest) -> dict[str, Any]:
+        ids = [src.document_id for src in req.sources]
+        fresh_executed.append(ids)
+        return {
+            "items": [
+                {
+                    "source_ref": src.to_dict(),
+                    "state": STATE_SUMMARIZED,
+                    "reused": False,
+                    "reason_codes": [],
+                }
+                for src in req.sources
+            ],
+            "usage": {"cost_usd": "0.010000", "tokens": 500, "model_requests": len(ids)},
+        }
+
+    result = run_background_summary_tick(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        llm_config_path=llm_yaml,
+        automation_db=auto_db,
+        resume_executor=fake_resume,
+        read_executor=fake_fresh,
+    )
+    assert resumed_attempted == [bad_ledger_run_id]
+    assert fresh_executed == [["doc-healthy"]]
+    assert result["status"] == "completed"
+    assert result["batches_executed"] == 1
+    assert result["counts"][STATE_SUMMARIZED] == 1
+
+
+@pytest.mark.unit
+def test_tick_daily_budget_blocks_auto_resume_cleanly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalog_yaml, summary_cfg, llm_yaml, auto_db, catalog_dir = _setup_worker_env(
+        tmp_path,
+        docs=[
+            {"doc_id": "doc-1", "sha": SHA_1, "title": "2026 AR 1", "document_kind": "annual_report"},
+        ],
+    )
+    interrupted_run_id = "bg-sum-20261216T191854Z-capstop1"
+    _seed_narrative_run_with_jobs(
+        auto_db,
+        run_id=interrupted_run_id,
+        jobs_spec=[("j-cap-1", "doc-1", JobStatus.RUNNING)],
+        created_at="2026-12-16T19:18:54Z",
+        input_hash=SHA_1,
+    )
+    _write_saved_reading_run_receipt(
+        catalog_dir / "reading-runs",
+        run_id=interrupted_run_id,
+        auto_db=auto_db,
+        docs=[("doc-1", SHA_1)],
+        include_execution=True,
+    )
+    monkeypatch.setattr(
+        NarrativeRunStore,
+        "read_daily_charged_micro_usd",
+        classmethod(lambda cls, _db, _day=None: 2_000_000),
+    )
+
+    resume_calls: list[str] = []
+    fresh_calls: list[str] = []
+    result = run_background_summary_tick(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        llm_config_path=llm_yaml,
+        automation_db=auto_db,
+        resume_executor=lambda req: resume_calls.append(req.run_id) or {},
+        read_executor=lambda req: fresh_calls.append(req.run_id) or {},
+    )
+    assert resume_calls == []
+    assert fresh_calls == []
+    assert result["status"] == "daily_summary_budget_exceeded"
+    assert result["stop_reason"] == "daily_summary_budget_exceeded"
+    assert result["batches_executed"] == 0
+
+
+@pytest.mark.unit
+def test_cooled_down_count_excludes_already_summarized_documents(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 16, 12, 0, 0, tzinfo=timezone.utc)
+    recent_ts = (now - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    catalog_yaml, summary_cfg, llm_yaml, auto_db, _ = _setup_worker_env(
+        tmp_path,
+        docs=[
+            # Already summarized via fallback (visible bundle) despite earlier dead_letter on primary!
+            {
+                "doc_id": "doc-already-summarized",
+                "sha": SHA_1,
+                "title": "2026 AR Summarized",
+                "document_kind": "annual_report",
+                "bundle_status": "visible",
+            },
+            # Still unsummarized and cooled down.
+            {
+                "doc_id": "doc-unsummarized-cooled",
+                "sha": SHA_2,
+                "title": "2026 AR Failed",
+                "document_kind": "annual_report",
+            },
+            # Still unsummarized and healthy.
+            {
+                "doc_id": "doc-unsummarized-healthy",
+                "sha": SHA_3,
+                "title": "2026 AR Healthy",
+                "document_kind": "annual_report",
+            },
+        ],
+    )
+    auto = AutomationStore(auto_db)
+    for idx, (doc_id, sha) in enumerate(
+        [("doc-already-summarized", SHA_1), ("doc-unsummarized-cooled", SHA_2)]
+    ):
+        ev = Event(
+            f"ev-cd-{idx}",
+            "source.revision_registered",
+            "source_revision",
+            doc_id,
+            sha,
+            "{}",
+            "p",
+            recent_ts,
+            recent_ts,
+        )
+        auto.put_event(ev)
+        auto.put_job(
+            Job(
+                job_id=f"job-cd-{idx}",
+                job_key=make_job_key(
+                    "source.narrative_summarize",
+                    "source_revision",
+                    doc_id,
+                    sha,
+                    "p",
+                    "1.0.0",
+                ),
+                job_type="source.narrative_summarize",
+                subject_type="source_revision",
+                subject_id=doc_id,
+                input_hash=sha,
+                policy_version="p",
+                handler_version="1.0.0",
+                risk_class=RiskClass.LOW,
+                status=JobStatus.DEAD_LETTER,
+                priority=10,
+                not_before=recent_ts,
+                max_attempts=1,
+                created_from_event_id=ev.event_id,
+                created_at=recent_ts,
+                updated_at=recent_ts,
+                last_error_code="PARSER_INCOMPLETE",
+                last_error_detail=None,
+            )
+        )
+
+    status_report = read_background_summary_status(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        automation_db=auto_db,
+        now_fn=lambda: now,
+    )
+    assert status_report["unsummarized_total"] == 2
+    assert status_report["cooled_down_count"] == 1
+
+    dry_res = run_background_summary_tick(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        llm_config_path=llm_yaml,
+        automation_db=auto_db,
+        dry_run=True,
+        now_fn=lambda: now,
+    )
+    assert dry_res["cooled_down_count"] == 1
+    assert dry_res["selected_document_ids"] == ["doc-unsummarized-healthy"]
+
+    tick_res = run_background_summary_tick(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        llm_config_path=llm_yaml,
+        automation_db=auto_db,
+        now_fn=lambda: now,
+        read_executor=lambda req: {
+            "items": [
+                {
+                    "source_ref": src.to_dict(),
+                    "state": STATE_SUMMARIZED,
+                    "reused": False,
+                    "reason_codes": [],
+                }
+                for src in req.sources
+            ],
+            "usage": {"cost_usd": "0.010000", "tokens": 200, "model_requests": 1},
+        },
+    )
+    assert tick_res["cooled_down_count"] == 1
+
+
+@pytest.mark.unit
+def test_settle_finished_attempt_reservations_uses_read_first_fast_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from company_wiki.automation.narrative_run_binding import RunScopeError
+    from company_wiki.automation.unit_of_work import UnitOfWork
+
+    t0 = "2026-12-16T10:00:00Z"
+    t1 = "2026-12-16T10:01:00Z"
+    t2 = "2026-12-16T10:20:00Z"
+    t3 = "2026-12-16T10:21:00Z"
+    db_path = tmp_path / "fastpath-settle.sqlite3"
+    auto = AutomationStore(db_path)
+    ev = Event("ev-s1", "source.revision_registered", "source_revision", "doc-s1", SHA_1, "{}", "p", t0, t0)
+    auto.put_event(ev)
+    job = Job(
+        job_id="job-sum-1",
+        job_key=make_job_key("source.narrative_summarize", "source_revision", "doc-s1", SHA_1, "p", "1.0.0"),
+        job_type="source.narrative_summarize",
+        subject_type="source_revision",
+        subject_id="doc-s1",
+        input_hash=SHA_1,
+        policy_version="p",
+        handler_version="1.0.0",
+        risk_class=RiskClass.LOW,
+        status=JobStatus.READY,
+        priority=10,
+        not_before=t0,
+        max_attempts=2,
+        created_from_event_id=ev.event_id,
+        created_at=t0,
+        updated_at=t0,
+        last_error_code=None,
+        last_error_detail=None,
+    )
+    auto.put_job(job)
+    runs = NarrativeRunStore(db_path)
+    runs.create_run(
+        run_id="bg-sum-fp-1",
+        input_hash=SHA_1,
+        job_ids=(job.job_id,),
+        model_id="MiniMax-M3.1-Flash",
+        prompt_version="p1",
+        pricing_version="pr1",
+        input_micro_usd_per_million_tokens=300_000,
+        output_micro_usd_per_million_tokens=1_200_000,
+        max_tokens=100_000,
+        max_micro_usd=1_000_000,
+        max_output_bytes=1_000_000,
+        created_at=t0,
+    )
+
+    # 1. Idle run (no reserved-finished attempts) performs ZERO write transactions.
+    orig_write = UnitOfWork.write
+    write_calls = 0
+
+    def forbid_write(self: Any, *args: Any, **kwargs: Any) -> Any:
+        nonlocal write_calls
+        write_calls += 1
+        raise AssertionError("UnitOfWork.write must not be called when nothing to settle")
+
+    monkeypatch.setattr(UnitOfWork, "write", forbid_write)
+    assert runs.settle_finished_attempt_reservations(run_id="bg-sum-fp-1", settled_at=t1) == ()
+    assert write_calls == 0
+
+    # 2. Missing run still raises RunScopeError with ZERO write transactions.
+    with pytest.raises(RunScopeError):
+        runs.settle_finished_attempt_reservations(run_id="bg-sum-nonexistent", settled_at=t1)
+    assert write_calls == 0
+
+    # 3. Real reserved-finished attempt DOES trigger write and settles cleanly.
+    monkeypatch.setattr(UnitOfWork, "write", orig_write)
+    initial_gen = auto.read_runtime_gate().control_generation
+    gate = runs.activate_run("bg-sum-fp-1", expected_generation=initial_gen, updated_at=t1)
+    claimed = auto.claim_next_ready(
+        worker_id="model-1",
+        attempt_id="attempt-fp-1",
+        lease_token="lease-fp-1",
+        now=t1,
+        lease_until="2026-12-16T10:10:00Z",
+        expected_generation=gate.control_generation,
+        allowed_job_ids=(job.job_id,),
+    )
+    assert claimed is not None
+    runs.reserve_model_attempt(
+        run_id="bg-sum-fp-1",
+        job_id=job.job_id,
+        attempt_id=claimed.attempt.attempt_id,
+        lease_token="lease-fp-1",
+        runtime_generation=gate.control_generation,
+        request_sha256=SHA_2,
+        model_id="MiniMax-M3.1-Flash",
+        prompt_version="p1",
+        pricing_version="pr1",
+        input_tokens_bound=100,
+        max_output_tokens=50,
+        output_bytes_bound=100,
+        now=t1,
+    )
+    # Still active (not finished) -> ZERO writes!
+    monkeypatch.setattr(UnitOfWork, "write", forbid_write)
+    assert runs.settle_finished_attempt_reservations(run_id="bg-sum-fp-1", settled_at=t1) == ()
+    assert write_calls == 0
+
+    # Reap expired attempt so attempt is finished with reserved reservation -> settles via write!
+    monkeypatch.setattr(UnitOfWork, "write", orig_write)
+    runs.activate_run("bg-sum-fp-1", expected_generation=gate.control_generation, updated_at=t2)
+    assert auto.reap_expired_attempts(now=t2, allowed_job_ids=(job.job_id,)) == ("attempt-fp-1",)
+    assert runs.settle_finished_attempt_reservations(run_id="bg-sum-fp-1", settled_at=t3) == (
+        "attempt-fp-1",
+    )
+    # After settlement, subsequent poll performs ZERO writes again.
+    monkeypatch.setattr(UnitOfWork, "write", forbid_write)
+    assert runs.settle_finished_attempt_reservations(run_id="bg-sum-fp-1", settled_at=t3) == ()
+    assert write_calls == 0
+
+
+@pytest.mark.unit
+def test_claim_next_outbox_uses_read_first_fast_path_and_preserves_gate_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from company_wiki.automation import models as auto_models
+    from company_wiki.automation.store_errors import (
+        RuntimeGateClosedError,
+        RuntimeGenerationError,
+    )
+    from company_wiki.automation.unit_of_work import UnitOfWork
+
+    t0 = "2026-12-16T10:00:00Z"
+    t1 = "2026-12-16T10:01:00Z"
+    t2 = "2026-12-16T10:05:00Z"
+    db_path = tmp_path / "fastpath-outbox.sqlite3"
+    store = AutomationStore(db_path)
+
+    orig_write = UnitOfWork.write
+    write_calls = 0
+
+    def forbid_write(self: Any, *args: Any, **kwargs: Any) -> Any:
+        nonlocal write_calls
+        write_calls += 1
+        raise AssertionError("UnitOfWork.write must not be called on idle outbox poll")
+
+    # 1. Gate PAUSED -> raises RuntimeGateClosedError with ZERO writes.
+    monkeypatch.setattr(UnitOfWork, "write", forbid_write)
+    with pytest.raises(RuntimeGateClosedError):
+        store.claim_next_outbox(
+            worker_id="proj-1",
+            lease_token="tok-1",
+            now=t1,
+            lease_until=t2,
+            expected_generation=0,
+        )
+    assert write_calls == 0
+
+    # Enable gate (gen=1).
+    monkeypatch.setattr(UnitOfWork, "write", orig_write)
+    gen = store.set_runtime_gate(
+        auto_models.RuntimeState.ENABLED, updated_at=t0
+    ).control_generation
+
+    # 2. Wrong generation -> raises RuntimeGenerationError with ZERO writes.
+    monkeypatch.setattr(UnitOfWork, "write", forbid_write)
+    with pytest.raises(RuntimeGenerationError):
+        store.claim_next_outbox(
+            worker_id="proj-1",
+            lease_token="tok-1",
+            now=t1,
+            lease_until=t2,
+            expected_generation=gen + 99,
+        )
+    assert write_calls == 0
+
+    # 3. Gate enabled & matching gen, NO claimable outbox -> returns None with ZERO writes.
+    assert (
+        store.claim_next_outbox(
+            worker_id="proj-1",
+            lease_token="tok-1",
+            now=t1,
+            lease_until=t2,
+            expected_generation=gen,
+        )
+        is None
+    )
+    assert write_calls == 0
+
+    # 4. When a claimable outbox entry exists, claim_next_outbox acquires write txn and claims it.
+    monkeypatch.setattr(UnitOfWork, "write", orig_write)
+    ev = Event("ev-o1", "source.revision_registered", "source_revision", "doc-o1", SHA_1, "{}", "p", t0, t0)
+    store.put_event(ev)
+    job = Job(
+        job_id="job-ver-1",
+        job_key=make_job_key("source.narrative_verify", "source", "doc-o1", SHA_1, "p", "1.0.0"),
+        job_type="source.narrative_verify",
+        subject_type="source",
+        subject_id="doc-o1",
+        input_hash=SHA_1,
+        policy_version="p",
+        handler_version="1.0.0",
+        risk_class=RiskClass.LOW,
+        status=JobStatus.READY,
+        priority=10,
+        not_before=t0,
+        max_attempts=2,
+        created_from_event_id=ev.event_id,
+        created_at=t0,
+        updated_at=t0,
+        last_error_code=None,
+        last_error_detail=None,
+    )
+    store.put_job(job)
+    claimed = store.claim_next_ready(
+        worker_id="compute-1",
+        attempt_id="att-ver-1",
+        lease_token="lease-ver-1",
+        now=t0,
+        lease_until=t2,
+        expected_generation=gen,
+        allowed_job_ids=(job.job_id,),
+    )
+    assert claimed is not None
+    effect = auto_models.Effect(
+        effect_id="eff-ver-1",
+        effect_key=auto_models.make_effect_key("narrative_bundle.publish", "urn:test:o1", SHA_2, "2.0"),
+        job_id=job.job_id,
+        effect_type="narrative_bundle.publish",
+        target="urn:test:o1",
+        before_hash=None,
+        intended_after_hash=SHA_2,
+        actual_after_hash=None,
+        status=auto_models.EffectStatus.PENDING,
+        created_at=t0,
+        verified_at=None,
+    )
+    store.finish_attempt(
+        attempt_id=claimed.attempt.attempt_id,
+        lease_token=claimed.attempt.lease_token,
+        runtime_generation=gen,
+        finished_at=t1,
+        result=auto_models.HandlerResult(
+            outcome=auto_models.HandlerOutcome.SUCCEEDED,
+            result={"ok": True},
+            artifacts=(),
+            effects=(effect,),
+            metrics=auto_models.HandlerMetrics(tokens=0, cost_usd=0.0, duration_ms=1),
+            error=None,
+        ),
+        outbox_not_before=t1,
+    )
+
+    lease = store.claim_next_outbox(
+        worker_id="proj-1",
+        lease_token="tok-claim-1",
+        now=t1,
+        lease_until=t2,
+        expected_generation=gen,
+        allowed_effect_types=("narrative_bundle.publish",),
+        allowed_job_ids=(job.job_id,),
+    )
+    assert lease is not None
+    assert lease.effect_id == "eff-ver-1"
+
+    # 5. Once leased (no more claimable outbox), next poll performs ZERO writes again!
+    monkeypatch.setattr(UnitOfWork, "write", forbid_write)
+    assert (
+        store.claim_next_outbox(
+            worker_id="proj-1",
+            lease_token="tok-claim-2",
+            now=t1,
+            lease_until=t2,
+            expected_generation=gen,
+            allowed_effect_types=("narrative_bundle.publish",),
+            allowed_job_ids=(job.job_id,),
+        )
+        is None
+    )
+    assert write_calls == 0

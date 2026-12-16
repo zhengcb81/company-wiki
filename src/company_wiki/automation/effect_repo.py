@@ -260,14 +260,16 @@ def list_outbox_entries(
     return tuple(dict(r) for r in rows)
 
 
-def claim_next_outbox(
-    conn: sqlite3.Connection, *, worker_id: str, lease_token: str, now: str, lease_until: str,
-    expected_generation: int, allowed_effect_types: tuple[str, ...] | None,
+def _claimable_outbox_query(
+    *,
+    now: str,
+    allowed_effect_types: tuple[str, ...] | None,
     allowed_job_ids: tuple[str, ...] | None,
-) -> OutboxLease | None:
-    gate = enabled_gate(conn, expected_generation)
+    select_clause: str,
+    order_clause: str,
+) -> tuple[str, tuple[object, ...]]:
     statement = (
-        f"SELECT {QUALIFIED_OUTBOX_COLUMNS} FROM outbox o "
+        f"SELECT {select_clause} FROM outbox o "
         "JOIN effects e ON e.effect_id = o.effect_id "
         "JOIN jobs j ON j.job_id = e.job_id "
         "WHERE ((o.status = 'pending' AND o.not_before <= ?) "
@@ -283,9 +285,44 @@ def claim_next_outbox(
         placeholders = ",".join("?" for _ in allowed_job_ids)
         statement += f"AND j.job_id IN ({placeholders}) "
         parameters += allowed_job_ids
-    statement += (
-        "ORDER BY CASE WHEN o.status = 'leased' THEN o.lease_until "
-        "ELSE o.not_before END, o.outbox_id LIMIT 1"
+    statement += order_clause
+    return statement, parameters
+
+
+def has_claimable_outbox(
+    conn: sqlite3.Connection,
+    *,
+    now: str,
+    expected_generation: int,
+    allowed_effect_types: tuple[str, ...] | None,
+    allowed_job_ids: tuple[str, ...] | None,
+) -> bool:
+    enabled_gate(conn, expected_generation)
+    statement, parameters = _claimable_outbox_query(
+        now=now,
+        allowed_effect_types=allowed_effect_types,
+        allowed_job_ids=allowed_job_ids,
+        select_clause="1",
+        order_clause="LIMIT 1",
+    )
+    return conn.execute(statement, parameters).fetchone() is not None
+
+
+def claim_next_outbox(
+    conn: sqlite3.Connection, *, worker_id: str, lease_token: str, now: str, lease_until: str,
+    expected_generation: int, allowed_effect_types: tuple[str, ...] | None,
+    allowed_job_ids: tuple[str, ...] | None,
+) -> OutboxLease | None:
+    gate = enabled_gate(conn, expected_generation)
+    statement, parameters = _claimable_outbox_query(
+        now=now,
+        allowed_effect_types=allowed_effect_types,
+        allowed_job_ids=allowed_job_ids,
+        select_clause=QUALIFIED_OUTBOX_COLUMNS,
+        order_clause=(
+            "ORDER BY CASE WHEN o.status = 'leased' THEN o.lease_until "
+            "ELSE o.not_before END, o.outbox_id LIMIT 1"
+        ),
     )
     row = conn.execute(statement, parameters).fetchone()
     if row is None:
