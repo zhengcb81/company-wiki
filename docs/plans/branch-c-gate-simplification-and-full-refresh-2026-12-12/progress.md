@@ -54,3 +54,17 @@
 - **OS 后台正式启用**：
   - `filing-fetch/.ff_jobs/scheduled/deployment/` 已落盘 `summary_batch_config.json`（`P2M2`、`0.9.0`、`reading-model-input/7`、单批上限 `$0.50`、日硬上限 `$2.00`、三商定价、HTTP 超时 `180s`），`company_wiki.json` 接入 `incremental_read`/`status`/`resume`，`scheduled_refresh.json` 配置 `reading: {timeout_seconds: 420, max_sources: 2}`、`reading_documents: 10`；
   - `ff_scheduled_refresh.py configure` 升至 **`revision: 11`**（`reading_level: "summary"`、`backlog_enabled: false`、`reason_codes: []`），Windows 计划任务 `\FilingFetch-ScheduledRefresh-Pilot` 状态 `Ready`，`scripts/config_doctor.py` 返回 `OK`，`C:\Temp\llm-bg` 已清空。
+
+## 2026-12-16 — 下载与后台 LLM 摘要双任务彻底解耦（`P4M4` 独立单-tick 执行器上线）✅
+- **动机与目标**：此前下载与摘要串行共用 `\FilingFetch-ScheduledRefresh-Pilot`，全池 214 家发现/下载期间连续数日无法触达摘要阶段，导致存量 3,569 份活跃核心 PDF/HTML 财报闲置且每日 `$2.00` LLM 额度几乎未用。按用户决策（Option A）彻底解耦为两项独立 OS 后台任务，严格遵守 `AGENTS.md`（有限单-tick、无常驻守护进程、零第二任务库）。
+- **主线实现与两轮独立对抗审查（`company-wiki@master@c5819f0e8`，含 `9046b61e7` + `26c738ae4` + `c5819f0e8`，Round 2 `VERDICT: ACCEPTED`，0 P0 / 0 P1 / 0 P2）**：
+  - `9046b61e7`：实盘验真并将 `#2 glm-5.3-flash` 切换至 Z.AI Coding Plan（`https://api.z.ai/api/coding/paas/v4` + `reasoning_effort: "low"`）；7 组受控 `reasoning_effort` 压测证实 `low / 8k` 为最优档位。
+  - `26c738ae4` + `c5819f0e8`：新增 `P4M4`（`4 compute + 4 model`）并发档位；在存储层新增 `CatalogCandidateReads.unsummarized_core_filings`（含 `+l.location_status = 'active'` 索引规避与品类优先排序，实测现网 730MB `catalog.sqlite3` 3,569 份扫描耗时 **0.221s**）及 `NarrativeRunStore.read_failed_narrative_jobs`；新增有限单-tick 后台摘要执行器 `background_summary.py`、`config/background_summary.json`（`P4M4`、`0.9.0` + `reading-model-input/7`、单批 `$0.80` / `1,500,000 tokens`、每日硬顶 `$2.00`、`batch_size=4`、`max_batches_per_tick=4`、`tick_seconds=600`、尾部 `<180s` 让出、7 天硬错冷却 / 6 小时瞬态冷却含 `MODEL_BUDGET_DENIED`/`LEASE_LOST`、与 `automation.sqlite3.batch-owner.lock` 并发礼让）及 `scripts/background_summary_worker.py`（`tick`/`status`/`install-windows-task`/`uninstall-windows-task`）；25 项新增单测 + 108 项回归与架构测试 / `ruff` / `mypy` / `secret_audit` 全绿。
+- **实盘 4 文档 `P4M4` 并发冒烟验证（`bg-tick-20261216T190811Z-d69ba2b6`，与 `\FilingFetch-ScheduledRefresh-Pilot` 并行零冲突）**：
+  - 耗时 `2m38s`，`rc=0`，同时并发处理 4 份最新年度报告（`2026財務年度報告` 4.17MB PDF、`20-F` 11.75MB HTML、`北方华创：2025年年度报告` 1.86MB PDF、`2025年年度报告` 1.72MB PDF）：
+    - 成功摘要 **3 份完整年报**（2 份由 `#1 minimax` 在 `21–27s` 并发完成，1 份因 `#1 minimax` 8192 输出截断自动无缝回退至 `#2 glm-5.3-flash` 在 `33s` 完成落库）；
+    - `1` 份 11.75MB HTML 20-F 解析不完整（`PARSER_INCOMPLETE`）干净隔离，不阻塞同批兄弟文档且不触发无效 LLM 回退；
+    - 总计 `87,082 tokens`、花费 **`$0.042878 / $2.00`**、`unknown_reservations=0`、`unsummarized_remaining: 3,569 → 3,566`。
+- **双 OS 计划任务解耦上线验收**：
+  - 任务 1 `\FilingFetch-ScheduledRefresh-Pilot`：`ff_scheduled_refresh.py configure` 升至 **`revision: 12`**（`reading_level: "local"`、`$0.00` 免费专注全速发现/下载/本地阅读、`reason_codes: []`，`State=Ready`、`LastTaskResult=0`，每 30 分钟）；
+  - 任务 2 `\CompanyWiki-BackgroundSummary-Worker`：通过 `scripts/background_summary_worker.py install-windows-task --interval-minutes 15` 注册成功（`pythonw.exe -B -X utf8`、开机延迟 2m + 每 15 分钟静默运行、`ExecutionTimeLimit=PT20M`、`IgnoreNew`），并已于 `2026-12-16 19:12:18` 完成首次 OS 计划任务自动触发运行（`State=Running` → 下次 `19:27:18`）；`scripts/config_doctor.py` 返回 `OK`，`config/source_catalog.yaml` 0 diff，`C:\Temp\bg-summary` 已清空。

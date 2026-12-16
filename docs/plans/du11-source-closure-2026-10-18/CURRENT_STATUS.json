@@ -82,14 +82,62 @@
           "max_cost_usd": "0",
           "transcripts_enabled": false,
           "backlog_enabled": false,
-          "reading_level": "summary",
+          "reading_level": "local",
           "daily_summary_max_cost_usd": "2.00",
           "llm_provider_order": [
             {"rank": 1, "provider": "minimax", "model": "MiniMax-M3.1-Flash"},
             {"rank": 2, "provider": "glm", "model": "glm-5.3-flash"},
             {"rank": 3, "provider": "mimo", "model": "mimo-v2.6-flash"}
           ],
-          "state_revision": 11,
+          "state_revision": 12,
+          "bg_decoupled_summary_worker_20261216": {
+            "status": "CLOSED_VERIFIED_AND_ENABLED_DUAL_OS_TASKS",
+            "architecture": "option_a_decoupled_download_and_finite_summary_worker",
+            "repos": {
+              "company-wiki_glm_coding_plan": {"branch": "master", "head": "9046b61e7", "pushed": true},
+              "company-wiki_decoupled_worker": {"branch": "master", "head": "c5819f0e8", "audit_round": 2, "verdict": "ACCEPTED", "pushed": true}
+            },
+            "download_task": {
+              "task_name": "\\FilingFetch-ScheduledRefresh-Pilot",
+              "reading_level": "local",
+              "state_revision": 12,
+              "interval_minutes": 30,
+              "max_cost_usd": "0"
+            },
+            "summary_task": {
+              "task_name": "\\CompanyWiki-BackgroundSummary-Worker",
+              "launcher": "pythonw.exe",
+              "interval_minutes": 15,
+              "logon_delay": "PT2M",
+              "execution_time_limit": "PT20M",
+              "profile": "P4M4",
+              "selector_version": "0.9.0",
+              "reading_model_projection": "reading-model-input/7",
+              "batch_size": 4,
+              "max_batches_per_tick": 4,
+              "tick_seconds": 600,
+              "min_batch_remaining_seconds": 180,
+              "batch_max_tokens": 1500000,
+              "batch_max_cost_usd": "0.80",
+              "daily_max_cost_usd": "2.00",
+              "first_os_trigger_observed_at": "2026-12-16T19:12:18"
+            },
+            "live_4doc_p4m4_smoke_20261216": {
+              "tick_id": "bg-tick-20261216T190811Z-d69ba2b6",
+              "run_id": "bg-sum-20261216T190811Z-7687a096",
+              "fallback_run_id": "bg-sum-20261216T190811Z-7687a096-fb1-glm",
+              "rc": 0,
+              "elapsed_seconds": 158,
+              "counts": {"summarized": 3, "skipped": 0, "deferred": 0, "failed": 1, "uncertain": 0},
+              "tokens": 87082,
+              "model_requests": 4,
+              "cost_usd": "0.042878",
+              "unknown_reservations": 0,
+              "unsummarized_remaining_after": 3566
+            },
+            "config_doctor": "OK",
+            "temp_worktrees_cleaned": true
+          },
           "bg_llm_summary_upgrade_20261215": {
             "status": "CLOSED_VERIFIED_AND_ENABLED_IN_OS_SCHEDULER",
             "repos": {

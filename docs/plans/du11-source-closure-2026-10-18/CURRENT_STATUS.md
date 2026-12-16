@@ -2,6 +2,16 @@
 
 本文件与 CURRENT_STATUS.json 记录现状，按 [task_plan.md](task_plan.md) 实施，复验见 [HANDOFF.md](HANDOFF.md)，长期循环见 [MAINLINE_LOOP_GOAL.md](MAINLINE_LOOP_GOAL.md)。
 
+## 2026-12-16　后台下载与 LLM 摘要双任务彻底解耦（`P4M4` 独立单-tick 计划任务上线，日上限 `$2.00`）✅
+
+按用户决策（Option A）将后台财报下载与后台 LLM 文档预处理彻底解耦为两项独立 OS 后台计划任务（严格有限单-tick、无常驻进程、零第二任务库），已完成代码实现、两轮独立对抗审查 `ACCEPTED`（0 P0 / 0 P1 / 0 P2）、4 文档实盘 `P4M4` 并发冒烟验证与双任务在线生效：
+
+- **主线提交（`company-wiki@master`）**：`9046b61e7`（`glm-5.3-flash` 切换至 Z.AI Coding Plan `coding/paas/v4` + `reasoning_effort: "low"` 并经 7 组压测确认最优）+ `26c738ae4` / `c5819f0e8`（新增 `P4M4` `4 compute + 4 model` 并发档位、存储层只读未摘要查询 `0.221s` / 失败冷却查询、有限单-tick 执行器 `background_summary.py`、`config/background_summary.json`、`scripts/background_summary_worker.py` 及 25 项单元测试，108 项回归与架构门禁全绿）。
+- **4 文档 `P4M4` 实盘并发冒烟（`bg-tick-20261216T190811Z-d69ba2b6`）**：与下载任务并行无锁冲突，耗时 `2m38s`，成功摘要 **3 份最新完整年报**（含 `#1 minimax` 截断自动回退 `#2 glm-5.3-flash` 落库），1 份 11.75MB `PARSER_INCOMPLETE` HTML 干净隔离；总计 `87,082 tokens`、花费 **`$0.042878 / $2.00`**、`unknown_reservations=0`，待摘要存量 `3,569 → 3,566`。
+- **双 OS 任务解耦在线**：
+  - `\FilingFetch-ScheduledRefresh-Pilot`：切回免费 `reading_level: "local"`（`revision: 12`、`$0.00`、每 30 分钟、`State=Ready`、`LastTaskResult=0`），专注全速发现与下载；
+  - `\CompanyWiki-BackgroundSummary-Worker`：已注册并完成首次 OS 自动触发（`pythonw.exe` 开机 + 每 15 分钟静默运行、`P4M4`、`batch_size=4`、最多 4 批/tick、共享 `automation.sqlite3` 每日 `$2.00` 硬顶、`minimax → glm-5.3-flash → mimo`），优先按最新年份与年报/招股书顺位持续消化存量与新下载文档；`scripts/config_doctor.py` 返回 `OK`。详见 [Branch C 进度](../branch-c-gate-simplification-and-full-refresh-2026-12-12/progress.md)。
+
 ## 2026-12-15　统一 LLM 三商顺位（minimax → glm-5.3-flash → mimo）& 后台 LLM 文档预处理升级上线（日上限 `$2.00`）✅
 
 按用户授权完成全局 LLM 调用顺位切换及后台 LLM 文档预处理 6 项升级（两仓均通过独立对抗审查 `ACCEPTED`，0 P0 / 0 P1，合入推送并经 1 份实机文档受控冒烟验真）：
