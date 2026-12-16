@@ -386,12 +386,13 @@ def test_versioned_background_summary_json_is_valid_and_consumable(
     assert raw["profile"] == "P4M4"
     assert raw["selector_version"] == "0.9.0"
     assert raw["reading_model_projection"] == "reading-model-input/7"
-    assert raw["max_tokens"] == 1_500_000
+    assert raw["max_seconds"] == 540
+    assert raw["max_tokens"] == 3_000_000
     assert settings.daily_cap_micro_usd == 2_000_000
-    assert settings.batch_size == 4
-    assert settings.max_batches_per_tick == 4
-    assert settings.tick_seconds == 600.0
-    assert settings.min_batch_remaining_seconds == 180.0
+    assert settings.batch_size == 12
+    assert settings.max_batches_per_tick == 6
+    assert settings.tick_seconds == 900.0
+    assert settings.min_batch_remaining_seconds == 240.0
     assert set(raw["pricing_by_provider"]) == {"minimax", "glm", "mimo"}
 
     args = argparse.Namespace(
@@ -419,7 +420,7 @@ def test_versioned_background_summary_json_is_valid_and_consumable(
     assert req.profile == "P4M4"
     assert req.selector_version == "0.9.0"
     assert req.reading_model_projection == "reading-model-input/7"
-    assert req.max_tokens == 1_500_000
+    assert req.max_tokens == 3_000_000
     assert req.max_micro_usd == 800_000
 
 
@@ -1186,7 +1187,7 @@ def test_render_windows_task_xml_uses_pythonw_triggers_settings_and_escaping(
     assert root.findtext("t:Settings/t:StopIfGoingOnBatteries", namespaces=TASK_NS) == "false"
     assert root.findtext("t:Settings/t:StartWhenAvailable", namespaces=TASK_NS) == "true"
     assert root.findtext("t:Settings/t:RunOnlyIfIdle", namespaces=TASK_NS) == "false"
-    assert root.findtext("t:Settings/t:ExecutionTimeLimit", namespaces=TASK_NS) == "PT20M"
+    assert root.findtext("t:Settings/t:ExecutionTimeLimit", namespaces=TASK_NS) == "PT30M"
     assert root.findtext("t:Actions/t:Exec/t:Command", namespaces=TASK_NS) == str(pyw_exe.resolve())
     args_text = root.findtext("t:Actions/t:Exec/t:Arguments", namespaces=TASK_NS) or ""
     assert "-B -X utf8" in args_text
@@ -2777,9 +2778,12 @@ def test_read_unfinished_runs_excludes_quiescent_blocked_and_includes_non_idle_b
     )
     assert claimed is not None
     # Force job status back to READY while leaving the attempt unfinished to isolate the attempts predicate.
-    with auto._unit_of_work.open_writer() as conn:
+    conn = auto._unit_of_work.open_writer()
+    try:
         conn.execute("UPDATE jobs SET status='ready' WHERE job_id='j-ba-1'")
         conn.commit()
+    finally:
+        conn.close()
     runs.block_run("bg-sum-20261216T010200Z-blkatt01", error_code="MODEL_BUDGET_DENIED", updated_at=t1)
 
     # 4. Non-idle blocked run with an unfinalized pending effect -> INCLUDED!

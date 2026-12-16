@@ -1178,7 +1178,7 @@ def render_windows_task_xml(
         ("StopIfGoingOnBatteries", "false"),
         ("StartWhenAvailable", "true"),
         ("RunOnlyIfIdle", "false"),
-        ("ExecutionTimeLimit", "PT20M"),
+        ("ExecutionTimeLimit", "PT30M"),
         ("Enabled", "true"),
     ):
         _xml_node(settings, field_name, field_value)
