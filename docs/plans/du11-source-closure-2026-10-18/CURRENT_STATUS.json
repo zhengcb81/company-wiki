@@ -90,6 +90,46 @@
             {"rank": 3, "provider": "mimo", "model": "mimo-v2.6-flash"}
           ],
           "state_revision": 12,
+          "iqs_background_worker_20261217": {
+            "status": "CLOSED_LIVE_VERIFIED_AND_ENABLED_IN_OS_SCHEDULER",
+            "policy_dir": "runs/u25-flash-v1",
+            "owner_policy_protocol": "stockwiki.refresh_owner_policy/1.6.0",
+            "owner_policy_version": 12,
+            "legacy_u25_live_untouched": true,
+            "repos": {
+              "company-wiki_wal_and_speedup": {"branch": "master", "head": "30bb9c9de", "pushed": true},
+              "StockQAbyLLM": {"branch": "master", "head": "3bf8574", "audit_round": 2, "verdict": "ACCEPTED", "pushed": true},
+              "invest-quick-scan": {"branch": "master", "head": "351887c", "audit_round": 3, "verdict": "ACCEPTED", "pushed": true}
+            },
+            "os_task": {
+              "task_name": "\\InvestQuickScan-Background-Worker",
+              "launcher": "pythonw.exe",
+              "interval_minutes": 30,
+              "logon_delay": "PT5M",
+              "execution_time_limit": "PT50M",
+              "tick_seconds": 1500,
+              "max_companies_per_tick": 1,
+              "daily_usd_cap": "2.00",
+              "state": "Ready"
+            },
+            "routing": {
+              "llm_order": [
+                {"rank": 1, "provider": "minimax", "model": "MiniMax-M3.1-Flash", "reasoning_effort": "low"},
+                {"rank": 2, "provider": "glm", "model": "glm-5.3-flash", "base_url": "https://api.z.ai/api/coding/paas/v4/chat/completions", "reasoning_effort": "low"},
+                {"rank": 3, "provider": "mimo", "model": "mimo-v2.6-flash", "thinking": false}
+              ],
+              "external_search": {"kind": "deepseek_search", "unit_cost_usd": "0.0007", "default_top_k": 8, "pack_size": 1}
+            },
+            "live_e2e_verification_20261217": {
+              "companies_tested": [
+                {"company": "万华化学 (600309)", "delivered": "31/33 entity", "cost_usd": "0.2032"},
+                {"company": "浙江五芳斋 (603237)", "delivered": "32/36 (29 entity + 3/3 security)", "cost_usd": "0.238"}
+              ],
+              "approx_cost_per_36q_company_usd": "0.22",
+              "observability_hygiene": {"has_path": false, "has_secret": false},
+              "config_doctor": "OK"
+            }
+          },
           "bg_decoupled_summary_worker_20261216": {
             "status": "CLOSED_VERIFIED_AND_ENABLED_DUAL_OS_TASKS",
             "architecture": "option_a_decoupled_download_and_finite_summary_worker",

@@ -2,6 +2,22 @@
 
 本文件与 CURRENT_STATUS.json 记录现状，按 [task_plan.md](task_plan.md) 实施，复验见 [HANDOFF.md](HANDOFF.md)，长期循环见 [MAINLINE_LOOP_GOAL.md](MAINLINE_LOOP_GOAL.md)。
 
+## 2026-12-17　`StockQuickScan`（`invest-quick-scan` + `StockQAbyLLM`）深度清门禁、3-Tier Flash + DeepSeek Search 升级与三项 OS 后台任务全面上线 ✅
+
+按用户授权（1 → 2，全面清理过门禁、统一 3-Tier Flash 顺位并开启后台自动扫描），已完成 `StockQAbyLLM` + `invest-quick-scan` 跨仓升级、多轮独立对抗审查 `ACCEPTED`、两家真实公司端到端正式实盘验真与 Windows 后台计划任务注册上线（同时已合入 `company-wiki` WAL 锁风暴与 `BatchResumeError` 根修及 Option 1 提速，单日已消化 191 份完整财报）：
+
+- **三仓最新主线 HEAD（均已推送 `origin/master`，工作区 0 diff）**：
+  - `company-wiki@master@30bb9c9de`（`631fe46d3` + `4e2cc8a15` + `30bb9c9de`：根修 `P4M4` WAL 锁风暴与 `BatchResumeError` 死锁，升级 Option 1 `batch_size=12` / 每 10 分钟 / `$2.00/天`）；
+  - `StockQAbyLLM@master@3bf8574`（`5889da8` → `7196d14` → `a9a1cc5` → `28e1f85` → `4c39ce3` → `4334d65` → `c9e5041` → `3bf8574`：拆除非必要 `validate_standard_answer` / `approved_refresh_original_proof_unavailable` / 外部检索续跑过门禁，保留 4 条核心安全护栏；统一 3 级 Flash `MiniMax-M3.1-Flash [low] → glm-5.3-flash [low] → mimo-v2.6-flash [disabled]` + `deepseek_search` 动态外部检索 `$0.0007/call` + Schema v31 每日 UTC USD 硬顶 + HTTP 402 三级故障切换 + DeepSeek `#1` 锚点清洗 + IQS `对象与口径` 动态题干提取 + 扁平/对象型标准答案解析）；
+  - `invest-quick-scan@master@351887c`（`adfb574` → `47ac5b6` → `3ddbe3d` → `4a49f8c` → `351887c`：与 `StockQAbyLLM` 锁步放宽 `standard_answers.py`、补齐 `module-refresh.schema.json` `cache_clock: "successful_scan"` 字段、新增有限单-tick 后台执行器 `scripts/iqs_background_worker.py`）。
+- **无损切流与两家真实公司正式端到端实盘验真（`runs/u25-flash-v1/`，历史 `runs/u25-live/` 零改动）**：
+  - Owner 策略升至 `stockwiki.refresh_owner_policy/1.6.0`（`policy_version: 12`），`PrepareGateway.status()` `available=true, gaps=[]`；
+  - 实测 **万华化学 `600309`**（`deepseek_search` 33/33、Flash 33/33、**31/33** 自动交付 StockWiki ACK，实结 **`$0.2032`**）与 **浙江五芳斋 `603237`**（冷启动单轮双作用域全跑，**32/36** 自动交付 StockWiki ACK，实结 **`$0.238`**）；单家完整公司均价仅 **`~$0.22`**（`$2.00/天` 稳定覆盖 ~8–9 家/天），实盘中暴露的跨仓接缝与提示词占位符冲突均已根修上线；可观测回执零路径/零密钥泄露。
+- **三项 OS 级后台计划任务全面在线（均 `pythonw.exe` 静默后台、`State=Ready`、`scripts/config_doctor.py` 返回 `OK`）**：
+  - `\FilingFetch-ScheduledRefresh-Pilot`：每 30 分钟免费下载与本地阅读（`$0.00`、`revision: 12`、`LastTaskResult=0`）；
+  - `\CompanyWiki-BackgroundSummary-Worker`：每 10 分钟 `P4M4` 并发摘要（`batch_size=12`、`PT30M`、`$2.00/天`）；
+  - `\InvestQuickScan-Background-Worker`：每 30 分钟有限单-tick 扫描 1 家公司（`--tick-seconds 1500`、`PT50M`、`$2.00/天` 硬顶）。详见 [Branch C 进度](../branch-c-gate-simplification-and-full-refresh-2026-12-12/progress.md)。
+
 ## 2026-12-16　后台下载与 LLM 摘要双任务彻底解耦（`P4M4` 独立单-tick 计划任务上线，日上限 `$2.00`）✅
 
 按用户决策（Option A）将后台财报下载与后台 LLM 文档预处理彻底解耦为两项独立 OS 后台计划任务（严格有限单-tick、无常驻进程、零第二任务库），已完成代码实现、两轮独立对抗审查 `ACCEPTED`（0 P0 / 0 P1 / 0 P2）、4 文档实盘 `P4M4` 并发冒烟验证与双任务在线生效：
