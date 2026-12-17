@@ -89,3 +89,19 @@
   - 任务 1 `\FilingFetch-ScheduledRefresh-Pilot`：每 30 分钟免费下载与本地阅读（`reading_level: "local"`、`$0.00`、`revision: 12`、`LastTaskResult=0`）；
   - 任务 2 `\CompanyWiki-BackgroundSummary-Worker`：每 10 分钟 `P4M4` 并发摘要核心财报/招股书（`batch_size=12`、`ExecutionTimeLimit=PT30M`、每日硬顶 `$2.00`）；
   - 任务 3 `\InvestQuickScan-Background-Worker`：通过 `iqs_background_worker.py install-windows-task --interval-minutes 30 --daily-usd-cap 2.00 --max-companies 1 --tick-seconds 1500` 注册成功（`pythonw.exe -B -X utf8`、开机延迟 5m + 每 30 分钟、`ExecutionTimeLimit=PT50M`、每日硬顶 `$2.00`）。
+
+### 2026-12-17（晚间追加）IQS 90 天保鲜期 + 题库升级自动重跑 + 三阶段全题库自动接力 ✅
+
+按用户明确规则（1. 扫一次管 90 天，题库升级即自动重跑；2. 先扫基本题型，基本题型跑完后自动继续跑专项题库与事实库），完成跨配置与执行器升级、全量测试与 214 家公司路由配置落地：
+
+- **Owner 策略 90 天 TTL 切流**：`invest-quick-scan/runs/r25-live/owner-workspace/config/quick_scan_refresh.json` 升级至 `policy_version: 13`、`ttl_hours: 2160`（90 天），经 `iqs_scan.query.refresh_contract.validate_policy` 校验通过。
+- **执行器三阶段自动接力与题库升级检测（`invest-quick-scan@master@a8bd9da`，已推送）**：
+  - `scripts/iqs_scan/workbench/background_worker.py` 新增只读 `scan_observations.sqlite` 观测读取与活动题库哈希预计算（与 `question_sets.py` `definition_sha256` / `semantic_sha256` 32/32 位级一致）：单题满足“90 天内且定义/语义哈希一致”才算有效；满 90 天过期或任意题库升级即自动按精准子集 `question_ids` 重跑，未变更题零重跑。
+  - 默认 `--stage auto` 实现 **Stage 1 `basic`（36 题：`common` 24 + `dupont` 7 + `porter` 5）→ Stage 2 `specialized`（`mode="full"`，按公司路由专项模块 10–20 题，绝不重跑基础题）→ Stage 3 `facts`（结构化 `FACT_*` 事实库 26–29 题，按归档顺序分批）** 自动无缝接力，冷却与缓存跳过均按阶段与 `module_release_id` 隔离。
+  - `pytest tests/test_iqs_background_worker.py tests/test_routing.py tests/test_standard_answers.py -m "not owner_assets"` **141 passed / 48 subtests passed**，`ruff` 0 告警。
+- **214 家公司全池专项路由与事实库包切换（`runs/u25-flash-v1/build_routing_profiles.py`）**：
+  - 全池 214/214 家通过 `routing.resolve_route_decision` v2.5.0 严格校验（`resolved_count=214`，与 worker 100% 一致：6 类公司类型、19 个行业、5 个生命周期阶段及 `cyclical`/`recovery`；专项 10–20 题均值 13.7 题，事实库 26–29 题）。
+  - 通过 `DashboardConfigurationFile.commit`（CAS 原子写 + 备份）向 `config/dashboard.local.json` 写入 `prepare.module_package_id = pkg_275761474d11d99f115bec6824ad722452f564b20cc88e2761532097dad03129`（含全部 48 评分模块 + 61 事实题）与全部 214 份 `prepare.routing_profiles`；`PrepareGateway.status()` 返回 `available=true, gaps=[], profiles_count=214`。
+- **只读终验与 OS 后台实盘观测**：
+  - `iqs_background_worker.py status` 与 `--dry-run`（`auto` / `specialized` / `facts`）全部 0 路径/0 密钥泄露：`ttl_hours=2160`、`basic=214`（当前活动阶段：4 已完成、6 未全、204 未扫）、`specialized=214`、`facts=214`；
+  - `\InvestQuickScan-Background-Worker` 实盘已自动交付上海爱婴室 `603214` 29 题并继续推进下一家（上海凯赛生物 `688065`）；三项 OS 计划任务全部在线，`scripts/config_doctor.py` 返回 `OK`。

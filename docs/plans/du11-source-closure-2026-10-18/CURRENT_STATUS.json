@@ -94,12 +94,17 @@
             "status": "CLOSED_LIVE_VERIFIED_AND_ENABLED_IN_OS_SCHEDULER",
             "policy_dir": "runs/u25-flash-v1",
             "owner_policy_protocol": "stockwiki.refresh_owner_policy/1.6.0",
-            "owner_policy_version": 12,
+            "owner_policy_version": 13,
+            "ttl_hours": 2160,
+            "module_package_id": "pkg_275761474d11d99f115bec6824ad722452f564b20cc88e2761532097dad03129",
+            "routing_profiles_configured": 214,
+            "multistage_auto_queue": ["basic", "specialized", "facts"],
+            "bank_upgrade_hash_detection": true,
             "legacy_u25_live_untouched": true,
             "repos": {
               "company-wiki_wal_and_speedup": {"branch": "master", "head": "30bb9c9de", "pushed": true},
               "StockQAbyLLM": {"branch": "master", "head": "3bf8574", "audit_round": 2, "verdict": "ACCEPTED", "pushed": true},
-              "invest-quick-scan": {"branch": "master", "head": "351887c", "audit_round": 3, "verdict": "ACCEPTED", "pushed": true}
+              "invest-quick-scan": {"branch": "master", "head": "a8bd9da", "audit_round": 3, "verdict": "ACCEPTED", "pushed": true}
             },
             "os_task": {
               "task_name": "\\InvestQuickScan-Background-Worker",

@@ -9,10 +9,10 @@
 - **三仓最新主线 HEAD（均已推送 `origin/master`，工作区 0 diff）**：
   - `company-wiki@master@30bb9c9de`（`631fe46d3` + `4e2cc8a15` + `30bb9c9de`：根修 `P4M4` WAL 锁风暴与 `BatchResumeError` 死锁，升级 Option 1 `batch_size=12` / 每 10 分钟 / `$2.00/天`）；
   - `StockQAbyLLM@master@3bf8574`（`5889da8` → `7196d14` → `a9a1cc5` → `28e1f85` → `4c39ce3` → `4334d65` → `c9e5041` → `3bf8574`：拆除非必要 `validate_standard_answer` / `approved_refresh_original_proof_unavailable` / 外部检索续跑过门禁，保留 4 条核心安全护栏；统一 3 级 Flash `MiniMax-M3.1-Flash [low] → glm-5.3-flash [low] → mimo-v2.6-flash [disabled]` + `deepseek_search` 动态外部检索 `$0.0007/call` + Schema v31 每日 UTC USD 硬顶 + HTTP 402 三级故障切换 + DeepSeek `#1` 锚点清洗 + IQS `对象与口径` 动态题干提取 + 扁平/对象型标准答案解析）；
-  - `invest-quick-scan@master@351887c`（`adfb574` → `47ac5b6` → `3ddbe3d` → `4a49f8c` → `351887c`：与 `StockQAbyLLM` 锁步放宽 `standard_answers.py`、补齐 `module-refresh.schema.json` `cache_clock: "successful_scan"` 字段、新增有限单-tick 后台执行器 `scripts/iqs_background_worker.py`）。
-- **无损切流与两家真实公司正式端到端实盘验真（`runs/u25-flash-v1/`，历史 `runs/u25-live/` 零改动）**：
-  - Owner 策略升至 `stockwiki.refresh_owner_policy/1.6.0`（`policy_version: 12`），`PrepareGateway.status()` `available=true, gaps=[]`；
-  - 实测 **万华化学 `600309`**（`deepseek_search` 33/33、Flash 33/33、**31/33** 自动交付 StockWiki ACK，实结 **`$0.2032`**）与 **浙江五芳斋 `603237`**（冷启动单轮双作用域全跑，**32/36** 自动交付 StockWiki ACK，实结 **`$0.238`**）；单家完整公司均价仅 **`~$0.22`**（`$2.00/天` 稳定覆盖 ~8–9 家/天），实盘中暴露的跨仓接缝与提示词占位符冲突均已根修上线；可观测回执零路径/零密钥泄露。
+  - `invest-quick-scan@master@a8bd9da`（`adfb574` → `47ac5b6` → `3ddbe3d` → `4a49f8c` → `351887c` → `a8bd9da`：与 `StockQAbyLLM` 锁步放宽 `standard_answers.py`、补齐 `module-refresh.schema.json` `cache_clock: "successful_scan"` 字段、新增有限单-tick 后台执行器 `scripts/iqs_background_worker.py`，并升级 **90 天保鲜期 `ttl_hours=2160` + 题库 `definition_sha256`/`semantic_sha256` 升级精准子集重跑 + 三阶段自动接力 `basic (36q) → specialized (10–20q) → facts (26–29q)`**）。
+- **无损切流、214 家全题库路由与实盘验真（`runs/u25-flash-v1/`，历史 `runs/u25-live/` 零改动）**：
+  - Owner 策略升至 `stockwiki.refresh_owner_policy/1.6.0`（`policy_version: 13`、`ttl_hours: 2160` = 90 天）；`dashboard.local.json` 切换至含全部 48 评分模块 + 61 事实题的 `pkg_275761474d...` 并完成全池 **214/214** 家 `routing_profiles` 严格校验写入，`PrepareGateway.status()` 返回 `available=true, gaps=[], profiles_count=214`；
+  - 实测 **万华化学 `600309`**（`deepseek_search` 33/33、Flash 33/33、**31/33** 自动交付 StockWiki ACK，实结 **`$0.2032`**）、**浙江五芳斋 `603237`**（冷启动单轮双作用域全跑，**32/36** 自动交付，实结 **`$0.238`**）及 OS 自动触发的 **上海爱婴室 `603214`**（已自动交付 29 题）；单家完整公司均价仅 **`~$0.22`**（`$2.00/天` 稳定覆盖 ~8–9 家/天），可观测回执零路径/零密钥泄露。
 - **三项 OS 级后台计划任务全面在线（均 `pythonw.exe` 静默后台、`State=Ready`、`scripts/config_doctor.py` 返回 `OK`）**：
   - `\FilingFetch-ScheduledRefresh-Pilot`：每 30 分钟免费下载与本地阅读（`$0.00`、`revision: 12`、`LastTaskResult=0`）；
   - `\CompanyWiki-BackgroundSummary-Worker`：每 10 分钟 `P4M4` 并发摘要（`batch_size=12`、`PT30M`、`$2.00/天`）；
