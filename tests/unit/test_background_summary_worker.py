@@ -392,7 +392,7 @@ def test_versioned_background_summary_json_is_valid_and_consumable(
     assert settings.batch_size == 12
     assert settings.max_batches_per_tick == 6
     assert settings.tick_seconds == 900.0
-    assert settings.min_batch_remaining_seconds == 240.0
+    assert settings.min_batch_remaining_seconds == 0.0
     assert set(raw["pricing_by_provider"]) == {"minimax", "glm", "mimo"}
 
     args = argparse.Namespace(

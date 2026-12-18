@@ -172,6 +172,17 @@ def _positive_float(value: Any, name: str) -> float:
     return float(value)
 
 
+def _nonnegative_float(value: Any, name: str) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value < 0
+    ):
+        raise ValueError(f"{name} must be a non-negative finite number")
+    return float(value)
+
+
 def _string_tuple(value: Any, name: str) -> tuple[str, ...]:
     if not isinstance(value, list) or not value:
         raise ValueError(f"{name} must be a non-empty list of strings")
@@ -229,8 +240,8 @@ def load_background_summary_config(
         tick_seconds=_positive_float(
             worker_raw.get("tick_seconds", 600), "worker.tick_seconds"
         ),
-        min_batch_remaining_seconds=_positive_float(
-            worker_raw.get("min_batch_remaining_seconds", 180),
+        min_batch_remaining_seconds=_nonnegative_float(
+            worker_raw.get("min_batch_remaining_seconds", 0),
             "worker.min_batch_remaining_seconds",
         ),
         candidate_scan_limit=_positive_int(
@@ -778,7 +789,10 @@ def run_background_summary_tick(
                         stop_reason = "tick_time_budget_reached"
                         halt_tick = True
                         break
-                elif remaining_tick_seconds < settings.min_batch_remaining_seconds:
+                elif (
+                    remaining_tick_seconds <= 0
+                    or remaining_tick_seconds < settings.min_batch_remaining_seconds
+                ):
                     stop_reason = "tick_time_budget_reached"
                     halt_tick = True
                     break
@@ -899,7 +913,10 @@ def run_background_summary_tick(
                     if remaining_tick_seconds <= 0:
                         stop_reason = "tick_time_budget_reached"
                         break
-                elif remaining_tick_seconds < settings.min_batch_remaining_seconds:
+                elif (
+                    remaining_tick_seconds <= 0
+                    or remaining_tick_seconds < settings.min_batch_remaining_seconds
+                ):
                     stop_reason = "tick_time_budget_reached"
                     break
 

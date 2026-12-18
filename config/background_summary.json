@@ -49,7 +49,7 @@
     "batch_size": 12,
     "max_batches_per_tick": 6,
     "tick_seconds": 900,
-    "min_batch_remaining_seconds": 240,
+    "min_batch_remaining_seconds": 0,
     "candidate_scan_limit": 8000,
     "failure_cooldown_days": 7,
     "transient_cooldown_hours": 6,
