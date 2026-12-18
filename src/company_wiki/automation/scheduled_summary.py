@@ -469,6 +469,7 @@ class ConfiguredReadingSummaries:
         if saved_execution is not None or resume_existing:
             if saved_execution is None:
                 raise _ResumeLedgerUnavailable("reading_summary_ledger_unavailable")
+            started_resume = time.monotonic()
             raw = saved_execution["request"]
             work_dir = Path(saved_execution["work_dir"])
             batch = NarrativeBatchRequest.from_dict(raw)
@@ -487,7 +488,7 @@ class ConfiguredReadingSummaries:
             if not resume_existing:
                 automation_db.parent.mkdir(parents=True, exist_ok=True)
             try:
-                return run_batch(
+                receipt = run_batch(
                     batch, project_root=config_path.parents[1], catalog_config_path=config_path,
                     db_path=automation_db, work_dir=work_dir, on_admitted=capture_resume_admission,
                     require_existing_run=require_original if resume_existing else None,
@@ -497,6 +498,110 @@ class ConfiguredReadingSummaries:
                 if not resume_existing:
                     raise
                 raise _ResumeLedgerUnavailable("reading_summary_ledger_unavailable") from exc
+
+            if not isinstance(receipt, dict) or getattr(args, "summary_batch_config", None) is None:
+                return receipt
+            try:
+                resume_batch_cfg = _load_batch_config(args)
+            except (OSError, ValueError):
+                return receipt
+            if not bool(resume_batch_cfg.get("fallback_on_resume", False)):
+                return receipt
+            failed_sources = _failed_fallback_sources(receipt, sources)
+            if not failed_sources:
+                return receipt
+            try:
+                resume_candidates = _reorder_rate_limited_candidates(
+                    _resolve_candidate_providers(args, resume_batch_cfg),
+                    automation_db,
+                )
+            except (OSError, ValueError):
+                return receipt
+            primary_model_id = batch.model_options.get("model_id")
+            fb_candidates = [
+                pair for pair in resume_candidates if pair[0].model != primary_model_id
+            ]
+            if not fb_candidates:
+                return receipt
+            daily_max_micro_usd = _daily_max_micro_usd(resume_batch_cfg)
+            batch_max_micro_usd = _money(resume_batch_cfg.get("max_cost_usd", "2"))
+            effective_max_micro_usd = batch_max_micro_usd
+            if daily_max_micro_usd is not None:
+                spent_today = NarrativeRunStore.read_daily_charged_micro_usd(automation_db)
+                remaining_daily = daily_max_micro_usd - spent_today
+                if remaining_daily <= 0:
+                    return receipt
+                effective_max_micro_usd = min(batch_max_micro_usd, remaining_daily)
+            base_work_dir = (args.work_dir or automation_db.parent / "reading-run-work").resolve()
+            spent_in_call = _receipt_estimated_micro_usd(receipt)
+            tokens_spent = _receipt_tokens(receipt)
+            total_resume_seconds = float(max_seconds)
+            for idx, (fb_llm, fb_pricing) in enumerate(fb_candidates, start=1):
+                if not failed_sources:
+                    break
+                remaining_seconds = total_resume_seconds - (time.monotonic() - started_resume)
+                if remaining_seconds < _FALLBACK_MIN_REMAINING_SECONDS:
+                    break
+                remaining_batch_micro_usd = effective_max_micro_usd - spent_in_call
+                if remaining_batch_micro_usd <= 0:
+                    break
+                remaining_tokens = max(0, int(resume_batch_cfg.get("max_tokens", batch.max_tokens)) - tokens_spent)
+                if remaining_tokens <= 0:
+                    break
+                sources_sig = hashlib.sha256(
+                    ",".join(
+                        sorted(
+                            str(s.get("document_id") or "")
+                            for s in failed_sources
+                            if isinstance(s, dict)
+                        )
+                    ).encode("utf-8")
+                ).hexdigest()[:8]
+                fb_run_id = f"{run_id}-fb{idx}-r{sources_sig}-{fb_llm.provider}"
+                try:
+                    fb_max_micro_usd = remaining_batch_micro_usd
+                    if daily_max_micro_usd is not None:
+                        spent_today = NarrativeRunStore.read_daily_charged_micro_usd(automation_db)
+                        remaining_daily = daily_max_micro_usd - spent_today
+                        if remaining_daily <= 0:
+                            break
+                        fb_max_micro_usd = min(fb_max_micro_usd, remaining_daily)
+                    fb_raw = _build_summary_request(
+                        args,
+                        remaining_seconds,
+                        fb_run_id,
+                        failed_sources,
+                        batch_config=resume_batch_cfg,
+                        llm=fb_llm,
+                        pricing=fb_pricing,
+                        max_cost_usd=_format_micro_usd(fb_max_micro_usd),
+                        max_tokens=remaining_tokens,
+                    )
+                    fb_batch = NarrativeBatchRequest.from_dict(fb_raw)
+                    fb_work_dir = _run_work_dir(base_work_dir, fb_run_id)
+                    fb_receipt = run_batch(
+                        fb_batch, project_root=config_path.parents[1], catalog_config_path=config_path,
+                        db_path=automation_db, work_dir=fb_work_dir, on_admitted=None,
+                        require_existing_run=None,
+                    )
+                except Exception as exc:  # noqa: BLE001 - preserve original resumed receipt
+                    _logger.warning(
+                        "resume fallback sub-batch failed run_id=%s provider=%s error_type=%s",
+                        fb_run_id,
+                        fb_llm.provider,
+                        type(exc).__name__,
+                    )
+                    sub_micro, sub_tokens = _subrun_charged_totals(automation_db, fb_run_id)
+                    spent_in_call += sub_micro
+                    tokens_spent += sub_tokens
+                    continue
+                if not isinstance(fb_receipt, dict):
+                    break
+                spent_in_call += _receipt_estimated_micro_usd(fb_receipt)
+                tokens_spent += _receipt_tokens(fb_receipt)
+                receipt = _merge_fallback_receipt(receipt, fb_receipt)
+                failed_sources = _failed_fallback_sources(fb_receipt, failed_sources)
+            return receipt
 
         started = time.monotonic()
         batch_config = _load_batch_config(args)

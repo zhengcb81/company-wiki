@@ -1,5 +1,6 @@
 {
   "profile": "P2M2",
+  "fallback_on_resume": true,
   "selector_version": "0.9.0",
   "reading_model_projection": "reading-model-input/7",
   "max_seconds": 540,
@@ -51,8 +52,8 @@
     "tick_seconds": 900,
     "min_batch_remaining_seconds": 0,
     "candidate_scan_limit": 8000,
-    "failure_cooldown_days": 7,
-    "transient_cooldown_hours": 6,
+    "failure_cooldown_days": 1,
+    "transient_cooldown_hours": 0,
     "max_terminal_failures": 2
   }
 }

@@ -1312,6 +1312,25 @@ def test_fallback_skips_when_wall_time_below_45s_or_resume_existing(
     )
     assert run_ids == ["resumed-run"]
 
+    # 3. With fallback_on_resume=True in batch_config, resume_existing falls back to healthy tier.
+    run_ids.clear()
+    cfg_data = json.loads(batch_cfg.read_text(encoding="utf-8"))
+    cfg_data["fallback_on_resume"] = True
+    batch_cfg.write_text(json.dumps(cfg_data), encoding="utf-8")
+    owner.run(
+        _make_args(llm_config=llm_cfg, batch_config=batch_cfg, work_dir=tmp_path / "work"),
+        config_path,
+        600,
+        tmp_path / "auto.sqlite3",
+        run_id="resumed-run",
+        sources=[_source_ref("doc-1", SHA_A)],
+        saved_execution=saved_exec,
+        on_admitted=lambda _plan: None,
+        resume_existing=True,
+    )
+    assert run_ids[0] == "resumed-run"
+    assert len(run_ids) >= 2 and any("-fb1-r" in rid for rid in run_ids[1:])
+
 
 @pytest.mark.unit
 def test_candidate_key_filtering_skips_missing_key_or_keeps_first_if_all_empty(

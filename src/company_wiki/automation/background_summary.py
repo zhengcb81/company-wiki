@@ -901,17 +901,13 @@ def run_background_summary_tick(
                         if isinstance(summary_batch_meta, dict)
                         else None
                     )
-                    if _is_preparation_poison_code(summary_batch_err):
-                        _logger.warning(
-                            "Quarantining failing resumed run %s (error=%s); continuing to remaining work",
-                            u_run_id,
-                            summary_batch_err,
-                        )
-                        blocked_unfinished_subjects.update(resumed_subjects)
-                        continue
-                    stop_reason = "batch_failed"
-                    halt_tick = True
-                    break
+                    _logger.warning(
+                        "Resumed run %s failed (error=%s); quarantining subjects and continuing to remaining work",
+                        u_run_id,
+                        summary_batch_err or "all_items_failed",
+                    )
+                    blocked_unfinished_subjects.update(resumed_subjects)
+                    continue
 
             # Phase 2: process fresh unsummarized candidates with remaining tick budget.
             while not halt_tick and len(batches_out) < eff_max_batches:
