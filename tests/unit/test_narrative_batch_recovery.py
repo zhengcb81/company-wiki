@@ -270,3 +270,102 @@ def test_new_generation_keeps_strict_recipe_contract(field, value):
     manifest["parser_components"][field] = value
     with pytest.raises(batch.BatchResumeError, match="BATCH_FROZEN_BINDING_INVALID"):
         batch._validate_normalization_binding({"doc-a": manifest}, None)
+
+
+def test_resume_reaps_expired_foreign_leases_before_refusing(tmp_path, monkeypatch):
+    """Expired running jobs from stopped prior/fallback batches must not deadlock resume."""
+    class ResumedPastForeignCheck(Exception):
+        pass
+
+    reaped_calls = []
+    foreign_state = {"still_running": True}
+
+    def reap_expired(*, now, allowed_job_ids=None):
+        reaped_calls.append((now, allowed_job_ids))
+        foreign_state["still_running"] = False
+        return ()
+
+    request = _request()
+    manifest = _manifest()
+    binding = batch.BatchEvents("a" * 64, (), generation_manifests={"doc-a": manifest})
+    run = SimpleNamespace(run_id=request.run_id, job_ids=("job-a",), blocked=False)
+    gate = SimpleNamespace(desired_state=RuntimeState.PAUSED)
+    store = SimpleNamespace(
+        read_runtime_gate=lambda: gate,
+        has_running_jobs_outside_scope=lambda _job_ids: foreign_state["still_running"],
+        reap_expired_attempt_outcomes=reap_expired,
+    )
+    runs = SimpleNamespace(get_run=lambda _run_id: run)
+    jobs = (SimpleNamespace(status=JobStatus.READY, last_error_code=None),)
+    db = tmp_path / "auto.db"
+    db.touch()
+    store_ports = SimpleNamespace(
+        read_existing_run=lambda _run_id: run,
+        open_existing=lambda: SimpleNamespace(store=store, runs=runs),
+        open_new=lambda: pytest.fail("existing history must reuse the injected store ports"),
+    )
+    monkeypatch.setattr(batch, "_resume_binding", lambda *args, **kwargs: (binding, batch._execution_versions(request), jobs))
+    budget = SimpleNamespace(owned_accounting=True, object_write_policy=lambda _bytes: None)
+    monkeypatch.setattr(batch, "build_batch_storage_budget", lambda *args, **kwargs: budget)
+    monkeypatch.setattr(batch, "_paid_summary_recovery_candidates", lambda *args: ())
+    ports = batch.BatchCatalogPorts(
+        reader=SimpleNamespace(), replay_reader=SimpleNamespace(), storage=SimpleNamespace(),
+        publication=SimpleNamespace(
+            open_narrative_artifact_reader=lambda: SimpleNamespace(close=lambda: None),
+            open_narrative_artifact_store=lambda **kw: (_ for _ in ()).throw(ResumedPastForeignCheck()),
+        ),
+        projection_loader=lambda _subject: pytest.fail("raw recovery must not read official projections"),
+    )
+    with pytest.raises(ResumedPastForeignCheck):
+        batch._run_prepared(
+            request, ports, tmp_path, tmp_path / "config.json", db, tmp_path / "work",
+            deadline=None, prepared_sources=((), ()), manifests={}, legacy_owners={}, normalization=None,
+            work_budget_factory=lambda: pytest.fail("should not start doc work"),
+            effective_versions=batch._execution_versions(request), store_ports=store_ports,
+        )
+    assert len(reaped_calls) == 1
+    assert reaped_calls[0][1] is None
+
+
+def test_resume_still_refuses_when_live_foreign_running_job_survives_reap(tmp_path, monkeypatch):
+    """Unexpired foreign running jobs still raise AUTOMATION_FOREIGN_WORKER_ACTIVE."""
+    reaped_calls = []
+    request = _request()
+    manifest = _manifest()
+    binding = batch.BatchEvents("a" * 64, (), generation_manifests={"doc-a": manifest})
+    run = SimpleNamespace(run_id=request.run_id, job_ids=("job-a",), blocked=False)
+    gate = SimpleNamespace(desired_state=RuntimeState.PAUSED)
+    store = SimpleNamespace(
+        read_runtime_gate=lambda: gate,
+        has_running_jobs_outside_scope=lambda _job_ids: True,
+        reap_expired_attempt_outcomes=lambda *, now, allowed_job_ids=None: reaped_calls.append(allowed_job_ids) or (),
+    )
+    runs = SimpleNamespace(get_run=lambda _run_id: run)
+    jobs = (SimpleNamespace(status=JobStatus.READY, last_error_code=None),)
+    db = tmp_path / "auto.db"
+    db.touch()
+    store_ports = SimpleNamespace(
+        read_existing_run=lambda _run_id: run,
+        open_existing=lambda: SimpleNamespace(store=store, runs=runs),
+        open_new=lambda: pytest.fail("existing history must reuse the injected store ports"),
+    )
+    monkeypatch.setattr(batch, "_resume_binding", lambda *args, **kwargs: (binding, batch._execution_versions(request), jobs))
+    budget = SimpleNamespace(owned_accounting=True, object_write_policy=lambda _bytes: None)
+    monkeypatch.setattr(batch, "build_batch_storage_budget", lambda *args, **kwargs: budget)
+    monkeypatch.setattr(batch, "_paid_summary_recovery_candidates", lambda *args: ())
+    ports = batch.BatchCatalogPorts(
+        reader=SimpleNamespace(), replay_reader=SimpleNamespace(), storage=SimpleNamespace(),
+        publication=SimpleNamespace(
+            open_narrative_artifact_reader=lambda: SimpleNamespace(close=lambda: None),
+            open_narrative_artifact_store=lambda **kw: pytest.fail("must not open store when foreign active"),
+        ),
+        projection_loader=lambda _subject: pytest.fail("raw recovery must not read official projections"),
+    )
+    with pytest.raises(ValueError, match="AUTOMATION_FOREIGN_WORKER_ACTIVE"):
+        batch._run_prepared(
+            request, ports, tmp_path, tmp_path / "config.json", db, tmp_path / "work",
+            deadline=None, prepared_sources=((), ()), manifests={}, legacy_owners={}, normalization=None,
+            work_budget_factory=lambda: pytest.fail("should not start doc work"),
+            effective_versions=batch._execution_versions(request), store_ports=store_ports,
+        )
+    assert reaped_calls == [None]

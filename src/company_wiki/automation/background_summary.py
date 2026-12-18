@@ -895,6 +895,20 @@ def run_background_summary_tick(
                     item.get("state") in {STATE_FAILED, STATE_UNCERTAIN}
                     for item in batch_items
                 ):
+                    summary_batch_meta = usage_dict.get("summary_batch")
+                    summary_batch_err = (
+                        summary_batch_meta.get("error")
+                        if isinstance(summary_batch_meta, dict)
+                        else None
+                    )
+                    if _is_preparation_poison_code(summary_batch_err):
+                        _logger.warning(
+                            "Quarantining failing resumed run %s (error=%s); continuing to remaining work",
+                            u_run_id,
+                            summary_batch_err,
+                        )
+                        blocked_unfinished_subjects.update(resumed_subjects)
+                        continue
                     stop_reason = "batch_failed"
                     halt_tick = True
                     break

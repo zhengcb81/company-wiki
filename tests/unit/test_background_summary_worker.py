@@ -3327,3 +3327,84 @@ def test_tick_bisects_preparation_poison_batch_and_cools_down_poison_singleton_a
     assert tick2["status"] == "queue_empty"
     assert tick2["batches_executed"] == 0
     assert tick2["cooled_down_count"] == 1
+
+
+@pytest.mark.unit
+def test_phase1_resumed_value_error_quarantines_instead_of_starving_phase2(
+    tmp_path: Path,
+) -> None:
+    """A structural summary_batch_ValueError on an old resumed run must not halt Phase 2 fresh docs."""
+    catalog_yaml, summary_cfg, llm_yaml, auto_db, _ = _setup_worker_env(
+        tmp_path,
+        docs=[
+            {"doc_id": "doc-stuck-1", "sha": SHA_1, "title": "2026 AR Stuck", "document_kind": "annual_report"},
+            {"doc_id": "doc-fresh-2", "sha": SHA_2, "title": "2026 AR Fresh", "document_kind": "annual_report"},
+        ],
+        worker_overrides={"batch_size": 1, "max_batches_per_tick": 3},
+    )
+    stuck_run_id = "bg-sum-20261218T210000Z-deadbeef"
+    _seed_narrative_run_with_jobs(
+        auto_db,
+        run_id=stuck_run_id,
+        jobs_spec=[("j-stuck-1", "doc-stuck-1", JobStatus.RUNNING)],
+        created_at="2026-12-18T21:00:00Z",
+        input_hash=SHA_1,
+    )
+    _write_saved_reading_run_receipt(
+        auto_db.parent / "reading-runs",
+        run_id=stuck_run_id,
+        auto_db=auto_db,
+        docs=[("doc-stuck-1", SHA_1)],
+        include_execution=True,
+    )
+
+    fresh_dispatched: list[list[str]] = []
+
+    def failing_resume(req: IncrementalReadRequest) -> dict[str, Any]:
+        return {
+            "run_id": req.run_id,
+            "resume_status": "resumed",
+            "items": [
+                {
+                    "source_ref": s.to_dict(),
+                    "state": bg_mod.STATE_UNCERTAIN,
+                    "reused": False,
+                    "reason_codes": ["summary_batch_ValueError"],
+                }
+                for s in req.sources
+            ],
+            "usage": {
+                "cost_usd": "0",
+                "tokens": 0,
+                "model_requests": 0,
+                "summary_batch": {"status": "failed", "error": "summary_batch_ValueError"},
+            },
+        }
+
+    def healthy_fresh(req: IncrementalReadRequest) -> dict[str, Any]:
+        fresh_dispatched.append([s.document_id for s in req.sources])
+        return {
+            "items": [
+                {
+                    "source_ref": s.to_dict(),
+                    "state": STATE_SUMMARIZED,
+                    "reused": False,
+                    "reason_codes": [],
+                }
+                for s in req.sources
+            ],
+            "usage": {"cost_usd": "0", "tokens": 400, "model_requests": 1},
+        }
+
+    tick = run_background_summary_tick(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        llm_config_path=llm_yaml,
+        automation_db=auto_db,
+        resume_executor=failing_resume,
+        read_executor=healthy_fresh,
+    )
+    assert fresh_dispatched == [["doc-fresh-2"]]
+    assert tick["counts"][STATE_SUMMARIZED] == 1
+    assert tick["counts"][bg_mod.STATE_UNCERTAIN] == 1
+    assert tick["stop_reason"] != "batch_failed"

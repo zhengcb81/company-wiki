@@ -1501,7 +1501,11 @@ def _run_prepared(
         )
         _effective_execution_versions(request, versions, require_available=True)
     if previous is not None and store.has_running_jobs_outside_scope(previous.job_ids):
-        raise ValueError("AUTOMATION_FOREIGN_WORKER_ACTIVE")
+        reap_expired = getattr(store, "reap_expired_attempt_outcomes", None)
+        if callable(reap_expired):
+            reap_expired(now=_now(), allowed_job_ids=None)
+        if store.has_running_jobs_outside_scope(previous.job_ids):
+            raise ValueError("AUTOMATION_FOREIGN_WORKER_ACTIVE")
     if guard.owned_accounting is None:
         guard.adopt_owned_accounting(db_path, request.run_id, work_dir, create_floor=True)
     status = "partial"
