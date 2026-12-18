@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
 import json
@@ -28,6 +29,8 @@ __all__ = ["ConfiguredReadingSummaries"]
 _logger = logging.getLogger(__name__)
 
 _FALLBACK_MIN_REMAINING_SECONDS = 45.0
+_PROVIDER_RATE_LIMIT_COOLDOWN_SECONDS = 1800
+_PROVIDER_RATE_LIMIT_MIN_STREAK = 3
 _FALLBACK_ELIGIBLE_ERRORS = frozenset({
     "MODEL_RATE_LIMIT",
     "MODEL_TIMEOUT",
@@ -100,6 +103,76 @@ def _pricing_for_provider(
     if not isinstance(fallback_pricing, dict):
         raise ValueError("pricing must be a JSON object")
     return fallback_pricing
+
+
+def _recently_rate_limited_models(
+    automation_db: Path,
+    *,
+    window_seconds: int = _PROVIDER_RATE_LIMIT_COOLDOWN_SECONDS,
+    min_streak: int = _PROVIDER_RATE_LIMIT_MIN_STREAK,
+    now_utc: datetime | None = None,
+) -> set[str]:
+    """Return model_ids whose trailing reservation streak in the window is >= min_streak MODEL_RATE_LIMITs.
+
+    Reads the existing ``automation.sqlite3`` strictly read-only so a freshly
+    rate-limited primary provider is temporarily demoted behind healthy
+    fallback tiers without creating a second state store.
+    """
+    if not automation_db.is_file() or window_seconds <= 0 or min_streak <= 0:
+        return set()
+    cutoff = (
+        (now_utc or datetime.now(timezone.utc)) - timedelta(seconds=window_seconds)
+    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        conn = sqlite3.connect(
+            f"file:{automation_db.resolve().as_posix()}?mode=ro", uri=True
+        )
+        try:
+            rows = conn.execute(
+                """
+                SELECT r.model_id, m.error_code, m.usage_status,
+                       m.input_tokens, m.output_tokens
+                FROM narrative_model_reservations m
+                JOIN narrative_runs r ON r.run_id = m.run_id
+                WHERE m.reserved_at >= ?
+                ORDER BY m.reserved_at ASC, m.rowid ASC
+                """,
+                (cutoff,),
+            ).fetchall()
+        finally:
+            conn.close()
+    except (sqlite3.Error, OSError):
+        return set()
+
+    trailing_rl: dict[str, int] = {}
+    for model_id, error_code, usage_status, in_tok, out_tok in rows:
+        if not isinstance(model_id, str) or not model_id:
+            continue
+        if error_code == "MODEL_RATE_LIMIT":
+            trailing_rl[model_id] = trailing_rl.get(model_id, 0) + 1
+        elif (
+            error_code is None
+            and usage_status == "known"
+            and ((in_tok or 0) > 0 or (out_tok or 0) > 0)
+        ):
+            trailing_rl[model_id] = 0
+    return {mid for mid, streak in trailing_rl.items() if streak >= min_streak}
+
+
+def _reorder_rate_limited_candidates(
+    candidates: list[tuple[LLMConfig, dict[str, Any]]],
+    automation_db: Path,
+    *,
+    now_utc: datetime | None = None,
+) -> list[tuple[LLMConfig, dict[str, Any]]]:
+    if len(candidates) <= 1:
+        return candidates
+    cooled = _recently_rate_limited_models(automation_db, now_utc=now_utc)
+    if not cooled:
+        return candidates
+    healthy = [pair for pair in candidates if pair[0].model not in cooled]
+    demoted = [pair for pair in candidates if pair[0].model in cooled]
+    return healthy + demoted if healthy else candidates
 
 
 def _resolve_candidate_providers(
@@ -437,7 +510,10 @@ class ConfiguredReadingSummaries:
                 raise _DailySummaryBudgetExceeded("daily_summary_budget_exceeded")
             effective_max_micro_usd = min(batch_max_micro_usd, remaining_daily)
 
-        candidates = _resolve_candidate_providers(args, batch_config)
+        candidates = _reorder_rate_limited_candidates(
+            _resolve_candidate_providers(args, batch_config),
+            automation_db,
+        )
         primary_llm, primary_pricing = candidates[0]
         raw = _build_summary_request(
             args,

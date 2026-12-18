@@ -59,6 +59,31 @@ def test_undetectable_and_unsupported_scripts_fail_with_named_errors() -> None:
     with pytest.raises(NarrativeLanguageError, match="SOURCE_LANGUAGE_UNSUPPORTED_SCRIPT"):
         detect_narrative_language(japanese, "text/plain")
 
+    korean = "회사의 해외 생산능력 확장 및 신제품 대량 납품을 완료했습니다.".encode("utf-8") * 4
+    with pytest.raises(NarrativeLanguageError, match="SOURCE_LANGUAGE_UNSUPPORTED_SCRIPT"):
+        detect_narrative_language(korean, "text/plain")
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "公司主营多层陶瓷电容器等电子元器件，覆盖工业级与宇航级应用场景，产品尺寸涵盖0201至2220，电容值范围0.5pF至100μF，满足α/β测试与Ⅰ、Ⅱ类介质规范。" * 4
+            + " 参股客户名称含カタカナ片段。",
+            "zh",
+        ),
+        (
+            "The company expanded semiconductor wafer capacity for 28nm and 14nm nodes with <0.1μm defect density, meeting Class Ⅰ/Ⅱ reliability targets across α/β qualifications. " * 3
+            + "Supplier note: トヨタ。",
+            "en",
+        ),
+    ],
+)
+def test_incidental_technical_symbols_and_minor_foreign_fragments_do_not_reject_filing(
+    text: str, expected: str
+) -> None:
+    assert detect_narrative_language(text.encode("utf-8"), "text/plain") == expected
+
 
 def test_rejects_unsupported_mime_and_non_utf8_text() -> None:
     with pytest.raises(NarrativeLanguageError, match="SOURCE_LANGUAGE_UNSUPPORTED_MIME"):

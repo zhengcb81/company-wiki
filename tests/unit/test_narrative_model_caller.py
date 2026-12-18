@@ -284,7 +284,7 @@ def test_http_server_error_is_retryable_and_keeps_unknown_usage_charged():
     assert model.calls == 1
 
 
-def test_rate_limit_keeps_existing_retryable_unknown_settlement():
+def test_rate_limit_settles_zero_known_usage_and_allows_clean_retry():
     ledger = Ledger()
     model = Model(ledger, error=ModelRateLimitError("MODEL_RATE_LIMIT"))
     with pytest.raises(NarrativeBudgetCallError) as caught:
@@ -293,10 +293,162 @@ def test_rate_limit_keeps_existing_retryable_unknown_settlement():
     assert error.code == "MODEL_RATE_LIMIT"
     assert error.outcome is HandlerOutcome.RETRYABLE
     assert error.http_status is None
-    assert ledger.settlements[0]["usage"] is None
+    assert ledger.settlements[0]["usage"].total_tokens == 0
     assert ledger.settlements[0]["error_code"] == "MODEL_RATE_LIMIT"
-    assert error.metrics.tokens == 100
+    assert error.metrics.tokens == 0
     assert model.calls == 1
+
+
+def test_rate_limit_attempt_1_does_not_trigger_paid_response_unavailable_on_attempt_2(tmp_path):
+    """Regression: HTTP 429 on attempt 1 must NOT turn attempt 2 into MODEL_PAID_RESPONSE_UNAVAILABLE."""
+    from company_wiki.automation.models import (
+        Event,
+        HandlerError,
+        HandlerMetrics,
+        HandlerResult,
+        Job,
+        JobStatus,
+        RiskClass,
+        RuntimeState,
+        make_job_key,
+    )
+    from company_wiki.automation.narrative_model_caller import BudgetedNarrativeCaller
+    from company_wiki.automation.narrative_paid_response import PaidResponseArtifacts
+    from company_wiki.automation.narrative_run_store import NarrativeRunStore
+    from company_wiki.automation.store import AutomationStore
+    from company_wiki.source_catalog.narrative_artifact_store import (
+        LocalNarrativeObjectStore,
+    )
+
+    t0, t1, t2 = "2026-12-18T00:00:00Z", "2026-12-18T00:00:10Z", "2026-12-18T00:05:00Z"
+    auto = AutomationStore(tmp_path / "auto.sqlite3")
+    auto.put_event(
+        Event("ev-429", "source.revision_registered", "source_revision", "item-429", "b" * 64, "{}", "p", t0, t0)
+    )
+    auto.put_job(
+        Job(
+            "summary-1",
+            make_job_key("source.narrative_summarize", "source_revision", "item-429", "b" * 64, "p", "1"),
+            "source.narrative_summarize",
+            "source_revision",
+            "item-429",
+            "b" * 64,
+            "p",
+            "1",
+            RiskClass.LOW,
+            JobStatus.READY,
+            10,
+            t0,
+            2,
+            "ev-429",
+            t0,
+            t0,
+            None,
+            None,
+        )
+    )
+    gen = auto.set_runtime_gate(RuntimeState.ENABLED, updated_at=t0).control_generation
+    store = NarrativeRunStore(auto.db_path)
+    store.create_run(
+        run_id="run-429",
+        input_hash="a" * 64,
+        job_ids=("summary-1",),
+        model_id="model",
+        prompt_version="1.1.0",
+        pricing_version="rates/1",
+        input_micro_usd_per_million_tokens=300_000,
+        output_micro_usd_per_million_tokens=1_200_000,
+        max_tokens=100_000,
+        max_micro_usd=1_000_000,
+        max_output_bytes=2 * 1024 * 1024,
+        created_at=t0,
+    )
+    paid = PaidResponseArtifacts(
+        LocalNarrativeObjectStore(tmp_path / "paid"),
+        max_response_bytes=65_536,
+    )
+
+    class TwoAttemptRateLimitModel:
+        adapter_id = "test-http/1"
+        model_id = "model"
+        max_output_tokens = 20
+
+        def __init__(self):
+            self.calls = 0
+
+        def request_bytes(self, request):
+            return b"exact-provider-body"
+
+        def generate(self, request, *, response_sink=None):
+            self.calls += 1
+            raise ModelRateLimitError("MODEL_RATE_LIMIT")
+
+    model = TwoAttemptRateLimitModel()
+    caller = BudgetedNarrativeCaller(
+        store=store,
+        run_id="run-429",
+        model=model,
+        paid_responses=paid,
+        clock=lambda: t1,
+    )
+
+    # Attempt 1: hits HTTP 429 -> settles 0 tokens, RETRYABLE, never triggers _recover error on Attempt 2
+    claim1 = auto.claim_next_ready(
+        worker_id="w1",
+        attempt_id="attempt-1",
+        lease_token="lease-1",
+        now=t1,
+        lease_until=t2,
+        expected_generation=gen,
+        allowed_job_ids=("summary-1",),
+    )
+    assert claim1 is not None
+    with pytest.raises(NarrativeBudgetCallError) as caught1:
+        caller.generate(SimpleNamespace(job=claim1.job, attempt=claim1.attempt, checkpoint=lambda: None), REQUEST)
+    assert caught1.value.code == "MODEL_RATE_LIMIT"
+    assert caught1.value.outcome is HandlerOutcome.RETRYABLE
+    assert caught1.value.metrics.tokens == 0
+    assert caught1.value.metrics.cost_usd == 0.0
+
+    # Complete Attempt 1 as retryable and claim Attempt 2 on the same job
+    auto.finish_attempt(
+        attempt_id=claim1.attempt.attempt_id,
+        lease_token=claim1.attempt.lease_token,
+        runtime_generation=gen,
+        finished_at=t1,
+        result=HandlerResult(
+            outcome=HandlerOutcome.RETRYABLE,
+            result={},
+            artifacts=(),
+            effects=(),
+            metrics=HandlerMetrics(0, 0.0, 0),
+            error=HandlerError("MODEL_RATE_LIMIT", "MODEL_RATE_LIMIT"),
+        ),
+        retry_not_before=t1,
+    )
+    auto.promote_ready_jobs(now=t1, allowed_job_ids=("summary-1",))
+    claim2 = auto.claim_next_ready(
+        worker_id="w1",
+        attempt_id="attempt-2",
+        lease_token="lease-2",
+        now=t1,
+        lease_until=t2,
+        expected_generation=gen,
+        allowed_job_ids=("summary-1",),
+    )
+    assert claim2 is not None
+    with pytest.raises(NarrativeBudgetCallError) as caught2:
+        caller.generate(SimpleNamespace(job=claim2.job, attempt=claim2.attempt, checkpoint=lambda: None), REQUEST)
+    assert caught2.value.code == "MODEL_RATE_LIMIT"
+    assert caught2.value.outcome is HandlerOutcome.RETRYABLE
+    assert caught2.value.metrics.tokens == 0
+    assert caught2.value.metrics.cost_usd == 0.0
+
+    assert model.calls == 2
+    snap = store.budget_snapshot("run-429")
+    assert snap.charged_tokens == 0
+    assert snap.charged_micro_usd == 0
+    assert snap.unknown_reservations == 0
 
 
 @pytest.mark.parametrize("failed", [False, True])

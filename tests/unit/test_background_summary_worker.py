@@ -3206,3 +3206,122 @@ def test_tick_mid_resume_ledger_unavailable_with_busy_lock_yields_batch_owner_bu
     assert result["batches_executed"] == 0
     assert status_path.read_text(encoding="utf-8") == sentinel
     assert not runs_path.exists()
+
+
+@pytest.mark.unit
+def test_tick_bisects_preparation_poison_batch_and_cools_down_poison_singleton_across_ticks(
+    tmp_path: Path,
+) -> None:
+    docs = [
+        {"doc_id": "doc-ok-1", "sha": SHA_1, "title": "2026 AR 1", "document_kind": "annual_report", "published_date": "2026-04-10"},
+        {"doc_id": "doc-poison-2", "sha": SHA_2, "title": "2026 AR 2", "document_kind": "annual_report", "published_date": "2026-04-09"},
+        {"doc_id": "doc-ok-3", "sha": SHA_3, "title": "2026 AR 3", "document_kind": "annual_report", "published_date": "2026-04-08"},
+        {"doc_id": "doc-ok-4", "sha": SHA_4, "title": "2026 AR 4", "document_kind": "annual_report", "published_date": "2026-04-07"},
+    ]
+    catalog_yaml, summary_cfg, llm_yaml, auto_db, catalog_dir = _setup_worker_env(
+        tmp_path,
+        docs=docs,
+        worker_overrides={"batch_size": 4, "max_batches_per_tick": 6},
+    )
+    store = CatalogStore(catalog_dir / "catalog.sqlite3")
+    t0 = datetime(2026, 12, 18, 20, 0, 0, tzinfo=timezone.utc)
+
+    dispatched: list[list[str]] = []
+
+    def fake_executor(req: IncrementalReadRequest) -> dict[str, Any]:
+        ids = [s.document_id for s in req.sources]
+        dispatched.append(ids)
+        if "doc-poison-2" in ids:
+            return {
+                "items": [
+                    {
+                        "source_ref": s.to_dict(),
+                        "state": bg_mod.STATE_UNCERTAIN,
+                        "reused": False,
+                        "reason_codes": ["summary_batch_NarrativeLanguageError"],
+                    }
+                    for s in req.sources
+                ],
+                "usage": {
+                    "cost_usd": "0",
+                    "tokens": 0,
+                    "model_requests": 0,
+                    "summary_batch": {"error": "summary_batch_NarrativeLanguageError"},
+                },
+            }
+        # Mark healthy siblings visible so tick 2 sees them as summarized.
+        with store.transaction() as conn:
+            for s in req.sources:
+                conn.execute(
+                    "INSERT INTO narrative_artifact_versions "
+                    "(artifact_version_id, work_key, effect_id, document_id, source_id, "
+                    " source_sha256, artifact_role, object_key, content_sha256, byte_size, "
+                    " producer_name, producer_version, policy_sha256, selection_status, "
+                    " quality_status, metadata_json, status, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 'narrative_bundle', ?, ?, 256, "
+                    " 'test', '1.0.0', ?, 'selected', 'verified', '{}', 'visible', ?)",
+                    (
+                        f"ver-{s.document_id}",
+                        f"wk-{s.document_id}",
+                        f"eff-{s.document_id}",
+                        s.document_id,
+                        s.source_id,
+                        s.content_sha256,
+                        f"objects/{s.document_id}.json",
+                        s.content_sha256,
+                        s.content_sha256,
+                        "2026-12-18T20:01:00Z",
+                    ),
+                )
+        return {
+            "items": [
+                {
+                    "source_ref": s.to_dict(),
+                    "state": STATE_SUMMARIZED,
+                    "reused": False,
+                    "reason_codes": [],
+                }
+                for s in req.sources
+            ],
+            "usage": {"cost_usd": "0.010000", "tokens": 500, "model_requests": len(req.sources)},
+        }
+
+    tick1 = run_background_summary_tick(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        llm_config_path=llm_yaml,
+        automation_db=auto_db,
+        read_executor=fake_executor,
+        now_fn=lambda: t0,
+    )
+    # All 3 healthy siblings summarized; only doc-poison-2 isolated as singleton failure.
+    assert tick1["counts"][STATE_SUMMARIZED] == 3
+    assert tick1["counts"][bg_mod.STATE_UNCERTAIN] == 1
+    assert tick1["cooled_down_count"] == 1
+    assert tick1["unsummarized_remaining"] == 1
+    assert ["doc-poison-2"] in dispatched
+
+    # Status report also sees doc-poison-2 cooled down from background-summary-runs.jsonl.
+    status = read_background_summary_status(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        automation_db=auto_db,
+        now_fn=lambda: t0 + timedelta(minutes=10),
+    )
+    assert status["unsummarized_total"] == 1
+    assert status["cooled_down_count"] == 1
+
+    # Tick 2 (10 min later) must skip doc-poison-2 cleanly (queue_empty) instead of looping!
+    dispatched.clear()
+    tick2 = run_background_summary_tick(
+        config_path=catalog_yaml,
+        summary_config_path=summary_cfg,
+        llm_config_path=llm_yaml,
+        automation_db=auto_db,
+        read_executor=fake_executor,
+        now_fn=lambda: t0 + timedelta(minutes=10),
+    )
+    assert dispatched == []
+    assert tick2["status"] == "queue_empty"
+    assert tick2["batches_executed"] == 0
+    assert tick2["cooled_down_count"] == 1

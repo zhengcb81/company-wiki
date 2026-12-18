@@ -28,6 +28,14 @@ class NarrativeLanguageError(ValueError):
 _MIN_CLASSIFIABLE_LETTERS = 20
 _MIN_MIXED_SCRIPT_LETTERS = 12
 _MIXED_SCRIPT_SHARE = 0.12
+_UNSUPPORTED_SCRIPT_SHARE = 0.08
+_IGNORED_TECHNICAL_SCRIPT_MARKERS = (
+    "GREEK",
+    "ROMAN NUMERAL",
+    "KANGXI RADICAL",
+    "CJK RADICAL",
+    "MODIFIER LETTER",
+)
 _BOILERPLATE_LINES = {
     "annual report",
     "conference call transcript",
@@ -60,7 +68,6 @@ def narrative_language_family(declared: str) -> str:
 
 def _script_counts(text: str) -> Counter[str]:
     counts: Counter[str] = Counter()
-    unsupported = False
     usable_lines = (
         line for line in text.splitlines()
         if line.strip().casefold() not in _BOILERPLATE_LINES
@@ -73,9 +80,22 @@ def _script_counts(text: str) -> Counter[str]:
             counts["en"] += 1
         elif "CJK UNIFIED IDEOGRAPH" in name or "CJK COMPATIBILITY IDEOGRAPH" in name:
             counts["zh"] += 1
+        elif any(marker in name for marker in _IGNORED_TECHNICAL_SCRIPT_MARKERS):
+            # Scientific/financial notation (e.g. Greek μ/α/β, Roman numerals
+            # Ⅰ/Ⅱ, PDF font CJK radicals) never indicates an unsupported language.
+            continue
         else:
-            unsupported = True
-    if unsupported:
+            counts["unsupported"] += 1
+    supported = counts["zh"] + counts["en"]
+    unsupported = counts["unsupported"]
+    total = supported + unsupported
+    if unsupported and (
+        (supported < _MIN_CLASSIFIABLE_LETTERS)
+        or (
+            unsupported >= _MIN_MIXED_SCRIPT_LETTERS
+            and unsupported / total >= _UNSUPPORTED_SCRIPT_SHARE
+        )
+    ):
         raise NarrativeLanguageError("SOURCE_LANGUAGE_UNSUPPORTED_SCRIPT")
     return counts
 

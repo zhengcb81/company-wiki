@@ -119,6 +119,23 @@ _TRANSIENT_CODES = frozenset({
     "LEASE_LOST",
 })
 
+_PREPARATION_POISON_CODES = frozenset({
+    "summary_batch_NarrativeLanguageError",
+    "summary_batch_SourceReadError",
+    "summary_batch_NarrativeSourceGuardError",
+    "summary_batch_ValueError",
+    "SOURCE_LANGUAGE_TEXT_INVALID",
+    "SOURCE_LANGUAGE_TEXT_EXTRACTION_FAILED",
+    "SOURCE_LANGUAGE_PDF_UNAVAILABLE",
+    "SOURCE_LANGUAGE_PDF_INVALID",
+    "SOURCE_LANGUAGE_UNSUPPORTED_MIME",
+    "SOURCE_LANGUAGE_UNSUPPORTED_SCRIPT",
+    "SOURCE_LANGUAGE_UNDETERMINED",
+    "SOURCE_LANGUAGE_UNSUPPORTED_TAG",
+    "SOURCE_LANGUAGE_SOURCE_MISMATCH",
+    "SOURCE_REF_CHANGED",
+})
+
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
@@ -446,6 +463,96 @@ def _receipt_items_and_flags(
     return batch_items, lock_contended, daily_exceeded
 
 
+def _is_preparation_poison_code(code: Any) -> bool:
+    if not isinstance(code, str) or not code:
+        return False
+    return code in _PREPARATION_POISON_CODES or code.startswith("SOURCE_LANGUAGE_")
+
+
+def _is_preparation_batch_abort(
+    receipt: Mapping[str, Any], batch_items: Sequence[Mapping[str, Any]]
+) -> bool:
+    """True when a batch aborted before model execution due to a per-document source defect."""
+    if not batch_items:
+        return False
+    if not all(item.get("state") in {STATE_FAILED, STATE_UNCERTAIN} for item in batch_items):
+        return False
+    usage_raw = receipt.get("usage")
+    usage: dict[str, Any] = usage_raw if isinstance(usage_raw, dict) else {}
+    if int(usage.get("model_requests", 0) or 0) > 0 or int(usage.get("tokens", 0) or 0) > 0:
+        return False
+    summary_batch = usage.get("summary_batch")
+    if isinstance(summary_batch, dict) and _is_preparation_poison_code(summary_batch.get("error")):
+        return True
+    return any(
+        _is_preparation_poison_code(code)
+        for item in batch_items
+        for code in (item.get("reason_codes") or ())
+    )
+
+
+def _extract_singleton_prep_failures(
+    batches: Sequence[Mapping[str, Any]], *, fallback_ts: str
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for batch in batches:
+        if not isinstance(batch, Mapping):
+            continue
+        items = batch.get("items")
+        if not isinstance(items, list) or len(items) != 1:
+            continue
+        item = items[0]
+        if not isinstance(item, Mapping):
+            continue
+        if item.get("state") not in {STATE_FAILED, STATE_UNCERTAIN}:
+            continue
+        doc_id = item.get("document_id")
+        if not isinstance(doc_id, str) or not doc_id.strip():
+            continue
+        poison_code = next(
+            (str(c) for c in (item.get("reason_codes") or ()) if _is_preparation_poison_code(c)),
+            None,
+        )
+        if poison_code is None:
+            continue
+        rows.append(
+            {
+                "subject_id": doc_id,
+                "last_error_code": poison_code,
+                "run_id": str(batch.get("run_id") or ""),
+                "updated_at": fallback_ts,
+            }
+        )
+    return rows
+
+
+def _read_preparation_failure_rows(runs_path: Path) -> list[dict[str, Any]]:
+    """Read historical singleton preparation failures from existing background-summary-runs.jsonl."""
+    if not runs_path.is_file():
+        return []
+    rows: list[dict[str, Any]] = []
+    try:
+        with runs_path.open("r", encoding="utf-8", errors="ignore") as stream:
+            for line in stream:
+                text = line.strip()
+                if not text:
+                    continue
+                try:
+                    entry = json.loads(text)
+                except ValueError:
+                    continue
+                if not isinstance(entry, dict):
+                    continue
+                batches = entry.get("batches")
+                if not isinstance(batches, list) or not batches:
+                    continue
+                tick_ts = str(entry.get("finished_at") or entry.get("started_at") or "")
+                rows.extend(_extract_singleton_prep_failures(batches, fallback_ts=tick_ts))
+    except OSError:
+        return []
+    return rows
+
+
 def _persist_tick_observability(catalog_dir: Path, payload: dict[str, Any]) -> None:
     status_path = catalog_dir / "background-summary-status.json"
     runs_path = catalog_dir / "background-summary-runs.jsonl"
@@ -548,7 +655,12 @@ def run_background_summary_tick(
                     blocked_unfinished_subjects.update(u_subjects)
         unsummarized_ids = {str(row["document_id"]) for row in raw_candidates}
         ranked = rank_unsummarized_candidates(raw_candidates, now_utc=started_utc)
-        failed_jobs = NarrativeRunStore.read_failed_narrative_jobs(auto_db)
+        runs_log_path = catalog_config.catalog_dir / "background-summary-runs.jsonl"
+        historical_prep_failures = _read_preparation_failure_rows(runs_log_path)
+        failed_jobs = [
+            *NarrativeRunStore.read_failed_narrative_jobs(auto_db),
+            *historical_prep_failures,
+        ]
         cooled_down = cooled_down_subjects(
             failed_jobs,
             now_utc=started_utc,
@@ -819,31 +931,29 @@ def run_background_summary_tick(
                     )
                     for row in batch_rows
                 )
-                batch_now = now_fn()
-                run_id = (
-                    f"bg-sum-{batch_now.strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(4)}"
-                )
-                effective_batch_seconds = min(
-                    settings.batch_max_seconds, remaining_tick_seconds
-                )
-                read_request = IncrementalReadRequest(
-                    run_id=run_id,
-                    reading_level=READING_LEVEL_SUMMARY,
-                    sources=source_refs,
-                    limits=ReadLimits(
-                        max_sources=len(source_refs),
-                        max_seconds=float(effective_batch_seconds),
-                    ),
-                )
-
-                if read_executor is not None:
-                    receipt = read_executor(read_request)
-                else:
+                def _dispatch_refs(
+                    refs: tuple[SourceRefValue, ...], max_sec: float
+                ) -> tuple[str, dict[str, Any]]:
+                    b_now = now_fn()
+                    b_run_id = (
+                        f"bg-sum-{b_now.strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(4)}"
+                    )
+                    b_request = IncrementalReadRequest(
+                        run_id=b_run_id,
+                        reading_level=READING_LEVEL_SUMMARY,
+                        sources=refs,
+                        limits=ReadLimits(
+                            max_sources=len(refs),
+                            max_seconds=float(max_sec),
+                        ),
+                    )
+                    if read_executor is not None:
+                        return b_run_id, read_executor(b_request)
                     assert receipts is not None
 
                     def _summary_runner(
                         *,
-                        _max_seconds: float = float(read_request.limits.max_seconds),
+                        _max_seconds: float = float(b_request.limits.max_seconds),
                         **kwargs: Any,
                     ) -> dict[str, Any]:
                         return owner.run(
@@ -854,12 +964,16 @@ def run_background_summary_tick(
                             **kwargs,
                         )
 
-                    receipt = receipts.read(
-                        read_request,
+                    return b_run_id, receipts.read(
+                        b_request,
                         summary_runner=_summary_runner,
                         new_summary_configured=True,
                     )
 
+                effective_batch_seconds = min(
+                    settings.batch_max_seconds, remaining_tick_seconds
+                )
+                run_id, receipt = _dispatch_refs(source_refs, effective_batch_seconds)
                 batch_items, lock_contended, daily_exceeded = _receipt_items_and_flags(
                     receipt
                 )
@@ -870,6 +984,68 @@ def run_background_summary_tick(
                 budget_checked_dirty = True
                 for ref in source_refs:
                     attempted_this_tick.add(ref.document_id)
+
+                if len(source_refs) > 1 and _is_preparation_batch_abort(
+                    receipt, batch_items
+                ):
+                    # One unreadable/unsupported document aborted batch preparation
+                    # before any model call. Bisect so healthy siblings still succeed
+                    # and only the poison singleton(s) enter failure cooldown.
+                    mid = len(source_refs) // 2
+                    pending_slices: list[tuple[SourceRefValue, ...]] = [
+                        source_refs[:mid],
+                        source_refs[mid:],
+                    ]
+                    slice_outcomes: list[dict[str, Any]] = []
+                    aborted_early = False
+                    while pending_slices:
+                        sub_refs = pending_slices.pop(0)
+                        if daily_cap is not None:
+                            last_spent_today = NarrativeRunStore.read_daily_charged_micro_usd(auto_db)
+                            if daily_cap - last_spent_today <= 0:
+                                stop_reason = "daily_summary_budget_exceeded"
+                                aborted_early = True
+                                break
+                        rem_sec = eff_tick_seconds - (monotonic_fn() - started_mono)
+                        if rem_sec <= 0:
+                            stop_reason = "tick_time_budget_reached"
+                            aborted_early = True
+                            break
+                        sub_run_id, sub_receipt = _dispatch_refs(
+                            sub_refs, min(settings.batch_max_seconds, rem_sec)
+                        )
+                        sub_items, sub_lock, sub_daily = _receipt_items_and_flags(
+                            sub_receipt
+                        )
+                        if sub_lock:
+                            stop_reason = "batch_owner_busy"
+                            aborted_early = True
+                            break
+                        if len(sub_refs) > 1 and _is_preparation_batch_abort(
+                            sub_receipt, sub_items
+                        ):
+                            sub_mid = len(sub_refs) // 2
+                            pending_slices[0:0] = [sub_refs[:sub_mid], sub_refs[sub_mid:]]
+                            continue
+                        for item in sub_items:
+                            state = str(item.get("state") or "")
+                            if state in counts:
+                                counts[state] += 1
+                            slice_outcomes.append(item)
+                        batches_out.append(_compact_batch_record(sub_run_id, sub_receipt))
+                        if sub_daily:
+                            stop_reason = "daily_summary_budget_exceeded"
+                            aborted_early = True
+                            break
+                    if aborted_early:
+                        break
+                    if slice_outcomes and all(
+                        item.get("state") in {STATE_FAILED, STATE_UNCERTAIN}
+                        for item in slice_outcomes
+                    ):
+                        stop_reason = "batch_failed"
+                        break
+                    continue
 
                 for item in batch_items:
                     state = str(item.get("state") or "")
@@ -900,7 +1076,14 @@ def run_background_summary_tick(
                     mime_types=settings.mime_types,
                     limit=settings.candidate_scan_limit,
                 )
-            post_failed = NarrativeRunStore.read_failed_narrative_jobs(auto_db)
+            in_tick_prep_failures = _extract_singleton_prep_failures(
+                batches_out, fallback_ts=_utc_iso(finished_utc)
+            )
+            post_failed = [
+                *NarrativeRunStore.read_failed_narrative_jobs(auto_db),
+                *historical_prep_failures,
+                *in_tick_prep_failures,
+            ]
             post_cooled = cooled_down_subjects(
                 post_failed,
                 now_utc=finished_utc,
@@ -1042,7 +1225,12 @@ def read_background_summary_status(
         by_kind[kind] = by_kind.get(kind, 0) + 1
     unsummarized_ids = {str(row["document_id"]) for row in unsummarized_rows}
 
-    failed_jobs = NarrativeRunStore.read_failed_narrative_jobs(auto_db)
+    failed_jobs = [
+        *NarrativeRunStore.read_failed_narrative_jobs(auto_db),
+        *_read_preparation_failure_rows(
+            catalog_config.catalog_dir / "background-summary-runs.jsonl"
+        ),
+    ]
     cooled_down = cooled_down_subjects(
         failed_jobs,
         now_utc=observed,

@@ -2204,3 +2204,180 @@ def test_money_helper_and_batch_request_exports_remain_consistent() -> None:
     assert scheduled_mod._format_micro_usd(1) == "0.000001"
     assert STATE_FAILED == "failed"
     assert "MODEL_HTTP_INCOMPLETE" in scheduled_mod._FALLBACK_ELIGIBLE_ERRORS
+
+
+@pytest.mark.unit
+def test_rate_limited_primary_provider_is_demoted_for_cooldown_window_and_restored_after_expiry(
+    tmp_path: Path,
+) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from company_wiki.automation.models import (
+        Event,
+        HandlerError,
+        HandlerMetrics,
+        HandlerOutcome,
+        HandlerResult,
+        Job,
+        JobStatus,
+        RiskClass,
+        RuntimeState,
+        make_job_key,
+    )
+    from company_wiki.automation.narrative_accounting_values import ModelUsage
+    from company_wiki.automation.narrative_run_store import NarrativeRunStore
+    from company_wiki.automation.store import AutomationStore
+
+    t0 = datetime(2026, 12, 18, 20, 0, 0, tzinfo=timezone.utc)
+    t0_iso = t0.strftime("%Y-%m-%dT%H:%M:%SZ")
+    lease_end = (t0 + timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    auto = AutomationStore(tmp_path / "auto.sqlite3")
+    auto.put_event(Event("ev-rl", "source.revision_registered", "source_revision", "doc-rl", SHA_A, "{}", "p", t0_iso, t0_iso))
+    auto.put_job(
+        Job(
+            "job-rl",
+            make_job_key("source.narrative_summarize", "source_revision", "doc-rl", SHA_A, "p", "1"),
+            "source.narrative_summarize",
+            "source_revision",
+            "doc-rl",
+            SHA_A,
+            "p",
+            "1",
+            RiskClass.LOW,
+            JobStatus.READY,
+            10,
+            t0_iso,
+            5,
+            "ev-rl",
+            t0_iso,
+            t0_iso,
+            None,
+            None,
+        )
+    )
+    gen = auto.set_runtime_gate(RuntimeState.ENABLED, updated_at=t0_iso).control_generation
+    runs = NarrativeRunStore(auto.db_path)
+    runs.create_run(
+        run_id="run-rl-1",
+        input_hash=SHA_A,
+        job_ids=("job-rl",),
+        model_id="MiniMax-M3.1-Flash",
+        prompt_version="p1",
+        pricing_version="pr1",
+        input_micro_usd_per_million_tokens=300_000,
+        output_micro_usd_per_million_tokens=1_200_000,
+        max_tokens=100_000,
+        max_micro_usd=1_000_000,
+        max_output_bytes=2 * 1024 * 1024,
+        created_at=t0_iso,
+    )
+
+    # Record 3 consecutive MODEL_RATE_LIMIT reservations for MiniMax-M3.1-Flash.
+    for idx in range(1, 4):
+        ts = (t0 + timedelta(seconds=idx * 10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        claim = auto.claim_next_ready(
+            worker_id="w1",
+            attempt_id=f"att-{idx}",
+            lease_token=f"lease-{idx}",
+            now=ts,
+            lease_until=lease_end,
+            expected_generation=gen,
+            allowed_job_ids=("job-rl",),
+        )
+        assert claim is not None
+        runs.reserve_model_attempt(
+            run_id="run-rl-1",
+            job_id="job-rl",
+            attempt_id=claim.attempt.attempt_id,
+            lease_token=claim.attempt.lease_token,
+            runtime_generation=gen,
+            request_sha256=SHA_A,
+            model_id="MiniMax-M3.1-Flash",
+            prompt_version="p1",
+            pricing_version="pr1",
+            input_tokens_bound=100,
+            max_output_tokens=100,
+            output_bytes_bound=1024,
+            now=ts,
+        )
+        runs.settle_model_usage(
+            run_id="run-rl-1",
+            attempt_id=claim.attempt.attempt_id,
+            usage=ModelUsage(0, 0),
+            response_sha256=None,
+            error_code="MODEL_RATE_LIMIT",
+            settled_at=ts,
+        )
+        auto.finish_attempt(
+            attempt_id=claim.attempt.attempt_id,
+            lease_token=claim.attempt.lease_token,
+            runtime_generation=gen,
+            finished_at=ts,
+            result=HandlerResult(
+                outcome=HandlerOutcome.RETRYABLE,
+                result={},
+                artifacts=(),
+                effects=(),
+                metrics=HandlerMetrics(0, 0.0, 0),
+                error=HandlerError("MODEL_RATE_LIMIT", "MODEL_RATE_LIMIT"),
+            ),
+            retry_not_before=ts,
+        )
+        auto.promote_ready_jobs(now=ts, allowed_job_ids=("job-rl",))
+
+    cands = [
+        (SimpleNamespace(provider="minimax", model="MiniMax-M3.1-Flash"), {"v": 1}),
+        (SimpleNamespace(provider="glm", model="glm-5.3-flash"), {"v": 2}),
+        (SimpleNamespace(provider="mimo", model="mimo-v2.6-flash"), {"v": 3}),
+    ]
+    # 5 minutes after the 3 rate limits -> MiniMax demoted behind GLM and MiMo!
+    reordered = scheduled_mod._reorder_rate_limited_candidates(
+        cands, auto.db_path, now_utc=t0 + timedelta(minutes=5)
+    )
+    assert [c[0].provider for c in reordered] == ["glm", "mimo", "minimax"]
+
+    # 35 minutes after (> 30 min cooldown) -> MiniMax automatically restored to #1!
+    restored = scheduled_mod._reorder_rate_limited_candidates(
+        cands, auto.db_path, now_utc=t0 + timedelta(minutes=35)
+    )
+    assert [c[0].provider for c in restored] == ["minimax", "glm", "mimo"]
+
+    # Also verify a real subsequent success resets the trailing streak immediately!
+    ts_ok = (t0 + timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    claim_ok = auto.claim_next_ready(
+        worker_id="w1",
+        attempt_id="att-4",
+        lease_token="lease-4",
+        now=ts_ok,
+        lease_until=lease_end,
+        expected_generation=gen,
+        allowed_job_ids=("job-rl",),
+    )
+    assert claim_ok is not None
+    runs.reserve_model_attempt(
+        run_id="run-rl-1",
+        job_id="job-rl",
+        attempt_id="att-4",
+        lease_token="lease-4",
+        runtime_generation=gen,
+        request_sha256=SHA_A,
+        model_id="MiniMax-M3.1-Flash",
+        prompt_version="p1",
+        pricing_version="pr1",
+        input_tokens_bound=100,
+        max_output_tokens=100,
+        output_bytes_bound=1024,
+        now=ts_ok,
+    )
+    runs.settle_model_usage(
+        run_id="run-rl-1",
+        attempt_id="att-4",
+        usage=ModelUsage(120, 40),
+        response_sha256=SHA_B,
+        error_code=None,
+        settled_at=ts_ok,
+    )
+    after_ok = scheduled_mod._reorder_rate_limited_candidates(
+        cands, auto.db_path, now_utc=t0 + timedelta(minutes=5)
+    )
+    assert [c[0].provider for c in after_ok] == ["minimax", "glm", "mimo"]

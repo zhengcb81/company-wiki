@@ -269,7 +269,11 @@ class BudgetedNarrativeCaller:
             if isinstance(error, ModelTimeoutError):
                 code, outcome = "MODEL_TIMEOUT", HandlerOutcome.RETRYABLE
             elif isinstance(error, ModelRateLimitError):
-                code, outcome = "MODEL_RATE_LIMIT", HandlerOutcome.RETRYABLE
+                # HTTP 429 is a pre-inference refusal (0 tokens generated, $0 billed).
+                # Settling zero known usage prevents Attempt 2 from misclassifying it as
+                # a missing paid response (MODEL_PAID_RESPONSE_UNAVAILABLE), frees the
+                # held budget reservation, and preserves MODEL_RATE_LIMIT for fallback.
+                code, outcome, usage = "MODEL_RATE_LIMIT", HandlerOutcome.RETRYABLE, ModelUsage(0, 0)
             elif isinstance(error, ModelHTTPError):
                 # The status alone is a safe diagnostic; the settled attempt
                 # still has no verified provider usage, so its reservation
