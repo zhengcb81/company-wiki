@@ -2336,9 +2336,9 @@ def test_rate_limited_primary_provider_is_demoted_for_cooldown_window_and_restor
     )
     assert [c[0].provider for c in reordered] == ["glm", "mimo", "minimax"]
 
-    # 35 minutes after (> 30 min cooldown) -> MiniMax automatically restored to #1!
+    # 65 minutes after (> 60 min cooldown) -> MiniMax automatically restored to #1!
     restored = scheduled_mod._reorder_rate_limited_candidates(
-        cands, auto.db_path, now_utc=t0 + timedelta(minutes=35)
+        cands, auto.db_path, now_utc=t0 + timedelta(minutes=65)
     )
     assert [c[0].provider for c in restored] == ["minimax", "glm", "mimo"]
 

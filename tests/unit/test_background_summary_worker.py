@@ -383,7 +383,9 @@ def test_versioned_background_summary_json_is_valid_and_consumable(
     monkeypatch.setenv("MINIMAX_API_KEY", "test-minimax-placeholder")
     config_file = REPO_ROOT / "config" / "background_summary.json"
     raw, settings = load_background_summary_config(config_file)
-    assert raw["profile"] == "P4M4"
+    assert raw["profile"] == "P2M2"
+    assert raw["pricing_by_provider"]["minimax"]["input_micro_usd_per_million_tokens"] == 0
+    assert raw["pricing_by_provider"]["glm"]["input_micro_usd_per_million_tokens"] == 0
     assert raw["selector_version"] == "0.9.0"
     assert raw["reading_model_projection"] == "reading-model-input/7"
     assert raw["max_seconds"] == 540
@@ -417,7 +419,7 @@ def test_versioned_background_summary_json_is_valid_and_consumable(
         ],
     )
     req = NarrativeBatchRequest.from_dict(req_dict)
-    assert req.profile == "P4M4"
+    assert req.profile == "P2M2"
     assert req.selector_version == "0.9.0"
     assert req.reading_model_projection == "reading-model-input/7"
     assert req.max_tokens == 3_000_000
