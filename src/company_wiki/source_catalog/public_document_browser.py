@@ -74,6 +74,12 @@ _BROWSE_REQUEST_FIELDS = frozenset({
     "fiscal_years", "language", "source_statuses", "limit", "cursor",
     "snapshot_id",
 })
+_BROWSE_OPTIONAL_FIELDS = frozenset({
+    "security_hints", "display_name",
+})
+_SECURITY_HINT_FIELDS = frozenset({"market", "ticker"})
+_MAX_SECURITY_HINTS = 16
+_MAX_SECURITY_HINT_TEXT = 32
 _REOPEN_REQUEST_FIELDS = frozenset({
     "schema_version", "document_version_id",
 })
@@ -168,6 +174,46 @@ def _optional_int_list(value: Any, field: str) -> tuple[int, ...] | None:
     return tuple(sorted(dict.fromkeys(value)))
 
 
+def _optional_security_hints(value: Any) -> tuple[dict[str, str | None], ...]:
+    if value is None or value == []:
+        return ()
+    if not isinstance(value, list) or len(value) > _MAX_SECURITY_HINTS:
+        raise PublicBrowseError("invalid_security_hints")
+    normalized: list[dict[str, str | None]] = []
+    seen: set[tuple[str | None, str]] = set()
+    for item in value:
+        if (
+            not isinstance(item, dict)
+            or not set(item) <= _SECURITY_HINT_FIELDS
+            or "ticker" not in item
+        ):
+            raise PublicBrowseError("invalid_security_hints")
+        raw_ticker = item["ticker"]
+        if (
+            not isinstance(raw_ticker, str)
+            or not raw_ticker.strip()
+            or len(raw_ticker) > _MAX_SECURITY_HINT_TEXT
+        ):
+            raise PublicBrowseError("invalid_security_hints")
+        ticker = raw_ticker.strip()
+        raw_market = item.get("market")
+        if raw_market is None:
+            market: str | None = None
+        elif (
+            not isinstance(raw_market, str)
+            or not raw_market.strip()
+            or len(raw_market) > _MAX_SECURITY_HINT_TEXT
+        ):
+            raise PublicBrowseError("invalid_security_hints")
+        else:
+            market = raw_market.strip().upper()
+        key = (market, ticker)
+        if key not in seen:
+            seen.add(key)
+            normalized.append({"market": market, "ticker": ticker})
+    return tuple(normalized)
+
+
 def _normalize_filters(market: str | None,
                        document_kinds: tuple[str, ...] | None,
                        fiscal_years: tuple[int, ...] | None,
@@ -211,13 +257,23 @@ class PublicDocumentBrowser:
 
     def browse(self, request: dict[str, Any]) -> dict[str, Any]:
         """Serve one page of an entity's frozen document-version snapshot."""
-        if not isinstance(request, dict) \
-                or set(request) != _BROWSE_REQUEST_FIELDS:
+        if (
+            not isinstance(request, dict)
+            or not (
+                _BROWSE_REQUEST_FIELDS
+                <= set(request)
+                <= (_BROWSE_REQUEST_FIELDS | _BROWSE_OPTIONAL_FIELDS)
+            )
+        ):
             raise PublicBrowseError("request_fields_not_exact")
         if request["schema_version"] != BROWSE_REQUEST_SCHEMA:
             raise PublicBrowseError("unsupported_request_version")
         entity = _required_text(request["canonical_entity_id"],
                                 "canonical_entity_id")
+        security_hints = _optional_security_hints(request.get("security_hints"))
+        display_name = _optional_text(
+            request.get("display_name"), "display_name", max_length=200,
+        )
         limit = request["limit"]
         if limit is None:
             limit = _DEFAULT_LIMIT
@@ -239,7 +295,11 @@ class PublicDocumentBrowser:
 
         pinned = self._pinned_snapshot(entity, filters, cursor_token,
                                        snapshot_token)
-        versions = self._entity_versions(entity)
+        versions = self._entity_versions(
+            entity,
+            security_hints=security_hints,
+            display_name=display_name,
+        )
         revision = self._revision(versions)
 
         if pinned is not None and pinned.revision != revision:
@@ -248,8 +308,8 @@ class PublicDocumentBrowser:
                 state="stale",
                 reason_codes=["snapshot_stale", "catalog_revision_changed"],
                 entity=entity, items=(), snapshot=fresh, facets=None,
-                entity_facts=_entity_facts(versions), next_cursor=None,
-                total=0,
+                entity_facts=_entity_facts(versions, requested_entity=entity),
+                next_cursor=None, total=0,
             )
 
         snapshot = pinned or _Snapshot(entity, filters, revision)
@@ -358,8 +418,20 @@ class PublicDocumentBrowser:
             raise PublicBrowseError("invalid_snapshot_id")
         return _Snapshot(entity, pinned_filters, revision)
 
-    def _entity_versions(self, entity: str) -> list[CatalogBrowseVersion]:
-        return sorted(self.__catalog.browse_entity_records(entity), key=version_sort_key)
+    def _entity_versions(
+        self,
+        entity: str,
+        *,
+        security_hints: tuple[dict[str, str | None], ...] = (),
+        display_name: str | None = None,
+    ) -> list[CatalogBrowseVersion]:
+        records = self.__catalog.browse_entity_records(entity)
+        if not records and (security_hints or display_name is not None):
+            records = self.__catalog.browse_entity_records_by_hints(
+                security_hints=security_hints,
+                display_name=display_name,
+            )
+        return sorted(records, key=version_sort_key)
 
     @staticmethod
     def _revision(versions: list[CatalogBrowseVersion]) -> str:
@@ -403,8 +475,8 @@ class PublicDocumentBrowser:
             state=state, reason_codes=reason_codes, entity=entity,
             items=page_items, snapshot=snapshot,
             facets=self._facets(filtered),
-            entity_facts=_entity_facts(versions), next_cursor=next_cursor,
-            total=total,
+            entity_facts=_entity_facts(versions, requested_entity=entity),
+            next_cursor=next_cursor, total=total,
         )
 
     @staticmethod
@@ -448,11 +520,27 @@ class PublicDocumentBrowser:
         }
 
 
-def _entity_facts(versions: list[CatalogBrowseVersion]) -> dict[str, Any] | None:
+def _entity_facts(
+    versions: list[CatalogBrowseVersion],
+    *,
+    requested_entity: str | None = None,
+) -> dict[str, Any] | None:
     if not versions:
         return None
     facts: dict[str, Any] = {}
-    for attribute in ("canonical_entity_id", "display_name", "market"):
+    if requested_entity is not None:
+        facts["canonical_entity_id"] = next(
+            (version.canonical_entity_id for version in versions
+             if version.canonical_entity_id == requested_entity),
+            None,
+        )
+    else:
+        facts["canonical_entity_id"] = next(
+            (version.canonical_entity_id for version in versions
+             if version.canonical_entity_id),
+            None,
+        )
+    for attribute in ("display_name", "market"):
         facts[attribute] = next(
             (getattr(version, attribute) for version in versions
              if getattr(version, attribute)),

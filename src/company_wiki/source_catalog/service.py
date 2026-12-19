@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Callable, Iterator, Sequence
 from company_wiki.atomic_file import atomic_output
 from company_wiki.document_normalization import html_transport_charset
 from company_wiki.file_usage import database_file_sizes, file_tree_bytes
+from company_wiki.source_contract import normalize_identity_text
 from company_wiki.source_contract.source_version import (
     SourceProcessingDescriptor,
     SourceReadBudgetPort,
@@ -105,6 +106,14 @@ _BROWSE_FACT_PATHS: dict[str, tuple[str, ...]] = {
 }
 _BROWSE_DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 _BROWSE_VERSION_ROLES = ("original_primary", "original_attachment", "indexed_only")
+_BROWSE_SQL_CHUNK_SIZE = 500
+_CN_LEGAL_NAME_SUFFIXES = (
+    "股份有限公司",
+    "有限责任公司",
+    "集团有限公司",
+    "控股有限公司",
+    "有限公司",
+)
 _BROWSE_ENTITY_PREDICATE = """(
     d.document_id IN (SELECT document_id FROM document_entities WHERE entity_id = ?)
     OR (json_valid(d.metadata_json) AND (
@@ -225,6 +234,85 @@ def _browse_document(row: Any) -> dict[str, Any]:
         "period_start": _browse_date_or_none(facts.get("period_start")),
         "period_end": _browse_date_or_none(facts.get("period_end")),
     }
+
+
+def _is_full_cn_legal_name(name: str) -> bool:
+    for suffix in _CN_LEGAL_NAME_SUFFIXES:
+        if name.endswith(suffix):
+            stem = name[: -len(suffix)]
+            return sum(1 for ch in stem if "\u4e00" <= ch <= "\u9fff") >= 2
+    return False
+
+
+def _normalize_browse_hints(
+    security_hints: Sequence[dict[str, Any]],
+) -> tuple[tuple[str | None, str], ...]:
+    normalized: list[tuple[str | None, str]] = []
+    seen: set[tuple[str | None, str]] = set()
+    for item in security_hints:
+        if not isinstance(item, dict):
+            raise ValueError("each security hint must be a dict")
+        raw_ticker = _browse_text_or_none(item.get("ticker"))
+        if raw_ticker is None:
+            raise ValueError("security hint ticker must be non-empty text")
+        raw_market = _browse_text_or_none(item.get("market"))
+        market = raw_market.upper() if raw_market is not None else None
+        pair = (market, raw_ticker)
+        if pair not in seen:
+            seen.add(pair)
+            normalized.append(pair)
+    return tuple(normalized)
+
+
+def _token_eligible(market: str | None, candidate: str) -> bool:
+    return len(candidate) >= 4 or (
+        market == "US" and candidate.isalpha() and len(candidate) >= 2
+    )
+
+
+def _hint_ticker_variants(
+    market: str | None, ticker: str,
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """Return (assertion_vars, null_mkt_vars, ticker_entity_ids, identity_tokens)."""
+    upper = ticker.upper()
+    is_hk_numeric = market == "HK" and upper.isdigit() and 1 <= len(upper) <= 5
+    if is_hk_numeric:
+        stripped = upper.lstrip("0") or "0"
+        padded5 = upper.zfill(5)
+        assertion_set = {upper, padded5, stripped}
+        if len(stripped) <= 4:
+            assertion_set.add(stripped.zfill(4))
+        null_mkt_set = {padded5}
+        if len(upper) >= 4:
+            null_mkt_set.add(upper)
+        ticker_eids = tuple(f"ticker:{variant}" for variant in sorted({upper, padded5}))
+        token_sources = {padded5}
+        if len(upper) >= 4:
+            token_sources.add(upper)
+        if len(stripped) <= 4:
+            token_sources.add(stripped.zfill(4))
+    else:
+        assertion_set = {upper}
+        null_mkt_set = {upper}
+        ticker_eids = (f"ticker:{upper}",)
+        token_sources = {upper} if _token_eligible(market, upper) else set()
+
+    token_keys: set[str] = set()
+    for source in token_sources:
+        norm = normalize_identity_text(source)
+        if norm and _token_eligible(market, norm):
+            token_keys.add(norm)
+        if _token_eligible(market, source):
+            token_keys.add(source.lower())
+            token_keys.add(source.upper())
+            token_keys.add(source)
+
+    return (
+        tuple(sorted(assertion_set)),
+        tuple(sorted(null_mkt_set)),
+        ticker_eids,
+        tuple(sorted(token_keys)),
+    )
 
 
 class SourceCatalog(CatalogOwner):
@@ -584,6 +672,293 @@ class SourceCatalog(CatalogOwner):
         records: list[CatalogBrowseVersion] = []
         for row in rows:
             records.extend(self._browse_versions_for_document(_browse_document(row)))
+        return tuple(records)
+
+    def browse_entity_records_by_hints(
+        self,
+        *,
+        security_hints: Sequence[dict[str, str | None]] = (),
+        display_name: str | None = None,
+    ) -> tuple[CatalogBrowseVersion, ...]:
+        """Read-only fallback browse by security hints and/or display name."""
+        normalized_hints = _normalize_browse_hints(security_hints)
+        clean_name = _browse_text_or_none(display_name)
+        if not normalized_hints and clean_name is None:
+            return ()
+
+        matched_ids: set[str] = set()
+        corroborated_ids: set[str] = set()
+
+        if normalized_hints:
+            superseded_ids = self._browse_active_superseded_assertion_ids()
+            has_identity_tokens = (
+                self.reader.fetchone(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_identity_tokens'"
+                )
+                is not None
+            )
+            hint_specs = [
+                (market, ticker, *_hint_ticker_variants(market, ticker))
+                for market, ticker in normalized_hints
+            ]
+            all_assertion_tickers = sorted({
+                variant
+                for _, _, assert_vars, null_vars, _, _ in hint_specs
+                for variant in (*assert_vars, *null_vars)
+            })
+            assertion_rows_by_sec: dict[str, list[tuple[str, str | None]]] = {}
+            if all_assertion_tickers:
+                for start in range(0, len(all_assertion_tickers), _BROWSE_SQL_CHUNK_SIZE):
+                    batch = all_assertion_tickers[start : start + _BROWSE_SQL_CHUNK_SIZE]
+                    marks = ", ".join("?" for _ in batch)
+                    for row in self.reader.fetchall(
+                        f"""SELECT assertion_id, document_id, market, UPPER(security_id) AS sec
+                            FROM source_metadata_assertions
+                            WHERE decision = 'verified'
+                              AND visibility_state IN ('legacy', 'active')
+                              AND security_id IS NOT NULL
+                              AND UPPER(security_id) IN ({marks})""",
+                        tuple(batch),
+                    ):
+                        if str(row["assertion_id"]) in superseded_ids:
+                            continue
+                        mkt_raw = _browse_text_or_none(row["market"])
+                        assertion_rows_by_sec.setdefault(str(row["sec"]), []).append(
+                            (str(row["document_id"]), mkt_raw.upper() if mkt_raw else None)
+                        )
+
+            for market, _ticker, assert_vars, null_vars, ticker_eids, id_tokens in hint_specs:
+                # Pass 1: highest precision — market-scoped verified assertions
+                pass1_direct: set[str] = set()
+                pass1_null_mkt: set[str] = set()
+                for sec in assert_vars:
+                    for doc_id, amkt in assertion_rows_by_sec.get(sec, ()):
+                        if market is None or amkt == market:
+                            pass1_direct.add(doc_id)
+                if market is not None:
+                    for sec in null_vars:
+                        for doc_id, amkt in assertion_rows_by_sec.get(sec, ()):
+                            if amkt is None:
+                                pass1_null_mkt.add(doc_id)
+                if pass1_null_mkt:
+                    assert market is not None
+                    pass1_null_mkt = self._browse_filter_hint_consistent(
+                        pass1_null_mkt,
+                        market=market,
+                        allowed_securities=set(null_vars),
+                        superseded_ids=superseded_ids,
+                    )
+                pass1_ids = self._browse_exclude_unresolved_only(
+                    pass1_direct | pass1_null_mkt
+                )
+                matched_ids.update(pass1_ids)
+                corroborated_ids.update(pass1_ids)
+
+                # Pass 2a: entities.entity_id = 'ticker:' || UPPER(ticker)
+                pass2_candidates: set[str] = set()
+                if ticker_eids:
+                    marks = ", ".join("?" for _ in ticker_eids)
+                    for row in self.reader.fetchall(
+                        f"""SELECT DISTINCT de.document_id
+                            FROM document_entities de
+                            JOIN entities e ON e.entity_id = de.entity_id
+                            WHERE e.entity_id IN ({marks})
+                              AND e.entity_id NOT LIKE 'unresolved:%'
+                              AND e.entity_kind != 'unresolved'""",
+                        ticker_eids,
+                    ):
+                        pass2_candidates.add(str(row["document_id"]))
+
+                # Pass 2b: source_identity_tokens
+                if has_identity_tokens and id_tokens:
+                    marks = ", ".join("?" for _ in id_tokens)
+                    for row in self.reader.fetchall(
+                        f"""SELECT DISTINCT document_id
+                            FROM source_identity_tokens
+                            WHERE token IN ({marks})""",
+                        id_tokens,
+                    ):
+                        pass2_candidates.add(str(row["document_id"]))
+
+                if pass2_candidates:
+                    pass2_ids = self._browse_exclude_unresolved_only(pass2_candidates)
+                    if pass2_ids:
+                        pass2_ids = self._browse_filter_hint_consistent(
+                            pass2_ids,
+                            market=market,
+                            allowed_securities=set(assert_vars) | set(null_vars),
+                            superseded_ids=superseded_ids,
+                        )
+                    matched_ids.update(pass2_ids)
+                    corroborated_ids.update(pass2_ids)
+
+        # Pass 2c: exact display_name match in entities, or ticker-corroborated CN legal name
+        if clean_name is not None:
+            exact_eids = [
+                str(row["entity_id"])
+                for row in self.reader.fetchall(
+                    """SELECT entity_id
+                       FROM entities
+                       WHERE entity_id NOT LIKE 'unresolved:%'
+                         AND entity_kind != 'unresolved'
+                         AND (entity_id = ? OR LOWER(name) = LOWER(?))""",
+                    (f"company-name:{clean_name}", clean_name),
+                )
+            ]
+            if exact_eids:
+                for start in range(0, len(exact_eids), _BROWSE_SQL_CHUNK_SIZE):
+                    batch = exact_eids[start : start + _BROWSE_SQL_CHUNK_SIZE]
+                    marks = ", ".join("?" for _ in batch)
+                    for row in self.reader.fetchall(
+                        f"SELECT DISTINCT document_id FROM document_entities WHERE entity_id IN ({marks})",
+                        tuple(batch),
+                    ):
+                        matched_ids.add(str(row["document_id"]))
+
+            if _is_full_cn_legal_name(clean_name) and corroborated_ids:
+                corroborated_list = sorted(corroborated_ids)
+                cn_eids: set[str] = set()
+                for start in range(0, len(corroborated_list), _BROWSE_SQL_CHUNK_SIZE):
+                    batch = corroborated_list[start : start + _BROWSE_SQL_CHUNK_SIZE]
+                    marks = ", ".join("?" for _ in batch)
+                    for row in self.reader.fetchall(
+                        f"""SELECT DISTINCT e.entity_id, e.name
+                            FROM document_entities de
+                            JOIN entities e ON e.entity_id = de.entity_id
+                            WHERE de.document_id IN ({marks})
+                              AND e.entity_id NOT LIKE 'unresolved:%'
+                              AND e.entity_kind != 'unresolved'
+                              AND e.entity_id NOT LIKE 'ticker:%'
+                              AND e.entity_kind != 'ticker'""",
+                        tuple(batch),
+                    ):
+                        ent_name = _browse_text_or_none(row["name"])
+                        if ent_name is not None and len(ent_name) >= 2 and ent_name in clean_name:
+                            cn_eids.add(str(row["entity_id"]))
+                if cn_eids:
+                    eid_list = sorted(cn_eids)
+                    for start in range(0, len(eid_list), _BROWSE_SQL_CHUNK_SIZE):
+                        batch = eid_list[start : start + _BROWSE_SQL_CHUNK_SIZE]
+                        marks = ", ".join("?" for _ in batch)
+                        for row in self.reader.fetchall(
+                            f"SELECT DISTINCT document_id FROM document_entities WHERE entity_id IN ({marks})",
+                            tuple(batch),
+                        ):
+                            matched_ids.add(str(row["document_id"]))
+
+        if not matched_ids:
+            return ()
+        return self._browse_records_for_document_ids(sorted(matched_ids))
+
+    def _browse_active_superseded_assertion_ids(self) -> set[str]:
+        rows = self.reader.fetchall(
+            """SELECT supersedes_assertion_id
+               FROM source_metadata_assertions
+               WHERE decision = 'verified'
+                 AND visibility_state IN ('legacy', 'active')
+                 AND supersedes_assertion_id IS NOT NULL"""
+        )
+        return {str(row["supersedes_assertion_id"]) for row in rows}
+
+    def _browse_exclude_unresolved_only(self, document_ids: set[str]) -> set[str]:
+        if not document_ids:
+            return set()
+        ordered = sorted(document_ids)
+        excluded: set[str] = set()
+        for start in range(0, len(ordered), _BROWSE_SQL_CHUNK_SIZE):
+            batch = ordered[start : start + _BROWSE_SQL_CHUNK_SIZE]
+            marks = ", ".join("?" for _ in batch)
+            for row in self.reader.fetchall(
+                f"""SELECT document_id,
+                           MAX(CASE WHEN entity_id LIKE 'unresolved:%' THEN 1 ELSE 0 END) AS has_unresolved,
+                           MAX(CASE WHEN entity_id NOT LIKE 'unresolved:%' THEN 1 ELSE 0 END) AS has_resolved
+                    FROM document_entities
+                    WHERE document_id IN ({marks})
+                    GROUP BY document_id""",
+                tuple(batch),
+            ):
+                if int(row["has_unresolved"]) == 1 and int(row["has_resolved"]) == 0:
+                    excluded.add(str(row["document_id"]))
+        return document_ids - excluded
+
+    def _browse_filter_hint_consistent(
+        self,
+        document_ids: set[str],
+        *,
+        market: str | None,
+        allowed_securities: set[str],
+        superseded_ids: set[str],
+    ) -> set[str]:
+        """Reject candidates contradicted by active verified assertions or market."""
+        if not document_ids:
+            return set()
+        ordered = sorted(document_ids)
+        asserted_markets: dict[str, set[str]] = {}
+        asserted_securities: dict[str, set[str]] = {}
+        meta_markets: dict[str, str | None] = {}
+        for start in range(0, len(ordered), _BROWSE_SQL_CHUNK_SIZE):
+            batch = ordered[start : start + _BROWSE_SQL_CHUNK_SIZE]
+            marks = ", ".join("?" for _ in batch)
+            for row in self.reader.fetchall(
+                f"""SELECT assertion_id, document_id, market, UPPER(security_id) AS sec
+                    FROM source_metadata_assertions
+                    WHERE decision = 'verified'
+                      AND visibility_state IN ('legacy', 'active')
+                      AND document_id IN ({marks})""",
+                tuple(batch),
+            ):
+                if str(row["assertion_id"]) in superseded_ids:
+                    continue
+                doc_id = str(row["document_id"])
+                mkt = _browse_text_or_none(row["market"])
+                if mkt is not None:
+                    asserted_markets.setdefault(doc_id, set()).add(mkt.upper())
+                sec = _browse_text_or_none(row["sec"])
+                if sec is not None:
+                    asserted_securities.setdefault(doc_id, set()).add(sec.upper())
+            if market is not None:
+                for row in self.reader.fetchall(
+                    f"""SELECT d.document_id,
+                               CASE WHEN json_valid(d.metadata_json) THEN COALESCE(
+                                   json_extract(d.metadata_json, '$.acquisition.market'),
+                                   json_extract(d.metadata_json, '$.dayu_meta.market')
+                               ) END AS meta_market
+                        FROM documents d
+                        WHERE d.document_id IN ({marks})""",
+                    tuple(batch),
+                ):
+                    mkt = _browse_text_or_none(row["meta_market"])
+                    meta_markets[str(row["document_id"])] = mkt.upper() if mkt is not None else None
+        kept: set[str] = set()
+        for doc_id in ordered:
+            if doc_id in asserted_securities and not (
+                asserted_securities[doc_id] & allowed_securities
+            ):
+                continue
+            if market is not None:
+                if doc_id in asserted_markets:
+                    if market not in asserted_markets[doc_id]:
+                        continue
+                else:
+                    meta_mkt = meta_markets.get(doc_id)
+                    if meta_mkt is not None and meta_mkt != market:
+                        continue
+            kept.add(doc_id)
+        return kept
+
+    def _browse_records_for_document_ids(
+        self, document_ids: Sequence[str],
+    ) -> tuple[CatalogBrowseVersion, ...]:
+        records: list[CatalogBrowseVersion] = []
+        for start in range(0, len(document_ids), _BROWSE_SQL_CHUNK_SIZE):
+            batch = document_ids[start : start + _BROWSE_SQL_CHUNK_SIZE]
+            marks = ", ".join("?" for _ in batch)
+            rows = self.reader.fetchall(
+                _browse_projection_sql(f" WHERE d.document_id IN ({marks})"),
+                tuple(batch),
+            )
+            for row in rows:
+                records.extend(self._browse_versions_for_document(_browse_document(row)))
         return tuple(records)
 
     def browse_entity_document_ids(self, canonical_entity_id: str, *, limit: int) -> tuple[str, ...]:

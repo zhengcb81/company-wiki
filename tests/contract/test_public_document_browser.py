@@ -861,3 +861,600 @@ def test_browse_response_never_leaks_paths_or_locations(tmp_path):
     for marker in (str(tmp_path), str(tmp_path.resolve()), os.sep, "companies"):
         assert marker not in tokens, marker
     catalog.close()
+
+
+# --- read-only security_hints & display_name fallback bridge -----------------
+
+
+def _record_verified_assertion(
+    catalog: SourceCatalog,
+    *,
+    assertion_id: str,
+    body: bytes,
+    entity: str | None,
+    market: str | None,
+    security_id: str,
+    supersedes: str | None = None,
+    visibility_state: str = "active",
+    decision: str = "verified",
+) -> None:
+    digest = _sha(body)
+    doc_id = f"urn:company-wiki:document:sha256:{digest}"
+    src_id = f"urn:company-wiki:source:sha256:{digest}"
+    with catalog.store.transaction() as connection:
+        connection.execute(
+            """INSERT INTO source_metadata_assertions(
+                assertion_id, source_id, document_id, entity, market, security_id,
+                document_kind, content_sha256, evidence_basis, evidence_json,
+                decision, supersedes_assertion_id, created_at, created_by,
+                schema_version, visibility_state
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                assertion_id, src_id, doc_id, entity, market, security_id,
+                "annual_report", digest, "source-facts", "{}",
+                decision, supersedes, "2026-04-01T00:00:00Z", "test",
+                "1.0", visibility_state,
+            ),
+        )
+
+
+def _hint_sidecar(
+    *,
+    security_id: str | None = None,
+    market: str | None = None,
+    kind: str = "annual_report",
+    fiscal_year: int | None = 2025,
+    provider_id: str = "p1",
+    canonical_entity_id: str | None = None,
+    display_name: str | None = None,
+) -> dict:
+    payload: dict = {
+        "schema_version": "1.0",
+        "document_kind": kind,
+        "filing_date": "2026-03-30",
+        "form_type": "FY",
+        "provider": "test",
+        "provider_document_id": provider_id,
+        "language": "zh",
+    }
+    if security_id is not None:
+        payload["security_id"] = security_id
+    if market is not None:
+        payload["market"] = market
+    if fiscal_year is not None:
+        payload["fiscal_year"] = fiscal_year
+        payload["period_end"] = f"{fiscal_year}-12-31"
+    if canonical_entity_id is not None:
+        payload["canonical_entity_id"] = canonical_entity_id
+    if display_name is not None:
+        payload["display_name"] = display_name
+    return payload
+
+
+def _build_hint_catalog(tmp_path: Path) -> tuple[SourceCatalog, dict[str, bytes]]:
+    companies = tmp_path / "companies"
+    dropbox = tmp_path / "dropbox" / "Stock"
+
+    docs: dict[str, bytes] = {
+        "csc_cn_ar": b"%PDF-1.4 csc financial cn 601066 annual",
+        "csc_cn_res": b"%PDF-1.4 csc financial cn 601066 research",
+        "csc_cn_dup": b"%PDF-1.4 csc financial cn 601066 shared with dropbox",
+        "tencent_hk_ar": b"%PDF-1.4 tencent hk 00700 annual",
+        "tencent_hk_tok": b"%PDF-1.4 tencent hk 00700 token only",
+        "tencent_cn_tag": b"%PDF-1.4 tencent cn-tagged broker research",
+        "cn_000700": b"%PDF-1.4 cn 000700 unrelated company",
+        "byd_null_mkt": b"%PDF-1.4 byd 002594 null market assertion",
+        "catl_ar": b"%PDF-1.4 catl 300750 annual",
+        "catl_no_tok": b"%PDF-1.4 catl note without ticker token",
+        "other_shidai": b"%PDF-1.4 unrelated shidai company doc",
+        "superseded_doc": b"%PDF-1.4 superseded assertion doc",
+        "unresolved_only": b"%PDF-1.4 unresolved dropbox doc with 601066",
+        "us_msft_doc": b"%PDF-1.4 msft us 10-k via ticker entity",
+        "cn_abcd_doc": b"%PDF-1.4 cn doc under ascii ticker entity ABCD",
+        "us_ge_doc": b"%PDF-1.4 ge us 10-k",
+        "cn_ge_doc": b"%PDF-1.4 unrelated cn doc with ge token",
+        "us_v_assert": b"%PDF-1.4 visa us 1-char assertion doc",
+        "us_v_tok_only": b"%PDF-1.4 unrelated us doc with 1-char v token",
+        "legacy_ceid_doc": b"%PDF-1.4 legacy canonical entity id doc",
+    }
+
+    _write_doc(
+        companies / "中信建投" / "raw" / "annual",
+        "2025.pdf", docs["csc_cn_ar"],
+        _hint_sidecar(security_id="601066", market="CN", provider_id="csc-ar"),
+    )
+    _write_doc(
+        companies / "中信建投" / "raw" / "research",
+        "res.pdf", docs["csc_cn_res"],
+        _hint_sidecar(security_id="601066", market="CN", kind="broker_research",
+                      fiscal_year=None, provider_id="csc-res"),
+    )
+    # Same bytes in both company_raw and dropbox -> has BOTH resolved and unresolved:* entities.
+    _write_doc(
+        companies / "中信建投" / "raw" / "news",
+        "shared.pdf", docs["csc_cn_dup"],
+        _hint_sidecar(security_id="601066", market="CN", kind="news",
+                      fiscal_year=None, provider_id="csc-dup"),
+    )
+    _write_doc(
+        dropbox, "shared.pdf", docs["csc_cn_dup"],
+        _hint_sidecar(security_id="601066", market="CN", kind="news",
+                      fiscal_year=None, provider_id="csc-dup-dbx"),
+    )
+    # Unresolved-only doc in dropbox carrying ticker 601066 -> MUST be excluded.
+    _write_doc(
+        dropbox, "unresolved_601066.pdf", docs["unresolved_only"],
+        _hint_sidecar(security_id="601066", market="CN", kind="broker_research",
+                      fiscal_year=None, provider_id="dbx-unres"),
+    )
+
+    _write_doc(
+        companies / "腾讯" / "raw" / "annual",
+        "2025.pdf", docs["tencent_hk_ar"],
+        _hint_sidecar(security_id="00700", market="HK", provider_id="tc-ar"),
+    )
+    _write_doc(
+        companies / "腾讯" / "raw" / "ir",
+        "ir.pdf", docs["tencent_hk_tok"],
+        _hint_sidecar(security_id="00700", market="HK", kind="investor_relations",
+                      fiscal_year=None, provider_id="tc-ir"),
+    )
+    _write_doc(
+        companies / "腾讯" / "raw" / "research",
+        "cn_res.pdf", docs["tencent_cn_tag"],
+        _hint_sidecar(security_id="00700", market="CN", kind="broker_research",
+                      fiscal_year=None, provider_id="tc-cn-res"),
+    )
+    _write_doc(
+        companies / "无关A股" / "raw" / "annual",
+        "2025.pdf", docs["cn_000700"],
+        _hint_sidecar(security_id="000700", market="CN", provider_id="cn-000700"),
+    )
+
+    _write_doc(
+        companies / "比亚迪" / "raw" / "annual",
+        "2025.pdf", docs["byd_null_mkt"],
+        _hint_sidecar(security_id="002594", market=None, provider_id="byd-ar"),
+    )
+
+    _write_doc(
+        companies / "宁德时代" / "raw" / "annual",
+        "2025.pdf", docs["catl_ar"],
+        _hint_sidecar(security_id="300750", market="CN", provider_id="catl-ar"),
+    )
+    _write_doc(
+        companies / "宁德时代" / "raw" / "news",
+        "update.pdf", docs["catl_no_tok"],
+        _hint_sidecar(security_id=None, market="CN", kind="news",
+                      fiscal_year=None, provider_id="catl-news"),
+    )
+    _write_doc(
+        companies / "时代新材" / "raw" / "annual",
+        "2025.pdf", docs["other_shidai"],
+        _hint_sidecar(security_id="600458", market="CN", provider_id="shidai-ar"),
+    )
+
+    _write_doc(
+        companies / "更正样本" / "raw" / "annual",
+        "2025.pdf", docs["superseded_doc"],
+        _hint_sidecar(security_id=None, market="CN", provider_id="sup-ar"),
+    )
+
+    # US ticker:MSFT entity match (no security_id sidecar) + CN market doc under ticker:ABCD
+    # + US 2-char alpha ticker GE + CN doc with token "ge"
+    _write_doc(
+        companies / "MSFT" / "raw" / "annual",
+        "2025.pdf", docs["us_msft_doc"],
+        _hint_sidecar(security_id=None, market="US", provider_id="us-msft"),
+    )
+    _write_doc(
+        companies / "ABCD" / "raw" / "news",
+        "note.pdf", docs["cn_abcd_doc"],
+        _hint_sidecar(security_id=None, market="CN", kind="news",
+                      fiscal_year=None, provider_id="cn-abcd"),
+    )
+    _write_doc(
+        companies / "GeneralElectric" / "raw" / "annual",
+        "2025.pdf", docs["us_ge_doc"],
+        _hint_sidecar(security_id="GE", market="US", provider_id="us-ge"),
+    )
+    _write_doc(
+        companies / "某A股" / "raw" / "news",
+        "ge.pdf", docs["cn_ge_doc"],
+        _hint_sidecar(security_id="GE", market="CN", kind="news",
+                      fiscal_year=None, provider_id="cn-ge"),
+    )
+
+    # 1-char US ticker "V": assertion-backed matches, bare token-only does not
+    _write_doc(
+        companies / "Visa" / "raw" / "annual",
+        "2025.pdf", docs["us_v_assert"],
+        _hint_sidecar(security_id="V", market="US", provider_id="v-ar"),
+    )
+    _write_doc(
+        companies / "OtherUS" / "raw" / "news",
+        "note.pdf", docs["us_v_tok_only"],
+        _hint_sidecar(security_id="V", market="US", kind="news",
+                      fiscal_year=None, provider_id="v-tok"),
+    )
+
+    # Document carrying a legacy canonical_entity_id different from StockWiki ENT_...
+    _write_doc(
+        companies / "万华化学" / "raw" / "annual",
+        "2025.pdf", docs["legacy_ceid_doc"],
+        _hint_sidecar(
+            security_id="600309", market="CN", provider_id="wh-ar",
+            canonical_entity_id="ent-legacy-old-id", display_name="万华化学",
+        ),
+    )
+
+    catalog = SourceCatalog(_config(tmp_path, _roots(tmp_path)))
+    catalog.scan()
+
+    _record_verified_assertion(
+        catalog, assertion_id="a-csc-cn", body=docs["csc_cn_ar"],
+        entity="中信建投", market="CN", security_id="601066",
+    )
+    _record_verified_assertion(
+        catalog, assertion_id="a-tc-hk", body=docs["tencent_hk_ar"],
+        entity="腾讯控股", market="HK", security_id="00700",
+    )
+    _record_verified_assertion(
+        catalog, assertion_id="a-byd-null", body=docs["byd_null_mkt"],
+        entity="比亚迪", market=None, security_id="002594",
+    )
+    _record_verified_assertion(
+        catalog, assertion_id="a-catl-cn", body=docs["catl_ar"],
+        entity="宁德时代", market="CN", security_id="300750",
+    )
+    _record_verified_assertion(
+        catalog, assertion_id="a-sup-old", body=docs["superseded_doc"],
+        entity="更正样本", market="CN", security_id="300750",
+    )
+    _record_verified_assertion(
+        catalog, assertion_id="a-sup-new", body=docs["superseded_doc"],
+        entity="更正样本", market="CN", security_id="300751",
+        supersedes="a-sup-old",
+    )
+    _record_verified_assertion(
+        catalog, assertion_id="a-visa-us", body=docs["us_v_assert"],
+        entity="Visa Inc.", market="US", security_id="V",
+    )
+    return catalog, docs
+
+
+def test_browse_request_optional_hint_fields_validation(tmp_path):
+    with closing(_build(tmp_path)) as catalog:
+        browser = PublicDocumentBrowser(catalog)
+
+        # Existing 10-field request passes unchanged.
+        baseline = _browse(browser)
+        assert baseline["state"] == "available"
+
+        # Unknown extra field is still rejected with request_fields_not_exact.
+        with pytest.raises(PublicBrowseError, match="request_fields_not_exact"):
+            _browse(browser, unknown_field="nope")
+
+        # Null / empty optional hint fields are accepted cleanly.
+        assert _browse(browser, security_hints=None, display_name=None)["page"]["total"] \
+            == baseline["page"]["total"]
+        assert _browse(browser, security_hints=[], display_name=None)["page"]["total"] \
+            == baseline["page"]["total"]
+
+        # Up to 16 security_hints dicts (including omitted market) are accepted.
+        sixteen = [{"market": "cn", "ticker": f"6000{i:02d}"} for i in range(15)] + [
+            {"ticker": "MSFT"},
+        ]
+        assert _browse(browser, security_hints=sixteen)["state"] == "available"
+
+        # Invalid security_hints payloads are rejected cleanly.
+        for bad_hints in (
+            "300750",
+            {"market": "CN", "ticker": "300750"},
+            [{"market": "CN", "ticker": f"6000{i:02d}"} for i in range(17)],
+            ["300750"],
+            [{"market": "CN"}],
+            [{"market": "CN", "ticker": ""}],
+            [{"market": "CN", "ticker": "   "}],
+            [{"market": "CN", "ticker": 300750}],
+            [{"market": "CN", "ticker": "X" * 33}],
+            [{"market": "", "ticker": "300750"}],
+            [{"market": 123, "ticker": "300750"}],
+            [{"market": "M" * 33, "ticker": "300750"}],
+            [{"market": "CN", "ticker": "300750", "extra": "bad"}],
+        ):
+            with pytest.raises(PublicBrowseError, match="invalid_security_hints"):
+                _browse(browser, security_hints=bad_hints)
+
+        # Invalid display_name payloads are rejected cleanly.
+        for bad_name in ("", "   ", 123, ["Acme"], "A" * 201):
+            with pytest.raises(PublicBrowseError, match="invalid_display_name"):
+                _browse(browser, display_name=bad_name)
+
+
+def test_browse_hint_fallback_skips_when_direct_entity_matches(tmp_path, monkeypatch):
+    with closing(_build(tmp_path)) as catalog:
+        browser = PublicDocumentBrowser(catalog)
+
+        def fail_if_called(**_kwargs):
+            raise AssertionError("fallback must not run when direct entity matches")
+
+        monkeypatch.setattr(catalog, "browse_entity_records_by_hints", fail_if_called)
+        res = _browse(
+            browser,
+            canonical_entity_id=ENT,
+            security_hints=[{"market": "CN", "ticker": "999999"}],
+            display_name="Beta",
+        )
+        assert res["state"] == "available"
+        assert all(
+            item["source_ref"]["content_sha256"] != _sha(ANNUAL_BETA)
+            for item in res["items"]
+        )
+
+
+def test_browse_hint_fallback_assertions_tokens_hk_padding_and_no_cross_market_leakage(tmp_path):
+    catalog, docs = _build_hint_catalog(tmp_path)
+    try:
+        browser = PublicDocumentBrowser(catalog)
+
+        # HK 06066 must NOT leak CN 601066 (中信建投 A-share) documents.
+        hk_06066 = _browse(
+            browser,
+            canonical_entity_id="ENT_csc-hk-0001",
+            security_hints=[{"market": "HK", "ticker": "06066"}],
+        )
+        assert hk_06066["state"] == "empty"
+        assert hk_06066["items"] == []
+
+        # CN 601066 matches assertion + token + resolved+unresolved dual-linked doc,
+        # and strictly excludes unresolved-only dropbox doc.
+        cn_601066 = _browse(
+            browser,
+            canonical_entity_id="ENT_csc-cn-0001",
+            security_hints=[{"market": "CN", "ticker": "601066"}],
+        )
+        assert cn_601066["state"] == "available"
+        cn_shas = {item["source_ref"]["content_sha256"] for item in cn_601066["items"]}
+        assert cn_shas == {
+            _sha(docs["csc_cn_ar"]),
+            _sha(docs["csc_cn_res"]),
+            _sha(docs["csc_cn_dup"]),
+        }
+        assert _sha(docs["unresolved_only"]) not in cn_shas
+
+        # HK leading-zero padding ("700" / "0700" / "00700") matches HK 00700 docs
+        # and excludes CN 000700 and CN-market-tagged 00700 docs.
+        expected_hk_shas = {_sha(docs["tencent_hk_ar"]), _sha(docs["tencent_hk_tok"])}
+        for hk_ticker in ("700", "0700", "00700"):
+            hk_res = _browse(
+                browser,
+                canonical_entity_id="ENT_tencent-hk",
+                security_hints=[{"market": "HK", "ticker": hk_ticker}],
+            )
+            assert hk_res["state"] == "available", hk_ticker
+            got_shas = {item["source_ref"]["content_sha256"] for item in hk_res["items"]}
+            assert got_shas == expected_hk_shas, hk_ticker
+
+        # NULL-market verified assertion (002594) matches CN/002594.
+        byd_res = _browse(
+            browser,
+            canonical_entity_id="ENT_byd-cn",
+            security_hints=[{"market": "CN", "ticker": "002594"}],
+        )
+        assert {i["source_ref"]["content_sha256"] for i in byd_res["items"]} == {
+            _sha(docs["byd_null_mkt"]),
+        }
+
+        # Superseded assertion: old 300750 assertion no longer matches; new 300751 does.
+        catl_only = _browse(
+            browser,
+            canonical_entity_id="ENT_catl-cn",
+            security_hints=[{"market": "CN", "ticker": "300750"}],
+        )
+        assert _sha(docs["superseded_doc"]) not in {
+            i["source_ref"]["content_sha256"] for i in catl_only["items"]
+        }
+        sup_new = _browse(
+            browser,
+            canonical_entity_id="ENT_sup-new",
+            security_hints=[{"market": "CN", "ticker": "300751"}],
+        )
+        assert {i["source_ref"]["content_sha256"] for i in sup_new["items"]} == {
+            _sha(docs["superseded_doc"]),
+        }
+
+        # US ticker:MSFT entity match via entities.entity_id = 'ticker:MSFT',
+        # and ticker:ABCD with market='CN' excluded for market='US'.
+        us_msft = _browse(
+            browser,
+            canonical_entity_id="ENT_us-msft",
+            security_hints=[{"market": "US", "ticker": "MSFT"}],
+        )
+        assert {i["source_ref"]["content_sha256"] for i in us_msft["items"]} == {
+            _sha(docs["us_msft_doc"]),
+        }
+        us_abcd = _browse(
+            browser,
+            canonical_entity_id="ENT_us-abcd",
+            security_hints=[{"market": "US", "ticker": "ABCD"}],
+        )
+        assert us_abcd["state"] == "empty"
+        assert us_abcd["items"] == []
+
+        # US 2-char alpha ticker matches US GE and excludes CN doc with token "ge".
+        us_ge = _browse(
+            browser,
+            canonical_entity_id="ENT_us-ge",
+            security_hints=[{"market": "US", "ticker": "GE"}],
+        )
+        assert {i["source_ref"]["content_sha256"] for i in us_ge["items"]} == {
+            _sha(docs["us_ge_doc"]),
+        }
+
+        # US 1-char ticker "V" matches assertion-backed doc only, not bare token-only doc.
+        us_v = _browse(
+            browser,
+            canonical_entity_id="ENT_us-visa",
+            security_hints=[{"market": "US", "ticker": "V"}],
+        )
+        assert {i["source_ref"]["content_sha256"] for i in us_v["items"]} == {
+            _sha(docs["us_v_assert"]),
+        }
+    finally:
+        catalog.close()
+
+
+def test_browse_hint_fallback_display_name_and_cn_legal_name_corroboration(tmp_path):
+    catalog, docs = _build_hint_catalog(tmp_path)
+    try:
+        browser = PublicDocumentBrowser(catalog)
+
+        # Exact display_name matches company-name:宁德时代 even without security_hints.
+        exact = _browse(
+            browser,
+            canonical_entity_id="ENT_catl-exact",
+            display_name="宁德时代",
+        )
+        assert {i["source_ref"]["content_sha256"] for i in exact["items"]} == {
+            _sha(docs["catl_ar"]),
+            _sha(docs["catl_no_tok"]),
+        }
+
+        # Full CN legal name WITH matching ticker pulls in all docs of company-name:宁德时代
+        # (including catl_no_tok) without touching unrelated 时代新材.
+        corroborated = _browse(
+            browser,
+            canonical_entity_id="ENT_catl-full",
+            security_hints=[{"market": "CN", "ticker": "300750"}],
+            display_name="宁德时代新能源科技股份有限公司",
+        )
+        corroborated_shas = {
+            i["source_ref"]["content_sha256"] for i in corroborated["items"]
+        }
+        assert corroborated_shas == {
+            _sha(docs["catl_ar"]),
+            _sha(docs["catl_no_tok"]),
+        }
+        assert _sha(docs["other_shidai"]) not in corroborated_shas
+
+        # Full CN legal name WITHOUT security_hints or with WRONG ticker NEVER guesses.
+        no_ticker = _browse(
+            browser,
+            canonical_entity_id="ENT_catl-no-hints",
+            display_name="宁德时代新能源科技股份有限公司",
+        )
+        assert no_ticker["state"] == "empty"
+        assert no_ticker["items"] == []
+
+        wrong_ticker = _browse(
+            browser,
+            canonical_entity_id="ENT_catl-wrong-ticker",
+            security_hints=[{"market": "CN", "ticker": "999999"}],
+            display_name="宁德时代新能源科技股份有限公司",
+        )
+        assert wrong_ticker["state"] == "empty"
+        assert wrong_ticker["items"] == []
+
+        # Never match unresolved:* entity by display_name.
+        unres = _browse(
+            browser,
+            canonical_entity_id="ENT_unres-attempt",
+            display_name="Unresolved (dropbox_stock)",
+        )
+        assert unres["state"] == "empty"
+        assert unres["items"] == []
+    finally:
+        catalog.close()
+
+
+def test_browse_hint_fallback_cwp_adapter_contract_pagination_reopen_and_cli(tmp_path):
+    catalog, docs = _build_hint_catalog(tmp_path)
+    try:
+        browser = PublicDocumentBrowser(catalog)
+
+        # CwpSourceAdapter contract: canonical_entity.requested_key == entity_id
+        # and canonical_entity.canonical_entity_id in (None, entity_id), even when
+        # a matched doc carries a different legacy canonical_entity_id in metadata.
+        ent_wh = "ENT_006748fe-0000-4000-8000-000000000004"
+        wh_res = _browse(
+            browser,
+            canonical_entity_id=ent_wh,
+            security_hints=[{"market": "CN", "ticker": "600309"}],
+            display_name="万华化学集团股份有限公司",
+        )
+        assert wh_res["state"] == "available"
+        assert wh_res["page"]["total"] == 1
+        assert wh_res["canonical_entity"]["requested_key"] == ent_wh
+        assert wh_res["canonical_entity"]["canonical_entity_id"] in (None, ent_wh)
+        assert wh_res["canonical_entity"]["canonical_entity_id"] is None
+
+        # Exact reopen_document_version roundtrip on fallback-browsed item.
+        item0 = wh_res["items"][0]
+        reopened = browser.reopen_document_version({
+            "schema_version": REOPEN_REQUEST_SCHEMA,
+            "document_version_id": item0["document_version_id"],
+        })
+        assert reopened["state"] == "available"
+        assert reopened["document"]["document_version_id"] == item0["document_version_id"]
+        assert reopened["document"]["source_ref"] == item0["source_ref"]
+        assert reopened["document"]["source_ref"]["content_sha256"] == _sha(
+            docs["legacy_ceid_doc"]
+        )
+
+        # Snapshot/cursor pagination stays pinned cleanly across hint-browsed pages.
+        ent_csc = "ENT_csc-paged-0001"
+        hints_csc = [{"market": "CN", "ticker": "601066"}]
+        page1 = _browse(
+            browser,
+            canonical_entity_id=ent_csc,
+            security_hints=hints_csc,
+            limit=2,
+        )
+        assert page1["page"]["total"] == 3
+        assert len(page1["items"]) == 2
+        assert page1["page"]["next_cursor"] is not None
+        page2 = _browse(
+            browser,
+            canonical_entity_id=ent_csc,
+            security_hints=hints_csc,
+            limit=2,
+            cursor=page1["page"]["next_cursor"],
+        )
+        assert page2["state"] == "available"
+        assert len(page2["items"]) == 1
+        assert page2["page"]["next_cursor"] is None
+        assert page2["catalog_revision"] == page1["catalog_revision"]
+        all_ids = [i["document_version_id"] for i in page1["items"] + page2["items"]]
+        assert len(set(all_ids)) == 3
+    finally:
+        catalog.close()
+
+    # CLI roundtrip + zero-write check + zero path leak.
+    config_path = _write_cli_config(tmp_path)
+    db_path = tmp_path / ".source_catalog" / "catalog.sqlite3"
+    before_bytes = db_path.read_bytes()
+    cli_req = {
+        "schema_version": BROWSE_REQUEST_SCHEMA,
+        "canonical_entity_id": "ENT_99ebb735-0000-4000-8000-000000000001",
+        "market": None, "document_kinds": None, "fiscal_years": None,
+        "language": None, "source_statuses": None,
+        "limit": 10, "cursor": None, "snapshot_id": None,
+        "security_hints": [{"market": "CN", "ticker": "300750"}],
+        "display_name": "宁德时代新能源科技股份有限公司",
+    }
+    proc = _run_cli(config_path, cli_req, tmp_path)
+    assert proc.returncode == 0, proc.stderr
+    assert db_path.read_bytes() == before_bytes
+    cli_res = json.loads(proc.stdout.decode("utf-8"))
+    assert cli_res["state"] == "available"
+    assert cli_res["page"]["total"] == 2
+    _assert_no_path_leak(json.dumps(cli_res), tmp_path)
+
+    bad_proc = _run_cli(config_path, dict(cli_req, security_hints="bad"), tmp_path)
+    assert bad_proc.returncode == 2
+    assert json.loads(bad_proc.stderr.decode("utf-8").splitlines()[-1]) == {
+        "schema_version": "company-wiki-public-document-browse/1",
+        "state": "blocked",
+        "reason": "invalid_security_hints",
+    }
