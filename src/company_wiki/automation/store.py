@@ -158,7 +158,9 @@ class AutomationStore:
 
     # -- connection helpers ------------------------------------------------ #
 
-    def _read_connection(self) -> sqlite3.Connection:
+    def _read_connection(self, *, snapshot: bool = False) -> sqlite3.Connection:
+        if snapshot:
+            return self._unit_of_work.open_snapshot_reader()
         return self._unit_of_work.open_reader()
 
     def _write_transaction(self, operation: Callable[[sqlite3.Connection], T]) -> T:
@@ -170,7 +172,7 @@ class AutomationStore:
         self, claimed: ClaimedWork, *, now: str
     ) -> ExecutionSnapshot:
         """Read event, claim and direct dependency results from one DB view."""
-        conn = self._read_connection()
+        conn = self._read_connection(snapshot=True)
         try:
             return load_execution_snapshot(conn, claimed, now=now)
         except sqlite3.OperationalError as exc:
@@ -485,9 +487,12 @@ class AutomationStore:
         if not isinstance(final_artifact, FinalArtifactPin):
             raise TypeError("final_artifact must be FinalArtifactPin")
         require_utc_timestamp(compacted_at)
-        repeat = self._unit_of_work.read(lambda connection: narrative_run_repo.compact_terminal_narrative(
-            connection, scope, final_artifact, compacted_at, write=False,
-        ))
+        repeat = self._unit_of_work.read(
+            lambda connection: narrative_run_repo.compact_terminal_narrative(
+                connection, scope, final_artifact, compacted_at, write=False,
+            ),
+            snapshot=True,
+        )
         if repeat is not None:
             return repeat
         result = self._write_transaction(lambda connection: narrative_run_repo.compact_terminal_narrative(

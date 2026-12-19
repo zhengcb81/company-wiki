@@ -253,10 +253,12 @@ def _local_read_budget(value: object) -> dict[str, Any] | None:
         raise SourceOperationProjectionError("invalid local read budget limits") from exc
 
     consumed = _object(observation["consumed"], "local_read_budget.consumed")
-    if set(consumed) != {
+    required_consumed = {
         "candidates", "charged_read_bytes", "observed_charge_bytes",
         "discovery_groups", "discovery_entries", "elapsed_seconds",
-    }:
+    }
+    optional_consumed = {"skipped_unhydrated_placeholders"}
+    if not (required_consumed <= set(consumed) <= (required_consumed | optional_consumed)):
         raise SourceOperationProjectionError("invalid local read budget counters")
     for name in (
         "candidates", "charged_read_bytes", "observed_charge_bytes",
@@ -264,6 +266,10 @@ def _local_read_budget(value: object) -> dict[str, Any] | None:
     ):
         number = consumed[name]
         if type(number) is not int or not 0 <= number <= 2**63 - 1:
+            raise SourceOperationProjectionError("invalid local read budget counters")
+    if "skipped_unhydrated_placeholders" in consumed:
+        skipped = consumed["skipped_unhydrated_placeholders"]
+        if type(skipped) is not int or not 0 <= skipped <= 2**63 - 1:
             raise SourceOperationProjectionError("invalid local read budget counters")
     elapsed = consumed["elapsed_seconds"]
     if (type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0):

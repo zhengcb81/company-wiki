@@ -358,12 +358,15 @@ def test_m03_journal_mode_persists_and_pragmas_are_issued(tmp_path):
     with closing(migrations.open_writable_connection(db)) as writer:
         assert writer.execute("PRAGMA foreign_keys").fetchone()[0] == 1
         assert 1 <= writer.execute("PRAGMA busy_timeout").fetchone()[0] <= 30000
-        assert writer.execute("PRAGMA synchronous").fetchone()[0] == 2  # FULL
+        assert writer.execute("PRAGMA synchronous").fetchone()[0] == 1  # NORMAL
         assert writer.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
     with closing(migrations.open_readonly_connection(db)) as reader:
         assert reader.execute("PRAGMA foreign_keys").fetchone()[0] == 1
         assert reader.execute("PRAGMA busy_timeout").fetchone()[0] == 30000
         assert reader.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+        assert reader.in_transaction is False
+    with closing(migrations.open_readonly_connection(db, snapshot=True)) as snap_reader:
+        assert snap_reader.in_transaction is True
 
 
 # --------------------------------------------------------------------------- #

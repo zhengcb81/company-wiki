@@ -1,4 +1,4 @@
-"""Path-scoped admission and deterministic source processing priority."""
+"""Root-agnostic document admission and deterministic source processing priority."""
 
 from __future__ import annotations
 
@@ -9,9 +9,6 @@ from typing import Any
 
 from company_wiki.source_contract import SourceType
 
-
-FOCUS_ROOT_ID = "dropbox_stock"
-FOCUS_RELATIVE_PREFIX = "重点关注"
 
 _PRIORITIES = {
     "prospectus": 10,
@@ -26,13 +23,20 @@ _PRIORITIES = {
 
 _SOURCE_TYPES = {
     "prospectus": SourceType.PROSPECTUS,
+    "equity_offering_prospectus": SourceType.PROSPECTUS,
+    "convertible_bond_prospectus": SourceType.PROSPECTUS,
     "annual_report": SourceType.REGULATORY_FILING,
     "semi_annual_report": SourceType.REGULATORY_FILING,
     "quarterly_report": SourceType.REGULATORY_FILING,
     "regulatory_filing": SourceType.REGULATORY_FILING,
+    "announcement": SourceType.REGULATORY_FILING,
     "investor_relations": SourceType.INVESTOR_RELATIONS,
     "investor_call_transcript": SourceType.INVESTOR_RELATIONS,
     "broker_research": SourceType.BROKER_RESEARCH,
+    "news": SourceType.ORIGINAL_NEWS,
+    "financial_statement_dataset": SourceType.OTHER,
+    "unclassified_document": SourceType.OTHER,
+    "other": SourceType.OTHER,
 }
 
 _PROSPECTUS_RE = re.compile(r"招股(?:说明书|书)|prospectus|ipo\s+filing", re.I)
@@ -41,11 +45,11 @@ _ANNUAL_RE = re.compile(
     re.I,
 )
 _SEMI_RE = re.compile(
-    r"半年度报告|半年报|中期报告|interim\s+report|half[- ]year\s+report",
+    r"半年度报告|半年报|中期报告|中期報告|interim\s+report|half[- ]year\s+report",
     re.I,
 )
 _QUARTERLY_RE = re.compile(
-    r"季度报告|[一二三四]季报|第[一二三四]季度|quarterly\s+report|\b10-q\b",
+    r"季度报告|季度報告|[一二三四]季报|第[一二三四]季度|quarterly\s+report|\b10-q\b",
     re.I,
 )
 _FINANCIAL_RE = re.compile(r"财务报告|financial\s+(?:report|statements)", re.I)
@@ -67,15 +71,6 @@ _CALL_RE = re.compile(
 _IR_RE = re.compile(
     r"投资者关系|投资者调研|机构调研|调研纪要|路演|业绩说明会|"
     r"investor\s+relations?|investor\s+(?:presentation|day)",
-    re.I,
-)
-_BROKER_INSTITUTION_RE = re.compile(
-    r"证券(?:股份|有限责任|有限公司)?|证券研究所|研究院|研究部|"
-    r"中信建投|中金公司|国泰君安|国泰海通|申万宏源|"
-    r"(?:中信|华泰|海通|广发|招商|天风|国信|中泰|浙商|兴业|长江|"
-    r"光大|东吴|国金|方正|民生|财通|开源|德邦|华创|首创|银河)(?:证券)?|"
-    r"goldman\s+sachs|morgan\s+stanley|j\.?p\.?\s*morgan|ubs|"
-    r"bank\s+of\s+america|citigroup|securities|capital\s+markets",
     re.I,
 )
 _BROKER_REPORT_RE = re.compile(
@@ -119,7 +114,7 @@ def _decision(kind: str, reason: str, *evidence: str) -> AdmissionDecision:
     return AdmissionDecision(
         admitted=True,
         document_kind=kind,
-        source_type=_SOURCE_TYPES[kind],
+        source_type=_SOURCE_TYPES.get(kind, SourceType.OTHER),
         priority=processing_priority(kind),
         reason=reason,
         evidence=tuple(evidence),
@@ -130,107 +125,104 @@ def _rejected(reason: str, *evidence: str) -> AdmissionDecision:
     return AdmissionDecision(False, None, None, 1000, reason, tuple(evidence))
 
 
+def _classify_regulatory_form(folded_form: str, text: str) -> tuple[str, str, str] | None:
+    if folded_form in {"10-k", "20-f", "40-f", "10k", "20f", "40f", "fy"}:
+        return "annual_report", "classification_regulatory_form", folded_form
+    if folded_form in {"h1", "h2"}:
+        return "semi_annual_report", "classification_regulatory_form", folded_form
+    if _SEMI_RE.search(text):
+        return "semi_annual_report", "classification_semi_annual_keyword", "semi_annual"
+    if folded_form in {"10-q", "q1", "q2", "q3", "q4"} or _QUARTERLY_RE.search(text):
+        return "quarterly_report", "classification_quarterly_keyword", "quarterly"
+    if _ANNUAL_RE.search(text):
+        return "annual_report", "classification_annual_keyword", "annual"
+    return None
+
+
 def evaluate_admission(
-    *, root_id: str, relative_path: str, metadata: dict[str, Any]
-) -> AdmissionDecision | None:
-    """Return a decision only for the exact Dropbox ``重点关注`` subtree."""
+    *, relative_path: str, metadata: dict[str, Any], root_id: str = ""
+) -> AdmissionDecision:
+    """Root-agnostic document admission with non-blocking kind classification.
+
+    Valid document files in any configured root are admitted regardless of
+    root name, broker institution name, or announcement wording.  Only path
+    traversal is rejected; ``document_kind`` is non-blocking classification
+    metadata defaulting to ``unclassified_document``.
+    """
+    _ = root_id  # Root-agnostic by contract (AGENTS.md: 来源材料属性的语义).
     relative = _normalized_relative_path(relative_path)
     parts = relative.split("/") if relative else []
-    if root_id != FOCUS_ROOT_ID or not parts or parts[0] != FOCUS_RELATIVE_PREFIX:
-        return None
     if any(part == ".." for part in parts):
-        return _rejected("focus_policy_invalid_relative_path", "path_traversal")
-
-    explicit_kind = str(metadata.get("document_kind") or "").strip().casefold()
-    if explicit_kind:
-        if explicit_kind == "regulatory_filing":
-            # Blocker 1: a generic regulatory_filing declaration is NOT enough.
-            # Only explicit financial report forms/titles may admit; otherwise
-            # fall through to evidence-based analysis below.
-            pass
-        elif explicit_kind in _SOURCE_TYPES:
-            return _decision(
-                explicit_kind,
-                "focus_policy_explicit_document_kind",
-                f"document_kind={explicit_kind}",
-            )
-        else:
-            return _rejected(
-                "focus_policy_explicit_kind_not_allowed",
-                f"document_kind={explicit_kind}",
-            )
+        return _rejected("invalid_relative_path", "path_traversal")
 
     form_type = str(metadata.get("form_type") or "").strip()
     title = str(metadata.get("source_title") or "").strip()
     text = " ".join((relative, title, form_type))
     folded_form = form_type.casefold()
 
-    if _ANNOUNCEMENT_RE.search(text):
-        return _rejected(
-            "focus_policy_announcement_or_notice",
-            "announcement_or_regulatory_notice",
+    explicit_kind = str(metadata.get("document_kind") or "").strip().casefold()
+    if explicit_kind:
+        if explicit_kind == "regulatory_filing":
+            refined = _classify_regulatory_form(folded_form, text)
+            if refined is not None:
+                return _decision(*refined)
+            return _decision(
+                "regulatory_filing",
+                "explicit_document_kind",
+                "document_kind=regulatory_filing",
+            )
+        return _decision(
+            explicit_kind,
+            "explicit_document_kind",
+            f"document_kind={explicit_kind}",
         )
+
     if _PROSPECTUS_RE.search(text):
-        return _decision("prospectus", "focus_policy_prospectus_keyword", "prospectus")
+        return _decision("prospectus", "classification_prospectus_keyword", "prospectus")
     if _CALL_RE.search(text):
         return _decision(
             "investor_call_transcript",
-            "focus_policy_call_transcript_keyword",
+            "classification_call_transcript_keyword",
             "call_transcript",
         )
-    if _BROKER_INSTITUTION_RE.search(text) and _BROKER_REPORT_RE.search(text):
+    if _BROKER_REPORT_RE.search(text) or _COMMENTARY_RE.search(text):
         return _decision(
             "broker_research",
-            "focus_policy_strict_broker_evidence",
-            "broker_institution",
+            "classification_broker_research_keyword",
             "research_report_semantics",
         )
-    if _COMMENTARY_RE.search(text):
-        # Blocker 2: commentary without strict broker evidence must fail closed
-        # instead of falling through to annual/semi/quarterly keywords.
-        return _rejected(
-            "focus_policy_commentary_without_broker_evidence",
-            "commentary_or_recap",
-        )
-    if folded_form in {"10-k", "20-f", "40-f", "10k", "20f", "40f"}:
-        return _decision("annual_report", "focus_policy_regulatory_form", form_type)
-    # dayu portfolio form_type codes (FY/H1) — the portfolio meta.json carries
-    # these; titles are Traditional Chinese (年報 / 中期報告) which the keyword
-    # regexes below do not match (ADR-008 Strategy B).
-    if folded_form in {"fy"}:
-        return _decision("annual_report", "focus_policy_regulatory_form", form_type)
-    if folded_form in {"h1", "h2"}:
-        return _decision("semi_annual_report", "focus_policy_regulatory_form", form_type)
-    if _SEMI_RE.search(text):
-        return _decision(
-            "semi_annual_report", "focus_policy_semi_annual_keyword", "semi_annual"
-        )
-    if folded_form in {"10-q", "q1", "q2", "q3", "q4"} or _QUARTERLY_RE.search(text):
-        return _decision(
-            "quarterly_report", "focus_policy_quarterly_keyword", "quarterly"
-        )
-    if _ANNUAL_RE.search(text):
-        return _decision("annual_report", "focus_policy_annual_keyword", "annual")
+    regulatory = _classify_regulatory_form(folded_form, text)
+    if regulatory is not None:
+        return _decision(*regulatory)
     if _FINANCIAL_RE.search(text):
         return _decision(
             "regulatory_filing",
-            "focus_policy_financial_report_keyword",
+            "classification_financial_report_keyword",
             "financial_report",
         )
     if _IR_RE.search(text):
         return _decision(
             "investor_relations",
-            "focus_policy_investor_relations_keyword",
+            "classification_investor_relations_keyword",
             "investor_relations",
         )
-    return _rejected("focus_policy_no_allowed_category_evidence")
+    if _ANNOUNCEMENT_RE.search(text):
+        return _decision(
+            "announcement",
+            "classification_announcement_keyword",
+            "announcement",
+        )
+    return _decision(
+        "unclassified_document",
+        "root_agnostic_admitted",
+        "default_unclassified",
+    )
 
 
 __all__ = [
     "AdmissionDecision",
-    "FOCUS_RELATIVE_PREFIX",
-    "FOCUS_ROOT_ID",
     "evaluate_admission",
+    "evaluate_candidate",
     "processing_priority",
     "processing_priority_sql",
 ]

@@ -49,6 +49,7 @@ from .narrative_contracts import (
     SelectionValue,
     SourceRevisionEventPayload,
     TranscriptLineageValue,
+    select_material_verification_sha256,
 )
 from .narrative_source_guard import (
     NarrativeSourceGuardError,
@@ -232,6 +233,11 @@ class NarrativeSelectHandler:
         result = NarrativeSelectResult.from_dict(raw)
         verify_selected_material(work.parsed, work.package,
             mime_type=payload.source_ref.mime_type, pdf_reading=self._pdf_reading)
+        # Stamp the tamper-evident verification digest after material proof
+        # succeeds so downstream verify consumes the verified immutable select
+        # payload without re-opening, re-hashing, or re-parsing the raw file.
+        raw["material_verification_sha256"] = select_material_verification_sha256(result)
+        result = NarrativeSelectResult.from_dict(raw)
         checkpoint()
         return result
 

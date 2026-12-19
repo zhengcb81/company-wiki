@@ -965,7 +965,6 @@ _BS = _UNC  # backslash, for readability below
 # scans ast.Constant host-absolute paths; computed values are out of its scope,
 # and these are deliberately-fake negative fixtures, not host assumptions).
 _ACCEPTANCE_MATRIX = (
-    (_DRIVE + ":1secret.txt", True),                                # drive-relative
     (_DRIVE + "://Users/private-owner/source-root/annual.pdf", True),  # drive // (ex1)
     ("cache " + _DRIVE + "://Users/private-owner/source.pdf", True),   # drive // (ex2)
     ("cache=/opt/company-private/source.pdf", True),                 # assignment
@@ -980,6 +979,9 @@ _ACCEPTANCE_MATRIX = (
      + _BS + "file", True),                                         # URL w/ bare bwd locator
     ("file:///etc/passwd", True),                                   # file URI
     ("ACME A/B/C revenue rose 5% in 2025/26", False),               # prose
+    ("关于公司/子公司增资公告", False),                               # CJK prose slash
+    ("类型A:公告", False),                                            # CJK prose colon-label
+    ("人民币/美元汇率变动说明", False),                                # CJK prose currency pair
 )
 
 
@@ -1356,9 +1358,60 @@ def test_d00_illegal_authority_port_ref_is_refused(seeded, risky):
 
 
 @pytest.mark.parametrize(
-    "risky", ["zz://C:secret.txt", "https://C:secret.txt/opt/cache.pdf"],
+    "cjk_title",
+    [
+        "关于公司/子公司增资公告",
+        "类型A:公告",
+        "人民币/美元汇率变动说明",
+        "2025年度报告（A/H股）",
+        "方案A:对外投资公告",
+    ],
 )
-def test_d00_illegal_authority_port_title_is_scrubbed(tmp_path, monkeypatch, risky):
+def test_cjk_prose_titles_and_display_names_are_preserved(tmp_path, monkeypatch, cjk_title):
+    """Catalog-owned display fields with CJK slashes or colon-labels must NOT
+    be dropped by prose regex path-hunting."""
+    monkeypatch.setattr(sys.modules[__name__], "SOURCE_TITLE", cjk_title)
+    catalog = _seed_catalog(tmp_path)
+    try:
+        ref = _sole_ref(catalog)
+        response = PublicSourceReadiness(SourceVersionReader(catalog)).assess(
+            _ref_payload(ref), mode="metadata_only"
+        )
+        metadata = _ready_metadata(response)
+        assert metadata["title"] == cjk_title
+    finally:
+        catalog.close()
+
+
+def test_structural_path_keys_are_never_projected():
+    from company_wiki.source_catalog.public_source_readiness import _project_metadata
+
+    projected = _project_metadata({
+        "title": "关于公司/子公司增资公告",
+        "display_name": "类型A:公告",
+        "absolute_path": _DRIVE + ":/Users/private/secret.pdf",
+        "relative_path": "ACME/raw/annual.pdf",
+        "root_id": "company_raw",
+    })
+    assert projected == {
+        "title": "关于公司/子公司增资公告",
+        "display_name": "类型A:公告",
+    }
+    assert "absolute_path" not in projected
+    assert "relative_path" not in projected
+    assert "root_id" not in projected
+
+
+@pytest.mark.parametrize(
+    "risky",
+    [
+        "file:///C:/Users/private/secret.pdf",
+        "https:///etc/company-private/cache.pdf",
+        _DRIVE + ":/Users/private/secret.pdf",
+        _UNC + _UNC + "host" + _UNC + "share" + _UNC + "secret.pdf",
+    ],
+)
+def test_d00_genuine_os_path_title_is_scrubbed(tmp_path, monkeypatch, risky):
     monkeypatch.setattr(sys.modules[__name__], "SOURCE_TITLE", risky)
     catalog = _seed_catalog(tmp_path)
     try:

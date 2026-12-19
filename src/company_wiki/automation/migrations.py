@@ -647,7 +647,7 @@ def _perform_backup(
 # Read-only classification (never modifies the file).
 # --------------------------------------------------------------------------- #
 def _classify_existing(db_path: Path) -> str:
-    connection = open_readonly_connection(db_path)
+    connection = open_readonly_connection(db_path, snapshot=True)
     try:
         version = _user_version(connection)
         if version > SCHEMA_VERSION:
@@ -671,7 +671,7 @@ def _classify_existing(db_path: Path) -> str:
 
 
 def _validate_current_readonly(db_path: Path) -> MigrationReport:
-    connection = open_readonly_connection(db_path)
+    connection = open_readonly_connection(db_path, snapshot=True)
     try:
         version = _user_version(connection)
         if version > SCHEMA_VERSION:
@@ -859,7 +859,7 @@ def _inspection_connection(db_path: Path) -> sqlite3.Connection:
     if not db_path.exists() or not db_path.is_file():
         raise InvalidDatabasePathError(f"database file does not exist: {db_path}")
     _ensure_sqlite_file(db_path)
-    return open_readonly_connection(db_path)
+    return open_readonly_connection(db_path, snapshot=True)
 
 
 @contextmanager

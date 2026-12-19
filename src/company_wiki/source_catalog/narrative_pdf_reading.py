@@ -95,11 +95,10 @@ class NativePdfBackend:
             recipe["paragraph_enhancement"] = dict(self._paragraph_enhancement.describe_recipe())
         return recipe
 
-    def read(self, data: bytes, request: PdfReadingRequest, *, selector_version: str,
+    def read(self, data: bytes | VerifiedContent, request: PdfReadingRequest, *, selector_version: str,
              work_budget: WorkBudget | None, full_table_scan: bool = False,
              deadline: float | None = None
              ) -> NarrativeParseResult:
-        parser = self._parser or native.parse_pdf_bytes
         arguments: dict[str, Any] = {
             "source_id": request.source_id, "source_sha256": request.source_sha256,
             "language": request.language, "full_table_scan": full_table_scan,
@@ -112,13 +111,18 @@ class NativePdfBackend:
                 reading_context=PdfReadingContext(
                     request.title, request.document_kind, request.language),
             )
-        # No callable-identity branch or TypeError retry: every implementation
-        # of the current contract receives the same resource/context inputs.
-        parsed = parser(data, **arguments)
+        # Consume the source-owner VerifiedContent observation directly without
+        # re-hashing the same buffer when running the default native parser.
+        raw_bytes = data.data if isinstance(data, VerifiedContent) else data
+        if self._parser is None and isinstance(data, VerifiedContent):
+            parsed = native.parse_pdf_verified(data, **arguments)
+        else:
+            parser = self._parser or native.parse_pdf_bytes
+            parsed = parser(raw_bytes, **arguments)
         if selector_version == "0.9.0" and self._paragraph_enhancement is not None:
             if work_budget is None:
                 raise ValueError("paragraph enhancement requires the shared document work budget")
-            parsed = self._paragraph_enhancement.enhance(data, parsed,
+            parsed = self._paragraph_enhancement.enhance(raw_bytes, parsed,
                 work_budget=work_budget, deadline=deadline)
         return parsed
 
@@ -190,13 +194,13 @@ class PdfReading:
         descriptor = self.describe_recipe()
         return str(descriptor["parser_name"]), str(descriptor["parser_version"])
 
-    def read(self, data: bytes, request: PdfReadingRequest, *, selector_version: str,
+    def read(self, data: bytes | VerifiedContent, request: PdfReadingRequest, *, selector_version: str,
              work_budget: WorkBudget | None = None,
              deadline: float | None = None) -> NarrativeParseResult:
         return self._read(data, request, selector_version=selector_version,
                           work_budget=work_budget, full_table_scan=False, deadline=deadline)
 
-    def _read(self, data: bytes, request: PdfReadingRequest, *, selector_version: str,
+    def _read(self, data: bytes | VerifiedContent, request: PdfReadingRequest, *, selector_version: str,
               work_budget: WorkBudget | None, full_table_scan: bool,
               deadline: float | None = None
               ) -> NarrativeParseResult:
@@ -207,8 +211,13 @@ class PdfReading:
         if work_budget is not None and (work_budget.exhausted
                 or work_budget.used >= work_budget.max_work_units):
             work_budget.charge()  # stop before any backend IO on an empty account
-        parsed = self._backend.read(data, request, selector_version=selector_version,
-            work_budget=work_budget, full_table_scan=full_table_scan, deadline=deadline)
+        if self._native_backend is not None:
+            parsed = self._native_backend.read(data, request, selector_version=selector_version,
+                work_budget=work_budget, full_table_scan=full_table_scan, deadline=deadline)
+        else:
+            raw_bytes = data.data if isinstance(data, VerifiedContent) else data
+            parsed = self._backend.read(raw_bytes, request, selector_version=selector_version,
+                work_budget=work_budget, full_table_scan=full_table_scan, deadline=deadline)
         _remaining_seconds(deadline)
         identity = self.parser_identity()
         if work_budget is not None:
@@ -221,7 +230,7 @@ class PdfReading:
             raise ValueError("PDF reader returned a different source or producer")
         return parsed
 
-    def select(self, data: bytes, request: PdfReadingRequest, *, selector: Any,
+    def select(self, data: bytes | VerifiedContent, request: PdfReadingRequest, *, selector: Any,
                work_budget: WorkBudget | None, checkpoint: Callable[[], Any],
                deadline: float | None = None
                ) -> tuple[NarrativeParseResult, NarrativeEvidencePackage]:
@@ -241,7 +250,7 @@ class PdfReading:
         return parsed, package
 
     def _parse_for_selection(
-        self, data: bytes, request: PdfReadingRequest, *, selector_version: str,
+        self, data: bytes | VerifiedContent, request: PdfReadingRequest, *, selector_version: str,
         work_budget: WorkBudget | None, deadline: float | None, full_table_scan: bool = False,
     ) -> NarrativeParseResult:
         try:

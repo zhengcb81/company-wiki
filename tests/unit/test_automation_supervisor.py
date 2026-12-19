@@ -103,3 +103,30 @@ def test_bounded_log_writer_preserves_bounded_tail_across_worker_restart(
 
     assert path.read_text(encoding="utf-8") == "first-crash\nsecond-start\n"
 
+
+def test_bounded_log_writer_appends_and_rotates_without_full_file_rewrite(
+    tmp_path: Path,
+) -> None:
+    _, worker_process = _modules()
+    path = tmp_path / "worker.stdout.log"
+    rotated = tmp_path / "worker.stdout.log.1"
+    writer = worker_process.BoundedLogWriter(path, max_bytes=32)
+
+    writer.write("line-1\n")
+    writer.write("line-2\n")
+    assert not rotated.exists()
+    assert path.read_text(encoding="utf-8") == "line-1\nline-2\n"
+
+    # Next write overflows 32 bytes -> rotates active file to .1 and starts fresh active log.
+    writer.write("line-3-overflow-trigger!\n")
+    assert rotated.exists()
+    assert rotated.read_text(encoding="utf-8") == "line-1\nline-2\n"
+    assert path.read_text(encoding="utf-8") == "line-3-overflow-trigger!\n"
+    assert path.stat().st_size <= 32
+
+    # Multi-byte UTF-8 truncation on single oversized write never splits a code point.
+    writer.write("中文日志" * 10)
+    decoded = path.read_bytes().decode("utf-8")
+    assert decoded.endswith("中文日志")
+    assert path.stat().st_size <= 32
+

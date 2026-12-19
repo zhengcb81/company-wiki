@@ -151,11 +151,12 @@ class BatchStorageBudget:
         if current.scratch_bytes + max_body > self.max_scratch_bytes:
             raise StorageBudgetExceeded("SCRATCH_BYTES_EXCEEDED")
 
-    def object_write_policy(self, max_final_bytes: int) -> NarrativeObjectWritePolicy:
-        """Apply the run's budget to one logical immutable-object write."""
+    def object_write_policy(self, max_final_bytes: int | None = None) -> NarrativeObjectWritePolicy:
+        """Apply cumulative persistent and scratch budgets to one immutable-object write."""
+        _ = max_final_bytes  # Per-object cap retired per R7; cumulative budgets govern writes.
+
         def put(store_id: str, size: int, write_object: NarrativeObjectWrite) -> str:
-            if size > max_final_bytes:
-                raise StorageBudgetExceeded("FINAL_BYTES_EXCEEDED")
+            _ = size
             current = self.check()
 
             def write(admit: Callable[[str, int], None] | None) -> tuple[str, int]:
@@ -167,6 +168,8 @@ class BatchStorageBudget:
                         raise StorageBudgetExceeded("SCRATCH_BYTES_EXCEEDED")
                     if admit is not None:
                         admit(key, create_size)
+                    elif current.persistent_added_bytes + create_size > self.max_persistent_bytes:
+                        raise StorageBudgetExceeded("PERSISTENT_BYTES_EXCEEDED")
                     self.peak = max(self.peak, scratch)
 
                 result = write_object(before_create)

@@ -1172,24 +1172,39 @@ def test_browse_request_optional_hint_fields_validation(tmp_path):
                 _browse(browser, display_name=bad_name)
 
 
-def test_browse_hint_fallback_skips_when_direct_entity_matches(tmp_path, monkeypatch):
+def test_browse_merges_and_deduplicates_direct_entity_and_hints(tmp_path):
+    """When hints are supplied alongside a direct canonical_entity_id, both direct
+    records and hint-matched records are merged and deduplicated cleanly."""
     with closing(_build(tmp_path)) as catalog:
         browser = PublicDocumentBrowser(catalog)
 
-        def fail_if_called(**_kwargs):
-            raise AssertionError("fallback must not run when direct entity matches")
+        # Direct entity (ENT = Acme) has Acme docs; hints matching Beta merge
+        # Beta's doc without duplicating Acme's docs.
+        direct = _browse(browser, canonical_entity_id=ENT)
+        direct_ids = [item["document_version_id"] for item in direct["items"]]
+        assert len(direct_ids) == len(set(direct_ids))
 
-        monkeypatch.setattr(catalog, "browse_entity_records_by_hints", fail_if_called)
-        res = _browse(
+        merged_overlap = _browse(
             browser,
             canonical_entity_id=ENT,
-            security_hints=[{"market": "CN", "ticker": "999999"}],
+            display_name="Acme",
+        )
+        merged_overlap_ids = [item["document_version_id"] for item in merged_overlap["items"]]
+        assert len(merged_overlap_ids) == len(set(merged_overlap_ids))
+        assert set(merged_overlap_ids) == set(direct_ids)
+
+        merged_union = _browse(
+            browser,
+            canonical_entity_id=ENT,
             display_name="Beta",
         )
-        assert res["state"] == "available"
-        assert all(
-            item["source_ref"]["content_sha256"] != _sha(ANNUAL_BETA)
-            for item in res["items"]
+        assert merged_union["state"] == "available"
+        union_ids = [item["document_version_id"] for item in merged_union["items"]]
+        assert len(union_ids) == len(set(union_ids))
+        assert set(direct_ids) < set(union_ids)
+        assert any(
+            item["source_ref"]["content_sha256"] == _sha(ANNUAL_BETA)
+            for item in merged_union["items"]
         )
 
 
@@ -1618,3 +1633,111 @@ def test_matches_language_bcp47_edge_cases():
     assert matches("en-GB", ["en"]) is True
     assert matches("en-US", ["en-GB"]) is False
     assert matches("zh-CN", ["en"]) is False
+
+
+def test_browse_optional_filter_keys_default_to_none_and_unknown_keys_blocked(tmp_path):
+    with closing(_build(tmp_path)) as catalog:
+        browser = PublicDocumentBrowser(catalog)
+        full = _browse(browser)
+        minimal = browser.browse({
+            "schema_version": BROWSE_REQUEST_SCHEMA,
+            "canonical_entity_id": ENT,
+        })
+        assert minimal["state"] == "available"
+        assert minimal["page"]["total"] == full["page"]["total"]
+        assert [i["document_version_id"] for i in minimal["items"]] == [
+            i["document_version_id"] for i in full["items"]
+        ]
+
+        # Subset of optional filters works cleanly.
+        filtered = browser.browse({
+            "schema_version": BROWSE_REQUEST_SCHEMA,
+            "canonical_entity_id": ENT,
+            "document_kinds": ["annual_report"],
+            "limit": 2,
+        })
+        assert filtered["state"] == "available"
+        assert len(filtered["items"]) <= 2
+        assert all(i["document_kind"] == "annual_report" for i in filtered["items"])
+
+        # Missing required keys or passing unknown keys still raises request_fields_not_exact.
+        with pytest.raises(PublicBrowseError, match="request_fields_not_exact"):
+            browser.browse({"schema_version": BROWSE_REQUEST_SCHEMA})
+        with pytest.raises(PublicBrowseError, match="request_fields_not_exact"):
+            browser.browse({"canonical_entity_id": ENT})
+        with pytest.raises(PublicBrowseError, match="request_fields_not_exact"):
+            browser.browse({
+                "schema_version": BROWSE_REQUEST_SCHEMA,
+                "canonical_entity_id": ENT,
+                "unexpected_key": True,
+            })
+
+
+def test_browse_entity_records_uses_single_join_query_and_reopen_uses_o1_cache(
+    tmp_path, monkeypatch,
+):
+    with closing(_build(tmp_path)) as catalog:
+        # 1) Single-JOIN SQL verification: browse_entity_records must NOT execute
+        # an N+1 loop over documents.
+        queries: list[str] = []
+        orig_fetchall = catalog.reader.fetchall
+
+        def spy_fetchall(sql, params=()):
+            queries.append(sql)
+            return orig_fetchall(sql, params)
+
+        monkeypatch.setattr(catalog.reader, "fetchall", spy_fetchall)
+        records = catalog.browse_entity_records(ENT)
+        assert len(records) >= 5
+        # Only 1 entity-document-version JOIN query (instead of 1 + N per-document queries).
+        assert len(queries) == 1
+
+        # 2) O(1) reopen lookup: prime cache once, then subsequent reopens must
+        # NOT rescan iter_original_version_identities.
+        browser = PublicDocumentBrowser(catalog)
+        items = _browse(browser)["items"]
+        assert len(items) >= 2
+        first_reopen = browser.reopen_document_version({
+            "schema_version": REOPEN_REQUEST_SCHEMA,
+            "document_version_id": items[0]["document_version_id"],
+        })
+        assert first_reopen["state"] == "available"
+        assert first_reopen["document"]["source_ref"] == items[0]["source_ref"]
+
+        def fail_full_scan():
+            raise AssertionError("reopen must use cached O(1) identity index")
+
+        monkeypatch.setattr(catalog, "iter_original_version_identities", fail_full_scan)
+        second_reopen = browser.reopen_document_version({
+            "schema_version": REOPEN_REQUEST_SCHEMA,
+            "document_version_id": items[1]["document_version_id"],
+        })
+        assert second_reopen["state"] == "available"
+        assert second_reopen["document"]["source_ref"] == items[1]["source_ref"]
+        monkeypatch.undo()
+
+        # 3) Cache invalidation after a new scan: newly scanned doc reopens cleanly.
+        new_body = b"%PDF-1.4 acme newly scanned filing 2026"
+        _write_doc(
+            tmp_path / "companies" / "Acme" / "raw" / "financial_reports" / "annual",
+            "2026_new.pdf",
+            new_body,
+            _sidecar(
+                kind="annual_report",
+                fiscal_year=2026,
+                provider_id="acme-ar26-new",
+                filing_date="2026-04-15",
+            ),
+        )
+        catalog.scan()
+        refreshed_items = _browse(browser)["items"]
+        new_item = next(
+            i for i in refreshed_items
+            if i["source_ref"]["content_sha256"] == _sha(new_body)
+        )
+        reopened_new = browser.reopen_document_version({
+            "schema_version": REOPEN_REQUEST_SCHEMA,
+            "document_version_id": new_item["document_version_id"],
+        })
+        assert reopened_new["state"] == "available"
+        assert reopened_new["document"]["source_ref"] == new_item["source_ref"]

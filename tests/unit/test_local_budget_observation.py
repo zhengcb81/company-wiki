@@ -157,3 +157,32 @@ def test_orchestration_failure_keeps_completed_owner_operations_and_diagnostics(
         assert result["operations"][-1]["consumed"]["charged_read_bytes"] == 0
     finally:
         catalog.close()
+
+
+def test_walk_files_skips_unhydrated_placeholders_and_counts_them(tmp_path, monkeypatch):
+    from company_wiki.source_catalog import local_read_budget
+
+    good_a = tmp_path / "a.pdf"
+    placeholder = tmp_path / "b_offline.pdf"
+    good_c = tmp_path / "sub" / "c.pdf"
+    good_c.parent.mkdir()
+    good_a.write_bytes(b"pdf-a")
+    placeholder_body = b"offline-placeholder-unique-size"
+    placeholder.write_bytes(placeholder_body)
+    good_c.write_bytes(b"pdf-c")
+
+    monkeypatch.setattr(
+        local_read_budget,
+        "is_hydration_required",
+        lambda status: status.st_size == len(placeholder_body),
+    )
+    budget = LocalReadBudget(LocalPrepareLimits())
+    found = sorted(budget.walk_files(tmp_path))
+    assert found == sorted([good_a, good_c])
+    assert budget.skipped_unhydrated_placeholders == 1
+    obs = budget.observation(reason="completed")
+    assert obs["consumed"]["skipped_unhydrated_placeholders"] == 1
+
+    # Explicitly opening/hashing the unhydrated file itself still fails closed.
+    with pytest.raises(SourceReadError, match="placeholder_not_hydrated"):
+        budget.hash_file(placeholder, root=tmp_path)

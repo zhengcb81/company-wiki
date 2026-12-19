@@ -44,16 +44,19 @@ def test_explicit_final_budget_roundtrips_above_old_emergency_ceiling():
     assert NarrativeBatchRequest.from_dict(actual.to_dict()) == actual
 
 
-def test_actual_object_writer_uses_the_requested_final_budget_without_hidden_ceiling(tmp_path):
+def test_actual_object_writer_uses_cumulative_budgets_without_per_object_final_cap(tmp_path):
     from company_wiki.automation.narrative_storage_budget import BatchStorageBudget
     from company_wiki.source_catalog.narrative_artifact_store import LocalNarrativeObjectStore
     guard = BatchStorageBudget(files=(), persistent_dirs=(tmp_path,), scratch_dirs=(),
                                max_persistent_bytes=10 * 1024**2, max_scratch_bytes=8 * 1024**2)
-    store = LocalNarrativeObjectStore(tmp_path / 'objects', write_policy=guard.object_write_policy(5 * 1024**2))
+    # Per-object max_final_bytes (2 MiB) no longer blocks writes that fit cumulative budgets.
+    store = LocalNarrativeObjectStore(tmp_path / 'objects', write_policy=guard.object_write_policy(2 * 1024**2))
     assert store.put(b'x' * (3 * 1024**2))
+    assert store.put(b'y' * (5 * 1024**2 + 1))
+    # Cumulative persistent / scratch storage limits are still strictly enforced.
     before = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob('*'))
-    with pytest.raises(ValueError, match='FINAL_BYTES_EXCEEDED'):
-        store.put(b'x' * (5 * 1024**2 + 1))
+    with pytest.raises(ValueError, match='PERSISTENT_BYTES_EXCEEDED'):
+        store.put(b'z' * (3 * 1024**2))
     assert sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob('*')) == before
 
 

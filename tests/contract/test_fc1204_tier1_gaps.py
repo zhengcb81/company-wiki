@@ -13,8 +13,6 @@ import pytest
 
 from company_wiki.source_catalog import CatalogConfig, RootSpec
 from company_wiki.source_catalog.admission import (
-    FOCUS_RELATIVE_PREFIX,
-    FOCUS_ROOT_ID,
     evaluate_admission,
     processing_priority_sql,
 )
@@ -30,32 +28,33 @@ def test_processing_priority_sql_rejects_invalid_alias():
         processing_priority_sql(alias="1bad; DROP")
 
 
-def test_focus_admission_rejects_path_traversal():
+def test_admission_rejects_path_traversal():
     decision = evaluate_admission(
-        root_id=FOCUS_ROOT_ID,
-        relative_path=f"{FOCUS_RELATIVE_PREFIX}/../escape.pdf",
+        root_id="any_root",
+        relative_path="subdir/../escape.pdf",
         metadata={},
     )
     assert decision is not None and not decision.admitted
 
 
-def test_focus_admission_rejects_explicit_kind_not_allowed():
+def test_admission_admits_explicit_custom_kind_as_metadata():
     decision = evaluate_admission(
-        root_id=FOCUS_ROOT_ID,
-        relative_path=f"{FOCUS_RELATIVE_PREFIX}/x.txt",
+        root_id="any_root",
+        relative_path="subdir/x.txt",
         metadata={"document_kind": "personal_note"},
     )
-    assert decision is not None and not decision.admitted
-    assert decision.reason == "focus_policy_explicit_kind_not_allowed"
+    assert decision.admitted is True
+    assert decision.document_kind == "personal_note"
+    assert decision.reason == "explicit_document_kind"
 
 
-def test_focus_admission_recognizes_semi_annual_form_h1():
+def test_admission_recognizes_semi_annual_form_h1():
     decision = evaluate_admission(
-        root_id=FOCUS_ROOT_ID,
-        relative_path=f"{FOCUS_RELATIVE_PREFIX}/Acme半年报.pdf",
+        root_id="any_root",
+        relative_path="subdir/Acme半年报.pdf",
         metadata={"form_type": "H1"},
     )
-    assert decision is not None
+    assert decision.admitted is True
     assert decision.document_kind == "semi_annual_report"
 
 

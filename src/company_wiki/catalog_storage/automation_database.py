@@ -29,7 +29,7 @@ def _configure_connection(connection: sqlite3.Connection, *, read_only: bool,
         mode_row = connection.execute("PRAGMA journal_mode").fetchone()
         if mode_row is None or str(mode_row[0]).lower() != "wal":
             connection.execute("PRAGMA journal_mode = WAL")
-        connection.execute("PRAGMA synchronous = FULL")
+        connection.execute("PRAGMA synchronous = NORMAL")
 
 
 def open_automation_writable_connection(
@@ -78,8 +78,15 @@ def open_automation_writable_connection(
             raise
 
 
-def open_automation_readonly_connection(db_path: Path, *, timeout_seconds: float = _CONNECT_TIMEOUT_S) -> sqlite3.Connection:
-    """Open a read-only transaction on the existing database."""
+def open_automation_readonly_connection(
+    db_path: Path, *, timeout_seconds: float = _CONNECT_TIMEOUT_S, snapshot: bool = False,
+) -> sqlite3.Connection:
+    """Open a read-only connection on the existing database.
+
+    Leaves the connection in autocommit mode by default so single-query reads
+    do not hold open WAL read snapshots; pass ``snapshot=True`` when a caller
+    requires multi-statement read consistency.
+    """
     uri = db_path.resolve().as_uri() + "?mode=ro"
     connection = sqlite3.connect(
         uri, uri=True, timeout=timeout_seconds, isolation_level=None
@@ -87,9 +94,9 @@ def open_automation_readonly_connection(db_path: Path, *, timeout_seconds: float
     connection.row_factory = sqlite3.Row
     try:
         _configure_connection(connection, read_only=True, busy_timeout_ms=max(1, int(timeout_seconds * 1000)))
-        # Version, tables and validation must share a snapshot. In autocommit mode
-        # a concurrent migration can otherwise commit between those reads.
-        connection.execute("BEGIN")
+        if snapshot:
+            # Multi-statement schema or execution snapshots share one consistent view.
+            connection.execute("BEGIN")
     except BaseException:
         connection.close()
         raise

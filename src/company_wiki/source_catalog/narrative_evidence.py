@@ -1839,6 +1839,52 @@ def parse_pdf_bytes(
     )
 
 
+def parse_pdf_verified(
+    content: VerifiedContent,
+    *,
+    source_id: str,
+    source_sha256: str,
+    parser_version: str = NARRATIVE_PARSER_VERSION,
+    language: str = "zh",
+    full_table_scan: bool = False,
+    table_pages: Sequence[int] | None = None,
+    selector_version: str | None = None,
+    layout_limits: Mapping[str, Any] | None = None,
+    layout_max_seconds: float = 15,
+    native_ranges: bool = False,
+    native_range_limits: Mapping[str, int] | None = None,
+    reading_context: Any | None = None,
+    work_budget: Any | None = None,
+) -> NarrativeParseResult:
+    """Parse a PDF buffer already verified by the source-reader owner without re-hashing."""
+    if (
+        not isinstance(content, VerifiedContent)
+        or not isinstance(content.data, bytes)
+        or len(content.data) != content.byte_size
+        or source_id_for_sha256(content.content_sha256) != content.source_id
+        or content.source_id != source_id
+        or content.content_sha256 != source_sha256
+    ):
+        raise ValueError("verified PDF source identity differs from its buffer")
+    verified = VerifiedContent.verified_observation(content)
+    return _parse_pdf_buffer(
+        verified.data,
+        source_id=source_id,
+        source_sha256=source_sha256,
+        parser_version=parser_version,
+        language=language,
+        full_table_scan=full_table_scan,
+        table_pages=table_pages,
+        selector_version=selector_version,
+        layout_limits=layout_limits,
+        layout_max_seconds=layout_max_seconds,
+        native_ranges=native_ranges,
+        native_range_limits=native_range_limits,
+        reading_context=reading_context,
+        work_budget=work_budget,
+    )
+
+
 def _parse_pdf_buffer(data: bytes, **options: Any) -> NarrativeParseResult:
     """Open an in-memory buffer whose digest is already verified by its caller."""
     with _fitz_module().open(stream=data, filetype="pdf") as document:
@@ -2814,6 +2860,7 @@ __all__ = [
     'emit_pdf_page',
     'emit_pdf_text_units',
     'has_pdf_question',
+    'parse_pdf_verified',
     'parse_transcript_text',
     'pdf_text_blocks',
     'project_summary_claim_quality',

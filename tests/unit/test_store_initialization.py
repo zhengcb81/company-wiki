@@ -206,9 +206,28 @@ def test_current_catalog_drift_fails_without_silently_repairing(tmp_path, sql):
     with sqlite3.connect(db) as connection:
         connection.execute(sql)
     before = _snapshot(db)
+    store = CatalogStore(db)
     with pytest.raises(ValueError, match="schema structure"):
-        CatalogStore(db)
+        store.verify_schema()
     assert _snapshot(db) == before
+
+
+def test_repeated_current_open_skips_memory_schema_diff_and_ensures_wal(tmp_path, monkeypatch):
+    from company_wiki.catalog_storage import catalog_database
+
+    db = tmp_path / "catalog.db"
+    CatalogStore(db)
+    # Switch DB out of WAL mode to verify current-version init still ensures WAL.
+    with sqlite3.connect(db) as connection:
+        connection.execute("PRAGMA journal_mode=DELETE")
+
+    def fail_if_diff_called(*_args, **_kwargs):
+        raise AssertionError("schema diff must not run when recorded == current version")
+
+    monkeypatch.setattr(catalog_database, "_require_catalog_structure", fail_if_diff_called)
+    CatalogStore(db)
+    with sqlite3.connect(db) as connection:
+        assert connection.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
 
 
 def test_catalog_upgrade_is_atomic_when_additive_step_fails(tmp_path, monkeypatch):

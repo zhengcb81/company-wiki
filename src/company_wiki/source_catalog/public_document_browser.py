@@ -70,14 +70,14 @@ _ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 _MAX_LIMIT = 500
 _DEFAULT_LIMIT = 50
 
-_BROWSE_REQUEST_FIELDS = frozenset({
-    "schema_version", "canonical_entity_id", "market", "document_kinds",
-    "fiscal_years", "language", "source_statuses", "limit", "cursor",
-    "snapshot_id",
+_BROWSE_REQUIRED_FIELDS = frozenset({
+    "schema_version", "canonical_entity_id",
 })
 _BROWSE_OPTIONAL_FIELDS = frozenset({
-    "security_hints", "display_name",
+    "market", "document_kinds", "fiscal_years", "language", "source_statuses",
+    "limit", "cursor", "snapshot_id", "security_hints", "display_name",
 })
+_BROWSE_ALLOWED_FIELDS = _BROWSE_REQUIRED_FIELDS | _BROWSE_OPTIONAL_FIELDS
 _SECURITY_HINT_FIELDS = frozenset({"market", "ticker"})
 _MAX_SECURITY_HINTS = 16
 _MAX_SECURITY_HINT_TEXT = 32
@@ -282,11 +282,7 @@ class PublicDocumentBrowser:
         """Serve one page of an entity's frozen document-version snapshot."""
         if (
             not isinstance(request, dict)
-            or not (
-                _BROWSE_REQUEST_FIELDS
-                <= set(request)
-                <= (_BROWSE_REQUEST_FIELDS | _BROWSE_OPTIONAL_FIELDS)
-            )
+            or not (_BROWSE_REQUIRED_FIELDS <= set(request) <= _BROWSE_ALLOWED_FIELDS)
         ):
             raise PublicBrowseError("request_fields_not_exact")
         if request["schema_version"] != BROWSE_REQUEST_SCHEMA:
@@ -297,23 +293,23 @@ class PublicDocumentBrowser:
         display_name = _optional_text(
             request.get("display_name"), "display_name", max_length=200,
         )
-        limit = request["limit"]
+        limit = request.get("limit")
         if limit is None:
             limit = _DEFAULT_LIMIT
         elif isinstance(limit, bool) or not isinstance(limit, int) \
                 or not 1 <= limit <= _MAX_LIMIT:
             raise PublicBrowseError("invalid_limit")
         filters = _normalize_filters(
-            _optional_text(request["market"], "market"),
-            _optional_text_list(request["document_kinds"], "document_kinds"),
-            _optional_int_list(request["fiscal_years"], "fiscal_years"),
-            _optional_text_list(request["language"], "language"),
-            _optional_text_list(request["source_statuses"],
+            _optional_text(request.get("market"), "market"),
+            _optional_text_list(request.get("document_kinds"), "document_kinds"),
+            _optional_int_list(request.get("fiscal_years"), "fiscal_years"),
+            _optional_text_list(request.get("language"), "language"),
+            _optional_text_list(request.get("source_statuses"),
                                 "source_statuses"),
         )
-        cursor_token = _optional_text(request["cursor"], "cursor",
+        cursor_token = _optional_text(request.get("cursor"), "cursor",
                                       max_length=8192)
-        snapshot_token = _optional_text(request["snapshot_id"], "snapshot_id",
+        snapshot_token = _optional_text(request.get("snapshot_id"), "snapshot_id",
                                         max_length=8192)
 
         pinned = self._pinned_snapshot(entity, filters, cursor_token,
@@ -371,13 +367,17 @@ class PublicDocumentBrowser:
         if not isinstance(wanted, str) or not _VERSION_ID_RE.fullmatch(wanted):
             raise PublicBrowseError("invalid_document_version_id")
 
-        identity = next((
-            candidate for candidate in self.__catalog.iter_original_version_identities()
-            if document_version_id(
-                candidate.document_id, candidate.source_id,
-                candidate.content_sha256,
-            ) == wanted
-        ), None)
+        resolver_fn = getattr(self.__catalog, "resolve_original_version_identity", None)
+        if callable(resolver_fn):
+            identity = resolver_fn(wanted)
+        else:
+            identity = next((
+                candidate for candidate in self.__catalog.iter_original_version_identities()
+                if document_version_id(
+                    candidate.document_id, candidate.source_id,
+                    candidate.content_sha256,
+                ) == wanted
+            ), None)
         if identity is None:
             return {
                 "schema_version": REOPEN_RESPONSE_SCHEMA,
@@ -448,13 +448,25 @@ class PublicDocumentBrowser:
         security_hints: tuple[dict[str, str | None], ...] = (),
         display_name: str | None = None,
     ) -> list[CatalogBrowseVersion]:
-        records = self.__catalog.browse_entity_records(entity)
-        if not records and (security_hints or display_name is not None):
-            records = self.__catalog.browse_entity_records_by_hints(
-                security_hints=security_hints,
-                display_name=display_name,
+        direct = self.__catalog.browse_entity_records(entity)
+        if not security_hints and display_name is None:
+            return sorted(direct, key=version_sort_key)
+        hinted = self.__catalog.browse_entity_records_by_hints(
+            security_hints=security_hints,
+            display_name=display_name,
+        )
+        merged: dict[tuple[str, str, str], CatalogBrowseVersion] = {}
+        for record in direct:
+            merged.setdefault(
+                (record.document_id, record.source_id, record.content_sha256),
+                record,
             )
-        return sorted(records, key=version_sort_key)
+        for record in hinted:
+            merged.setdefault(
+                (record.document_id, record.source_id, record.content_sha256),
+                record,
+            )
+        return sorted(merged.values(), key=version_sort_key)
 
     @staticmethod
     def _revision(versions: list[CatalogBrowseVersion]) -> str:

@@ -1363,6 +1363,7 @@ class NarrativeSelectResult:
     reading_context: Mapping[str, Any] | None = None
     reading_dependencies: Mapping[str, Any] | None = None
     selection_diagnostics: tuple[Mapping[str, Any], ...] = ()
+    material_verification_sha256: str | None = None
 
     @classmethod
     def from_dict(cls, value: object) -> "NarrativeSelectResult":
@@ -1401,6 +1402,8 @@ class NarrativeSelectResult:
             keys.add("reading_dependencies")
         if isinstance(value, Mapping) and "selection_diagnostics" in value:
             keys.add("selection_diagnostics")
+        if isinstance(value, Mapping) and not projected and "material_verification_sha256" in value:
+            keys.add("material_verification_sha256")
         if (isinstance(value, Mapping) and "reading_context" in value
                 and "selection_diagnostics" in value):
             raise NarrativeContractError(
@@ -1459,6 +1462,13 @@ class NarrativeSelectResult:
             parse_reading_context(item.get("reading_context"), spans),
             _reading_dependencies(item.get("reading_dependencies")),
             _selection_diagnostics(item.get("selection_diagnostics", []), name="selection_diagnostics"),
+            None
+            if projected
+            else _sha(
+                item.get("material_verification_sha256"),
+                "material_verification_sha256",
+                optional=True,
+            ),
         )
         result._validate()
         size = _encoded_size(result.to_dict())
@@ -1550,6 +1560,8 @@ class NarrativeSelectResult:
             value["reading_dependencies"] = plain_json(self.reading_dependencies)
         if self.selection_diagnostics:
             value["selection_diagnostics"] = plain_json(self.selection_diagnostics)
+        if self.material_verification_sha256 is not None and self.subject_binding is None:
+            value["material_verification_sha256"] = self.material_verification_sha256
         return _subject_wire(
             value,
             self.subject_binding,
@@ -2297,6 +2309,28 @@ class NarrativeBundle:
         )
 
 
+def select_material_verification_sha256(selected: NarrativeSelectResult) -> str:
+    """Compute a tamper-evident digest binding verified selection evidence to its immutable source."""
+    return canonical_json_hash(
+        {
+            "schema_version": "material-verification/1",
+            "source_ref": selected.source_ref.to_dict(),
+            "parser": selected.parser.to_dict(),
+            "selector": selected.selector.to_dict(),
+            "selection": selected.selection.to_dict(),
+            "evidence_spans": [span.to_dict() for span in selected.evidence_spans],
+            "transcript_lineage": (
+                selected.transcript_lineage.to_dict()
+                if selected.transcript_lineage is not None
+                else None
+            ),
+            "transcript_byte_bindings": [
+                item.to_dict() for item in selected.transcript_byte_bindings
+            ],
+        }
+    )
+
+
 def narrative_wire_sha256(*, universal_newlines: bool = False) -> str:
 
     return code_sha256(__file__, universal_newlines=universal_newlines)
@@ -2344,6 +2378,7 @@ __all__ = [
     "narrative_wire_sha256",
     "parse_reading_context",
     "parse_selection_diagnostic_target",
+    "select_material_verification_sha256",
     "subject_draft_from_dict",
     "subject_draft_to_dict",
     "summary_claim_from_dict",

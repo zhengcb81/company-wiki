@@ -67,13 +67,18 @@ def test_native_pdf_entry_hashes_the_original_once(tmp_path, monkeypatch, entry)
                     "document_kind": "annual_report", "language": "en",
                 },
             })
-            selected = NarrativeSelectHandler(reader=fixture.reader).select_source(payload, checkpoint=lambda: None)
-            summary = verify_fixture._summary(selected)
-            handler = NarrativeVerifyHandler(reader=fixture.reader)
             checks = _count_original_hashes(monkeypatch, fixture.raw_bytes)
+            selected = NarrativeSelectHandler(reader=fixture.reader).select_source(payload, checkpoint=lambda: None)
+            assert selected.material_verification_sha256 is not None
+            summary = verify_fixture._summary(selected)
+            verify_checks_before = len(checks)
+            handler = NarrativeVerifyHandler(reader=fixture.reader)
             result = handler(verify_fixture._context(selected, summary))
             assert result.outcome is HandlerOutcome.SUCCEEDED, result.error
             assert len(result.effects) == 1
+            # Verify consumes the verified immutable select payload without
+            # re-hashing or re-parsing the raw PDF a second time.
+            assert len(checks) == verify_checks_before
         assert checks == ["stream"]
 
 

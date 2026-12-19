@@ -9,6 +9,7 @@ import csv
 import json
 import sqlite3
 import re
+import threading
 from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Iterator, Sequence
@@ -26,6 +27,7 @@ from company_wiki.source_contract.source_version import (
 from company_wiki.source_contract.source_manifest import SourceManifest
 
 from .assertion_records import get_verified_assertion
+from .document_browse_projection import document_version_id as _document_version_id
 from .document_kinds import requested_kind_candidates
 from .location_read_contract import FilingReuseObservation
 from .source_request import SourceRequest
@@ -158,6 +160,39 @@ def _required_catalog_text(value: Any, field: str) -> str:
     if not isinstance(value, str) or not value.strip() or value != value.strip():
         raise ValueError(f"{field} must be non-empty trimmed text")
     return value
+
+
+_VERSION_IDENTITY_INDEX_LOCK = threading.Lock()
+_VERSION_IDENTITY_INDEX_MAX = 8
+_VERSION_IDENTITY_INDEX_CACHE: dict[
+    tuple[str, tuple[Any, ...]],
+    dict[str, SourceVersionIdentity],
+] = {}
+
+
+def _catalog_db_generation(db_path: Path) -> tuple[Any, ...] | None:
+    """Read-only O(1) SQLite header + WAL signature that changes on any commit."""
+    try:
+        st = db_path.stat()
+        with db_path.open("rb") as stream:
+            header = stream.read(100)
+        change_counter = header[24:28]
+        version_valid = header[92:96]
+    except OSError:
+        return None
+    wal_path = db_path.with_name(db_path.name + "-wal")
+    try:
+        wal_st = wal_path.stat()
+        wal_size = wal_st.st_size
+        with wal_path.open("rb") as stream:
+            wal_head = stream.read(32)
+            if wal_size > 256:
+                stream.seek(wal_size - 256)
+            wal_tail = stream.read(256)
+        wal_sig: tuple[Any, ...] = (wal_size, wal_st.st_mtime_ns, wal_head, wal_tail)
+    except OSError:
+        wal_sig = ()
+    return (st.st_size, st.st_mtime_ns, change_counter, version_valid, wal_sig)
 
 
 def _browse_projection_sql(where_clause: str) -> str:
@@ -667,12 +702,10 @@ class SourceCatalog(CatalogOwner):
     def browse_entity_records(self, canonical_entity_id: str) -> tuple[CatalogBrowseVersion, ...]:
         """Return the catalog-owned pathless browse projection for an entity."""
         entity = _required_catalog_text(canonical_entity_id, "canonical_entity_id")
-        sql = _browse_projection_sql(f" WHERE {_BROWSE_ENTITY_PREDICATE}")
-        rows = self.reader.fetchall(sql, (entity, entity, entity))
-        records: list[CatalogBrowseVersion] = []
-        for row in rows:
-            records.extend(self._browse_versions_for_document(_browse_document(row)))
-        return tuple(records)
+        return self._browse_versions_joined(
+            f" WHERE {_BROWSE_ENTITY_PREDICATE}",
+            (entity, entity, entity),
+        )
 
     def browse_entity_records_by_hints(
         self,
@@ -953,12 +986,126 @@ class SourceCatalog(CatalogOwner):
         for start in range(0, len(document_ids), _BROWSE_SQL_CHUNK_SIZE):
             batch = document_ids[start : start + _BROWSE_SQL_CHUNK_SIZE]
             marks = ", ".join("?" for _ in batch)
-            rows = self.reader.fetchall(
-                _browse_projection_sql(f" WHERE d.document_id IN ({marks})"),
-                tuple(batch),
+            records.extend(
+                self._browse_versions_joined(
+                    f" WHERE d.document_id IN ({marks})",
+                    tuple(batch),
+                )
             )
-            for row in rows:
-                records.extend(self._browse_versions_for_document(_browse_document(row)))
+        return tuple(records)
+
+    def _browse_versions_joined(
+        self, where_clause: str, where_params: tuple[Any, ...],
+    ) -> tuple[CatalogBrowseVersion, ...]:
+        """Project all document versions and locations in one SQL JOIN query."""
+        role_clause = ", ".join("?" for _ in _BROWSE_VERSION_ROLES)
+        fact_columns = ",\n".join(
+            "CASE WHEN json_valid(d.metadata_json) THEN COALESCE("
+            + ", ".join(f"json_extract(d.metadata_json, {path!r})" for path in paths)
+            + ") END AS fact_" + name
+            for name, paths in _BROWSE_FACT_PATHS.items()
+        )
+        fact_select = ", ".join(f"md.fact_{name}" for name in _BROWSE_FACT_PATHS)
+        sql = (
+            f"WITH matched_docs AS ("
+            f" SELECT d.document_id, d.primary_source_id, d.title, d.document_kind, "
+            f" d.published_date, d.source_status, {fact_columns}"
+            f" FROM documents d{where_clause}"
+            f"), original_sources(document_id, source_id) AS ("
+            f" SELECT l.document_id, l.source_id"
+            f" FROM locations l JOIN matched_docs md ON md.document_id = l.document_id"
+            f" WHERE l.source_id IS NOT NULL AND l.role IN ({role_clause})"
+            f" UNION"
+            f" SELECT md.document_id, md.primary_source_id"
+            f" FROM matched_docs md"
+            f" WHERE md.primary_source_id IS NOT NULL"
+            f"), ranked AS ("
+            f" SELECT os.document_id, s.source_id, s.content_sha256, s.byte_size,"
+            f" s.mime_type, s.first_seen_at,"
+            f" ROW_NUMBER() OVER ("
+            f"   PARTITION BY os.document_id ORDER BY s.first_seen_at, s.source_id"
+            f" ) AS ordinal"
+            f" FROM original_sources os JOIN sources s ON s.source_id = os.source_id"
+            f") "
+            f"SELECT md.document_id, md.primary_source_id, md.title, md.document_kind,"
+            f" md.published_date, md.source_status, {fact_select},"
+            f" r.source_id, r.content_sha256, r.byte_size, r.mime_type,"
+            f" r.first_seen_at, r.ordinal,"
+            f" l.root_id AS loc_root_id, l.role AS loc_role,"
+            f" l.location_status AS loc_status, l.relative_path AS loc_relative_path"
+            f" FROM ranked r"
+            f" JOIN matched_docs md ON md.document_id = r.document_id"
+            f" LEFT JOIN locations l"
+            f"   ON l.document_id = r.document_id"
+            f"  AND l.source_id = r.source_id"
+            f"  AND l.role IN ({role_clause})"
+            f" ORDER BY md.document_id, r.ordinal"
+        )
+        rows = self.reader.fetchall(
+            sql,
+            (*where_params, *_BROWSE_VERSION_ROLES, *_BROWSE_VERSION_ROLES),
+        )
+        if not rows:
+            return ()
+        config_root_ids = {root.root_id for root in self.config.roots}
+        grouped_order: list[tuple[str, str]] = []
+        grouped_meta: dict[tuple[str, str], tuple[dict[str, Any], Any]] = {}
+        grouped_roles: dict[tuple[str, str], set[str]] = {}
+        grouped_resolvable: dict[tuple[str, str], bool] = {}
+        docs_by_id: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            doc_id = str(row["document_id"])
+            source_id = str(row["source_id"])
+            key = (doc_id, source_id)
+            if key not in grouped_meta:
+                document = docs_by_id.get(doc_id)
+                if document is None:
+                    document = _browse_document(row)
+                    docs_by_id[doc_id] = document
+                grouped_order.append(key)
+                grouped_meta[key] = (document, row)
+                grouped_roles[key] = set()
+                grouped_resolvable[key] = False
+            loc_role = row["loc_role"]
+            if loc_role is not None:
+                grouped_roles[key].add(str(loc_role))
+                if (
+                    not grouped_resolvable[key]
+                    and str(row["loc_status"]) == "active"
+                    and str(row["loc_root_id"]) in config_root_ids
+                    and isinstance(row["loc_relative_path"], str)
+                    and relative_segments(row["loc_relative_path"]) is not None
+                ):
+                    grouped_resolvable[key] = True
+        records: list[CatalogBrowseVersion] = []
+        for key in grouped_order:
+            doc_id, source_id = key
+            document, row = grouped_meta[key]
+            records.append(
+                CatalogBrowseVersion(
+                    document_id=doc_id,
+                    source_id=source_id,
+                    content_sha256=str(row["content_sha256"]),
+                    byte_size=int(row["byte_size"]),
+                    mime_type=str(row["mime_type"]),
+                    primary=document["primary_source_id"] == source_id,
+                    ordinal=int(row["ordinal"]),
+                    title=document["title"],
+                    document_kind=document["document_kind"],
+                    published_date=document["published_date"],
+                    source_status=document["source_status"],
+                    fiscal_year=document["fiscal_year"],
+                    period_start=document["period_start"],
+                    period_end=document["period_end"],
+                    language=document["language"],
+                    market=document["market"],
+                    canonical_entity_id=document["canonical_entity_id"],
+                    display_name=document["display_name"],
+                    first_seen_at=str(row["first_seen_at"]),
+                    roles=tuple(sorted(grouped_roles[key])),
+                    resolvable=grouped_resolvable[key],
+                )
+            )
         return tuple(records)
 
     def browse_entity_document_ids(self, canonical_entity_id: str, *, limit: int) -> tuple[str, ...]:
@@ -1078,27 +1225,58 @@ class SourceCatalog(CatalogOwner):
     def iter_original_version_identities(self) -> tuple[SourceVersionIdentity, ...]:
         """Return pathless identities for exact reopen-token resolution."""
         role_clause = ", ".join("?" for _ in _BROWSE_VERSION_ROLES)
-        location_rows = self.reader.fetchall(
+        rows = self.reader.fetchall(
             f"""SELECT l.document_id, l.source_id, s.content_sha256
                 FROM locations l JOIN sources s ON s.source_id=l.source_id
-                WHERE l.source_id IS NOT NULL AND l.role IN ({role_clause})""",
+                WHERE l.source_id IS NOT NULL AND l.role IN ({role_clause})
+                UNION
+                SELECT d.document_id, d.primary_source_id AS source_id,
+                       s.content_sha256
+                FROM documents d JOIN sources s ON s.source_id=d.primary_source_id
+                WHERE d.primary_source_id IS NOT NULL
+                ORDER BY 1, 2""",
             _BROWSE_VERSION_ROLES,
         )
-        primary_rows = self.reader.fetchall(
-            """SELECT d.document_id, d.primary_source_id AS source_id,
-                      s.content_sha256
-               FROM documents d JOIN sources s ON s.source_id=d.primary_source_id
-               WHERE d.primary_source_id IS NOT NULL"""
-        )
-        identities = {
-            (str(row["document_id"]), str(row["source_id"])):
-                str(row["content_sha256"])
-            for row in (*location_rows, *primary_rows)
-        }
         return tuple(
-            SourceVersionIdentity(document_id, source_id, digest)
-            for (document_id, source_id), digest in sorted(identities.items())
+            SourceVersionIdentity(
+                str(row["document_id"]),
+                str(row["source_id"]),
+                str(row["content_sha256"]),
+            )
+            for row in rows
         )
+
+    def resolve_original_version_identity(
+        self, version_id: str,
+    ) -> SourceVersionIdentity | None:
+        """O(1) generation-cached lookup from opaque ``cwpdv1-...`` token to identity."""
+        db_path = self.config.database_path.resolve(strict=False)
+        generation = _catalog_db_generation(db_path)
+        cache_key = (str(db_path), generation) if generation is not None else None
+        if cache_key is not None:
+            with _VERSION_IDENTITY_INDEX_LOCK:
+                cached = _VERSION_IDENTITY_INDEX_CACHE.get(cache_key)
+            if cached is not None:
+                return cached.get(version_id)
+        identities = self.iter_original_version_identities()
+        index = {
+            _document_version_id(
+                item.document_id, item.source_id, item.content_sha256,
+            ): item
+            for item in identities
+        }
+        if cache_key is not None:
+            with _VERSION_IDENTITY_INDEX_LOCK:
+                stale = [
+                    key for key in _VERSION_IDENTITY_INDEX_CACHE
+                    if key[0] == cache_key[0] and key != cache_key
+                ]
+                for key in stale:
+                    _VERSION_IDENTITY_INDEX_CACHE.pop(key, None)
+                if len(_VERSION_IDENTITY_INDEX_CACHE) >= _VERSION_IDENTITY_INDEX_MAX:
+                    _VERSION_IDENTITY_INDEX_CACHE.pop(next(iter(_VERSION_IDENTITY_INDEX_CACHE)))
+                _VERSION_IDENTITY_INDEX_CACHE[cache_key] = index
+        return index.get(version_id)
 
     def _browse_versions_for_document(
         self, document: dict[str, Any], *, limit: int | None = None,

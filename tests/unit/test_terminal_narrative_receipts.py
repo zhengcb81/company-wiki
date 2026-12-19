@@ -402,7 +402,7 @@ def test_empty_scope_and_exact_repeat_are_readonly_and_compacted_body_is_named(
         def check_snapshot(owner):
             connection = native_read(owner)
             reads.append(connection)
-            assert connection.in_transaction
+            assert not connection.in_transaction
             with pytest.raises(sqlite3.OperationalError, match="readonly"):
                 connection.execute("UPDATE events SET observed_at=observed_at WHERE event_id IS NULL")
             return connection

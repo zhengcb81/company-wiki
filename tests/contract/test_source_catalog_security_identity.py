@@ -1037,3 +1037,52 @@ def test_cross_market_exact_multiplicity_without_shared_link_keeps_generic_reaso
 
     assert result.status is IdentityStatus.AMBIGUOUS
     assert result.reason == "multiple_verified_exact_identities"
+
+
+def test_security_master_store_load_caches_by_file_stat_and_invalidates_on_write(
+    tmp_path, monkeypatch,
+):
+    from company_wiki.source_catalog import SecurityMasterStore
+    import company_wiki.source_catalog.security_identity as sec_mod
+
+    store = SecurityMasterStore(tmp_path / "cached-master")
+    store.write_market(
+        "CN",
+        (_record(name="示例一", market="CN", exchange="SZSE", ticker="000001"),),
+        retrieved_at="2026-11-15T00:00:00Z",
+        sources=("https://official.example/cn",),
+    )
+
+    parse_calls = 0
+    real_loads = sec_mod.json.loads
+
+    def counting_loads(*args, **kwargs):
+        nonlocal parse_calls
+        parse_calls += 1
+        return real_loads(*args, **kwargs)
+
+    monkeypatch.setattr(sec_mod.json, "loads", counting_loads)
+    first = store.load(markets=("CN",))
+    assert parse_calls >= 1
+    first_parse_calls = parse_calls
+
+    # Repeated loads with unchanged mtime_ns/size hit the in-memory cache (zero JSON re-parses).
+    second = store.load(markets=("CN",))
+    assert second == first
+    assert second.records is first.records
+    assert parse_calls == first_parse_calls
+
+    # Updating a market file invalidates the cache and reflects the new records.
+    store.write_market(
+        "CN",
+        (
+            _record(name="示例一", market="CN", exchange="SZSE", ticker="000001"),
+            _record(name="示例二", market="CN", exchange="SSE", ticker="600002"),
+        ),
+        retrieved_at="2026-11-16T00:00:00Z",
+        sources=("https://official.example/cn",),
+    )
+    third = store.load(markets=("CN",))
+    assert third is not first
+    assert len(third.records) == 2
+    assert parse_calls > first_parse_calls

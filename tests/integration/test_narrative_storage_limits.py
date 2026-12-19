@@ -16,7 +16,7 @@ from support.narrative_batch_fixtures import isolated_batch_directory, prepare_s
     (None, None, None),
     ("persistent", 1024, "PERSISTENT_BYTES_EXCEEDED"),
     ("scratch", 1024, "SCRATCH_BYTES_EXCEEDED"),
-    ("final", 1024, "FINAL_BYTES_EXCEEDED"),
+    ("final", 1024, None),
 ])
 def test_local_skip_batch_uses_actual_storage(tmp_path_factory, dimension, cap, error):
     with isolated_batch_directory(tmp_path_factory) as root:

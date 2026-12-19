@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import os
+import threading
 
 from pathlib import Path
 import re
@@ -577,6 +578,49 @@ def _issuer_aliases(
     )
 
 
+_SECURITY_MASTER_CACHE_LOCK = threading.Lock()
+_SECURITY_MASTER_CACHE_MAX = 16
+# Keyed by (str(cache_dir), requested_markets, tuple((fname, mtime_ns, size), ...))
+# storing (SecurityMaster, optional precomputed issuer_link_ids dict).
+_SECURITY_MASTER_CACHE: dict[
+    tuple[str, tuple[str, ...], tuple[tuple[str, int, int], ...]],
+    tuple[SecurityMaster, dict[tuple[str, str], str] | None],
+] = {}
+
+
+def _invalidate_security_master_cache(cache_dir: Path) -> None:
+    root_key = str(cache_dir.resolve(strict=False))
+    with _SECURITY_MASTER_CACHE_LOCK:
+        stale = [key for key in _SECURITY_MASTER_CACHE if key[0] == root_key]
+        for key in stale:
+            _SECURITY_MASTER_CACHE.pop(key, None)
+
+
+def _security_master_snapshot_signature(
+    cache_dir: Path, requested: tuple[str, ...],
+) -> tuple[tuple[str, int, int], ...] | None:
+    entries: list[tuple[str, int, int]] = []
+    for market in requested:
+        path = cache_dir / f"{market.lower()}.json"
+        try:
+            st = path.stat()
+            if path.is_file():
+                entries.append((path.name, st.st_mtime_ns, st.st_size))
+        except OSError:
+            pass
+    link_dir = cache_dir / "issuer_links"
+    if link_dir.exists():
+        if not link_dir.is_dir():
+            return None
+        for path in sorted(link_dir.glob("s20f-*.json")):
+            try:
+                st = path.stat()
+                entries.append((f"issuer_links/{path.name}", st.st_mtime_ns, st.st_size))
+            except OSError:
+                pass
+    return tuple(entries)
+
+
 class SecurityMasterStore:
     """Versioned per-market JSON snapshots with atomic replacement."""
 
@@ -591,18 +635,47 @@ class SecurityMasterStore:
     def has_market(self, market: str) -> bool:
         return self.path_for(market).is_file()
 
+    def _load_with_link_ids(
+        self,
+        *,
+        markets: tuple[str, ...] | None = None,
+        require_all: bool = False,
+    ) -> tuple[SecurityMaster, dict[tuple[str, str], str]]:
+        requested = tuple(_market(item) for item in (markets or SECURITY_MARKETS))
+        sig = _security_master_snapshot_signature(self.cache_dir, requested)
+        cache_key = (str(self.cache_dir), requested, sig) if sig is not None else None
+        if cache_key is not None:
+            with _SECURITY_MASTER_CACHE_LOCK:
+                cached = _SECURITY_MASTER_CACHE.get(cache_key)
+            if cached is not None:
+                master, link_ids = cached
+                missing = tuple(item for item in requested if item not in master.markets)
+                if require_all and missing:
+                    raise SecurityMasterUnavailableError(
+                        f"missing security-master snapshots: {', '.join(missing)}"
+                    )
+                if link_ids is None:
+                    link_ids = _cross_market_issuer_link_ids(master)
+                    with _SECURITY_MASTER_CACHE_LOCK:
+                        _SECURITY_MASTER_CACHE[cache_key] = (master, link_ids)
+                return master, link_ids
+        master = self.load(markets=requested, require_all=require_all)
+        link_ids = _cross_market_issuer_link_ids(master)
+        if cache_key is not None:
+            with _SECURITY_MASTER_CACHE_LOCK:
+                if cache_key in _SECURITY_MASTER_CACHE:
+                    _SECURITY_MASTER_CACHE[cache_key] = (_SECURITY_MASTER_CACHE[cache_key][0], link_ids)
+        return master, link_ids
+
     def issuer_link_id_for_security(self, market: str, security_id: str) -> str | None:
         """Return the current source-backed link for one exact market listing."""
-        master = self.load()
-        return _cross_market_issuer_link_ids(master).get(
-            (_market(market), _ticker_key(security_id, market))
-        )
+        _, link_ids = self._load_with_link_ids()
+        return link_ids.get((_market(market), _ticker_key(security_id, market)))
 
     def security_ids_for_issuer_link(self, market: str, issuer_link_id: str) -> tuple[str, ...]:
         """Return all current official listing IDs bound to one verified link."""
         target_market = _market(market)
-        master = self.load()
-        link_ids = _cross_market_issuer_link_ids(master)
+        master, link_ids = self._load_with_link_ids()
         return tuple(sorted({
             record.security_id
             for record in master.records
@@ -668,6 +741,7 @@ class SecurityMasterStore:
         for invalid_path in invalid_paths:
             if invalid_path != path:
                 invalid_path.unlink(missing_ok=True)
+        _invalidate_security_master_cache(self.cache_dir)
         return path
 
     def _load_issuer_link_evidence(self) -> tuple[IssuerListingEvidence, ...]:
@@ -909,6 +983,7 @@ class SecurityMasterStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         with atomic_output(path, mode="w", encoding="utf-8", newline="\n", sync=True) as stream:
             stream.write(json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n")
+        _invalidate_security_master_cache(self.cache_dir)
         return path
 
     def load(
@@ -918,6 +993,24 @@ class SecurityMasterStore:
         require_all: bool = False,
     ) -> SecurityMaster:
         requested = tuple(_market(item) for item in (markets or SECURITY_MARKETS))
+        sig = _security_master_snapshot_signature(self.cache_dir, requested)
+        cache_key = (str(self.cache_dir), requested, sig) if sig is not None else None
+        if cache_key is not None:
+            with _SECURITY_MASTER_CACHE_LOCK:
+                cached = _SECURITY_MASTER_CACHE.get(cache_key)
+            if cached is not None:
+                cached_master, _ = cached
+                missing = tuple(item for item in requested if item not in cached_master.markets)
+                if require_all and missing:
+                    raise SecurityMasterUnavailableError(
+                        f"missing security-master snapshots: {', '.join(missing)}"
+                    )
+                return SecurityMaster(
+                    cached_master.records,
+                    cached_master.markets,
+                    {k: dict(v) for k, v in cached_master.snapshots.items()},
+                    cached_master.issuer_link_evidence,
+                )
         records: list[SecurityRecord] = []
         snapshots: dict[str, dict[str, Any]] = {}
         loaded_markets: list[str] = []
@@ -964,11 +1057,22 @@ class SecurityMasterStore:
             raise SecurityMasterUnavailableError(
                 f"no security-master snapshots found in {self.cache_dir}"
             )
-        return SecurityMaster(
+        master = SecurityMaster(
             tuple(sorted(records, key=_record_sort_key)),
             tuple(loaded_markets),
             snapshots,
             self._load_issuer_link_evidence(),
+        )
+        if cache_key is not None:
+            with _SECURITY_MASTER_CACHE_LOCK:
+                if len(_SECURITY_MASTER_CACHE) >= _SECURITY_MASTER_CACHE_MAX:
+                    _SECURITY_MASTER_CACHE.pop(next(iter(_SECURITY_MASTER_CACHE)))
+                _SECURITY_MASTER_CACHE[cache_key] = (master, None)
+        return SecurityMaster(
+            master.records,
+            master.markets,
+            {k: dict(v) for k, v in master.snapshots.items()},
+            master.issuer_link_evidence,
         )
 
 

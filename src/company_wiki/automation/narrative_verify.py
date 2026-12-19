@@ -15,6 +15,7 @@ from company_wiki.source_catalog.narrative_evidence import (
     NARRATIVE_SELECTOR_NAME,
     resolve_narrative_selector_version,
 )
+from company_wiki.source_contract import ParseStatus
 from company_wiki.source_contract.source_version import SourceReadError, VerifiedContent
 from company_wiki.source_catalog.transcript_text_extract import (
     TranscriptMaterialError,
@@ -43,6 +44,7 @@ from .narrative_contracts import (
     PhysicalPathLeakError,
     PromptReviewValue,
     SourceRevisionEventPayload,
+    select_material_verification_sha256,
 )
 from company_wiki.source_catalog.narrative_official_json import OfficialProjectionAdapterError, ProjectionLoader
 from company_wiki.source_catalog.narrative_material_replay import (
@@ -55,6 +57,8 @@ from .narrative_source_guard import (
     NarrativeSourceGuardError,
     NarrativeSourceReader,
     open_verified_source,
+    source_ref,
+    validate_source_metadata,
 )
 from .narrative_summary_execution import read_summary_job_result
 from .narrative_model_runtime import resolve_model_boundary
@@ -199,6 +203,7 @@ class NarrativeVerifyHandler:
         self._reader = reader
         if pdf_replayer is not None and pdf_reading is not None:
             raise ValueError("provide one complete PDF reading implementation")
+        self._explicit_pdf_replayer = pdf_replayer is not None
         self._pdf_reading = pdf_reading or PdfReading(replayer=pdf_replayer)
         self._normalization = normalization or NarrativeNormalization()
         self.__projection_loader = projection_loader
@@ -246,10 +251,14 @@ class NarrativeVerifyHandler:
         if payload.subject.kind == "official_json":
             return self._execute_projection(context, payload, selected, summary,
                 reading_projection_version=reading_projection_version, summary_assessment=assessment)
-        opened = open_verified_source(self._reader, payload)
         review = self._current_review(selected, summary)
         context.checkpoint()
-        self._replay(opened, selected)
+        if selected.material_verification_sha256 is not None and not self._explicit_pdf_replayer:
+            self._verify_selected_artifact(payload, selected)
+        else:
+            opened = open_verified_source(self._reader, payload)
+            context.checkpoint()
+            self._replay(opened, selected)
         bundle = self._bundle(selected, summary, review,
             reading_projection_version=reading_projection_version, summary_assessment=assessment)
         context.checkpoint()
@@ -347,6 +356,35 @@ class NarrativeVerifyHandler:
                 "summary review metadata differs from selection",
             )
         return selected.prompt_review
+
+    def _verify_selected_artifact(
+        self, payload: SourceRevisionEventPayload, selected: NarrativeSelectResult
+    ) -> None:
+        """Consume the immutable verified select payload without re-hashing or re-parsing raw bytes."""
+        expected_digest = select_material_verification_sha256(selected)
+        if selected.material_verification_sha256 != expected_digest:
+            raise _VerifyFailure(
+                "LOCATOR_REPLAY_FAILED",
+                HandlerOutcome.TERMINAL_FAILURE,
+                "selected evidence verification digest differs from select artifact",
+            )
+        if any(
+            span.source_id != payload.source_ref.source_id
+            or span.parse_status != ParseStatus.PARSED
+            or {"low_ocr_confidence", "locator_unstable"}.intersection(span.quality_flags)
+            for span in selected.evidence_spans
+        ):
+            raise _VerifyFailure(
+                "LOCATOR_REPLAY_FAILED",
+                HandlerOutcome.TERMINAL_FAILURE,
+                "selected evidence spans failed structural verification",
+            )
+        ref = source_ref(payload)
+        check_admission = getattr(self._reader, "check_version_admission", None)
+        if callable(check_admission):
+            check_admission(ref, purpose="narrative_derivation")
+        metadata = self._reader.describe_version(ref)
+        validate_source_metadata(payload, metadata)
 
     def _replay(self, content: VerifiedContent, selected: NarrativeSelectResult) -> None:
         try:

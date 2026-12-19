@@ -126,35 +126,35 @@ _BACKSLASH_LOCATOR = re.compile(
     r"|\.\.\\"
 )
 
-# Forward-slash path tokens + drive-letter paths, checked on the URL-MASKED
-# string so a qualified https/ftp path/query/fragment colon, a port or an
-# in-URL ``///`` is preserved while a single-letter drive (``C://Users``), a
-# drive-relative token (``C:1secret``), a POSIX absolute path or a forward UNC
-# is still caught.  Rules:
-#   * a STANDALONE drive letter + slash (``C:/`` or ``C:\\``); the
-#     ``(?<![A-Za-z])`` lookbehind keeps the trailing ``s:/`` of ``https://``
-#     from being read as a drive letter;
-#   * a drive-RELATIVE token (``C:1secret``) — a lone drive letter + colon +
-#     a non-space/non-slash char, i.e. Windows drive-relative syntax;
-#   * a forward UNC (``//server/share``; ``//`` NOT preceded by ``:``);
-#   * a POSIX path TOKEN at a DELIMITER boundary: a ``/`` NOT glued to a
-#     preceding path-continuation char (letter / digit / ``.`` / ``_`` / ``-``)
-#     and followed by one or more non-empty segments.  This is token+context
-#     recognition, not a whitelist: start-of-string, whitespace, quotes,
-#     brackets ``[…]``, braces, assignment ``=``, colon-label ``:``, comma,
-#     semicolon and other punctuation all count as the delimiter.  A ``/``
-#     glued inside a URL path (``…/Archives/…``), a mime type
-#     (``application/pdf``) or an ``A/B/C`` / ``12/25`` prose fragment is
-#     exempt because its preceding char is a path-continuation char;
-#   * a relative-escape segment ``../``.
-_MASKED_PATH_SIGNAL = re.compile(
+_FORBIDDEN_PATH_KEYS = frozenset(
+    {
+        "absolute_path",
+        "relative_path",
+        "root_id",
+        "root_path",
+        "local_path",
+        "file_path",
+        "catalog_dir",
+        "catalog_path",
+    }
+)
+# Genuine OS filesystem prefixes and traversal tokens checked on the URL-masked
+# string.  Catalog-owned prose fields (e.g., CJK titles such as
+# "关于公司/子公司增资公告" or "类型A:公告") are never treated as filesystem
+# paths; pathlessness is enforced structurally via the explicit allowlist
+# ``_READINESS_METADATA_FIELDS`` and ``_FORBIDDEN_PATH_KEYS``.
+_OS_PATH_PREFIX_SIGNAL = re.compile(
     r"(?i)"
-    r"(?<![A-Za-z])[A-Za-z]:[\\/]"
-    r"|(?<![A-Za-z])[A-Za-z]:[^\s\\/]"
-    r"|(?<![:A-Za-z0-9])//[^/\s]"
-    r"|(?<![A-Za-z0-9._-])(/[^/\s]+)+"
+    r"(?<![A-Za-z0-9_])[A-Za-z]:[\\/]"
+    r"|(?<![:A-Za-z0-9])//[^/\s]+/[^/\s]+"
+    r"|(?<![A-Za-z0-9._-])/(?:Users|home|etc|var|tmp|opt|private|usr|bin|sbin|proc|sys|dev|mnt|media|root|srv|Volumes|Applications|Library|System)(?:/|\Z)"
+    r"|(?<![A-Za-z0-9._-])~/[^\s]+"
     r"|\.\./"
 )
+# Opaque ref-ID admission only (never applied to catalog display prose):
+# rejects Windows drive-relative forms such as ``C:1secret.txt`` or
+# ``zz://C:secret.txt`` in ``document_id`` / ``source_id``.
+_REF_ID_DRIVE_RELATIVE = re.compile(r"(?i)(?<![A-Za-z0-9_])[A-Za-z]:[^\s\\/]")
 
 
 def _mask_network_urls(value: str) -> str:
@@ -192,21 +192,26 @@ def _mask_network_urls(value: str) -> str:
 
 
 def _contains_physical_path(value: str) -> bool:
-    """True when the text carries a filesystem/location signal.
+    """True when text carries a genuine OS filesystem locator or escape.
 
-    The single source of truth for both ref-ID admission and metadata
-    projection (D00-CWP-READINESS-002/-003/-004).  Backslash/file locators are
-    checked on the raw string first (they are never URL syntax, so a scheme
-    prefix cannot launder them); QUALIFIED network URIs (multi-char scheme +
-    a real authority/host) are then masked so their legitimate ``/``-paths,
-    ``:`` colons, ports and fragments never trip the token rules, while
-    empty-authority ``scheme:///path`` locators, single-letter drives
-    (``C://``), drive-relative tokens, POSIX paths and forward UNC are still
-    caught.
+    Backslash and ``file:/`` locators are checked on the raw string first
+    (they are never valid URL syntax, so a scheme prefix cannot launder them);
+    qualified network URIs (multi-char scheme + real authority/host) are then
+    masked before checking genuine OS prefixes (Windows drives, UNC shares,
+    POSIX OS roots such as ``/Users/``, ``/home/``, ``/etc/``, ``/var/``,
+    ``/tmp/``, ``~/``, and ``../``).  Ordinary prose such as CJK titles with
+    slashes or colon-labels is preserved.
     """
     if _BACKSLASH_LOCATOR.search(value):
         return True
-    return _MASKED_PATH_SIGNAL.search(_mask_network_urls(value)) is not None
+    return _OS_PATH_PREFIX_SIGNAL.search(_mask_network_urls(value)) is not None
+
+
+def _contains_physical_path_in_ref_id(value: str) -> bool:
+    """Strict physical-path check for opaque ``document_id`` / ``source_id``."""
+    if _contains_physical_path(value):
+        return True
+    return _REF_ID_DRIVE_RELATIVE.search(_mask_network_urls(value)) is not None
 
 
 _STATUS_MAP = {
@@ -256,7 +261,7 @@ def parse_public_source_ref(payload: object) -> SourceRef:
         # Opaque IDs only: refuse any physical-location signal before the
         # catalog is touched (D00-CWP-READINESS-002).  A drive/UNC/file-URI/
         # POSIX/relative-escape document_id is a request error, never echoed.
-        if _contains_physical_path(candidate):
+        if _contains_physical_path_in_ref_id(candidate):
             raise PublicSourceRefError("invalid_source_ref")
     content_sha256 = payload["content_sha256"]
     if not isinstance(content_sha256, str) or not _SHA256.fullmatch(content_sha256):
@@ -320,20 +325,21 @@ def _readiness_response(
 
 
 def _screened_text(value: str) -> str | None:
-    """Drop any text that smells like a physical location or escape."""
+    """Drop text only when it contains a genuine OS filesystem path prefix."""
     if _contains_physical_path(value):
         return None
     return value[:_MAX_TEXT_LENGTH]
 
 
 def _screened_value(value: object) -> object | None:
-    """Recursively project a metadata value, path-screening every string.
+    """Recursively project a metadata value, enforcing structural pathlessness.
 
-    ``str`` → length-capped + physical-path-screened (``None`` drops the
-    value when a location signal is present); ``int``/``bool``/``None``
-    pass through; ``list``/``dict`` recurse (so a nested capture blob cannot
-    smuggle a path past the top-level allowlist); every other type (float,
-    non-finite, object) is dropped — the projection never invents structure.
+    ``str`` → length-capped + genuine OS path-prefix screened (``None`` drops
+    the value when a genuine OS location prefix is present); ``int``/``bool``/
+    ``None`` pass through; ``list``/``dict`` recurse (dropping any forbidden
+    physical path keys so a nested capture blob cannot smuggle paths past the
+    top-level allowlist); every other type (float, non-finite, object) is
+    dropped — the projection never invents structure.
     """
     if value is None or isinstance(value, bool):
         return value
@@ -347,7 +353,7 @@ def _screened_value(value: object) -> object | None:
     if isinstance(value, dict):
         projected_map: dict[str, object] = {}
         for key, item in value.items():
-            if not isinstance(key, str):
+            if not isinstance(key, str) or key.lower() in _FORBIDDEN_PATH_KEYS:
                 continue
             screened_key = _screened_text(key)
             screened_item = _screened_value(item)
@@ -359,17 +365,19 @@ def _screened_value(value: object) -> object | None:
 
 
 def _project_metadata(raw: object) -> dict[str, object]:
-    """Project an allowlisted, path-screened metadata view or nothing.
+    """Project an allowlisted, structurally pathless metadata view.
 
-    This projection carries catalog facts only.  By construction it cannot
-    assert file existence, readability or SHA correctness — those facts exist
-    only in a ``verify_existing_bytes`` result.
+    Pathlessness is enforced structurally via ``_READINESS_METADATA_FIELDS``
+    (never projecting ``absolute_path``, ``relative_path``, ``root_id``, etc.)
+    plus genuine OS path-prefix screening on projected strings.  By
+    construction it cannot assert file existence, readability or SHA
+    correctness — those facts exist only in a ``verify_existing_bytes`` result.
     """
     if not isinstance(raw, dict):
         return {}
     projected: dict[str, object] = {}
     for field in _READINESS_METADATA_FIELDS:
-        if field not in raw:
+        if field in _FORBIDDEN_PATH_KEYS or field not in raw:
             continue
         value = _screened_value(raw[field])
         if value is not None:

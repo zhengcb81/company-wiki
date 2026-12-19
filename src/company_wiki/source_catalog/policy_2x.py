@@ -11,6 +11,8 @@ reports migration status WITHOUT changing production scan behavior (the
 
 from __future__ import annotations
 
+from copy import deepcopy
+from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path
@@ -264,12 +266,7 @@ def doctor_root_policy(
     }
 
 
-def export_policy_2x(config: CatalogConfig) -> tuple[str, dict[str, Any]]:
-    """RootPolicySnapshot 2.0 canonical export + sha256.
-
-    Consumers (filing-fetch, revenue) verify only the policy hash; the
-    snapshot carries the ten contract fields per root (ADR-010).
-    """
+def _compute_policy_2x(config: CatalogConfig) -> tuple[str, dict[str, Any]]:
     roots = []
     for spec in config.roots:
         roots.append(
@@ -297,6 +294,32 @@ def export_policy_2x(config: CatalogConfig) -> tuple[str, dict[str, Any]]:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest(), policy
 
 
+@lru_cache(maxsize=64)
+def _export_policy_2x_cached(config: CatalogConfig) -> tuple[str, dict[str, Any]]:
+    return _compute_policy_2x(config)
+
+
+def export_policy_2x_sha256(config: CatalogConfig) -> str:
+    """Return only the cached RootPolicySnapshot 2.0 SHA-256 digest."""
+    try:
+        return _export_policy_2x_cached(config)[0]
+    except TypeError:
+        return _compute_policy_2x(config)[0]
+
+
+def export_policy_2x(config: CatalogConfig) -> tuple[str, dict[str, Any]]:
+    """RootPolicySnapshot 2.0 canonical export + sha256.
+
+    Consumers (filing-fetch, revenue) verify only the policy hash; the
+    snapshot carries the ten contract fields per root (ADR-010).
+    """
+    try:
+        digest, policy = _export_policy_2x_cached(config)
+        return digest, deepcopy(policy)
+    except TypeError:
+        return _compute_policy_2x(config)
+
+
 def _effective_reusable_2x(spec, config) -> bool:
     """Per-root reusable_for_filing if set, else the kind-level allowance."""
     if spec.reusable_for_filing is not None:
@@ -308,5 +331,6 @@ __all__ = [
     "POLICY_2X_SCHEMA_VERSION",
     "doctor_root_policy",
     "export_policy_2x",
+    "export_policy_2x_sha256",
     "load_root_policy_2x",
 ]

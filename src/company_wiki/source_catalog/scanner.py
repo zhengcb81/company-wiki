@@ -39,17 +39,12 @@ from company_wiki.catalog_storage import (
 )
 from company_wiki.source_contract import SourceManifest, SourceReadError, SourceType
 
-from .admission import (
-    FOCUS_RELATIVE_PREFIX,
-    FOCUS_ROOT_ID,
-    evaluate_admission,
-)
+from .admission import evaluate_admission
 from .assertion_values import source_fact_projection
 from .assertion_records import current_fact_record
 from .document_kinds import SIDECAR_KIND_MAP as _SIDECAR_KIND_MAP
 from .adapters.dayu import (
     construct_edgar_url as _construct_edgar_url,
-    enrich_dayu_metadata as _enrich_dayu_portfolio_metadata,
     is_dayu_document,
     read_dayu_metadata,
     sole_dayu_primary,
@@ -512,46 +507,6 @@ def _scan_root_v1(
                     excluded += 1
                     continue
                 supported.append(path)
-            relative_dir = relative_source_path(current_path, root.path)
-            # WU-702: route-configured focus scope; legacy FOCUS constants
-            # remain only for v1 configs without routes
-            if root.routes:
-                focus_scope = root.route_matches(relative_dir)
-            else:
-                focus_scope = root.root_id == FOCUS_ROOT_ID and (
-                    relative_dir == FOCUS_RELATIVE_PREFIX
-                    or relative_dir.startswith(FOCUS_RELATIVE_PREFIX + "/")
-                )
-            if not focus_scope:
-                # Legacy behavior for every directory outside the exact
-                # 重点关注 subtree: each supported file (including .source.json)
-                # is a standalone primary document.  A primary with a sibling
-                # .source.json sidecar carries the sidecar metadata (FC-501
-                # sidecar contract; FC-505: the Dropbox root must never be
-                # resolvable-MISSING when the sidecar evidence exists).
-                for path in supported:
-                    relative = relative_source_path(path, root.path)
-                    metadata = {}
-                    if not path.name.endswith(ACQUISITION_SIDECAR_SUFFIX):
-                        sidecar = path.with_name(
-                            path.name + ACQUISITION_SIDECAR_SUFFIX
-                        )
-                        if sidecar.is_file():
-                            metadata = read_metadata(sidecar)
-                    candidates.append(
-                        _Candidate(
-                            root,
-                            path,
-                            relative,
-                            relative,
-                            "original_primary",
-                            _infer_company(relative, company_names),
-                            metadata,
-                            "active",
-                            None,
-                        )
-                    )
-                continue
             sidecars = {
                 str(path)[: -len(ACQUISITION_SIDECAR_SUFFIX)]: path
                 for path in supported
@@ -566,14 +521,12 @@ def _scan_root_v1(
                 relative = relative_source_path(path, root.path)
                 sidecar = sidecars.get(str(path))
                 metadata = read_metadata(sidecar) if sidecar else {}
-                if root.kind == "dayu_portfolio":
-                    metadata = _enrich_dayu_portfolio_metadata(path, metadata, metadata_reader=metadata_reader)
                 admission = evaluate_admission(
                     root_id=root.root_id,
                     relative_path=relative,
                     metadata=metadata,
                 )
-                if admission is not None and not admission.admitted:
+                if not admission.admitted:
                     policy_excluded += 1
                     excluded += 1
                     if sidecar is not None:
@@ -613,13 +566,6 @@ def _scan_root_v1(
                 if target in primary_names:
                     continue
                 excluded += 1
-                orphan_decision = evaluate_admission(
-                    root_id=root.root_id,
-                    relative_path=relative_source_path(sidecar, root.path),
-                    metadata=read_metadata(sidecar),
-                )
-                if orphan_decision is not None:
-                    policy_excluded += 1
     else:
         raw_groups: dict[str, list[Path]] = defaultdict(list)
         paths_to_visit = (SourceRegistrationScope(root.root_id, frozenset(relative_paths)).filing_paths(

@@ -83,19 +83,37 @@ class WorkerProcessSpec:
             raise ValueError("sleep and log limits must be positive")
 
 
+def _utf8_tail_bytes(data: bytes, max_bytes: int) -> bytes:
+    """Return at most ``max_bytes`` trailing UTF-8 bytes without splitting a code point."""
+    if len(data) <= max_bytes:
+        return data
+    tail = data[-max_bytes:]
+    offset = 0
+    while offset < len(tail) and (tail[offset] & 0xC0) == 0x80:
+        offset += 1
+    return tail[offset:]
+
+
 class BoundedLogWriter(io.TextIOBase):
-    """UTF-8 tail log that never persists more than ``max_bytes``."""
+    """Append-only UTF-8 log with size-based single-generation rotation.
+
+    Normal writes append in O(len(incoming)) without reading or rewriting the
+    existing file.  When an append would exceed ``max_bytes``, the active file
+    rotates atomically to ``<name>.1`` (replacing any older backup) and the new
+    entry is written to a fresh active file bounded to ``max_bytes``.
+    """
 
     def __init__(self, path: Path, *, max_bytes: int) -> None:
         if max_bytes <= 0:
             raise ValueError("max_bytes must be positive")
         self._path = path
+        self._rotated_path = path.with_name(path.name + ".1")
         self._max_bytes = max_bytes
         self._lock = threading.Lock()
         path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size > max_bytes:
+            os.replace(path, self._rotated_path)
         path.touch(exist_ok=True)
-        if path.stat().st_size > max_bytes:
-            path.write_bytes(path.read_bytes()[-max_bytes:])
 
     def writable(self) -> bool:
         return True
@@ -105,22 +123,16 @@ class BoundedLogWriter(io.TextIOBase):
             raise TypeError("log value must be text")
         incoming = value.encode("utf-8", errors="replace")
         with self._lock:
-            with self._path.open("r+b") as stream:
-                stream.seek(0, 2)
-                size = stream.tell()
-                if size + len(incoming) <= self._max_bytes:
+            size = self._path.stat().st_size if self._path.exists() else 0
+            if size + len(incoming) <= self._max_bytes:
+                with self._path.open("ab") as stream:
                     stream.write(incoming)
-                    return len(value)
-                if len(incoming) >= self._max_bytes:
-                    retained = incoming[-self._max_bytes :]
-                else:
-                    keep = self._max_bytes - len(incoming)
-                    stream.seek(max(0, size - keep))
-                    retained = stream.read(keep) + incoming
-                retained = retained.decode("utf-8", errors="ignore").encode("utf-8")
-                stream.seek(0)
-                stream.write(retained)
-                stream.truncate()
+                return len(value)
+            if size > 0:
+                os.replace(self._path, self._rotated_path)
+            payload = _utf8_tail_bytes(incoming, self._max_bytes)
+            with self._path.open("wb") as stream:
+                stream.write(payload)
         return len(value)
 
     def flush(self) -> None:

@@ -275,6 +275,16 @@ class CatalogDatabase:
             self._coalesced_max_operations = 0
             connection.close()
 
+    def verify_schema(self) -> None:
+        """Explicitly verify live catalog schema structure against the expected DDL."""
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN")
+            _require_catalog_structure(connection, self.__schema)
+            connection.rollback()
+        finally:
+            connection.close()
+
     def __initialize(self) -> None:
         connection = self._connect()
         try:
@@ -283,8 +293,10 @@ class CatalogDatabase:
                 connection, compatible_versions=self.__schema.upgradeable_versions | {self.__schema.version},
             )
             if recorded == self.__schema.version:
-                _require_catalog_structure(connection, self.__schema)
+                mode_row = connection.execute("PRAGMA journal_mode").fetchone()
                 connection.rollback()
+                if mode_row is None or str(mode_row[0]).lower() != "wal":
+                    self._enable_wal_with_contention_retry(connection)
                 return
             connection.rollback()
             self._enable_wal_with_contention_retry(connection)
@@ -293,7 +305,6 @@ class CatalogDatabase:
             if read_catalog_format_version(
                 connection, compatible_versions=self.__schema.upgradeable_versions | {self.__schema.version},
             ) == self.__schema.version:
-                _require_catalog_structure(connection, self.__schema)
                 connection.commit()
                 return
             _execute_catalog_ddl(connection, self.__schema.ddl)

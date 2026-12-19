@@ -37,6 +37,7 @@ class LocalReadBudget(ReadBudget):
         self.max_discovery_entries = limits.max_discovery_entries
         self.discovery_groups = 0
         self.discovery_entries = 0
+        self.skipped_unhydrated_placeholders = 0
         self.optional_metadata_diagnostics: list[dict[str, str]] = []
 
     def begin_request(self):
@@ -60,6 +61,16 @@ class LocalReadBudget(ReadBudget):
         Keep it separate from bytes accepted into the existing budget. A
         generic refusal from another owner leaves triggered_bound unknown.
         """
+        consumed: dict[str, Any] = {
+            "candidates": self.candidates,
+            "charged_read_bytes": self.bytes_read,
+            "observed_charge_bytes": self.observed_charge_bytes,
+            "discovery_groups": self.discovery_groups,
+            "discovery_entries": self.discovery_entries,
+            "elapsed_seconds": round(max(0.0, time.monotonic() - self.started_at), 6),
+        }
+        if self.skipped_unhydrated_placeholders > 0:
+            consumed["skipped_unhydrated_placeholders"] = self.skipped_unhydrated_placeholders
         return {
             "schema_version": "local-read-budget/1",
             "operation": "local_read_budget",
@@ -67,14 +78,7 @@ class LocalReadBudget(ReadBudget):
             "phase": self.phase,
             "reason": reason,
             "limits": asdict(self.limits),
-            "consumed": {
-                "candidates": self.candidates,
-                "charged_read_bytes": self.bytes_read,
-                "observed_charge_bytes": self.observed_charge_bytes,
-                "discovery_groups": self.discovery_groups,
-                "discovery_entries": self.discovery_entries,
-                "elapsed_seconds": round(max(0.0, time.monotonic() - self.started_at), 6),
-            },
+            "consumed": consumed,
             "triggered_bound": self.triggered_bound,
         }
 
@@ -175,7 +179,8 @@ class LocalReadBudget(ReadBudget):
                         continue
                     status = entry.stat(follow_symlinks=False)
                     if is_hydration_required(status):
-                        raise SourceReadError("unavailable", "placeholder_not_hydrated")
+                        self.skipped_unhydrated_placeholders += 1
+                        continue
                     path = Path(entry.path)
                     if not path.resolve().is_relative_to(real_root):
                         continue

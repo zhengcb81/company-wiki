@@ -19,7 +19,7 @@ from types import MappingProxyType
 from typing import Any, Callable, Protocol
 
 from .document_kinds import PERIODIC_DOCUMENT_KINDS
-from .policy_2x import export_policy_2x
+from .policy_2x import export_policy_2x_sha256
 from .qualification import qualify_source, latest_source_index
 from .filing_scope_qualification import source_scope_qualification
 from .prompt_injection import (
@@ -126,7 +126,7 @@ class SourceQueryResult:
 class SourceVersionReader:
     """Read an exact catalog version without accepting or returning a raw path."""
 
-    __slots__ = ("__catalog", "__runtime_policy")
+    __slots__ = ("__catalog", "__runtime_policy", "__cached_read_policy")
 
     def __init__(self, catalog: CatalogReadAccess, *, runtime_policy: dict[str, Any] | None = None):
         policy = deepcopy(runtime_policy)
@@ -134,6 +134,7 @@ class SourceVersionReader:
             raise ValueError("invalid explicit compatibility snapshot")
         self.__catalog = catalog
         self.__runtime_policy = policy
+        self.__cached_read_policy: tuple[Any, str] | None = None
 
     def as_export_port(self) -> SourceExportPort:
         """Give the exporter verified bytes and metadata through its own port."""
@@ -149,7 +150,13 @@ class SourceVersionReader:
         An automatically discovered rollout file cannot grant or deny reads.
         """
         policy = self.__runtime_policy
-        read_policy_sha256 = source_read_policy_sha256(self.__catalog.config, policy)
+        config = self.__catalog.config
+        cached = self.__cached_read_policy
+        if cached is not None and cached[0] == config:
+            read_policy_sha256 = cached[1]
+        else:
+            read_policy_sha256 = source_read_policy_sha256(config, policy)
+            self.__cached_read_policy = (config, read_policy_sha256)
         resolver = SourceResolver(self.__catalog, runtime_policy=policy)
         return resolver, policy, read_policy_sha256
 
@@ -395,16 +402,29 @@ class SourceVersionReader:
         self, ref: SourceRef, resolver: SourceResolver,
     ) -> _VersionMetadataSnapshot:
         """Project recorded and derived facts under one visibility context."""
+        snapshot, _ = self.__describe_version_with_row(ref, resolver)
+        return snapshot
+
+    def __describe_version_with_row(
+        self,
+        ref: SourceRef,
+        resolver: SourceResolver,
+        *,
+        version_row: Any = None,
+        ref_verified: bool = False,
+    ) -> tuple[_VersionMetadataSnapshot, Any]:
+        """Project recorded and derived facts alongside the fetched version row."""
         if not isinstance(ref, SourceRef):
             raise TypeError("ref must be SourceRef")
-        if self.query_exact_pair_ref(ref.document_id, ref.source_id, ref.content_sha256) != ref:
+        if not ref_verified and self.query_exact_pair_ref(ref.document_id, ref.source_id, ref.content_sha256) != ref:
             raise SourceReadError("unavailable", "source_ref_changed")
-        try:
-            version_row = self.__catalog.reader.exact_source_version(ref.document_id)
-        except (CatalogReaderUnavailable, sqlite3.Error) as original_error:
-            raise SourceReadError("unavailable", "catalog_unavailable") from original_error
         if version_row is None:
-            raise SourceReadError("not_indexed", "document_not_indexed")
+            try:
+                version_row = self.__catalog.reader.exact_source_version(ref.document_id)
+            except (CatalogReaderUnavailable, sqlite3.Error) as original_error:
+                raise SourceReadError("unavailable", "catalog_unavailable") from original_error
+            if version_row is None:
+                raise SourceReadError("not_indexed", "document_not_indexed")
         observation = observe_metadata(version_row["metadata_json"])
         shared = observation.metadata
         row: dict[str, Any] = observation.project_document(dict(version_row))
@@ -446,7 +466,7 @@ class SourceVersionReader:
             "provider_document_id": claim("provider_document_id"),
             "language": claim("language"),
         }
-        return _VersionMetadataSnapshot(recorded, reported_fiscal_year(document_kind, visible))
+        return _VersionMetadataSnapshot(recorded, reported_fiscal_year(document_kind, visible)), version_row
 
     def metadata_diagnostics(self, ref: SourceRef) -> dict[str, object]:
         """Read-only field quality for an exact source, outside the v2 manifest."""
@@ -470,7 +490,7 @@ class SourceVersionReader:
         """Observe facts once and verify the actual buffer under one read context."""
         self.__validate_read_policy_pin(expected_read_policy_sha256)
         resolver, policy, global_pin = self.__read_context()
-        metadata = self.__describe_version(ref, resolver)
+        metadata, version_row = self.__describe_version_with_row(ref, resolver)
         pin = (global_pin if expected_read_policy_sha256 == global_pin else
                self.__exact_read_policy(ref, resolver, policy, metadata=metadata))
         qualification = None
@@ -479,9 +499,12 @@ class SourceVersionReader:
                 self.__catalog, ref, metadata=metadata.recorded,
                 identity_cache_dir=identity_cache_dir,
             )
-        opened = self.__verified_version(ref, purpose=purpose, expected_read_policy_sha256=None,
-                                        retain_bytes=True, current_read_policy_sha256=pin,
-                                        budget=budget, scope_qualification=qualification)
+        opened = self.__verified_version(
+            ref, purpose=purpose, expected_read_policy_sha256=None,
+            retain_bytes=True, current_read_policy_sha256=pin,
+            budget=budget, scope_qualification=qualification,
+            resolver=resolver, version_row=version_row, metadata=metadata, ref_verified=True,
+        )
         assert isinstance(opened, VerifiedContent)
         return opened, metadata.public_manifest()
 
@@ -493,16 +516,14 @@ class SourceVersionReader:
         market representation; describe_version retains the observed value.
         The final open must still verify the current bytes.
         """
-        manifest = self.describe_version(ref)
+        snapshot, version = self.__describe_version_with_row(ref, self.__resolver_for_request())
+        manifest = snapshot.public_manifest()
         try:
-            version = self.__catalog.reader.exact_source_version(ref.document_id)
             locations = self.__catalog.source_location_candidates(
                 ref.document_id, ref.source_id
             )
         except (CatalogReaderUnavailable, sqlite3.Error) as original_error:
             raise SourceReadError("unavailable", "catalog_unavailable") from original_error
-        if version is None:
-            raise SourceReadError("not_indexed", "document_not_indexed")
         roots = {root.root_id: root for root in self.__catalog.config.roots}
         capture: dict[str, object] | None = None
         for location in sorted(
@@ -826,12 +847,17 @@ class SourceVersionReader:
         retain_bytes: bool, current_read_policy_sha256: str | None = None,
         budget: SourceReadBudgetPort | None = None, scope_qualification=_SCOPE_UNOBSERVED,
         chunk_sink: SourceChunkSink | None = None,
+        resolver: SourceResolver | None = None,
+        version_row: Any = None,
+        metadata: _VersionMetadataSnapshot | None = None,
+        ref_verified: bool = False,
     ) -> VerifiedContent | VerifiedVersionReceipt:
         verified, _ = self.__verified_location(
             ref, purpose=purpose, expected_read_policy_sha256=expected_read_policy_sha256,
             retain_bytes=retain_bytes, current_read_policy_sha256=current_read_policy_sha256,
             budget=budget, scope_qualification=scope_qualification,
-            chunk_sink=chunk_sink,
+            chunk_sink=chunk_sink, resolver=resolver, version_row=version_row,
+            metadata=metadata, ref_verified=ref_verified,
         )
         return verified
 
@@ -842,6 +868,10 @@ class SourceVersionReader:
         budget: SourceReadBudgetPort | None = None, scope_qualification=_SCOPE_UNOBSERVED,
         reusable_only: bool = False,
         chunk_sink: SourceChunkSink | None = None,
+        resolver: SourceResolver | None = None,
+        version_row: Any = None,
+        metadata: _VersionMetadataSnapshot | None = None,
+        ref_verified: bool = False,
     ) -> tuple[VerifiedContent | VerifiedVersionReceipt, Mapping[str, Any] | None]:
         """Verify through the current policy and same-SHA location fallback.
 
@@ -854,26 +884,34 @@ class SourceVersionReader:
             raise SourceReadError("unavailable", "unsupported_version")
         if purpose not in _SUPPORTED_READ_PURPOSES:
             raise SourceReadError("blocked", "unsupported_purpose")
-        current = self.query_exact_pair_ref(ref.document_id, ref.source_id, ref.content_sha256)
-        if current != ref:
-            raise SourceReadError("unavailable", "source_ref_changed")
+        if not ref_verified:
+            current = self.query_exact_pair_ref(ref.document_id, ref.source_id, ref.content_sha256)
+            if current != ref:
+                raise SourceReadError("unavailable", "source_ref_changed")
         if current_read_policy_sha256 is None:
-            _, read_policy_sha256 = self.__resolver_and_read_policy(
+            read_resolver, read_policy_sha256 = self.__resolver_and_read_policy(
                 expected_read_policy_sha256, ref=ref,
             )
         else:
+            read_resolver = resolver if resolver is not None else self.__resolver_for_request()
             read_policy_sha256 = current_read_policy_sha256
-        try:
-            version_row = self.__catalog.reader.exact_source_version(ref.document_id)
-        except (CatalogReaderUnavailable, sqlite3.Error) as original_error:
-            raise SourceReadError("unavailable", "catalog_unavailable") from original_error
         if version_row is None:
-            raise SourceReadError("not_indexed", "document_not_indexed")
+            try:
+                version_row = self.__catalog.reader.exact_source_version(ref.document_id)
+            except (CatalogReaderUnavailable, sqlite3.Error) as original_error:
+                raise SourceReadError("unavailable", "catalog_unavailable") from original_error
+            if version_row is None:
+                raise SourceReadError("not_indexed", "document_not_indexed")
 
         if purpose == "filing_reuse":
             if scope_qualification is _SCOPE_UNOBSERVED:
+                if metadata is None:
+                    metadata, version_row = self.__describe_version_with_row(
+                        ref, read_resolver, version_row=version_row, ref_verified=True,
+                    )
                 scope_qualification = source_scope_qualification(
-                    self.__catalog, ref, metadata=self.describe_version(ref))
+                    self.__catalog, ref, metadata=metadata.public_manifest(),
+                )
             elif scope_qualification is not None and scope_qualification.ref != ref:
                 raise SourceReadError("unavailable", "source_scope_ref_changed")
         elif scope_qualification is _SCOPE_UNOBSERVED:
@@ -887,7 +925,6 @@ class SourceVersionReader:
             raise SourceReadError("unavailable", "catalog_unavailable") from original_error
         if not candidates:
             raise SourceReadError("unavailable", "no_indexed_location")
-        read_resolver = self.__resolver_for_request()
 
         supplied_budget = budget is not None
         if budget is None:
@@ -900,7 +937,7 @@ class SourceVersionReader:
         saw_non_denied_location = False
         all_admitted_missing = True
         all_root_denied = True
-        policy_sha256, _ = export_policy_2x(config)
+        policy_sha256 = export_policy_2x_sha256(config)
         for location in sorted(candidates, key=lambda item: item.candidate_rank):
             sink_active = False
             try:

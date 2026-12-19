@@ -126,7 +126,6 @@ class LocalNarrativeObjectStore:
         digest = hashlib.sha256(data).hexdigest()
         key = f"objects/sha256/{digest[:2]}/{digest}.json"
         target = self._physical_path(key)
-        target.parent.mkdir(parents=True, exist_ok=True)
 
         repair = False
         if target.exists():
@@ -141,6 +140,8 @@ class LocalNarrativeObjectStore:
 
         if before_create is not None:
             before_create(key, len(data))
+
+        target.parent.mkdir(parents=True, exist_ok=True)
 
         temporary_name: str | None = None
         try:

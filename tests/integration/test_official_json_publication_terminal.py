@@ -512,21 +512,30 @@ def test_publish_subject_generation_and_read_uses_one_fresh_view_per_operation(
             )
 
 
-@pytest.mark.parametrize("final_limit", [2 * 1024**2, 3 * 1024**2], ids=["exhausted", "admitted"])
-def test_terminal_compaction_keeps_owner_admitted_large_artifact(tmp_path, final_limit):
+@pytest.mark.parametrize(
+    "persistent_limit,final_limit,expect_error",
+    [
+        (2 * 1024**2, 3 * 1024**2, "PERSISTENT_BYTES_EXCEEDED"),
+        (8 * 1024**2, 2 * 1024**2, None),
+    ],
+    ids=["cumulative_exhausted", "large_object_admitted_within_cumulative"],
+)
+def test_terminal_compaction_keeps_owner_admitted_large_artifact(
+    tmp_path, persistent_limit, final_limit, expect_error
+):
     answer = "We expect to deliver equipment during the fourth quarter. " * 20_000
     with publication_state(tmp_path, answer_text=answer) as state:
         budget = BatchStorageBudget(
             files=(), persistent_dirs=(state.objects.root,), scratch_dirs=(),
-            max_persistent_bytes=8 * 1024**2, max_scratch_bytes=4 * 1024**2,
+            max_persistent_bytes=persistent_limit, max_scratch_bytes=4 * 1024**2,
         )
         objects = LocalNarrativeObjectStore(
             state.objects.root, write_policy=budget.object_write_policy(final_limit),
         )
         state.artifacts = NarrativeArtifactStore(state.catalog.store, objects)
         assert 2 * 1024**2 < state.item.bundle.encoded_size < 3 * 1024**2
-        if final_limit < state.item.bundle.encoded_size:
-            with pytest.raises(StorageBudgetExceeded, match="FINAL_BYTES_EXCEEDED"):
+        if expect_error is not None:
+            with pytest.raises(StorageBudgetExceeded, match=expect_error):
                 dispatch(state)
             with pytest.raises(NarrativeArtifactNotVisibleError):
                 state.artifacts.visible_version_for_effect(state.item.effect.effect_id)

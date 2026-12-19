@@ -77,9 +77,8 @@ class RawNarrativeSelector:
                 raise NarrativeMaterialError("SOURCE_HASH_MISMATCH", str(exc)) from exc
         if source_metadata.source_class == "filing" and source_ref.mime_type in NORMALIZED_MIME_TYPES:
             return self._select_normalized(data, source_ref, source_metadata, checkpoint)
-        raw = data.data if isinstance(data, VerifiedContent) else data
         if source_metadata.source_class == "filing":
-            return self._select_pdf(raw, source_ref, source_metadata, checkpoint)
+            return self._select_pdf(data, source_ref, source_metadata, checkpoint)
         return self._select_transcript(data, source_ref, source_metadata, checkpoint)
 
     def _select_normalized(
@@ -123,7 +122,7 @@ class RawNarrativeSelector:
         return self._default_budget_factory()
 
     def _select_pdf(
-        self, data: bytes, source_ref: SourceRefValue, source_metadata: SourceMetadataValue,
+        self, data: bytes | VerifiedContent, source_ref: SourceRefValue, source_metadata: SourceMetadataValue,
         checkpoint: Callable[[], None],
     ) -> RawNarrativeSelection:
         if source_ref.mime_type != "application/pdf":

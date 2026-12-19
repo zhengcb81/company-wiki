@@ -23,10 +23,6 @@ from company_wiki.source_catalog import (
     RootSpec,
     SourceCatalog,
 )
-from company_wiki.source_catalog.admission import (
-    FOCUS_RELATIVE_PREFIX,
-    FOCUS_ROOT_ID,
-)
 from company_wiki.source_catalog.artifact_handle import (
     ARTIFACT_HANDLE_SCHEMA_VERSION,
     validate_artifact,
@@ -106,14 +102,14 @@ def _external_catalog(tmp_path: Path) -> SourceCatalog:
 def _focus_catalog(tmp_path: Path) -> SourceCatalog:
     project = tmp_path / "projectf"
     root = tmp_path / "Dropbox" / "Stock"
-    focus = root / FOCUS_RELATIVE_PREFIX
+    focus = root / "重点关注"
     focus.mkdir(parents=True)
     (focus / "Acme招股说明书.txt").write_text(_PROSPECTUS_TEXT, encoding="utf-8")
     catalog = SourceCatalog(
         CatalogConfig(
             project_root=project,
             catalog_dir=project / ".source_catalog",
-            roots=(RootSpec(FOCUS_ROOT_ID, root, "directory", priority=30),),
+            roots=(RootSpec("dropbox_stock", root, "directory", priority=30),),
         )
     )
     catalog.scan()

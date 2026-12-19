@@ -1277,3 +1277,44 @@ def test_stream_version_uses_request_budget_instead_of_legacy_fixed_file_cap(
         assert budget.bytes_read == len(BODY)
     finally:
         catalog.close()
+
+
+def test_export_policy_2x_cached_and_open_described_avoids_redundant_queries(
+    source_version_fixture, tmp_path, monkeypatch,
+):
+    from company_wiki.source_catalog import policy_2x as policy_2x_mod
+
+    catalog, _paths, _roots, ids = source_version_fixture(tmp_path)
+    try:
+        # 1) export_policy_2x caches per CatalogConfig and returns isolated deep copies.
+        digest_a, payload_a = export_policy_2x(catalog.config)
+        payload_a["roots"].clear()
+        digest_b, payload_b = export_policy_2x(catalog.config)
+        assert digest_a == digest_b
+        assert len(payload_b["roots"]) == len(catalog.config.roots)
+        assert policy_2x_mod.export_policy_2x_sha256(catalog.config) == digest_a
+
+        # 2) describe_candidate and open_described_version reuse already-fetched
+        # version rows and cached policy digest without redundant DB/policy lookups.
+        reader = SourceVersionReader(catalog)
+        ref = reader.query_ref(ids["document_id"], ids["source_id"], SHA)
+        exact_calls = 0
+        orig_exact = catalog.reader.exact_source_version
+
+        def spy_exact(*args, **kwargs):
+            nonlocal exact_calls
+            exact_calls += 1
+            return orig_exact(*args, **kwargs)
+
+        monkeypatch.setattr(catalog.reader, "exact_source_version", spy_exact)
+        candidate = reader.describe_candidate(ref)
+        assert candidate["source_id"] == ids["source_id"]
+        assert exact_calls == 1
+
+        exact_calls = 0
+        content, metadata = reader.open_described_version(ref, purpose="filing_reuse")
+        assert content.data == BODY
+        assert metadata["source_id"] == ids["source_id"]
+        assert exact_calls == 1
+    finally:
+        catalog.close()

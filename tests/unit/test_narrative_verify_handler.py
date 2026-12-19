@@ -629,3 +629,31 @@ def test_verify_handler_keeps_generation_language_after_current_observation_chan
     assert bundle.source_metadata.language == selected.source_metadata.language
     assert bundle.replay.locator_count == len(selected.evidence_spans)
     assert len(raw.effects) == 1
+
+
+def test_verify_handler_reuses_verified_select_artifact_and_catches_tampering(monkeypatch) -> None:
+    from company_wiki.automation.narrative_contracts import select_material_verification_sha256
+
+    data, base_selected = _selected()
+    verified_dict = base_selected.to_dict()
+    verified_dict["material_verification_sha256"] = select_material_verification_sha256(base_selected)
+    verified_selected = NarrativeSelectResult.from_dict(verified_dict)
+    summary = _summary(verified_selected)
+    reader = FakeReader(verified_selected, data)
+
+    def fail_if_reopened(*_args, **_kwargs):
+        raise AssertionError("verify must not re-open raw PDF when select artifact is verified")
+
+    monkeypatch.setattr(reader, "open_version", fail_if_reopened)
+    raw = _run(data, verified_selected, summary, reader=reader)
+    assert raw.outcome is HandlerOutcome.SUCCEEDED, raw.error
+    assert len(raw.effects) == 1
+
+    # Tampering with a span while keeping the stale verification digest fails closed.
+    tampered_dict = verified_selected.to_dict()
+    tampered_dict["material_verification_sha256"] = "0" * 64
+    tampered = NarrativeSelectResult.from_dict(tampered_dict)
+    tampered_res = _run(data, tampered, _summary(tampered), reader=reader)
+    assert tampered_res.outcome is HandlerOutcome.TERMINAL_FAILURE
+    assert tampered_res.error is not None and tampered_res.error.code == "LOCATOR_REPLAY_FAILED"
+    assert tampered_res.effects == ()

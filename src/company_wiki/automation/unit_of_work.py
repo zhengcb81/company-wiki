@@ -44,18 +44,36 @@ class UnitOfWork:
     def open_reader(self) -> sqlite3.Connection:
         if self._timeout_seconds is None:
             return open_automation_readonly_connection(self._db_path)
-        return open_automation_readonly_connection(self._db_path, timeout_seconds=self._timeout_seconds)
+        return open_automation_readonly_connection(
+            self._db_path, timeout_seconds=self._timeout_seconds,
+        )
+
+    def open_snapshot_reader(self) -> sqlite3.Connection:
+        if self._timeout_seconds is None:
+            return open_automation_readonly_connection(self._db_path, snapshot=True)
+        return open_automation_readonly_connection(
+            self._db_path, timeout_seconds=self._timeout_seconds, snapshot=True,
+        )
 
     def open_writer(self) -> sqlite3.Connection:
         return open_automation_writable_connection(
             self._db_path, timeout_seconds=self._timeout_seconds, create=False,
         )
 
-    def read(self, operation: Callable[[sqlite3.Connection], T]) -> T:
+    def read(
+        self,
+        operation: Callable[[sqlite3.Connection], T],
+        *,
+        snapshot: bool = False,
+    ) -> T:
         connection = self.open_reader()
         try:
+            if snapshot and not connection.in_transaction:
+                connection.execute("BEGIN")
             return operation(connection)
         finally:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
             connection.close()
 
     def write(self, operation: Callable[[sqlite3.Connection], T], *, busy_message: str) -> T:
