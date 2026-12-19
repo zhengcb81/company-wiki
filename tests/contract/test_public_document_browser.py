@@ -1458,3 +1458,163 @@ def test_browse_hint_fallback_cwp_adapter_contract_pagination_reopen_and_cli(tmp
         "state": "blocked",
         "reason": "invalid_security_hints",
     }
+
+
+# --- BCP-47 language prefix matching -----------------------------------------
+
+
+def test_browse_language_filter_matches_bcp47_prefixes_case_insensitively(tmp_path):
+    companies = tmp_path / "companies"
+    base_dir = companies / "Acme" / "raw" / "financial_reports" / "annual"
+    lang_docs: dict[str, bytes] = {
+        "zh": b"%PDF-1.4 acme lang zh",
+        "zh-CN": b"%PDF-1.4 acme lang zh-CN",
+        "zh-Hans": b"%PDF-1.4 acme lang zh-Hans",
+        "zh-HK": b"%PDF-1.4 acme lang zh-HK",
+        "zh-TW": b"%PDF-1.4 acme lang zh-TW",
+        "zh-CN-x-custom": b"%PDF-1.4 acme lang zh-CN-x-custom",
+        "en": b"%PDF-1.4 acme lang en",
+        "en-US": b"%PDF-1.4 acme lang en-US",
+        "en-GB": b"%PDF-1.4 acme lang en-GB",
+    }
+    for idx, (lang, body) in enumerate(lang_docs.items(), start=1):
+        _write_doc(
+            base_dir,
+            f"doc_{idx}.pdf",
+            body,
+            _sidecar(
+                kind="annual_report",
+                fiscal_year=2024,
+                provider_id=f"acme-lang-{idx}",
+                filing_date="2025-03-15",
+                language=lang,
+            ),
+        )
+    # Also include a document with language=None in sidecar (omitted).
+    no_lang_body = b"%PDF-1.4 acme lang missing"
+    no_lang_sidecar = _sidecar(
+        kind="annual_report",
+        fiscal_year=2024,
+        provider_id="acme-lang-none",
+        filing_date="2025-03-15",
+    )
+    del no_lang_sidecar["language"]
+    _write_doc(base_dir, "doc_none.pdf", no_lang_body, no_lang_sidecar)
+
+    catalog = SourceCatalog(_config(tmp_path, _roots(tmp_path)))
+    catalog.scan()
+    try:
+        browser = PublicDocumentBrowser(catalog)
+
+        def shas_for(languages: list[str] | None) -> set[str]:
+            res = _browse(browser, language=languages)
+            return {item["source_ref"]["content_sha256"] for item in res["items"]}
+
+        # "zh" matches all zh* BCP-47 tags without matching en* or None.
+        expected_zh = {
+            _sha(lang_docs[tag])
+            for tag in ("zh", "zh-CN", "zh-Hans", "zh-HK", "zh-TW", "zh-CN-x-custom")
+        }
+        zh_res = _browse(browser, language=["zh"])
+        assert zh_res["state"] == "available"
+        assert zh_res["page"]["total"] == len(expected_zh)
+        assert {i["source_ref"]["content_sha256"] for i in zh_res["items"]} == expected_zh
+        assert _sha(lang_docs["en"]) not in expected_zh
+        assert _sha(no_lang_body) not in {
+            i["source_ref"]["content_sha256"] for i in zh_res["items"]
+        }
+
+        # Case-insensitive matching ("ZH" matches "zh-CN", "zh-HK", "zh", ...).
+        assert shas_for(["ZH"]) == expected_zh
+
+        # Exact region tag "zh-CN" matches ONLY "zh-CN" and "zh-CN-..." (NOT "zh-TW", "zh-HK", "zh").
+        expected_zh_cn = {
+            _sha(lang_docs["zh-CN"]),
+            _sha(lang_docs["zh-CN-x-custom"]),
+        }
+        assert shas_for(["zh-CN"]) == expected_zh_cn
+        assert shas_for(["zh-cn"]) == expected_zh_cn
+        assert _sha(lang_docs["zh-TW"]) not in shas_for(["zh-CN"])
+        assert _sha(lang_docs["zh"]) not in shas_for(["zh-CN"])
+
+        # "en" matches "en", "en-US", "en-GB" and excludes all zh* and None.
+        expected_en = {_sha(lang_docs[tag]) for tag in ("en", "en-US", "en-GB")}
+        assert shas_for(["en"]) == expected_en
+        assert shas_for(["EN"]) == expected_en
+
+        # Combined filter matches union of requested BCP-47 tags.
+        assert shas_for(["zh-TW", "en-GB"]) == {
+            _sha(lang_docs["zh-TW"]),
+            _sha(lang_docs["en-GB"]),
+        }
+    finally:
+        catalog.close()
+
+
+def test_matches_language_bcp47_edge_cases():
+    from company_wiki.source_catalog.models import CatalogBrowseVersion
+
+    def make_version(language: str | None) -> CatalogBrowseVersion:
+        return CatalogBrowseVersion(
+            document_id="doc-1",
+            source_id="src-1",
+            content_sha256="a" * 64,
+            byte_size=10,
+            mime_type="application/pdf",
+            primary=True,
+            ordinal=1,
+            title="Test",
+            document_kind="annual_report",
+            published_date="2025-03-15",
+            source_status="active",
+            fiscal_year=2024,
+            period_start="2024-01-01",
+            period_end="2024-12-31",
+            language=language,
+            market="CN",
+            canonical_entity_id=ENT,
+            display_name="Acme",
+            first_seen_at="2025-03-15T00:00:00Z",
+            roles=("original",),
+            resolvable=True,
+        )
+
+    def matches(actual: str | None, requested: list[str] | None) -> bool:
+        filters = {
+            "market": None,
+            "document_kinds": None,
+            "fiscal_years": None,
+            "language": requested,
+            "source_statuses": None,
+        }
+        return PublicDocumentBrowser._matches(filters, make_version(actual))
+
+    # None or empty language never matches an active language filter,
+    # and still matches when no language filter is active.
+    assert matches(None, None) is True
+    assert matches(None, ["zh"]) is False
+    assert matches("", ["zh"]) is False
+    assert matches("   ", ["zh"]) is False
+
+    # BCP-47 subtag boundary: "zh" matches "zh" and "zh-*" but NOT "zhx".
+    assert matches("zh", ["zh"]) is True
+    assert matches("zh-CN", ["zh"]) is True
+    assert matches("ZH-Hans", ["zh"]) is True
+    assert matches("zh-HK", ["ZH"]) is True
+    assert matches("zh-TW", ["zh"]) is True
+    assert matches("zhx", ["zh"]) is False
+    assert matches("en", ["zh"]) is False
+
+    # Specific region tag "zh-CN" matches "zh-CN" and "zh-CN-..." only.
+    assert matches("zh-CN", ["zh-CN"]) is True
+    assert matches("zh-cn", ["ZH-CN"]) is True
+    assert matches("zh-CN-x-custom", ["zh-CN"]) is True
+    assert matches("zh-TW", ["zh-CN"]) is False
+    assert matches("zh", ["zh-CN"]) is False
+
+    # English subtag prefixes.
+    assert matches("en", ["en"]) is True
+    assert matches("en-US", ["en"]) is True
+    assert matches("en-GB", ["en"]) is True
+    assert matches("en-US", ["en-GB"]) is False
+    assert matches("zh-CN", ["en"]) is False

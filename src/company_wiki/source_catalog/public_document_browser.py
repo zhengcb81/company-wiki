@@ -39,6 +39,7 @@ of the v2 read slice:
 from __future__ import annotations
 
 import base64
+from collections.abc import Sequence
 import hashlib
 import json
 import re
@@ -241,6 +242,28 @@ def _filters_conflict(request_filters: dict[str, Any],
         if pinned is None or pinned == []:
             return True
         if list(requested) != list(pinned):
+            return True
+    return False
+
+
+def _language_matches(actual: str | None, requested: Sequence[str]) -> bool:
+    """Match BCP-47 language tags by case-insensitive subtag prefix.
+
+    A requested tag matches when ``actual`` equals it or starts with
+    ``<tag>-`` (e.g. ``"zh"`` matches ``"zh"``, ``"zh-CN"``, ``"zh-Hans"``,
+    ``"zh-HK"``, ``"zh-TW"``; ``"zh-CN"`` matches ``"zh-CN"`` and
+    ``"zh-CN-..."`` but not ``"zh-TW"``).
+    """
+    if actual is None:
+        return False
+    actual_lower = actual.strip().lower()
+    if not actual_lower:
+        return False
+    for tag in requested:
+        req_lower = tag.strip().lower()
+        if not req_lower:
+            continue
+        if actual_lower == req_lower or actual_lower.startswith(req_lower + "-"):
             return True
     return False
 
@@ -491,7 +514,7 @@ class PublicDocumentBrowser:
                 and version.fiscal_year not in filters["fiscal_years"]:
             return False
         if filters["language"] is not None \
-                and version.language not in filters["language"]:
+                and not _language_matches(version.language, filters["language"]):
             return False
         if filters["source_statuses"] is not None \
                 and version.source_status not in filters["source_statuses"]:
