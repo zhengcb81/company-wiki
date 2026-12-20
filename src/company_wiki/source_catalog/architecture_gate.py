@@ -109,7 +109,7 @@ _ROOT_HARDCODE_TOKENS = (
 # Exact source-relative paths: only these owners interpret physical layouts
 # or retain a documented historical import format. No basename-wide exemption.
 _ROOT_HARDCODE_ALLOWED_FILES = frozenset({
-    "adapters/registry.py", "policy_2x.py", "policy_3x.py", "config.py",
+    "adapters/registry.py", "policy.py", "config.py",
     "adapter_dispatch.py", "adapters/company_raw.py", "adapters/dayu.py",
     "adapters/sidecar.py", "scanner.py", "models.py", "canonical_writer.py",
     "portfolio_promoter.py", "admission.py", "focus_cleanup.py", "architecture_gate.py",

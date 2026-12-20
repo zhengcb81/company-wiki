@@ -2,7 +2,7 @@ import importlib.util
 import json
 from pathlib import Path
 import pytest
-import fetch_filing
+import filing_fetch.jobs.fetch_filing as fetch_filing
 ROOT = Path(__file__).resolve().parent
 
 def _configured_runtime(tmp_path):

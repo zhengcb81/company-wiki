@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 import pytest
-import fetch_filing
+import filing_fetch.jobs.fetch_filing as fetch_filing
 
 
 REPO = Path(os.environ["FF_V2_CODE_ROOT"])

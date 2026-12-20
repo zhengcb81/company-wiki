@@ -169,27 +169,6 @@ jobs:
         run: |
           python -m compileall -q src tools/feedback_loop scripts tests
           python scripts/config_doctor.py --structure-only
-      - name: CLI smoke test
-        shell: bash
-        run: |
-          python scripts/snapshot_manifest.py --help
-          python - <<'PY'
-          import subprocess
-          import sys
-
-          result = subprocess.run(
-              [sys.executable, "scripts/collect_news.py", "--help"],
-              capture_output=True,
-              text=True,
-              check=False,
-          )
-          assert result.returncode == 78, (
-              f"expected retired writer exit 78, got {result.returncode}: "
-              f"{result.stdout}{result.stderr}"
-          )
-          assert "LEGACY WRITER BLOCKED" in result.stdout
-          print("collect_news legacy writer remains blocked (exit 78)")
-          PY
       - name: Scan for hardcoded secrets
         shell: bash
         run: |

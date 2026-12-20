@@ -19,7 +19,8 @@ CWP = Path(__file__).resolve().parents[1]
 FF = Path(os.environ.get("FF_V2_CODE_ROOT", CWP.parent / "filing-fetch"))
 ET = Path(os.environ.get("ET_CODE_ROOT", CWP.parent / "earnings-transcripts/earnings-transcripts"))
 sys.path.insert(0, str(FF / "scripts"))
-from transcript_tool_transport import EarningsTranscriptsTransport  # noqa: E402
+sys.path.insert(0, str(FF / "src"))
+from filing_fetch.transcripts.transcript_tool_transport import EarningsTranscriptsTransport  # noqa: E402
 
 
 def _fixture(tmp_path, monkeypatch):
@@ -92,7 +93,7 @@ def test_large_fmp_original_reaches_storage_and_is_not_downloaded_twice(tmp_path
     ref = result["source_ref"]
     assert ref["byte_size"] == len(original)
     assert ref["content_sha256"] == hashlib.sha256(original).hexdigest()
-    from ff_company_wiki_connection import command_for
+    from filing_fetch.transport.ff_company_wiki_connection import command_for
     opened = subprocess.run([*command_for(root, "open"), "--document-id", ref["document_id"],
         "--source-id", ref["source_id"], "--content-sha256", ref["content_sha256"],
         "--purpose", "preview"], capture_output=True, env=transport._wiki_env(), timeout=30)

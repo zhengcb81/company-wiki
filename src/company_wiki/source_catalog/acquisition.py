@@ -24,7 +24,6 @@ from .acquisition_contracts import (
     require_acquisition_date,
     require_acquisition_text,
 )
-from .authorization import DownloadAuthorization
 from .document_kinds import PERIODIC_DOCUMENT_KINDS
 from .download_budget import AcquisitionBudget, AcquisitionBudgetExceeded
 from .gap_plan import GapPlan, build_gap_plan
@@ -211,31 +210,10 @@ class AcquisitionCoordinator:
         self,
         request: SourceRequest,
         *,
-        authorization: DownloadAuthorization | None = None,
         budget: AcquisitionBudget | None = None,
     ) -> AcquisitionResult:
-        """Compatibility staging API; production transactions use select/stage.
-
-        Legacy authorization objects describe requested target/caps only.
-        Their unsigned policy/gap digests and expiry are not permissions.
-        """
-        scope = None
-        if authorization is not None:
-            if not isinstance(authorization, DownloadAuthorization):
-                raise TypeError("authorization must be DownloadAuthorization")
-            def scope(c):
-                return (c.provider == authorization.provider
-                        and c.provider_document_id in authorization.allowed_accessions)
-            if authorization.max_items < 1:
-                raise AcquisitionError("candidate scope allows no items")
-            if budget is None:
-                budget = AcquisitionBudget.from_limits(max_response_bytes=authorization.max_bytes,
-                    max_seconds=30, max_cost_usd="0")
-            else:
-                budget.max_response_bytes = min(budget.max_response_bytes, authorization.max_bytes)
-                if budget.response_bytes_used > budget.max_response_bytes:
-                    raise AcquisitionError("candidate byte scope already exceeded")
-        selected = self.select(request, budget=budget, candidate_scope=scope)
+        """Compatibility staging API; production transactions use select/stage."""
+        selected = self.select(request, budget=budget)
         if selected.status is not AcquisitionStatus.SELECTED:
             return selected
         return self.stage_selected(request, selected, budget=budget)

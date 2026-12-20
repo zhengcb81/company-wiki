@@ -340,25 +340,50 @@ def test_stale_takeover_is_serialized_across_the_final_unlink(tmp_path, monkeypa
 
 
 @pytest.mark.windows_native
-@pytest.mark.skipif(os.name != "nt", reason="Windows CIM identity fallback")
-def test_windows_cim_fallback_parses_creation_time_without_wmi_dependency(monkeypatch):
+@pytest.mark.skipif(os.name != "nt", reason="Windows OpenProcess access-denied fast path")
+def test_windows_open_process_access_denied_treats_pid_live_without_cim(monkeypatch):
     import company_wiki.source_catalog.lock as lock_module
 
-    captured = {}
-    def fake_run(command, **kwargs):
-        captured["command"] = command
-        captured["kwargs"] = kwargs
-        return lock_module.subprocess.CompletedProcess(
-            command, 0, stdout="2026-11-10T22:00:00.0000000Z", stderr=""
-        )
+    assert not hasattr(lock_module, "_windows_creation_time_via_cim")
+    assert not hasattr(lock_module, "subprocess")
 
-    monkeypatch.setattr(lock_module.subprocess, "run", fake_run)
-    creation_time = lock_module._windows_creation_time_via_cim(os.getpid())
+    class _FakeFn:
+        argtypes = ()
+        restype = None
 
-    assert creation_time == 1_794_348_000.0
-    assert str(os.getpid()) in captured["command"][-1]
-    assert captured["kwargs"]["timeout"] == 5
-    assert captured["kwargs"]["check"] is False
+        def __init__(self, result):
+            self._result = result
+
+        def __call__(self, *args):
+            return self._result
+
+    class _FakeKernel32:
+        def __init__(self):
+            self.OpenProcess = _FakeFn(0)
+            self.GetExitCodeProcess = _FakeFn(0)
+            self.GetProcessTimes = _FakeFn(0)
+            self.QueryFullProcessImageNameW = _FakeFn(0)
+            self.CloseHandle = _FakeFn(0)
+
+    monkeypatch.setattr(lock_module.ctypes, "WinDLL", lambda *_a, **_kw: _FakeKernel32())
+
+    monkeypatch.setattr(lock_module.ctypes, "get_last_error", lambda: 5)
+    denied = lock_module._process_identity(12345)
+    assert denied == {
+        "live": True,
+        "creation_time": None,
+        "executable": None,
+        "verification": "unavailable",
+    }
+
+    monkeypatch.setattr(lock_module.ctypes, "get_last_error", lambda: 87)
+    missing = lock_module._process_identity(12345)
+    assert missing == {
+        "live": False,
+        "creation_time": None,
+        "executable": None,
+        "verification": "not_live",
+    }
 
 
 @pytest.mark.windows_native

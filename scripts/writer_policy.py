@@ -22,20 +22,20 @@ from typing import Mapping
 BLOCKED_EXIT_CODE = 78
 SCRIPTS_DIR = Path(__file__).resolve().parent
 
-# These tools write only isolated receipts/manifests or inspect the repository.
-# Production-data writers, test frameworks, cleanup tools, and migration tools
-# are intentionally absent.  config_doctor is the read-only production-config
-# maintenance entry (R4.1/N-05) and must behave the same in every startup mode.
-# The retired engineering gates/batch shells left this list in G5-CWP-CHECKS;
-# they now belong to RETIRED_ENGINEERING_TOOL_SCRIPTS below.
+# These active tools write only isolated receipts/manifests or inspect the
+# repository.  Production-data writers, test frameworks, cleanup tools, and
+# migration tools are intentionally absent.  config_doctor is the read-only
+# production-config maintenance entry (R4.1/N-05) and must behave the same in
+# every startup mode.  The archived legacy control tools
+# (snapshot_manifest.py, wr109_step6_capture.py) are permanently retired below;
+# the retired engineering gates/batch shells left this list in G5-CWP-CHECKS
+# and now belong to RETIRED_ENGINEERING_TOOL_SCRIPTS below.
 CONTROL_TOOL_ALLOWLIST = frozenset(
     {
         "config_doctor.py",
         "legacy_observer.py",
         "recovery_baseline.py",
         "secret_audit.py",
-        "snapshot_manifest.py",
-        "wr109_step6_capture.py",
     }
 )
 
@@ -74,9 +74,10 @@ SOURCE_WORKFLOW_TOOL_ALLOWLIST = frozenset(
 )
 
 # These entry points create or orchestrate legacy research semantics, formal
-# research output, review/Wiki state, or destructive cleanup/reset operations.
-# The source-only and immutable-raw boundaries are permanent: compatibility
-# environment variables must never restore them.
+# research output, review/Wiki state, destructive cleanup/reset operations, or
+# the archived legacy control receipts.  The source-only and immutable-raw
+# boundaries are permanent: compatibility environment variables must never
+# restore them.
 PERMANENTLY_RETIRED_SCRIPTS = frozenset(
     {
         "auto_synthesis.py",
@@ -110,6 +111,7 @@ PERMANENTLY_RETIRED_SCRIPTS = frozenset(
         "reset_ingested.py",
         "review_queue.py",
         "scheduler.py",
+        "snapshot_manifest.py",
         "stage3_analyze.py",
         "stage4_review.py",
         "stage5_ingest.py",
@@ -117,6 +119,7 @@ PERMANENTLY_RETIRED_SCRIPTS = frozenset(
         "tag_segments.py",
         "valuation_engine.py",
         "wikilinks.py",
+        "wr109_step6_capture.py",
     }
 )
 

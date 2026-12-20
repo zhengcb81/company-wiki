@@ -66,6 +66,7 @@ overrides the fallback parent (tests only).
 
 from __future__ import annotations
 
+import gc
 import getpass
 import json
 import os
@@ -164,6 +165,14 @@ def _record(decision: dict) -> None:
             handle.write(json.dumps(decision, ensure_ascii=True) + "\n")
 
 
+def _extended_length_path(path: Path) -> str:
+    """Windows extended-length form so deep pytest scratch can be reaped."""
+    text = os.path.abspath(str(path))
+    if os.name == "nt" and not text.startswith("\\\\?\\"):
+        return "\\\\?\\" + text
+    return text
+
+
 def _remove_readonly(function, path, exc_info) -> None:
     """Retry owned pytest scratch cleanup after clearing Git's read-only bit."""
     error = exc_info[1]
@@ -212,7 +221,8 @@ def pytest_unconfigure(config) -> None:
         "dir": str(fallback_path),
         "existed": fallback_path.exists(),
     }
-    shutil.rmtree(fallback_path, onerror=_remove_readonly)
+    gc.collect()
+    shutil.rmtree(_extended_length_path(fallback_path), onerror=_remove_readonly)
     record["removed"] = not fallback_path.exists()
     print(CLEANUP_PREFIX + json.dumps(record, ensure_ascii=True), flush=True)
     path = os.environ.get(DECISION_FILE_ENV)

@@ -42,11 +42,9 @@ TIER1 = {
     "gap_plan.py": 95,
     "migration.py": 95,
     "visibility_bridge.py": 95,
-    "dropbox_governance.py": 95,
     "restore.py": 95,
     "producer_events.py": 95,
     "artifact_handle.py": 95,
-    "canary_registry.py": 95
 }
 TIER2 = {
     "acquisition_journal.py": 85,
@@ -72,10 +70,8 @@ FROZEN = {
     "adapters/parity.py": 100,
     "adapters/registry.py": 100,
     "architecture_gate.py": 75,
-    "archive_retired_evidence.py": 95,
     "artifact_backfill.py": 79,
     "assertion_service.py": 86,
-    "authorization.py": 89,
     "backfill_v2.py": 85,
     "canonical_writer.py": 72,
     "catalog_size_report.py": 92,
@@ -98,7 +94,6 @@ FROZEN = {
     "observability.py": 91,
     "policy_2x.py": 80,
     "portfolio_promoter.py": 87,
-    "prune_retired_evidence.py": 87,
     "reconcile_retire_state.py": 92,
     "reconciliation.py": 91,
     "remediation.py": 79,

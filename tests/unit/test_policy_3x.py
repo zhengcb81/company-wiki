@@ -175,7 +175,8 @@ def test_export_3x_snapshot_privacy_redacted_and_deterministic(tmp_path) -> None
     assert "/tmp/root" not in json.dumps(first_policy)
     assert root["path_ref"].startswith("${PROJECT_ROOT}/") or \
         root["path_ref"] == "<redacted-absolute-path>"
-    assert root["privacy_class"] == "private_user"
+    # privacy_class is an informational legacy label and is never hashed.
+    assert "privacy_class" not in root
 
 
 def test_export_3x_hash_changes_when_write_target_changes(tmp_path) -> None:
@@ -186,8 +187,8 @@ def test_export_3x_hash_changes_when_write_target_changes(tmp_path) -> None:
             canonical_write_target='"/tmp/companies"', read_only="false",
         ),
     )
-    private_hash, _ = export_root_policy_3x(public_cfg, project_root=tmp_path)
-    # Changing the privacy class changes the snapshot hash.
+    first_hash, _ = export_root_policy_3x(public_cfg, project_root=tmp_path)
+    # Changing canonical_write_target changes the snapshot hash.
     other = _load3x(
         tmp_path,
         _config_text(
@@ -196,4 +197,145 @@ def test_export_3x_hash_changes_when_write_target_changes(tmp_path) -> None:
         ),
     )
     other_hash, _ = export_root_policy_3x(other, project_root=tmp_path)
-    assert private_hash != other_hash
+    assert first_hash != other_hash
+
+
+def test_privacy_class_is_excluded_from_all_policy_hashes(tmp_path) -> None:
+    """Changing the legacy privacy_class label never alters any hashed snapshot."""
+    from company_wiki.source_catalog.policy import (
+        export_policy,
+        export_policy_2x,
+        export_policy_2x_sha256,
+    )
+
+    cfg_public = _load3x(
+        tmp_path,
+        _config_text("root_a", path='"${PROJECT_ROOT}/external"', privacy_class='"public"'),
+    )
+    cfg_private = _load3x(
+        tmp_path,
+        _config_text("root_a", path='"${PROJECT_ROOT}/external"', privacy_class='"private_user"'),
+    )
+    assert export_policy(cfg_public, project_root=tmp_path) == export_policy(
+        cfg_private, project_root=tmp_path
+    )
+    assert export_policy_2x(cfg_public) == export_policy_2x(cfg_private)
+    assert export_policy_2x_sha256(cfg_public) == export_policy_2x_sha256(cfg_private)
+    h3_pub, p3_pub = export_root_policy_3x(cfg_public, project_root=tmp_path)
+    h3_priv, p3_priv = export_root_policy_3x(cfg_private, project_root=tmp_path)
+    assert h3_pub == h3_priv
+    assert p3_pub == p3_priv
+    assert p3_pub["roots"][0]["path_ref"] == "${PROJECT_ROOT}/external"
+    assert "privacy_class" not in p3_pub["roots"][0]
+
+
+def test_single_policy_module_validation_and_fallbacks(tmp_path) -> None:
+    """Consolidated policy.py validates 2.x/3.x surfaces and handles edge cases."""
+    from types import SimpleNamespace
+
+    from company_wiki.source_catalog.policy import (
+        export_policy,
+        export_policy_2x,
+        export_policy_2x_sha256,
+        load_root_policy_2x,
+    )
+
+    with pytest.raises(TypeError, match="pathlib.Path"):
+        load_root_policy_2x("not-a-path")  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="pathlib.Path"):
+        load_root_policy_3x("not-a-path")  # type: ignore[arg-type]
+
+    # Extra top-level keys fail closed.
+    bad_top = _write(
+        tmp_path / "bad_top.yaml",
+        'schema_version: "1.0"\ncatalog_dir: "${PROJECT_ROOT}/.source_catalog"\nextra: 1\nroots: []\n',
+    )
+    with pytest.raises(CatalogConfigError, match="must contain only"):
+        load_root_policy_2x(bad_top, project_root=tmp_path)
+
+    # Wrong 2.x schema version fails closed.
+    bad_ver = _write(
+        tmp_path / "bad_ver.yaml",
+        'schema_version: "2.9"\ncatalog_dir: "${PROJECT_ROOT}/.source_catalog"\nroots: []\n',
+    )
+    with pytest.raises(CatalogConfigError, match="schema_version"):
+        load_root_policy_2x(bad_ver, project_root=tmp_path)
+
+    # Empty roots list fails closed.
+    empty_roots = _write(
+        tmp_path / "empty_roots.yaml",
+        'schema_version: "1.0"\ncatalog_dir: "${PROJECT_ROOT}/.source_catalog"\nroots: []\n',
+    )
+    with pytest.raises(CatalogConfigError, match="non-empty list"):
+        load_root_policy_2x(empty_roots, project_root=tmp_path)
+
+    # Unresolved path variable fails closed.
+    with pytest.raises(CatalogConfigError, match="unresolved variable"):
+        _load3x(tmp_path, _config_text("root_a", path='"${MISSING_ROOT_VAR}/sub"'))
+
+    # Unsupported root kind fails closed.
+    with pytest.raises(CatalogConfigError, match="unsupported kind"):
+        _load3x(tmp_path, _config_text("root_a", kind='"bogus_kind"'))
+
+    # Write target with read_only=true fails closed.
+    with pytest.raises(CatalogConfigError, match="read_only=false"):
+        _load3x(
+            tmp_path,
+            _config_text(
+                "company_raw",
+                kind='"company_raw"',
+                canonical_write_target='"companies"',
+                read_only="true",
+            ),
+        )
+
+    # Invalid reusable_root_kinds fails closed.
+    bad_kinds = _write(
+        tmp_path / "bad_kinds.yaml",
+        _config_text("root_a").replace(
+            'schema_version: "3.0"\n',
+            'schema_version: "1.0"\nreusable_root_kinds: []\n',
+        ),
+    )
+    with pytest.raises(CatalogConfigError, match="reusable_root_kinds"):
+        load_root_policy_2x(bad_kinds, project_root=tmp_path)
+
+    # Unknown route field fails closed, while a valid subset route succeeds.
+    with pytest.raises(CatalogConfigError, match="unknown fields"):
+        _load3x(
+            tmp_path,
+            _config_text(
+                "root_a",
+                routes='[{include: ["*.pdf"], exclude: [], unknown_opt: true}]',
+            ),
+        )
+    valid_route_cfg = _load3x(
+        tmp_path,
+        _config_text(
+            "root_a",
+            path='"${PROJECT_ROOT}/external"',
+            routes='[{include: ["*.pdf"], exclude: [], allowed_document_kinds: ["annual_report"]}]',
+        ),
+    )
+    assert len(valid_route_cfg.roots[0].routes) == 1
+
+    # export_policy redacts paths outside project_root.
+    outside_dir = tmp_path / "outside"
+    project_dir = tmp_path / "project"
+    outside_cfg = _load3x(
+        tmp_path,
+        _config_text("root_a", path=f'"{outside_dir.as_posix()}"'),
+    )
+    _, exported_1x = export_policy(outside_cfg, project_root=project_dir)
+    assert exported_1x["roots"][0]["path"] == "<redacted-absolute-path>"
+
+    # Unhashable duck-typed configs bypass lru_cache cleanly.
+    unhashable = SimpleNamespace(
+        project_root=valid_route_cfg.project_root,
+        catalog_dir=valid_route_cfg.catalog_dir,
+        roots=list(valid_route_cfg.roots),
+        reusable_root_kinds=list(valid_route_cfg.reusable_root_kinds),
+    )
+    h2, _ = export_policy_2x(valid_route_cfg)
+    assert export_policy_2x(unhashable)[0] == h2  # type: ignore[arg-type]
+    assert export_policy_2x_sha256(unhashable) == h2  # type: ignore[arg-type]

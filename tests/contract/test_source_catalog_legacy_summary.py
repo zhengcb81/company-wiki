@@ -292,6 +292,7 @@ def test_configured_llm_uses_mimo_when_primary_credentials_are_absent(monkeypatc
 
     project = Path(__file__).resolve().parents[2]
     monkeypatch.delenv("MINIMAX_API_KEY", raising=False)
+    monkeypatch.delenv("ZAI_API_KEY", raising=False)
     monkeypatch.setenv("MIMO_API_KEY", "test-only-placeholder")
     monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
 

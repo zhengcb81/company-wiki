@@ -16,6 +16,8 @@ from typing import Any
 
 from company_wiki.source_contract import STATEMENT_TYPES as STATEMENT_TYPES
 
+from .canonical_metrics import MAPPING_VERSION as STATEMENTS_MAPPING_VERSION
+
 STATEMENTS_REQUEST_SCHEMA_VERSION = "financial-statements-request/1"
 STATEMENTS_RESPONSE_SCHEMA_VERSION = "financial-statements-response/1"
 
@@ -285,6 +287,7 @@ __all__ = [
     "SINA_PUBLISHER",
     "STATEMENT_PROVIDER_SOURCES",
     "STATEMENT_TYPES",
+    "STATEMENTS_MAPPING_VERSION",
     "STATEMENTS_REQUEST_SCHEMA_VERSION",
     "STATEMENTS_RESPONSE_SCHEMA_VERSION",
     "SUPPORTED_MARKETS",

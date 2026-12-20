@@ -128,7 +128,6 @@ def test_public_ingest_name_is_the_canonical_source_only_service():
     public_module = importlib.import_module("company_wiki.ingest")
 
     assert public_module.IngestService is module.IngestService
-    assert public_module.LegacyResearchIngestService is not module.IngestService
     assert hasattr(module.IngestService, "ingest")
     assert hasattr(module.IngestService, "ingest_announcement")
     assert not hasattr(module.IngestService, "analyze")

@@ -14,8 +14,8 @@ directly instead of being inferred from the document set.
 
 Both directions are pinned:
   * adapter-declared root, NO snapshot -> strategy "adapter", sidecar is NOT a document;
-  * plain root, NO snapshot          -> strategy "legacy", sidecar IS a document (the
-    legacy behaviour is preserved for roots that declare no adapter - this half is what
+  * plain root, NO snapshot          -> strategy "legacy", the sidecar is attached as
+    metadata on the primary document (current legacy behavior; the strategy assertion
     keeps the fix from silently changing the v1/v2 cutover for the production roots).
 """
 
@@ -110,13 +110,22 @@ def test_adapter_declared_root_dispatches_without_a_snapshot(tmp_path: Path) -> 
 def test_plain_directory_root_still_uses_the_legacy_walk(tmp_path: Path) -> None:
     """Control: the fix must NOT touch roots that declare no adapter.
 
-    Without an adapter and without a snapshot the legacy walk is still the reader - and it
-    still indexes the sidecar as a document of its own.  That is the pre-existing behaviour
-    this test PINS (not endorses): if a later change makes plain roots adapter-aware too, the
-    cutover semantics of the production roots change and this test is where that shows up.
+    Without an adapter and without a snapshot the legacy walk is still the reader.  The
+    current legacy walk attaches the acquisition sidecar as metadata on the primary
+    document; it does not index the sidecar as a separate document.  The strategy assertion
+    is the control: if a later change makes plain roots adapter-aware too, the cutover
+    semantics of the production roots change and this test is where that shows up.
     """
     _catalog, observed = _scan(tmp_path, declare_adapter=False)
     report = observed["report"]
     assert dict(report.strategy) == {"r4bar10_root": "legacy"}, report.strategy
     titles = sorted(row["title"] for row in observed["documents"])
-    assert titles == ["2025-annual", "2025-annual.pdf.source"], titles
+    assert titles == ["2025-annual"], titles
+    locations = {
+        row["relative_path"]: row["role"]
+        for row in observed["locations"]
+    }
+    assert locations == {
+        "2025-annual.pdf": "original_primary",
+        "2025-annual.pdf.source.json": "metadata",
+    }, locations

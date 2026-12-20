@@ -5,13 +5,10 @@ from __future__ import annotations
 from contextlib import AbstractContextManager, contextmanager
 import ctypes
 from ctypes import wintypes
-from datetime import datetime
 import hashlib
 import json
-import logging
 import os
 from pathlib import Path
-import subprocess
 import time
 from typing import Iterator, Any, cast
 import uuid
@@ -20,9 +17,6 @@ from company_wiki.file_mutex import (
     FileMutexLockedError, os_file_mutex, win32_filesystem_path,
 )
 from .download_budget import AcquisitionBudget
-
-
-_logger = logging.getLogger(__name__)
 
 
 class CatalogOperationLockedError(RuntimeError):
@@ -38,56 +32,6 @@ def acquisition_mutex(path: Path, *, timeout_seconds: float = 10.0) -> Iterator[
             yield
     except FileMutexLockedError as exc:
         raise CatalogOperationLockedError("timed out serializing catalog lock acquisition") from exc
-
-
-def _windows_creation_time_via_cim(pid: int) -> float | None:
-    powershell = (
-        Path(os.environ.get("WINDIR", r"C:\Windows"))
-        / "System32"
-        / "WindowsPowerShell"
-        / "v1.0"
-        / "powershell.exe"
-    )
-    command = (
-        f"$p=Get-CimInstance Win32_Process -Filter 'ProcessId = {int(pid)}' "
-        "-ErrorAction Stop; if($null -ne $p.CreationDate){"
-        "[Console]::Out.Write($p.CreationDate.ToUniversalTime().ToString('o'))}"
-    )
-    try:
-        result = subprocess.run(
-            [
-                str(powershell),
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-Command",
-                command,
-            ],
-            capture_output=True,
-            text=True,
-            encoding="utf-8-sig",
-            errors="replace",
-            timeout=5,
-            check=False,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    value = result.stdout.strip()
-    if result.returncode != 0 or not value:
-        if result.stderr:
-            _logger.debug(
-                "CIM process creation-time lookup failed pid=%s exit=%s stderr=%s",
-                pid,
-                result.returncode,
-                result.stderr.strip()[:512],
-            )
-        return None
-    try:
-        return round(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp(), 6)
-    except ValueError:
-        return None
 
 
 def _process_identity(pid: int) -> dict[str, object]:
@@ -125,19 +69,14 @@ def _process_identity(pid: int) -> dict[str, object]:
         kernel32.CloseHandle.restype = ctypes.c_int
         handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
         if not handle:
+            # ERROR_ACCESS_DENIED means the PID exists but belongs to another
+            # integrity level. Treat it as live; never spawn a slow CIM probe.
             live = cast(Any, ctypes).get_last_error() == 5
-            cim_creation = _windows_creation_time_via_cim(pid) if live else None
             return {
                 "live": live,
-                "creation_time": cim_creation,
+                "creation_time": None,
                 "executable": None,
-                "verification": (
-                    "verified_cim"
-                    if cim_creation is not None
-                    else "unavailable"
-                    if live
-                    else "not_live"
-                ),
+                "verification": "unavailable" if live else "not_live",
             }
         try:
             exit_code = ctypes.c_uint32()

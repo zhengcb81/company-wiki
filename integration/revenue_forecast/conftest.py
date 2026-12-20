@@ -8,7 +8,7 @@ HERE = Path(__file__).resolve().parent
 CWP = HERE.parents[1]
 RF = Path(os.environ.get("RF_CODE_ROOT", CWP.parent / "revenue-forecast"))
 FF = Path(os.environ.get("FF_V2_CODE_ROOT", CWP.parent / "filing-fetch"))
-for path in [CWP / "src", RF / "scripts", RF / "tests", RF / "tools", FF / "scripts", HERE]:
+for path in [CWP / "src", RF / "scripts", RF / "tests", RF / "tools", FF / "scripts", FF / "src", HERE]:
     sys.path.insert(0, str(path))
 os.environ["PYTHONPATH"] = str(CWP / "src")
 os.environ["CWP_V2_CODE_ROOT"] = str(CWP)

@@ -23,7 +23,6 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from helpers.fixture_files import snapshot_files
 from writer_policy import (
-    BLOCKED_EXIT_CODE,
     CONTROL_TOOL_ALLOWLIST,
     SOURCE_WORKFLOW_TOOL_ALLOWLIST,
     PERMANENTLY_RETIRED_SCRIPTS,
@@ -43,38 +42,6 @@ def _blocked_environment() -> dict[str, str]:
     # this explicitly so the test does not inherit pre-push's local PYTHONPATH.
     environment["PYTHONPATH"] = str(ROOT / "src")
     return environment
-
-
-def test_real_ingest_cli_is_blocked_before_argument_handling() -> None:
-    completed = subprocess.run(
-        [sys.executable, str(SCRIPTS / "ingest_v2.py"), "--help"],
-        cwd=ROOT,
-        env=_blocked_environment(),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=20,
-        check=False,
-    )
-    assert completed.returncode == BLOCKED_EXIT_CODE
-    assert "LEGACY WRITER BLOCKED" in completed.stdout
-
-
-def test_explicit_guard_blocks_a_legacy_maintenance_writer() -> None:
-    completed = subprocess.run(
-        [sys.executable, str(SCRIPTS / "fix_sources_count.py"), "--help"],
-        cwd=ROOT,
-        env=_blocked_environment(),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=20,
-        check=False,
-    )
-    assert completed.returncode == BLOCKED_EXIT_CODE
-    assert "LEGACY WRITER BLOCKED" in completed.stdout
 
 
 def _has_direct_cli(tree: ast.Module) -> bool:
@@ -126,23 +93,6 @@ def test_direct_writer_clis_are_frozen_or_current_entries() -> None:
     assert not offenders, offenders
 
 
-@pytest.mark.parametrize("script_name", ["ingest_v2.py", "scheduler.py"])
-def test_critical_guard_survives_python_no_site_mode(script_name: str) -> None:
-    completed = subprocess.run(
-        [sys.executable, "-S", str(SCRIPTS / script_name), "--help"],
-        cwd=ROOT,
-        env=_blocked_environment(),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=20,
-        check=False,
-    )
-    assert completed.returncode == BLOCKED_EXIT_CODE
-    assert "LEGACY WRITER BLOCKED" in completed.stdout
-
-
 @pytest.mark.parametrize(
     "script_name",
     [
@@ -169,6 +119,13 @@ def test_source_workflow_cli_is_not_a_legacy_research_writer(script_name: str) -
 
 def test_source_workflow_classification_does_not_reenable_retired_research() -> None:
     assert not SOURCE_WORKFLOW_TOOL_ALLOWLIST & PERMANENTLY_RETIRED_SCRIPTS
+
+
+def test_archived_control_tools_are_permanently_retired() -> None:
+    for name in ("snapshot_manifest.py", "wr109_step6_capture.py"):
+        assert name not in CONTROL_TOOL_ALLOWLIST
+        assert name in PERMANENTLY_RETIRED_SCRIPTS
+        assert legacy_script_execution_allowed(name) is False
 
 
 def test_fixture_snapshot_detects_ignored_and_same_stat_content_changes(

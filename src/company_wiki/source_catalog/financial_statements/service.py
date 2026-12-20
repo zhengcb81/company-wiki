@@ -52,6 +52,12 @@ from .sina_captures import matches_replay_source, read_captured_pages
 from ..source_reader import SourceVersionReader
 from ..source_reader import SourceReadError
 from ..reader import CatalogReaderUnavailable
+from .canonical_metrics import (
+    MAPPING_VERSION,
+    canonical_row_fields,
+    infer_fy_end_month,
+    report_period_annotations,
+)
 
 _STATEMENT_BY_PROVIDER_SOURCE = {key: name for name, key in STATEMENT_PROVIDER_SOURCES.items()}
 
@@ -362,8 +368,9 @@ class FinancialStatementsService:
             continuation=continuation, knowledge_mode=request.knowledge_mode,
             as_of_date=request.as_of_date, report_types=request.report_types,
         )
+        fy_end_month = infer_fy_end_month(query["versions"])
         reports = [
-            self._report_payload(version, request)
+            self._report_payload(version, request, fy_end_month=fy_end_month)
             for version in query["versions"]
             if version["period_kind"] in request.report_types
         ]
@@ -693,8 +700,9 @@ class FinancialStatementsService:
                 source_id[len(SOURCE_ID_PREFIX):])
         return self._refs[source_id]
 
-    def _report_payload(self, version: dict[str, Any], request: StatementsRequest) -> dict[str, Any]:
-        payload = _report_payload(version, request)
+    def _report_payload(self, version: dict[str, Any], request: StatementsRequest,
+                        *, fy_end_month: int | None = None) -> dict[str, Any]:
+        payload = _report_payload(version, request, fy_end_month=fy_end_month)
         payload["source_ref"] = asdict(self._source_ref(version["document_id"], version["source_id"]))
         return payload
 
@@ -848,7 +856,8 @@ def _apply_identity_gap(response: dict[str, Any], identity_result: Any) -> None:
         response["reason"] = "company_identity_not_resolved"
 
 
-def _report_payload(version: dict[str, Any], request: StatementsRequest) -> dict[str, Any]:
+def _report_payload(version: dict[str, Any], request: StatementsRequest,
+                    *, fy_end_month: int | None = None) -> dict[str, Any]:
     """One public report — the single builder shared by service and reuse-only."""
     # Compare by DATE only: a version captured on as_of_date itself (even a
     # later clock time that same day) is point-in-time-valid.
@@ -863,8 +872,19 @@ def _report_payload(version: dict[str, Any], request: StatementsRequest) -> dict
     period_semantics = (
         "instant" if version["statement_type"] == "balance_sheet" else "duration"
     )
-    rows = [
-        {
+    period = report_period_annotations(
+        statement_type=version["statement_type"],
+        period_kind=version["period_kind"],
+        period_start=version["period_start"],
+        period_end=version["period_end"],
+        fy_end_month=fy_end_month,
+    )
+    rows = []
+    for row in version["rows"]:
+        metric_id, unit, preference = canonical_row_fields(
+            version["statement_type"], row["provider_field"]
+        )
+        rows.append({
             "row_ordinal": row["row_ordinal"],
             "provider_field": row["provider_field"],
             "label": row["label"],
@@ -876,9 +896,15 @@ def _report_payload(version: dict[str, Any], request: StatementsRequest) -> dict
             "provider_precision": row["provider_precision"],
             "json_pointer": row["json_pointer"],
             "quality_flags": row["quality_flags"],
-        }
-        for row in version["rows"]
-    ]
+            # Canonical annotations are read-face derivations of the frozen
+            # stored content: originals and report hashes never change.
+            "canonical_metric_id": metric_id,
+            "canonical_unit": unit,
+            "canonical_preference": preference,
+            "canonical_period_kind": period.period_kind,
+            "canonical_fiscal_year": period.fiscal_year,
+            "mapping_version": MAPPING_VERSION,
+        })
     return {
         "statement_version_id": version["statement_version_id"],
         "statement_type": version["statement_type"],

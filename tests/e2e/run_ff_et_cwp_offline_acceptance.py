@@ -223,8 +223,9 @@ def _resolve(
     timeout: int,
 ) -> tuple[dict[str, Any], int]:
     sys.path.insert(0, str(ff_scripts))
-    from transcript_companion import resolve_companion_transcript
-    from transcript_tool_transport import EarningsTranscriptsTransport
+    sys.path.insert(0, str(ff_scripts.parent / "src"))
+    from filing_fetch.transcripts.transcript_companion import resolve_companion_transcript
+    from filing_fetch.transcripts.transcript_tool_transport import EarningsTranscriptsTransport
 
     transport = EarningsTranscriptsTransport(
         wiki_root=wiki_root,

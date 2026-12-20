@@ -19,8 +19,8 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from transcript_companion import resolve_companion_transcript
-from transcript_tool_transport import EarningsTranscriptsTransport
+from filing_fetch.transcripts.transcript_companion import resolve_companion_transcript
+from filing_fetch.transcripts.transcript_tool_transport import EarningsTranscriptsTransport
 
 
 _FIL_REF = {

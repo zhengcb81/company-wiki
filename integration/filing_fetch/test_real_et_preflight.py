@@ -24,9 +24,10 @@ import pytest
 
 
 sys.path.insert(0, str(Path(os.environ["FF_V2_CODE_ROOT"]) / "scripts"))
+sys.path.insert(0, str(Path(os.environ["FF_V2_CODE_ROOT"]) / "src"))
 
 
-import transcript_tool_transport as transport_module  # noqa: E402
+import filing_fetch.transcripts.transcript_tool_transport as transport_module  # noqa: E402
 
 
 SENTINEL = "w07-synthetic-credential-never-public"
@@ -68,8 +69,8 @@ def _failure(error_code="provider_entitlement_required"):
 @pytest.mark.parametrize("exchange,reason", [("HKEX", "provider_credentials_missing"),
     ("NASDAQ", "provider_credentials_missing"), ("TOKYO", "provider_credentials_missing")])
 def test_ff_real_et_cli_preserves_filing_and_measured_pre_http_zero(tmp_path, monkeypatch, exchange, reason):
-    from transcript_companion import resolve_companion_transcript
-    from ff_v2_envelope import success_envelope
+    from filing_fetch.transcripts.transcript_companion import resolve_companion_transcript
+    from filing_fetch.transport.ff_v2_envelope import success_envelope
     from test_transcript_companion_transport import _request as companion_request, _filing
     configured = transport_module.os.environ.get("W07_ET_TOOL")
     if not configured:

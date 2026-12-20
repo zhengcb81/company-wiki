@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FF = Path(os.environ.get("FF_V2_CODE_ROOT", ROOT.parent / "filing-fetch"))
 RF = Path(os.environ.get("RF_CODE_ROOT", ROOT.parent / "revenue-forecast"))
 for directory in [ROOT / "src", RF / "scripts", RF / "tests", RF / "tools",
-                  FF / "scripts", FF / "tests", ROOT / "integration/revenue_forecast"]:
+                  FF / "scripts", FF / "src", FF / "tests", ROOT / "integration/revenue_forecast"]:
     sys.path.insert(0, str(directory))
 os.environ["FILING_FETCH_V2_WIKI_SRC"] = str(ROOT / "src")
 os.environ["FF_V2_CODE_ROOT"] = str(FF)

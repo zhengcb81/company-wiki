@@ -101,12 +101,18 @@ def test_registered_partial_pdf_dag_preserves_actual_coverage_and_reopens_origin
     frozen = (hashlib.sha256(data).hexdigest(), original.stat().st_mtime_ns)
     calls = []
     parser = evidence._parse_pdf_document
+    replay_parser = evidence._parse_pdf_buffer
 
     def counted(*args, **kwargs):
         calls.append(1)
         return parser(*args, **kwargs)
 
+    def counted_replay(*args, **kwargs):
+        calls.append(1)
+        return replay_parser(*args, **kwargs)
+
     monkeypatch.setattr(evidence, "_parse_pdf_document", counted)
+    monkeypatch.setattr(evidence, "_parse_pdf_buffer", counted_replay)
     try:
         results, model = _registered_dag(_event(data), original.read_bytes())
         assert list(results) == ["source.narrative_select", "source.narrative_summarize", "source.narrative_verify"]
@@ -120,7 +126,7 @@ def test_registered_partial_pdf_dag_preserves_actual_coverage_and_reopens_origin
         assert bundle.replay.locator_count == len(selected.evidence_spans)
         assert bundle.selection == selected.selection
         assert len(results["source.narrative_verify"].effects) == 1
-        assert len(calls) == 2  # one select parse + the final source reopen/replay, no admission reparse
+        assert len(calls) == 2  # select parse + verified-buffer replay parse, no admission reparse
         assert hashlib.sha256(original.read_bytes()).hexdigest() == frozen[0]
         assert original.stat().st_mtime_ns == frozen[1]
         assert sentinel.read_bytes() == b"before"

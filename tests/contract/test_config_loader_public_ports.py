@@ -10,18 +10,20 @@ SOURCE_ROOT = Path(__file__).resolve().parents[2] / "src" / "company_wiki" / "so
 
 
 def test_policy_2x_uses_public_config_contracts_only():
-    path = SOURCE_ROOT / "policy_2x.py"
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    private_imports = [
-        f"line {node.lineno}: config.{alias.name}"
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and node.module == "config"
-        for alias in node.names
-        if alias.name.startswith("_")
-    ]
+    private_imports: list[str] = []
+    for filename in ("policy.py", "policy_2x.py", "policy_3x.py"):
+        path = SOURCE_ROOT / filename
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        private_imports.extend(
+            f"{filename}:{node.lineno}: config.{alias.name}"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom) and node.module == "config"
+            for alias in node.names
+            if alias.name.startswith("_")
+        )
 
     assert not private_imports, (
-        "policy_2x must depend on the config owner's public parsing contract:\n"
+        "policy modules must depend on the config owner's public parsing contract:\n"
         + "\n".join(private_imports)
     )
 

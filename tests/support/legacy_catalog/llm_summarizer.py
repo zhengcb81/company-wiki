@@ -257,22 +257,20 @@ def build_configured_llm_client(project_root: Path, runtime_config: Path):
         runtime_config.resolve(strict=False).parent,
     )
     if not config.llm.api_key:
-        fallback = config.llm.fallback
-        if not fallback.enabled or not fallback.api_key:
-            raise LLMSummaryError("configured LLM credentials are unavailable")
-        client = LLMClient(
-            provider=fallback.provider,
-            api_key=fallback.api_key,
-            model=fallback.model,
-            base_url=fallback.base_url,
-            workload="source",
-            enable_fallback=False,
-        )
-        if not client.available:
-            raise LLMSummaryError(
-                f"LLM credentials are unavailable for configured provider {fallback.provider}"
+        for fallback in list(config.llm.fallbacks or [config.llm.fallback]):
+            if not fallback.enabled or not fallback.api_key:
+                continue
+            client = LLMClient(
+                provider=fallback.provider,
+                api_key=fallback.api_key,
+                model=fallback.model,
+                base_url=fallback.base_url,
+                workload="source",
+                enable_fallback=False,
             )
-        return client
+            if client.available:
+                return client
+        raise LLMSummaryError("configured LLM credentials are unavailable")
     client = LLMClient(config=config, workload="source")
     if not client.available:
         raise LLMSummaryError(

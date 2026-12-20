@@ -114,12 +114,16 @@ def installed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     # Reuse installed CI dependencies without processing host .pth files,
     # which can inject an editable checkout and make the wheel test vacuous.
     detected = _run(
-        [str(python), "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+        [str(python), "-I", "-c",
+         "import sys, sysconfig; print(sysconfig.get_path('purelib')); print(sys.prefix)"],
         cwd=empty_cwd,
     )
     assert detected.returncode == 0, detected.stderr
-    packages = Path(detected.stdout.strip())
-    assert packages.resolve().is_relative_to(venv.resolve())
+    detected_lines = detected.stdout.splitlines()
+    packages = Path(detected_lines[0])
+    prefix = Path(detected_lines[1])
+    assert packages.resolve().is_relative_to(prefix.resolve())
+    packages = venv / packages.relative_to(prefix)
     dependencies = sorted({sysconfig.get_path(name) for name in ("purelib", "platlib")})
     (packages / "fixture_dependencies.pth").write_text(
         "".join(f"{location}\n" for location in dependencies), encoding="utf-8",

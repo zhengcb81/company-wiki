@@ -38,6 +38,8 @@ SRC = ROOT / "src"
 # The exact statement inventory each owner must keep.  Asserting equality (not a
 # floor) is the point: a later edit that deletes a moved statement has to be a
 # deliberate, reviewed change to this table rather than a silent loss.
+# 4e2cc8a15 added the R1 audit statements to narrative_run_transactions.py;
+# 7d094088e added the BEGIN/ROLLBACK snapshot statements to unit_of_work.py.
 EXPECTED_STORAGE_STATEMENTS = {
     "src/company_wiki/catalog_storage/activation_journal.py": 4,
     "src/company_wiki/catalog_storage/assertion_records.py": 6,
@@ -48,8 +50,8 @@ EXPECTED_STORAGE_STATEMENTS = {
     "src/company_wiki/catalog_storage/producer_attempts.py": 1,
     "src/company_wiki/catalog_storage/prompt_injection_metadata.py": 3,
     "src/company_wiki/catalog_storage/scanner_writes.py": 18,
-    "src/company_wiki/automation/narrative_run_transactions.py": 51,
-    "src/company_wiki/automation/unit_of_work.py": 8,
+    "src/company_wiki/automation/narrative_run_transactions.py": 56,
+    "src/company_wiki/automation/unit_of_work.py": 10,
 }
 
 # The twelve files that carried the 129 AT-07 literal statements.
@@ -188,14 +190,16 @@ def test_b01_statements_actually_landed_in_declared_storage_owners() -> None:
         f"{ {k: v for k, v in per_owner.items() if v != EXPECTED_STORAGE_STATEMENTS.get(k)} }"
     )
     total = sum(per_owner.values())
-    # Pinned at 134 because this is the AST-measured inventory of these 11 owners,
-    # not the card's 129.  Two of the owners predate the card and already held
-    # literals (17 in narrative_run_transactions, 3 in unit_of_work), and several
-    # baseline statements were consolidated into one parameterised helper (the
-    # eight PRAGMA user_version writes, and the duplicated allocation and
-    # run-job-binding reads), so the counts are not expected to add up to 129.
-    # Do not "correct" 134 downwards: the exact map above is the guard.
-    assert total == 134, total
+    # Pinned at 141 because this is the AST-measured inventory of these 11
+    # owners, not the card's 129.  Two of the owners predate the card and
+    # already held literals (17 in narrative_run_transactions, 3 in
+    # unit_of_work), and several baseline statements were consolidated into one
+    # parameterised helper (the eight PRAGMA user_version writes, and the
+    # duplicated allocation and run-job-binding reads), so the counts are not
+    # expected to add up to 129.  The reviewed additions in 4e2cc8a15 (+5) and
+    # 7d094088e (+2) bring the inventory to 141.  Do not "correct" 141
+    # downwards: the exact map above is the guard.
+    assert total == 141, total
 
 
 def _probe_environment() -> dict[str, str]:

@@ -167,6 +167,8 @@ async def _sec_operation(action, payload, budget, scratch, provider_state, stagi
         candidate, raw = _candidate(payload, "US")
         body = await downloader.fetch_file_bytes(candidate.source_url)
         budget.ensure_open()
+        if candidate.fiscal_year is None:
+            raise DayuBridgeError("invalid_candidate", "SEC primary verification requires a fiscal year")
         verify_sec_primary(body, cik=raw["cik"], year=candidate.fiscal_year,
                            period=candidate.fiscal_period or "", report_date=raw["report_date"])
         return {"receipt": _stage(body, candidate, staging, identity, mime="text/html", suffix=".html", response=original)}

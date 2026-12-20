@@ -23,6 +23,7 @@ FILING_ROOT = PROJECT_ROOT.parent / "filing-fetch"
 sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
 sys.path.insert(0, str(WIKI_ROOT / "src"))
 sys.path.insert(0, str(FILING_ROOT / "scripts"))
+sys.path.insert(0, str(FILING_ROOT / "src"))
 
 from datetime import datetime, timedelta  # noqa: E402
 
@@ -130,7 +131,7 @@ def test_fc505_chain_exact_hit_zero_side_effects(tmp_path):
     """company-wiki resolve -> filing-fetch containment -> revenue source
     record: every stage is a pure read on the exact hit."""
     from company_wiki_source import build_revenue_source_record
-    from filing_contracts import validate_handle
+    from filing_fetch.transport.filing_contracts import validate_handle
 
     dropbox_dir, body = _canary_fixture(tmp_path)
     catalog = _catalog_with_canary(tmp_path, dropbox_dir)
