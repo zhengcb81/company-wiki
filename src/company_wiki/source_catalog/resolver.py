@@ -1295,26 +1295,15 @@ class SourceResolver:
             raise SourceReadError("unavailable", "location_not_indexed")
         return dict(version), location
 
-    def read_verified_source_location(
+    def _admitted_location(
         self,
         ref: SourceRef,
-        location_id: str,
+        version: Mapping[str, Any],
+        location: RankedSourceLocation,
         *,
-        budget: SourceReadBudgetPort,
-        retain_bytes: bool = True,
         reusable_only: bool = False,
-        chunk_consumer: Callable[[bytes], None] | None = None,
-    ) -> SourceLocationReadResult:
-        """Verify a current catalog location for one exact source version.
-
-        The caller supplies only the pathless version and location identities.
-        The resolver re-reads the catalog mapping, applies current root policy,
-        resolves the registered relative locator beneath its configured root,
-        then verifies that exact byte buffer against the SourceRef hash/size.
-        Arbitrary filesystem paths are not accepted at this public port.
-        """
-        version, location = self._current_source_location(ref, location_id, budget)
-
+    ) -> tuple[Path | None, str, str]:
+        """Apply current root admission and realpath containment to one copy."""
         roots = {root.root_id: root for root in self.catalog.config.roots}
         root = roots.get(location.root_id)
         allowed = bool(root is not None and location.candidate_rank > 0)
@@ -1347,15 +1336,38 @@ class SourceResolver:
                 reusable_only and not root_is_reusable_for_filing(root, self.catalog.config)
             )
         if not allowed or root is None:
-            return SourceLocationReadResult(
-                location, None, "blocked", "root_admission_denied", ""
-            )
+            return None, "blocked", "root_admission_denied"
         try:
             resolved = resolve_source_location(root, location.relative_path)
         except SourceLocationError as exc:
-            return SourceLocationReadResult(
-                location, None, "unavailable", exc.reason, ""
-            )
+            return None, "unavailable", exc.reason
+        return resolved, "", ""
+
+    def read_verified_source_location(
+        self,
+        ref: SourceRef,
+        location_id: str,
+        *,
+        budget: SourceReadBudgetPort,
+        retain_bytes: bool = True,
+        reusable_only: bool = False,
+        chunk_consumer: Callable[[bytes], None] | None = None,
+    ) -> SourceLocationReadResult:
+        """Verify a current catalog location for one exact source version.
+
+        The caller supplies only the pathless version and location identities.
+        The resolver re-reads the catalog mapping, applies current root policy,
+        resolves the registered relative locator beneath its configured root,
+        then verifies that exact byte buffer against the SourceRef hash/size.
+        Arbitrary filesystem paths are not accepted at this public port.
+        """
+        version, location = self._current_source_location(ref, location_id, budget)
+        resolved, status, reason = self._admitted_location(
+            ref, version, location, reusable_only=reusable_only,
+        )
+        if status:
+            return SourceLocationReadResult(location, None, status, reason, "")
+        assert resolved is not None
         observation, status, reason, detail = _read_verified_bytes(
             resolved,
             expected_sha256=ref.content_sha256,
@@ -1368,6 +1380,89 @@ class SourceResolver:
             location, observation, status, reason, detail,
             (_registered_location_binding(ref, location)
              if observation is not None and not status else None),
+        )
+
+    def open_original_range(self, ref: SourceRef, *, start: int, end: int) -> bytes:
+        """Read the inclusive byte range ``[start, end]`` of one admitted original.
+
+        This is O(range), not O(file): it seeks directly into the contained
+        registered copy.  It deliberately skips the whole-file SHA-256
+        verification performed by :meth:`read_verified_source_location`, so a
+        range response is never claimed as a fully verified version.  The
+        current catalog pair, root admission, realpath symlink containment,
+        regular-file/local-hydration checks and exact byte size are still
+        enforced before any byte is returned.
+        """
+        if not isinstance(ref, SourceRef):
+            raise TypeError("ref must be SourceRef")
+        if ref.schema_version != SOURCE_REF_SCHEMA_VERSION:
+            raise SourceReadError("unavailable", "unsupported_version")
+        if type(start) is not int or type(end) is not int or start < 0 or end < start:
+            raise SourceReadError("blocked", "invalid_range")
+        if end >= ref.byte_size:
+            raise SourceReadError("blocked", "range_not_satisfiable")
+        try:
+            candidates = self.catalog.source_location_candidates(
+                ref.document_id, ref.source_id
+            )
+        except (CatalogReaderUnavailable, sqlite3.Error) as original_error:
+            raise SourceReadError(
+                "unavailable", "catalog_unavailable"
+            ) from original_error
+        if not candidates:
+            raise SourceReadError("unavailable", "no_indexed_location")
+        failures: list[str] = []
+        all_root_denied = True
+        length = end - start + 1
+        for location in sorted(candidates, key=lambda item: item.candidate_rank):
+            try:
+                version, current = self._current_source_location(
+                    ref, location.location_id, ReadBudget()
+                )
+            except SourceReadError as exc:
+                if exc.reason == "location_not_indexed":
+                    failures.append(exc.reason)
+                    all_root_denied = False
+                    continue
+                raise
+            resolved, status, reason = self._admitted_location(ref, version, current)
+            if status:
+                failures.append(reason or status)
+                if not (status == "blocked" and reason == "root_admission_denied"):
+                    all_root_denied = False
+                continue
+            assert resolved is not None
+            all_root_denied = False
+            try:
+                stat_result = resolved.stat()
+            except OSError:
+                failures.append("read_failed")
+                continue
+            if not stat.S_ISREG(stat_result.st_mode):
+                failures.append("not_regular_file")
+                continue
+            if source_location.is_hydration_required(stat_result):
+                failures.append("hydration_required")
+                continue
+            if stat_result.st_size != ref.byte_size:
+                failures.append("byte_size_mismatch")
+                continue
+            try:
+                with resolved.open("rb") as handle:
+                    handle.seek(start)
+                    data = handle.read(length)
+            except OSError:
+                failures.append("read_failed")
+                continue
+            if len(data) != length:
+                failures.append("range_incomplete")
+                continue
+            return data
+        if all_root_denied:
+            raise SourceReadError("blocked", "root_admission_denied")
+        raise SourceReadError(
+            "unavailable", "no_verified_location",
+            ",".join(sorted(set(failures))),
         )
 
     def describe_registered_location(

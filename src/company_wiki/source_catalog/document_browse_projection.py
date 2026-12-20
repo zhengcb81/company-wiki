@@ -9,6 +9,14 @@ from typing import Any
 from ..source_contract.source_version import SOURCE_REF_SCHEMA_VERSION
 from .models import CatalogBrowseVersion
 
+__all__ = [
+    "DOCUMENT_VERSION_ID_PREFIX",
+    "document_version_id",
+    "version_item",
+    "version_revision_member",
+    "version_sort_key",
+]
+
 DOCUMENT_VERSION_ID_PREFIX = "cwpdv1-"
 
 

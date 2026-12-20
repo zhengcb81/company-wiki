@@ -30,6 +30,11 @@ from .public_document_browser import (
 )
 from .reader import CatalogReaderUnavailable
 from .catalog_facade import SourceCatalog
+from company_wiki.public_read import (
+    BY_SOURCE_REF_REQUEST_SCHEMA,
+    CatalogReadClient,
+    CatalogReadError,
+)
 
 
 _MAX_REQUEST_BYTES = 65_536
@@ -43,7 +48,7 @@ def _read_request() -> dict[str, Any]:
     if not isinstance(request, dict):
         raise ValueError("request must be an object")
     if request.get("schema_version") not in {
-        BROWSE_REQUEST_SCHEMA, REOPEN_REQUEST_SCHEMA,
+        BROWSE_REQUEST_SCHEMA, REOPEN_REQUEST_SCHEMA, BY_SOURCE_REF_REQUEST_SCHEMA,
     }:
         raise ValueError("unsupported request version")
     return request
@@ -66,6 +71,19 @@ def execute(argv: Sequence[str] | None = None) -> int:
         args = parser.parse_args(argv)
         runtime_feedback.checkpoint("load-request", input_path=args.config)
         request = _read_request()
+        if request["schema_version"] == BY_SOURCE_REF_REQUEST_SCHEMA:
+            document_id = request.get("document_id")
+            source_id = request.get("source_id")
+            content_sha256 = request.get("content_sha256")
+            if (not isinstance(document_id, str) or not isinstance(source_id, str)
+                    or not isinstance(content_sha256, str)):
+                raise ValueError("request source ref fields are invalid")
+            client = CatalogReadClient(args.config)
+            response = client.find_version_by_source_ref(
+                document_id, source_id, content_sha256,
+            )
+            write_json_line(sys.stdout, response)
+            return 0
         catalog = SourceCatalog(load_catalog_config(args.config))
         browser = PublicDocumentBrowser(catalog)
         runtime_feedback.checkpoint("read-documents")
@@ -77,6 +95,10 @@ def execute(argv: Sequence[str] | None = None) -> int:
         return 0
     except PublicBrowseError as exc:
         _emit_error("blocked", exc.reason)
+        return 2
+    except CatalogReadError as exc:
+        blocked = exc.status in {"blocked", "invalid_request", "not_found", "not_indexed"}
+        _emit_error("blocked" if blocked else "unavailable", exc.reason)
         return 2
     except (CatalogConfigError, CatalogReaderUnavailable, OSError, sqlite3.Error):
         _emit_error("unavailable", "browse_unavailable")

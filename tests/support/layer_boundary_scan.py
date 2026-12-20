@@ -18,9 +18,9 @@ _ROOT = "company_wiki"
 _FEEDBACK_PACKAGE = "tools.feedback_loop"
 _SHARED_OWNER = "<shared>"
 _SHARED_CONTRACTS = {"document_model", "resource_budget", "source_contract"}
-# This executable composes the catalogue and automation owners. Other root
-# helpers depend on value contracts without reaching their runtime owners.
-_ASSEMBLY_OWNERS = {"scheduled_reading": "app"}
+# These root facades compose owner runtime modules for trusted local callers;
+# other root helpers depend on value contracts without reaching runtime owners.
+_ASSEMBLY_OWNERS = {"scheduled_reading": "app", "public_read": "app"}
 _LAYERS = {
     "app", "automation", "catalog_storage", "document_model", "document_normalization", "document_understanding",
     "narrative_artifact_contract", "narrative_subject", "parser_adapters", "projection", "resource_budget",

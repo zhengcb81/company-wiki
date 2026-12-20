@@ -18,7 +18,6 @@ from __future__ import annotations
 
 from company_wiki import runtime_feedback
 
-import argparse
 import json
 import re
 import sqlite3
@@ -33,9 +32,7 @@ from .public_canonical_browser import (
     REQUEST_SCHEMA,
     RESPONSE_SCHEMA,
     CanonicalBrowseError,
-    ProofTransportError,
     PublicCanonicalBrowser,
-    StockWikiProofClient,
 )
 from .reader import CatalogReaderUnavailable
 from .catalog_facade import SourceCatalog
@@ -88,21 +85,12 @@ def _emit_error(state: str, reason: str) -> None:
     )
 
 
-def _proof_client(args: argparse.Namespace) -> StockWikiProofClient | None:
-    """Build the proof client from fixed operator arguments only."""
-    if args.sw_python is None and args.sw_cli is None and args.sw_root is None:
-        return None
-    if args.sw_python is None or args.sw_cli is None or args.sw_root is None:
-        raise ValueError("incomplete stockwiki proof configuration")
-    return StockWikiProofClient(
-        python_executable=args.sw_python, cli_path=args.sw_cli,
-        workspace_root=args.sw_root,
-    )
-
-
 def execute(argv: Sequence[str] | None = None) -> int:
     parser = JsonArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
+    # Legacy invocation compatibility only: no subprocess is started and
+    # these values are never consumed.  The trusted caller supplies
+    # ``verified_issuer_proof`` explicitly in the request JSON.
     parser.add_argument("--sw-python", type=str, default=None)
     parser.add_argument("--sw-cli", type=str, default=None)
     parser.add_argument("--sw-root", type=str, default=None)
@@ -112,19 +100,14 @@ def execute(argv: Sequence[str] | None = None) -> int:
         runtime_feedback.checkpoint("load-request", input_path=args.config)
         request = _read_request()
         catalog = SourceCatalog(load_catalog_config(args.config))
-        try:
-            proof_client = _proof_client(args)
-        except ProofTransportError:
-            # An unusable operator configuration is reported in-band by the
-            # binding (named unavailable), like a missing configuration.
-            runtime_feedback.refusal("unavailable", "proof_transport_unavailable")
-            proof_client = None
         # Probe the catalog once so an unreadable catalog is the transport
-        # fault it is (unavailable), even when no proof is configured and
-        # the binding itself would short-circuit.
+        # fault it is (unavailable), even when no proof is supplied and the
+        # binding itself would short-circuit.
         catalog.check_readable()
         runtime_feedback.checkpoint("resolve-canonical")
-        browser = PublicCanonicalBrowser(catalog, proof_client=proof_client)
+        proof = request.get("verified_issuer_proof") \
+            if isinstance(request, dict) else None
+        browser = PublicCanonicalBrowser(catalog, verified_issuer_proof=proof)
         response = browser.browse(request)
         write_json_line(sys.stdout, response)
         return 0

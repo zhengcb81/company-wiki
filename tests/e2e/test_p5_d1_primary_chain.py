@@ -10,7 +10,6 @@ compared byte-for-byte before and after the whole chain.
 from __future__ import annotations
 
 import json
-import sys
 import uuid
 from pathlib import Path
 
@@ -47,7 +46,6 @@ NOTICE = (
     "# ACME board notice\n\n"
     "The board scheduled the 2026 annual general meeting for 20 March 2026.\n"
 )
-SW_PROOF_CLI = Path(__file__).resolve().parent / "fixtures" / "p5_sw_proof_cli.py"
 ENT_ACME = "ENT_3f2a9c81-1111-4c01-9a01-00000000ac01"
 LST_ACME = "LST_3f2a9c81-1111-4c01-9a01-000000000001"
 ACME_CIK = "87654321"
@@ -459,77 +457,28 @@ def test_canonical_browser_stays_in_band_on_an_empty_projection(tmp_path: Path) 
     assert recorded.returncode == 0, decode(recorded.stderr)
     assert json_stdout(recorded)["status"] == "recorded"
 
-    sw_root = tmp_path / "sw_root"
-    sw_root.mkdir()
-    entities_payload = {
-        ENT_ACME: {
-            "selected_listing_id": LST_ACME,
-            "identity_revision": 1,
-            "owner_package": {
-                "schema_version": "2.2.0",
-                "object_type": "entity",
-                "payload": {
-                    "entity_id": ENT_ACME,
-                    "canonical_name": "ACME Corp",
-                    "identity_revision": 1,
-                    "verified_issuer_receipt_id": "rcpt-acme-1",
-                    "listings": [
-                        {
-                            "listing_id": LST_ACME,
-                            "market": "US",
-                            "exchange_mic": "XNAS",
-                            "ticker": "ACME",
-                            "security_id": "US:ACME",
-                            "listing_status": "active",
-                            "source_binding_ref": "bind-acme-1",
-                        }
-                    ],
-                },
-                "trusted_context": {
-                    "market_registry": {"US": {"market": "US"}},
-                    "identity_receipts": {
-                        "rcpt-acme-1": {
-                            "receipt_id": "rcpt-acme-1",
-                            "entity_id": ENT_ACME,
-                            "identity_revision": 1,
-                            "kind": "verified_issuer",
-                            "effective_status": "active",
-                            "issuer_identifiers": {"sec_cik": ACME_CIK},
-                        }
-                    },
-                    "source_bindings": {
-                        "bind-acme-1": {
-                            "listing_id": LST_ACME,
-                            "security_id": "US:ACME",
-                            "market": "US",
-                            "entity_id": ENT_ACME,
-                            "status": "active",
-                            "source_namespace": "cwp_source_export_v2",
-                            "source_record_id": filing_urn,
-                        }
-                    },
-                },
-            },
-        }
+    present_proof = {
+        "schema_version": "company-wiki-verified-issuer-proof/1",
+        "entity_id": ENT_ACME,
+        "selected_listing_id": LST_ACME,
+        "as_of": "2026-12-31T00:00:00Z",
+        "identity_revision": 1,
+        "receipt_sha256": "b" * 64,
+        "library_revision": "not_provided_no_global_revision",
+        "cik": ACME_CIK,
+        "source_urns": [filing_urn],
     }
-    (sw_root / "entities.json").write_text(
-        json.dumps(entities_payload, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
-    )
-    sw_args = [
-        "--config", str(config),
-        "--sw-python", sys.executable,
-        "--sw-cli", str(SW_PROOF_CLI),
-        "--sw-root", str(sw_root),
-    ]
+    browser_args = ["--config", str(config)]
 
     # 1. Real ingested entity must return "available" with exact entity data.
     present_req = {
         "schema_version": "company-wiki-canonical-document-browse-request/1",
         "canonical_entity_id": ENT_ACME,
         "as_of": "2026-12-31T00:00:00Z",
+        "verified_issuer_proof": present_proof,
     }
     present_done = run_module(
-        CANONICAL_BROWSER, sw_args, cwd=project, environment=environment,
+        CANONICAL_BROWSER, browser_args, cwd=project, environment=environment,
         stdin=json.dumps(present_req).encode("utf-8"),
     )
     assert present_done.returncode == 0, decode(present_done.stderr)
@@ -548,7 +497,7 @@ def test_canonical_browser_stays_in_band_on_an_empty_projection(tmp_path: Path) 
         "as_of": "2026-12-31T00:00:00Z",
     }
     absent_done = run_module(
-        CANONICAL_BROWSER, sw_args, cwd=project, environment=environment,
+        CANONICAL_BROWSER, browser_args, cwd=project, environment=environment,
         stdin=json.dumps(absent_req).encode("utf-8"),
     )
     assert absent_done.returncode == 0, decode(absent_done.stderr)

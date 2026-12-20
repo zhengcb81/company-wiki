@@ -672,6 +672,31 @@ class SourceVersionReader:
         assert isinstance(result, VerifiedContent)
         return result
 
+    def open_original_range(
+        self, ref: SourceRef, *, start: int, end: int, verify_pair: bool = True,
+    ) -> bytes:
+        """Read the inclusive byte range of this exact current version copy.
+
+        The contract is O(range): the admitted registered copy is sought
+        directly.  Identity, current root admission, containment and file size
+        checks still apply; whole-file SHA-256 verification remains the rule
+        for :meth:`open_version` / :meth:`stream_version`.  An in-process
+        caller that has just resolved the same exact pair may pass
+        ``verify_pair=False`` to avoid repeating that indexed lookup; the
+        resolver still revalidates the current version and admitted location.
+        """
+        if not isinstance(ref, SourceRef):
+            raise TypeError("ref must be SourceRef")
+        if verify_pair:
+            current = self.query_exact_pair_ref(
+                ref.document_id, ref.source_id, ref.content_sha256,
+            )
+            if current != ref:
+                raise SourceReadError("unavailable", "source_ref_changed")
+        return self.__resolver_for_request().open_original_range(
+            ref, start=start, end=end,
+        )
+
     def describe_processing_version(
         self, ref: SourceRef,
     ) -> SourceProcessingDescriptor:

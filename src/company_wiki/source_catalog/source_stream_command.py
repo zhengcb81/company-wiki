@@ -92,31 +92,46 @@ class _StagedSourceStream:
         self.__file.seek(0)
         self.__committed = True
 
-    def copy_to(self, output: BinaryIO) -> None:
+    def copy_to(
+        self, output: BinaryIO, *, offset: int = 0, length: int | None = None,
+    ) -> None:
         if not self.__committed:
             raise SourceChunkSinkError("source snapshot was not committed")
-        while chunk := self.__file.read(_OUTPUT_CHUNK_BYTES):
-            remaining = memoryview(chunk)
-            while remaining:
-                written = output.write(remaining)
-                if written is None or not 0 < written <= len(remaining):
+        self.__file.seek(offset)
+        remaining = length
+        while remaining is None or remaining > 0:
+            size = _OUTPUT_CHUNK_BYTES if remaining is None else min(_OUTPUT_CHUNK_BYTES, remaining)
+            chunk = self.__file.read(size)
+            if not chunk:
+                break
+            if remaining is not None:
+                remaining -= len(chunk)
+            view = memoryview(chunk)
+            while view:
+                written = output.write(view)
+                if written is None or not 0 < written <= len(view):
                     raise OSError("source output write made no progress")
-                remaining = remaining[written:]
+                view = view[written:]
         output.flush()
 
 
-def _emit_lock(ref: SourceRef) -> None:
-    _emit_receipt(
-        {
-            "schema_version": STREAM_RECEIPT_SCHEMA_VERSION,
-            "status": "locked",
-            "document_id": ref.document_id,
-            "source_id": ref.source_id,
-            "content_sha256": ref.content_sha256,
-            "mime_type": ref.mime_type,
-            "byte_size": ref.byte_size,
-        }
-    )
+def _emit_lock(
+    ref: SourceRef, *, offset: int | None = None, length: int | None = None,
+) -> None:
+    payload: dict[str, object] = {
+        "schema_version": STREAM_RECEIPT_SCHEMA_VERSION,
+        "status": "locked",
+        "document_id": ref.document_id,
+        "source_id": ref.source_id,
+        "content_sha256": ref.content_sha256,
+        "mime_type": ref.mime_type,
+        "byte_size": ref.byte_size,
+    }
+    if offset is not None:
+        payload["offset"] = offset
+    if length is not None:
+        payload["length"] = length
+    _emit_receipt(payload)
 
 
 def _digest_argument(value: str) -> str:
@@ -124,6 +139,13 @@ def _digest_argument(value: str) -> str:
     if re.fullmatch(r"[0-9a-f]{64}", value) is None:
         raise argparse.ArgumentTypeError("digest must be lowercase SHA-256")
     return value
+
+
+def _non_negative_int(value: str) -> int:
+    """Parse one plain ASCII non-negative byte count."""
+    if re.fullmatch(r"[0-9]+", value) is None:
+        raise argparse.ArgumentTypeError("value must be a non-negative integer")
+    return int(value)
 
 
 def execute(argv: Sequence[str] | None = None) -> int:
@@ -136,6 +158,14 @@ def execute(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--exact-pair", action="store_true",
         help="Resolve the exact registered pair, including non-primary history versions.",
+    )
+    parser.add_argument(
+        "--offset", type=_non_negative_int, default=0,
+        help="Deliver bytes starting at this offset after full verification (default 0).",
+    )
+    parser.add_argument(
+        "--length", type=_non_negative_int, default=None,
+        help="Deliver at most this many bytes after --offset (default: to end).",
     )
     catalog: SourceCatalog | None = None
     try:
@@ -153,6 +183,7 @@ def execute(argv: Sequence[str] | None = None) -> int:
         runtime_feedback.checkpoint("verify-snapshot", source_id=ref.source_id)
         budget = ReadBudget()
         budget.begin_request()
+        range_fields: dict[str, int] = {}
         try:
             with tempfile.TemporaryFile(mode="w+b") as scratch:
                 # On Windows TemporaryFile is a wrapper around a binary file.
@@ -161,8 +192,22 @@ def execute(argv: Sequence[str] | None = None) -> int:
                     ref, sink=sink, purpose=args.purpose, budget=budget,
                 )
                 runtime_feedback.checkpoint("stream-bytes", source_id=ref.source_id)
-                _emit_lock(ref)
-                sink.copy_to(sys.stdout.buffer)
+                if args.offset != 0 or args.length is not None:
+                    delivered = (
+                        receipt.byte_size - args.offset
+                        if args.length is None else args.length
+                    )
+                    if (
+                        args.offset > receipt.byte_size
+                        or delivered < 0
+                        or args.offset + delivered > receipt.byte_size
+                    ):
+                        _refuse("blocked", "range_not_satisfiable")
+                    range_fields = {"offset": args.offset, "length": delivered}
+                _emit_lock(ref, **range_fields)
+                sink.copy_to(
+                    sys.stdout.buffer, offset=args.offset, length=args.length,
+                )
         except BrokenPipeError:
             _refuse("unavailable", "stream_consumer_gone")
         except (OSError, SourceChunkSinkError):
@@ -178,6 +223,7 @@ def execute(argv: Sequence[str] | None = None) -> int:
                 "read_at": receipt.read_at,
                 "policy_sha256": receipt.policy_sha256,
                 "source_read_policy_sha256": receipt.source_read_policy_sha256,
+                **range_fields,
             })
         except OSError as original_error:
             raise SystemExit(2) from original_error

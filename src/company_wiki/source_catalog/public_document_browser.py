@@ -57,6 +57,15 @@ from .document_browse_projection import (
 from .models import CatalogBrowseVersion
 from .service import SourceCatalog
 
+__all__ = [
+    "BROWSE_REQUEST_SCHEMA",
+    "BROWSE_RESPONSE_SCHEMA",
+    "REOPEN_REQUEST_SCHEMA",
+    "REOPEN_RESPONSE_SCHEMA",
+    "PublicBrowseError",
+    "PublicDocumentBrowser",
+]
+
 
 BROWSE_REQUEST_SCHEMA = "company-wiki-public-document-browse-request/1"
 REOPEN_REQUEST_SCHEMA = "company-wiki-public-document-version-request/1"

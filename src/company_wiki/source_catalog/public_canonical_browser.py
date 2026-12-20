@@ -2,18 +2,19 @@
 
 G-CWP-CANONICAL-01 (Dashboard unified harness): the plain
 ``public_document_browser`` matches captured entity keys and never verifies
-StockWiki proof.  This module is the issuer-scoped cabinet on top of the same
-zero-write read model:
+an external issuer proof.  This module is the issuer-scoped cabinet on top of
+the same zero-write read model:
 
-- the request names ONE StockWiki canonical entity (``ENT_…``), an explicit
-  UTC ``as_of``, and optionally the selected listing; the StockWiki issuer
-  proof is read through the frozen ``stockwiki.dashboard_issuer_proof/1``
-  seam from the operator-configured public proof CLI — never from the
-  request body, and never from name/ticker joins;
-- the envelope is validated structurally (exact fields, query echo, active
-  verified owner package, identity revision, ``receipt_sha256`` recomputed
-  over the canonical envelope body); a caller-supplied hash is never
-  authority;
+- the request names ONE canonical entity (``ENT_…``), an explicit UTC
+  ``as_of``, and optionally the selected listing; the caller (Dashboard /
+  StockWiki) supplies an already-verified ``verified_issuer_proof``
+  (``cik`` / ``uscc`` / ``hk_code`` + ``source_urns``) explicitly through the
+  facade or the CLI request — this owner never starts a StockWiki or any
+  other owner subprocess;
+- the verified proof is validated structurally (exact fields, schema, query
+  echo, revision and receipt pins) and its stated issuer keys are then
+  independently checked against CWP's own hash-bound verified source facts;
+  a caller-supplied key is never accepted as proof without a CWP source fact;
 - CWP issuer attribution uses hash-bound verified source facts. US sources
   use the existing ``sec-primary-dei/1`` verifier and cache-only security
   master. Incomplete cached SEC facts can be verified on the exact local
@@ -25,22 +26,21 @@ zero-write read model:
   issuer-proof corpus cap. This route does not download, OCR, call a model, or
   write catalog state. Every returned item still requires its own exact issuer
   proof;
-- StockWiki source bindings in ``cwp_source_export_v2`` resolve natively by
-  exact source URN. HKEX listings use the verified listing and official
-  original facts. US listings can use the verified issuer receipt's SEC
-  evidence and CWP's matching primary CIK on the exact original. A
-  workflow's binding namespace describes provenance; it is not the document's
-  identity. Unsupported listings without an independently resolved source
-  remain unknown;
+- caller-supplied ``source_urns`` are exact CWP source URNs whose current
+  verified source facts are re-checked here and must agree with the supplied
+  issuer keys. HKEX listings use the verified issuer name/code and official
+  original facts. US/CN proofs additionally require CWP's own matching
+  primary CIK / USCC on the exact original. Caller binding metadata describes
+  provenance; it is not the document's identity. Unresolvable sources remain
+  unknown;
 - binding states are honest: ``verified`` / ``ambiguous`` / ``unknown`` /
   ``conflict`` / ``stale`` / ``unavailable`` / ``incompatible``.  Without a
   verified binding no item is returned, ``total`` is ``unknown`` (never a
   fake exact zero), and pathless unverified diagnostic candidates are listed
   separately, never mixed into ``items``;
-- pagination pins a ``proof_snapshot_id`` to the exact query, the StockWiki
-  identity revision + receipt, the resolved issuer pin and the content
-  addressed candidate revision; any change is ``stale`` and never silently
-  mixes revisions;
+- pagination pins a ``proof_snapshot_id`` to the exact query, the caller-
+  supplied verified issuer proof pins and the content-addressed candidate
+  revision; any change is ``stale`` and never silently mixes revisions;
 - association scope is ``issuer_only``: a selected listing only proves the
   security belongs to the proven issuer; documents are never claimed to be
   partitioned by listing, and analysis subjects are unsupported unless a
@@ -60,14 +60,11 @@ import json
 import logging
 import re
 
-import subprocess
-import threading
-import time
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any
 from ..source_contract.source_version import SourceReadError
-from .filing_scope_qualification import sec_archive_cik, source_scope_qualification
+from .filing_scope_qualification import source_scope_qualification
 from .document_browse_projection import (
     document_version_id,
     version_item,
@@ -75,6 +72,7 @@ from .document_browse_projection import (
     version_sort_key,
 )
 from .issuer_identity import (
+    ISSUER_NAMESPACE_HK_LISTING,
     ISSUER_NAMESPACE_SEC_CIK,
     ISSUER_VERIFIER_HK_SOURCE_FACTS,
     ISSUER_VERIFIER_SEC_DEI,
@@ -84,7 +82,6 @@ from .issuer_identity import (
 )
 from .models import CatalogBrowseVersion
 from .read_budget import ReadBudget
-from .security_code import canonical_security_code
 from .service import SourceCatalog
 from . import cn_primary_issuer, source_reader
 from .cn_primary_issuer import (
@@ -93,22 +90,29 @@ from .cn_primary_issuer import (
     SUPPORTED_CN_FILING_KINDS,
 )
 
+__all__ = [
+    "ASSOCIATION_SCOPE",
+    "CanonicalBrowseError",
+    "ISSUER_NAMESPACE_CN_USCC",
+    "ISSUER_VERIFIER_CN_PRIMARY",
+    "PublicCanonicalBrowser",
+    "REQUEST_SCHEMA",
+    "RESPONSE_SCHEMA",
+    "VERIFIED_ISSUER_PROOF_LIBRARY_REVISION",
+    "VERIFIED_ISSUER_PROOF_SCHEMA",
+]
+
 _logger = logging.getLogger(__name__)
 
 
 REQUEST_SCHEMA = "company-wiki-canonical-document-browse-request/1"
 RESPONSE_SCHEMA = "company-wiki-canonical-document-browse/1"
 
-#: Frozen StockWiki owner proof-read seam (contracts/stockwiki.dashboard_issuer_proof-1).
-SW_ENVELOPE_SCHEMA_VERSION = "stockwiki.dashboard_issuer_proof/1"
-SW_LIBRARY_REVISION = "not_provided_no_global_revision"
+#: Caller-supplied, already-verified issuer proof (Dashboard / StockWiki).
+VERIFIED_ISSUER_PROOF_SCHEMA = "company-wiki-verified-issuer-proof/1"
+VERIFIED_ISSUER_PROOF_LIBRARY_REVISION = "not_provided_no_global_revision"
 
 ASSOCIATION_SCOPE = "issuer_only"
-
-#: StockWiki source-binding namespaces this bridge resolves natively in CWP.
-#: ``cwp_source_export_v2`` records are CWP's own source URNs; anything else
-#: needs a cross-owner namespace contract (D00/D01) before it may be used.
-SUPPORTED_SOURCE_NAMESPACES = ("cwp_source_export_v2",)
 
 #: CWP issuer namespace proven by the existing original-DEI verifier.
 ISSUER_NAMESPACE_CN_USCC = "cn.uscc"
@@ -128,8 +132,15 @@ _REASON_RE = re.compile(r"[a-z0-9_]{1,100}\Z")
 _MAX_LIMIT = 500
 _DEFAULT_LIMIT = 50
 _MAX_TOKEN_LENGTH = 8192
-_MAX_ENVELOPE_BYTES = 1_048_576
-_PROOF_DEADLINE_SECONDS = 60.0
+
+#: Caller-supplied verified issuer proof shape (never a transport).
+_PROOF_REQUIRED_FIELDS = frozenset({
+    "schema_version", "entity_id", "selected_listing_id", "as_of",
+    "identity_revision", "receipt_sha256", "library_revision", "source_urns",
+})
+_PROOF_OPTIONAL_FIELDS = frozenset({"cik", "uscc", "hk_code", "hk_name"})
+_MAX_PROOF_SOURCE_URNS = 4096
+_MAX_PROOF_HK_NAME = 300
 
 #: Bounded verified-fact scan per query.  Beyond this the bridge refuses by
 #: name instead of silently truncating the proven set.
@@ -147,42 +158,9 @@ _REQUIRED_REQUEST_FIELDS = frozenset({"schema_version", "canonical_entity_id", "
 _FILTER_KEYS = ("document_kinds", "fiscal_years", "language")
 _SNAPSHOT_VERSION = 1
 
-_ENVELOPE_TOP_FIELDS = frozenset({
-    "schema_version", "authority", "state", "reason_codes", "query",
-    "selected_listing_id", "identity_revision", "library_revision",
-    "owner_package", "receipt_sha256",
-})
-_ENVELOPE_STATES = frozenset({
-    "available", "ambiguous", "not_found", "unverified", "unavailable",
-    "incompatible",
-})
-_OWNER_PACKAGE_FIELDS = frozenset({
-    "schema_version", "object_type", "payload", "trusted_context",
-})
-_TRUSTED_CONTEXT_FIELDS = frozenset({
-    "market_registry", "identity_receipts", "source_bindings",
-})
-
-#: Frozen envelope state → binding status for negative proofs.
-_ENVELOPE_STATE_TO_BINDING = {
-    "ambiguous": "ambiguous",
-    "not_found": "unknown",
-    "unverified": "unknown",
-    "unavailable": "unavailable",
-    "incompatible": "incompatible",
-}
-
 
 class CanonicalBrowseError(RuntimeError):
     """A named, in-band refusal (invalid request)."""
-
-    def __init__(self, reason: str):
-        self.reason = reason
-        super().__init__(reason)
-
-
-class ProofTransportError(RuntimeError):
-    """The configured StockWiki proof CLI could not deliver a usable envelope."""
 
     def __init__(self, reason: str):
         self.reason = reason
@@ -240,7 +218,7 @@ def _optional_int_list(value: Any, field: str) -> tuple[int, ...] | None:
     return tuple(sorted(dict.fromkeys(value)))
 
 
-# --- frozen StockWiki proof-read seam ----------------------------------------
+# --- verified issuer proof ---------------------------------------------------
 
 
 def _reject_constant(name: str) -> Any:
@@ -256,278 +234,7 @@ def _unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def parse_bounded_json(raw: bytes, *, max_bytes: int) -> Any:
-    """Strict bounded JSON: UTF-8, duplicate keys, NaN/Inf and depth refused."""
-    if len(raw) > max_bytes:
-        raise ProofTransportError("stockwiki_proof_output_limit")
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise ProofTransportError("stockwiki_proof_not_utf8") from exc
-    try:
-        return json.loads(
-            text, object_pairs_hook=_unique_pairs, parse_constant=_reject_constant,
-        )
-    except RecursionError as original_error:
-        raise ProofTransportError("stockwiki_proof_envelope_too_deep") from original_error
-    except ValueError as exc:
-        raise ProofTransportError("stockwiki_proof_envelope_not_json") from exc
-
-
-def receipt_sha256(envelope: dict[str, Any]) -> str:
-    """Recompute the frozen integrity receipt (canonical UTF-8, no receipt)."""
-    body = {key: value for key, value in envelope.items()
-            if key != "receipt_sha256"}
-    try:
-        canonical = json.dumps(
-            body, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
-            allow_nan=False,
-        ).encode("utf-8")
-    except (ValueError, TypeError) as exc:
-        raise ProofTransportError("stockwiki_proof_envelope_not_canonical") from exc
-    return hashlib.sha256(canonical).hexdigest()
-
-
-def validate_proof_envelope(raw: Any, *, entity_id: str, listing_id: str | None,
-                            as_of: str) -> dict[str, Any]:
-    """Structural validation of one frozen proof-read envelope.
-
-    Schema fields, query echo, receipt recomputation and the available-state
-    invariants are checked here; semantic owner-package checks stay in the
-    browser.  Every refusal is named; no field is trusted on assertion.
-    """
-    if not isinstance(raw, dict) or not _ENVELOPE_TOP_FIELDS.issubset(raw):
-        raise ProofTransportError("stockwiki_proof_envelope_fields_invalid")
-    if raw["schema_version"] != SW_ENVELOPE_SCHEMA_VERSION:
-        raise ProofTransportError("stockwiki_proof_envelope_version_unsupported")
-    if raw["authority"] != "stockwiki" or raw["state"] not in _ENVELOPE_STATES:
-        raise ProofTransportError("stockwiki_proof_envelope_invalid")
-    reason_codes = raw["reason_codes"]
-    if not isinstance(reason_codes, list) \
-            or any(not isinstance(item, str) or not _REASON_RE.fullmatch(item)
-                   for item in reason_codes) \
-            or len(set(reason_codes)) != len(reason_codes):
-        raise ProofTransportError("stockwiki_proof_envelope_invalid")
-    query = raw["query"]
-    if not isinstance(query, dict) or not {
-            "entity_id", "listing_id", "as_of"}.issubset(query):
-        raise ProofTransportError("stockwiki_proof_envelope_invalid")
-    if query["entity_id"] != entity_id or query["as_of"] != as_of \
-            or query["listing_id"] != listing_id:
-        raise ProofTransportError("stockwiki_proof_query_echo_mismatch")
-    if raw["library_revision"] != SW_LIBRARY_REVISION:
-        raise ProofTransportError("stockwiki_proof_envelope_version_unsupported")
-    selected = raw["selected_listing_id"]
-    if selected is not None \
-            and (not isinstance(selected, str)
-                 or not _LST_ID_RE.fullmatch(selected)):
-        raise ProofTransportError("stockwiki_proof_envelope_invalid")
-    revision = raw["identity_revision"]
-    if revision is not None and (isinstance(revision, bool)
-                                 or not isinstance(revision, int) or revision < 1):
-        raise ProofTransportError("stockwiki_proof_envelope_invalid")
-    if not isinstance(raw["receipt_sha256"], str) \
-            or not re.fullmatch(r"[0-9a-f]{64}", raw["receipt_sha256"]):
-        raise ProofTransportError("stockwiki_proof_envelope_invalid")
-    if receipt_sha256(raw) != raw["receipt_sha256"]:
-        raise ProofTransportError("stockwiki_proof_receipt_mismatch")
-    package = raw["owner_package"]
-    if raw["state"] == "available":
-        if not isinstance(selected, str) or not isinstance(revision, int):
-            raise ProofTransportError("stockwiki_proof_envelope_invalid")
-        # An omitted listing is valid only when the owner resolves the unique
-        # active listing. When the caller names one, the proof must bind that
-        # exact listing rather than another active class of the same entity.
-        if listing_id is not None and selected != listing_id:
-            raise ProofTransportError(
-                "stockwiki_proof_selected_listing_mismatch")
-        if not isinstance(package, dict) \
-                or not _OWNER_PACKAGE_FIELDS.issubset(package) \
-                or package["schema_version"] != "2.2.0" \
-                or package["object_type"] != "entity" \
-                or not isinstance(package["payload"], dict):
-            raise ProofTransportError("stockwiki_proof_envelope_invalid")
-        context = package["trusted_context"]
-        if not isinstance(context, dict) \
-                or not _TRUSTED_CONTEXT_FIELDS.issubset(context) \
-                or not all(isinstance(context[key], dict) for key in
-                           _TRUSTED_CONTEXT_FIELDS):
-            raise ProofTransportError("stockwiki_proof_envelope_invalid")
-    elif package is not None:
-        raise ProofTransportError("stockwiki_proof_envelope_invalid")
-    return raw
-
-
-class StockWikiProofClient:
-    """Transport to the operator-configured public StockWiki proof CLI.
-
-    Only the fixed ``read`` command is spoken; the workspace root is an
-    operator argument and never appears in business JSON.  Output bounds,
-    deadline and strict parsing mirror the frozen seam.  A nonzero exit with
-    a well-formed envelope on stderr is the seam's named negative; a bodyless
-    failure is a transport fault.
-    """
-
-    def __init__(self, *, python_executable: str, cli_path: str,
-                 workspace_root: str,
-                 deadline_seconds: float = _PROOF_DEADLINE_SECONDS):
-        import os
-        if not (isinstance(python_executable, str) and python_executable
-                and os.path.isfile(python_executable)):
-            raise ProofTransportError("stockwiki_proof_not_configured")
-        if not (isinstance(cli_path, str) and cli_path
-                and os.path.isfile(cli_path)):
-            raise ProofTransportError("stockwiki_proof_not_configured")
-        if not (isinstance(workspace_root, str) and workspace_root
-                and os.path.isdir(workspace_root)):
-            raise ProofTransportError("stockwiki_proof_not_configured")
-        self.command = [python_executable, "-B", cli_path,
-                        "read", "--root", workspace_root]
-        self.deadline_seconds = deadline_seconds
-
-    def read(self, *, entity_id: str, listing_id: str | None,
-             as_of: str) -> dict[str, Any]:
-        request = json.dumps(
-            {"entity_id": entity_id, "listing_id": listing_id, "as_of": as_of},
-            ensure_ascii=False, sort_keys=True, separators=(",", ":"),
-        ).encode("utf-8")
-        deadline = time.monotonic() + self.deadline_seconds
-        chunks: dict[str, list[bytes]] = {"stdout": [], "stderr": []}
-        output_limit = threading.Event()
-        try:
-            process = subprocess.Popen(
-                self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
-        except OSError as original_error:
-            raise ProofTransportError("stockwiki_proof_cli_unavailable") from original_error
-        stdin_pipe = process.stdin
-        stdout_pipe = process.stdout
-        stderr_pipe = process.stderr
-        assert stdin_pipe is not None
-        assert stdout_pipe is not None
-        assert stderr_pipe is not None
-
-        def drain(name: str, stream: Any) -> None:
-            total = 0
-            try:
-                while True:
-                    block = stream.read(8192)
-                    if not block:
-                        break
-                    total += len(block)
-                    if total > _MAX_ENVELOPE_BYTES:
-                        output_limit.set()
-                        try:
-                            process.kill()
-                        except OSError:
-                            pass
-                        break
-                    chunks[name].append(block)
-            except (OSError, ValueError):
-                pass
-            finally:
-                try:
-                    stream.close()
-                except OSError:
-                    pass
-
-        def send_request() -> None:
-            try:
-                stdin_pipe.write(request)
-            except (BrokenPipeError, OSError, ValueError):
-                pass
-            finally:
-                try:
-                    stdin_pipe.close()
-                except OSError:
-                    pass
-
-        readers = [
-            threading.Thread(target=drain, args=("stdout", stdout_pipe),
-                             daemon=True),
-            threading.Thread(target=drain, args=("stderr", stderr_pipe),
-                             daemon=True),
-        ]
-        writer = threading.Thread(target=send_request, daemon=True)
-        for worker in (*readers, writer):
-            worker.start()
-        timed_out = False
-        try:
-            process.wait(timeout=max(0.01, deadline - time.monotonic()))
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            try:
-                process.kill()
-            except OSError:
-                pass
-            try:
-                process.wait(timeout=1.0)
-            except subprocess.TimeoutExpired:
-                pass
-        workers = (*readers, writer)
-        for worker in workers:
-            worker.join(max(0.0, deadline - time.monotonic()))
-        if any(worker.is_alive() for worker in workers):
-            try:
-                process.kill()
-            except OSError:
-                pass
-            for worker in workers:
-                worker.join(0.5)
-        if timed_out:
-            raise ProofTransportError("stockwiki_proof_deadline")
-        if output_limit.is_set():
-            raise ProofTransportError("stockwiki_proof_output_limit")
-        if any(worker.is_alive() for worker in workers):
-            raise ProofTransportError("stockwiki_proof_output_incomplete")
-        completed = subprocess.CompletedProcess(
-            self.command, process.returncode,
-            b"".join(chunks["stdout"]), b"".join(chunks["stderr"]),
-        )
-        if completed.returncode != 0:
-            stderr = completed.stderr.strip()
-            if stderr.startswith(b"{"):
-                try:
-                    envelope = parse_bounded_json(
-                        stderr, max_bytes=_MAX_ENVELOPE_BYTES)
-                    envelope = validate_proof_envelope(
-                        envelope, entity_id=entity_id, listing_id=listing_id,
-                        as_of=as_of,
-                    )
-                except ProofTransportError as original_error:
-                    raise ProofTransportError(
-                        "stockwiki_proof_cli_failed") from original_error
-                if envelope["state"] == "available":
-                    raise ProofTransportError("stockwiki_proof_cli_failed")
-                return envelope
-            raise ProofTransportError("stockwiki_proof_cli_failed")
-        envelope = parse_bounded_json(completed.stdout,
-                                      max_bytes=_MAX_ENVELOPE_BYTES)
-        return validate_proof_envelope(
-            envelope, entity_id=entity_id, listing_id=listing_id, as_of=as_of,
-        )
-
-
 # --- issuer binding -----------------------------------------------------------
-
-
-def _sec_receipt_issuer(receipt: dict[str, Any], listing: dict[str, Any]) -> IssuerKey | None:
-    listing_ids = receipt.get("listing_ids")
-    security_ids = receipt.get("security_ids")
-    if (
-        receipt.get("same_legal_issuer") is not True
-        or not isinstance(listing_ids, list)
-        or listing.get("listing_id") not in listing_ids
-        or not isinstance(security_ids, list)
-        or listing.get("security_id") not in security_ids
-    ):
-        return None
-    try:
-        cik = sec_archive_cik(receipt.get("evidence_ref"))
-    except ValueError:
-        return None
-    return IssuerKey(ISSUER_NAMESPACE_SEC_CIK, cik) if cik else None
 
 
 @dataclass(frozen=True)
@@ -554,14 +261,15 @@ class Binding:
     status: str
     reason_codes: list[str]
     issuer_pin: dict[str, Any] | None = None
-    stockwiki: dict[str, Any] | None = None
+    verified_issuer_proof: dict[str, Any] | None = None
     resolved_source: dict[str, Any] | None = None
 
     def with_reasons(self, *codes: str) -> "Binding":
         return Binding(
             status=self.status,
             reason_codes=list(dict.fromkeys([*self.reason_codes, *codes])),
-            issuer_pin=self.issuer_pin, stockwiki=self.stockwiki,
+            issuer_pin=self.issuer_pin,
+            verified_issuer_proof=self.verified_issuer_proof,
             resolved_source=self.resolved_source,
         )
 
@@ -570,18 +278,116 @@ def _reasons(*codes: str) -> list[str]:
     return list(dict.fromkeys(codes))
 
 
+def _parse_verified_issuer_proof(
+    proof: Any, *, entity: str, listing: str | None, as_of: str,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Validate the caller-supplied, already-verified issuer proof shape."""
+    if not isinstance(proof, dict):
+        return None, "verified_issuer_proof_invalid"
+    keys = set(proof)
+    if not _PROOF_REQUIRED_FIELDS <= keys \
+            or keys - (_PROOF_REQUIRED_FIELDS | _PROOF_OPTIONAL_FIELDS):
+        return None, "verified_issuer_proof_fields_invalid"
+    if proof["schema_version"] != VERIFIED_ISSUER_PROOF_SCHEMA:
+        return None, "verified_issuer_proof_version_unsupported"
+    if proof["entity_id"] != entity or proof["as_of"] != as_of:
+        return None, "verified_issuer_proof_query_mismatch"
+    selected = proof["selected_listing_id"]
+    if selected is not None and (
+        not isinstance(selected, str) or not _LST_ID_RE.fullmatch(selected)
+    ):
+        return None, "verified_issuer_proof_invalid"
+    if listing is not None and selected != listing:
+        return None, "verified_issuer_proof_selected_listing_mismatch"
+    revision = proof["identity_revision"]
+    if isinstance(revision, bool) or not isinstance(revision, int) \
+            or revision < 1:
+        return None, "verified_issuer_proof_invalid"
+    receipt = proof["receipt_sha256"]
+    if not isinstance(receipt, str) \
+            or re.fullmatch(r"[0-9a-f]{64}", receipt) is None:
+        return None, "verified_issuer_proof_invalid"
+    if proof["library_revision"] != VERIFIED_ISSUER_PROOF_LIBRARY_REVISION:
+        return None, "verified_issuer_proof_version_unsupported"
+
+    cik = proof.get("cik")
+    if cik is not None:
+        if not isinstance(cik, str) or re.fullmatch(r"[0-9]{1,32}", cik) is None \
+                or int(cik) < 1:
+            return None, "verified_issuer_proof_invalid"
+        cik = str(int(cik))
+    uscc = proof.get("uscc")
+    if uscc is not None:
+        if not isinstance(uscc, str) \
+                or re.fullmatch(r"[0-9A-HJ-NPQRTUWXY]{18}", uscc) is None:
+            return None, "verified_issuer_proof_invalid"
+    hk_code = proof.get("hk_code")
+    hk_name = proof.get("hk_name")
+    if hk_code is None:
+        if hk_name is not None:
+            return None, "verified_issuer_proof_invalid"
+    else:
+        if not isinstance(hk_code, str) \
+                or re.fullmatch(r"[0-9]{1,5}", hk_code) is None \
+                or int(hk_code) < 1:
+            return None, "verified_issuer_proof_invalid"
+        hk_code = hk_code.zfill(5)
+        if not isinstance(hk_name, str) or not hk_name.strip() \
+                or len(hk_name) > _MAX_PROOF_HK_NAME \
+                or any(ord(character) < 32 for character in hk_name):
+            return None, "verified_issuer_proof_invalid"
+        hk_name = hk_name.strip()
+    urns = proof["source_urns"]
+    if not isinstance(urns, list) or len(urns) > _MAX_PROOF_SOURCE_URNS \
+            or any(not isinstance(urn, str)
+                   or not _SOURCE_URN_RE.fullmatch(urn) for urn in urns) \
+            or len(set(urns)) != len(urns):
+        return None, "verified_issuer_proof_invalid"
+    if cik is None and uscc is None and hk_code is None and not urns:
+        return None, "verified_issuer_proof_no_issuer_evidence"
+    return {
+        "entity_id": entity,
+        "selected_listing_id": selected,
+        "as_of": as_of,
+        "identity_revision": revision,
+        "receipt_sha256": receipt,
+        "library_revision": proof["library_revision"],
+        "cik": cik,
+        "uscc": uscc,
+        "hk_code": hk_code,
+        "hk_name": hk_name,
+        "source_urns": list(urns),
+    }, None
+
+
+def _verified_proof_view(proof: dict[str, Any]) -> dict[str, Any]:
+    """Pathless echo of the caller-supplied proof pins for the response."""
+    return {
+        "entity_id": proof["entity_id"],
+        "selected_listing_id": proof["selected_listing_id"],
+        "identity_revision": proof["identity_revision"],
+        "receipt_sha256": proof["receipt_sha256"],
+        "library_revision": proof["library_revision"],
+        "envelope_state": "available",
+        "cik": proof["cik"],
+        "uscc": proof["uscc"],
+        "hk_code": proof["hk_code"],
+        "source_urn_count": len(proof["source_urns"]),
+    }
+
+
 class _Snapshot:
     """The pinned proof identity: query, proof pins and candidate revision."""
 
     def __init__(self, entity: str, listing: str | None, as_of: str,
-                 filters: dict[str, Any], stockwiki: dict[str, Any] | None,
+                 filters: dict[str, Any], verified_issuer_proof: dict[str, Any] | None,
                  issuer_pin: dict[str, Any] | None, revision: str,
                  token_text: str | None = None):
         self.entity = entity
         self.listing = listing
         self.as_of = as_of
         self.filters = filters
-        self.stockwiki = stockwiki
+        self.verified_issuer_proof = verified_issuer_proof
         self.issuer_pin = issuer_pin
         self.revision = revision
         self._token_text = token_text
@@ -593,10 +399,11 @@ class _Snapshot:
                       "as_of": self.as_of},
             "filters": {key: (list(value) if value else None)
                         for key, value in self.filters.items()},
-            "stockwiki": {
-                "identity_revision": (self.stockwiki or {}).get(
+            "verified_issuer_proof": {
+                "identity_revision": (self.verified_issuer_proof or {}).get(
                     "identity_revision"),
-                "receipt_sha256": (self.stockwiki or {}).get("receipt_sha256"),
+                "receipt_sha256": (self.verified_issuer_proof or {}).get(
+                    "receipt_sha256"),
             },
             "issuer": self.issuer_pin,
             "revision": self.revision,
@@ -608,35 +415,38 @@ class _Snapshot:
         return self._token_text
 
 
-class _IssuerProofReader(Protocol):
-    """A configured proof transport that validates the owner envelope on read."""
-
-    def read(self, *, entity_id: str, listing_id: str | None, as_of: str) -> dict[str, Any]: ...
-
-
 class PublicCanonicalBrowser:
-    """Read-only canonical issuer browse with a fresh context for each call."""
+    """Read-only canonical issuer browse with a fresh context for each call.
 
-    __slots__ = ("__catalog", "__proof_client")
+    ``verified_issuer_proof`` is supplied explicitly by the trusted caller
+    (Dashboard/StockWiki).  This owner never fetches it from another process.
+    """
+
+    __slots__ = ("__catalog", "__verified_issuer_proof")
 
     def __init__(self, catalog: SourceCatalog,
-                 proof_client: _IssuerProofReader | None = None):
+                 verified_issuer_proof: dict[str, Any] | None = None):
         if not isinstance(catalog, SourceCatalog):
             raise TypeError("catalog must be SourceCatalog")
         self.__catalog = catalog
-        self.__proof_client = proof_client
+        self.__verified_issuer_proof = verified_issuer_proof
 
     def browse(self, request: dict[str, Any]) -> dict[str, Any]:
-        return _CanonicalBrowse(self.__catalog, self.__proof_client).run(request)
+        proof = self.__verified_issuer_proof
+        if proof is None and isinstance(request, dict):
+            proof = request.get("verified_issuer_proof")
+        return _CanonicalBrowse(self.__catalog, proof).run(request)
 
 
 class _CanonicalBrowse:
     """One browse's proof observations, accounting, and projection."""
 
-    def __init__(self, catalog: SourceCatalog, proof_client: _IssuerProofReader | None):
+    def __init__(self, catalog: SourceCatalog,
+                 verified_issuer_proof: dict[str, Any] | None):
         self.catalog = catalog
-        self.proof_client = proof_client
+        self.verified_issuer_proof = verified_issuer_proof
         self._original_verified: dict[str, tuple[ResolvedIssuer, dict[str, Any]]] = {}
+        self._cn_source_securities: dict[str, str] = {}
         self._cn_target_security: str | None = None
         self._sec_target_cik: str | None = None
         self._original_read_budget = ReadBudget()
@@ -703,14 +513,14 @@ class _CanonicalBrowse:
             binding = binding.with_reasons("document_issuer_conflict")
         revision = self._revision(versions, binding, self._version_issuer_pins)
         snapshot = _Snapshot(entity, listing, as_of, filters,
-                             binding.stockwiki, binding.issuer_pin, revision)
+                             binding.verified_issuer_proof, binding.issuer_pin, revision)
 
         pinned = self._pinned_snapshot(entity, listing, as_of, filters,
                                        cursor_token, snapshot_token)
         if pinned is not None \
                 and pinned.pin_payload() != snapshot.pin_payload():
             fresh = _Snapshot(entity, pinned.listing, pinned.as_of,
-                              pinned.filters, binding.stockwiki,
+                              pinned.filters, binding.verified_issuer_proof,
                               binding.issuer_pin, revision)
             return self._envelope(
                 state="stale",
@@ -752,174 +562,157 @@ class _CanonicalBrowse:
 
     def _resolve_binding(self, entity: str, listing: str | None,
                          as_of: str) -> Binding:
-        """One cross-owner issuer resolution: StockWiki proof, then CWP facts."""
-        if self.proof_client is None:
+        """Bind the caller-supplied verified proof to CWP verified facts.
+
+        No subprocess and no owner data from another repository is read here.
+        The caller (Dashboard/StockWiki) has already verified the issuer; this
+        owner re-checks every claimed issuer key against its own hash-bound
+        verified source facts and then serves only versions whose exact
+        sources independently prove the same issuer key.
+        """
+        if self.verified_issuer_proof is None:
             return Binding(
                 status="unavailable",
-                reason_codes=_reasons("stockwiki_proof_not_configured"),
+                reason_codes=_reasons("verified_issuer_proof_missing"),
             )
-        try:
-            envelope = self.proof_client.read(
-                entity_id=entity, listing_id=listing, as_of=as_of)
-        except ProofTransportError as exc:
-            return Binding(status="unavailable",
-                           reason_codes=_reasons(exc.reason))
-        sw_view = {
-            "entity_id": entity,
-            "selected_listing_id": envelope["selected_listing_id"],
-            "identity_revision": envelope["identity_revision"],
-            "receipt_sha256": envelope["receipt_sha256"],
-            "envelope_state": envelope["state"],
-            "library_revision": envelope["library_revision"],
-        }
-        if envelope["state"] != "available":
-            return Binding(
-                status=_ENVELOPE_STATE_TO_BINDING[envelope["state"]],
-                reason_codes=_reasons("stockwiki_proof_not_available",
-                                      *envelope["reason_codes"]),
-                stockwiki=sw_view,
-            )
-        package = envelope["owner_package"]
-        payload = package["payload"]
-        context = package["trusted_context"]
-        if payload.get("entity_id") != entity:
-            return Binding(status="incompatible",
-                           reason_codes=_reasons("envelope_entity_mismatch"),
-                           stockwiki=sw_view)
-        if payload.get("identity_revision") != envelope["identity_revision"]:
-            return Binding(status="incompatible",
-                           reason_codes=_reasons("envelope_revision_mismatch"),
-                           stockwiki=sw_view)
-        receipts = context["identity_receipts"]
-        verified_receipt_id = payload.get("verified_issuer_receipt_id")
-        verified_receipt = receipts.get(verified_receipt_id) \
-            if isinstance(verified_receipt_id, str) else None
-        if not isinstance(verified_receipt, dict) \
-                or verified_receipt.get("kind") != "verified_issuer":
-            return Binding(status="incompatible",
-                           reason_codes=_reasons(
-                               "verified_issuer_receipt_mismatch"),
-                           stockwiki=sw_view)
-        for receipt_id, receipt in receipts.items():
-            if not isinstance(receipt, dict) \
-                    or receipt.get("receipt_id") != receipt_id \
-                    or receipt.get("entity_id") != entity \
-                    or receipt.get("identity_revision") \
-                    != envelope["identity_revision"] \
-                    or receipt.get("effective_status") != "active":
-                return Binding(status="incompatible",
-                               reason_codes=_reasons("receipt_not_active"),
-                               stockwiki=sw_view)
-        listings = payload.get("listings")
-        if not isinstance(listings, list) or not listings:
-            return Binding(status="incompatible",
-                           reason_codes=_reasons("envelope_listings_invalid"),
-                           stockwiki=sw_view)
-        selected = next((item for item in listings
-                         if isinstance(item, dict)
-                         and item.get("listing_id")
-                         == envelope["selected_listing_id"]), None)
-        if selected is None:
-            return Binding(status="incompatible",
-                           reason_codes=_reasons("selected_listing_unknown"),
-                           stockwiki=sw_view)
-        if selected.get("listing_status") != "active":
-            return Binding(status="conflict",
-                           reason_codes=_reasons("selected_listing_not_active"),
-                           stockwiki=sw_view)
-        binding_ref = selected.get("source_binding_ref")
-        binding_row = context["source_bindings"].get(binding_ref)
-        if not isinstance(binding_row, dict):
-            return Binding(status="incompatible",
-                           reason_codes=_reasons("selected_binding_missing"),
-                           stockwiki=sw_view)
-        if (binding_row.get("listing_id") != selected.get("listing_id")
-                or binding_row.get("security_id") != selected.get("security_id")
-                or binding_row.get("market") != selected.get("market")
-                or binding_row.get("entity_id") != entity
-                or binding_row.get("status") != "active"):
-            return Binding(status="incompatible",
-                           reason_codes=_reasons("selected_binding_mismatch"),
-                           stockwiki=sw_view)
-        sw_view["selected_security_id"] = selected.get("security_id")
-        sw_view["selected_market"] = selected.get("market")
-        native_source = binding_row.get("source_namespace") in SUPPORTED_SOURCE_NAMESPACES
-        if selected.get("market") == "HK" and selected.get("exchange_mic") == "XHKG":
-            # The identity owner has established this listing. The source owner
-            # independently establishes its exact registered HKEX originals.
-            expected = hk_issuer_key(selected.get("ticker"), payload.get("canonical_name"))
-            if expected is None:
-                return Binding(status="unknown", reason_codes=_reasons("issuer_key_unresolved"), stockwiki=sw_view)
-            self._listing_pairs = self.catalog.browse_verified_source_pairs(
-                limit=_MAX_ASSERTION_SCAN, market="HK", security_id=expected.value.split(":", 1)[0])
-            for _, source_id in sorted(self._listing_pairs):
-                resolution = self._resolve_source_facts(source_id)
-                if isinstance(resolution, tuple) and resolution[0].key == expected:
-                    issuer, pin = resolution
-                    return Binding(status="verified", reason_codes=_reasons("same_issuer_proven"),
-                                   issuer_pin=issuer.pin(), stockwiki=sw_view, resolved_source=pin)
-            return Binding(status="unknown", reason_codes=_reasons("official_listing_source_unverified"),
-                           stockwiki=sw_view)
-        if not native_source:
-            if selected.get("market") == "US":
-                expected = _sec_receipt_issuer(verified_receipt, selected)
-                ticker = canonical_security_code(selected.get("ticker"), "US")
-                if expected is not None and ticker is not None:
-                    return self._resolve_sec_listing(expected, ticker, sw_view)
-            return Binding(
-                status="unknown",
-                reason_codes=_reasons(
-                    "unsupported_source_namespace",
-                    "stockwiki_proof_verified_but_unresolvable"),
-                stockwiki=sw_view,
-            )
-        record = binding_row.get("source_record_id")
-        if not isinstance(record, str) or not _SOURCE_URN_RE.fullmatch(record):
-            return Binding(
-                status="unknown",
-                reason_codes=_reasons("unsupported_source_record_urn"),
-                stockwiki=sw_view,
-            )
-        resolution = self._resolve_source_facts(record, issuer_anchor=True)
-        if isinstance(resolution, Binding):
-            return Binding(
-                status=resolution.status,
-                reason_codes=resolution.reason_codes,
-                stockwiki=sw_view,
-                resolved_source=resolution.resolved_source,
-            )
-        issuer, cwp_pin = resolution
-        return Binding(
-            status="verified",
-            reason_codes=_reasons("same_issuer_proven"),
-            issuer_pin=issuer.pin(),
-            stockwiki=sw_view,
-            resolved_source=cwp_pin,
+        proof, invalid = _parse_verified_issuer_proof(
+            self.verified_issuer_proof, entity=entity, listing=listing,
+            as_of=as_of,
         )
+        if invalid is not None:
+            return Binding(status="incompatible", reason_codes=_reasons(invalid))
+        assert proof is not None
+        proof_view = _verified_proof_view(proof)
+        if proof["cik"] is not None:
+            self._sec_target_cik = proof["cik"]
+        expected_hk = None
+        if proof["hk_code"] is not None:
+            expected_hk = hk_issuer_key(proof["hk_code"], proof["hk_name"])
+            if expected_hk is None:
+                return Binding(status="incompatible",
+                               reason_codes=_reasons("issuer_key_unresolved"))
+        explicit_keys: set[IssuerKey] = set()
+        target_namespaces: set[str] = set()
+        if proof["cik"] is not None:
+            explicit_keys.add(IssuerKey(ISSUER_NAMESPACE_SEC_CIK, proof["cik"]))
+            target_namespaces.add(ISSUER_NAMESPACE_SEC_CIK)
+        if proof["uscc"] is not None:
+            explicit_keys.add(IssuerKey(ISSUER_NAMESPACE_CN_USCC, proof["uscc"]))
+            target_namespaces.add(ISSUER_NAMESPACE_CN_USCC)
+        if expected_hk is not None:
+            explicit_keys.add(expected_hk)
+            target_namespaces.add(ISSUER_NAMESPACE_HK_LISTING)
 
-    def _resolve_sec_listing(self, expected: IssuerKey, ticker: str, sw_view: dict[str, Any]) -> Binding:
-        self._sec_target_cik = expected.value
-        pairs = self.catalog.browse_verified_source_pairs(
-            limit=_MAX_ASSERTION_SCAN, market="US", security_id=ticker)
+        def matches(key: IssuerKey) -> bool:
+            return key in explicit_keys
+
+        # 1) Source URNs explicitly supplied by the caller (already tied to the
+        # verified issuer in StockWiki/Dashboard).  Re-check them against CWP's
+        # own current verified source facts.
+        resolved: list[tuple[ResolvedIssuer, dict[str, Any]]] = []
+        for urn in proof["source_urns"]:
+            outcome = self._resolve_source_facts(urn, issuer_anchor=True)
+            if isinstance(outcome, Binding):
+                return Binding(
+                    status=outcome.status, reason_codes=outcome.reason_codes,
+                    verified_issuer_proof=proof_view,
+                    resolved_source=outcome.resolved_source,
+                )
+            issuer, pin = outcome
+            if explicit_keys and not matches(issuer.key):
+                return Binding(
+                    status="conflict",
+                    reason_codes=_reasons("verified_issuer_proof_source_conflict"),
+                    verified_issuer_proof=proof_view,
+                )
+            resolved.append((issuer, pin))
+        resolved_keys = {issuer.key for issuer, _ in resolved}
+        if len(resolved_keys) > 1:
+            return Binding(
+                status="conflict",
+                reason_codes=_reasons("verified_issuer_proof_issuer_conflict"),
+                verified_issuer_proof=proof_view,
+            )
+        if resolved:
+            issuer, pin = resolved[0]
+            if explicit_keys and issuer.key not in explicit_keys:
+                return Binding(
+                    status="conflict",
+                    reason_codes=_reasons("verified_issuer_proof_source_conflict"),
+                    verified_issuer_proof=proof_view,
+                )
+            if issuer.key.namespace == ISSUER_NAMESPACE_CN_USCC:
+                self._cn_target_security = self._cn_source_securities.get(
+                    issuer.source_id,
+                )
+            else:
+                self._cn_target_security = "cn_not_requested"
+            return Binding(
+                status="verified", reason_codes=_reasons("same_issuer_proven"),
+                issuer_pin=issuer.pin(), verified_issuer_proof=proof_view,
+                resolved_source=pin,
+            )
+
+        # 2) No supplied source URN resolved: scan CWP's own verified source
+        # facts for one that proves an explicitly supplied issuer key.
+        if not explicit_keys:
+            return Binding(
+                status="unknown",
+                reason_codes=_reasons("verified_issuer_proof_unresolved"),
+                verified_issuer_proof=proof_view,
+            )
+        if ISSUER_NAMESPACE_CN_USCC not in target_namespaces:
+            self._cn_target_security = "cn_not_requested"
+        pairs = self.catalog.browse_verified_source_pairs(limit=_MAX_ASSERTION_SCAN)
         conflicting = False
         for _, source_id in sorted(pairs):
-            resolution = self._resolve_source_facts(source_id)
-            if isinstance(resolution, tuple):
-                issuer, pin = resolution
-                if issuer.key == expected:
-                    return Binding(status="verified", reason_codes=_reasons("same_issuer_proven"),
-                                   issuer_pin=issuer.pin(), stockwiki=sw_view, resolved_source=pin)
-                conflicting = True
-            elif resolution.status == "conflict":
-                conflicting = True
-            if self._proof_budget_failure is not None:
-                return Binding(status="unavailable", reason_codes=_reasons(self._proof_budget_failure),
-                               stockwiki=sw_view)
+            outcome = self._resolve_source_facts(source_id)
+            if isinstance(outcome, Binding):
+                if outcome.status == "conflict":
+                    conflicting = True
+                if self._proof_budget_failure is not None:
+                    return Binding(
+                        status="unavailable",
+                        reason_codes=_reasons(self._proof_budget_failure),
+                        verified_issuer_proof=proof_view,
+                    )
+                continue
+            issuer, pin = outcome
+            if matches(issuer.key):
+                if self._proof_budget_failure is not None:
+                    return Binding(
+                        status="unavailable",
+                        reason_codes=_reasons(self._proof_budget_failure),
+                        verified_issuer_proof=proof_view,
+                    )
+                if issuer.key.namespace == ISSUER_NAMESPACE_CN_USCC:
+                    self._cn_target_security = self._cn_source_securities.get(
+                        issuer.source_id,
+                    )
+                else:
+                    self._cn_target_security = "cn_not_requested"
+                return Binding(
+                    status="verified", reason_codes=_reasons("same_issuer_proven"),
+                    issuer_pin=issuer.pin(), verified_issuer_proof=proof_view,
+                    resolved_source=pin,
+                )
+        if self._proof_budget_failure is not None:
+            return Binding(
+                status="unavailable",
+                reason_codes=_reasons(self._proof_budget_failure),
+                verified_issuer_proof=proof_view,
+            )
         if conflicting:
-            return Binding(status="conflict", reason_codes=_reasons("sec_issuer_receipt_conflict"),
-                           stockwiki=sw_view)
-        return Binding(status="unknown", reason_codes=_reasons("official_sec_original_unverified"),
-                       stockwiki=sw_view)
+            return Binding(
+                status="conflict",
+                reason_codes=_reasons("verified_issuer_proof_source_conflict"),
+                verified_issuer_proof=proof_view,
+            )
+        return Binding(
+            status="unknown",
+            reason_codes=_reasons("verified_issuer_proof_unverified"),
+            verified_issuer_proof=proof_view,
+        )
 
     def _resolve_source_facts(self, source_id: str, *, issuer_anchor: bool = False) -> tuple[ResolvedIssuer, dict] \
             | Binding:
@@ -969,6 +762,17 @@ class _CanonicalBrowse:
                 return Binding(status="unknown", reason_codes=_reasons("official_listing_source_unverified"),
                                resolved_source=cwp_pin)
             if ref.mime_type == "application/pdf" and manifest.get("market") == "CN":
+                target = self._cn_target_security
+                # The hint only excludes unrelated candidates (never explicit
+                # caller-supplied anchors). Inclusion still requires exact
+                # original proof of the full legal-issuer key.
+                if (
+                    not issuer_anchor
+                    and target is not None
+                    and manifest.get("security_id") != target
+                ):
+                    return Binding(status="unknown", reason_codes=_reasons("cn_unrelated_security_hint"),
+                                   resolved_source=cwp_pin)
                 if ref.byte_size > CN_MAX_BYTES:
                     return Binding(
                         status="unavailable",
@@ -981,12 +785,6 @@ class _CanonicalBrowse:
                         reason_codes=_reasons("cn_primary_filing_scope_missing"),
                         resolved_source=cwp_pin,
                     )
-                target = self._cn_target_security
-                # The hint only excludes unrelated candidates. Inclusion still
-                # requires exact original proof of the full legal-issuer key.
-                if target is not None and manifest.get("security_id") != target:
-                    return Binding(status="unknown", reason_codes=_reasons("cn_unrelated_security_hint"),
-                                   resolved_source=cwp_pin)
                 try:
                     opened, metadata = version_reader.open_described_version(
                         ref, purpose="source_export", budget=self._original_read_budget,
@@ -1004,7 +802,9 @@ class _CanonicalBrowse:
                                         assertion_id=assertion_id,
                                         source_id=source_id, content_sha256=content_sha256)
                 self._original_verified[source_id] = (issuer, cwp_pin)
-                self._cn_target_security = proof["security"]["security_id"]
+                security_id = proof["security"]["security_id"]
+                if isinstance(security_id, str) and security_id:
+                    self._cn_source_securities[source_id] = security_id
                 return issuer, cwp_pin
             original_verifier = "sec"
             qualification = source_scope_qualification(self.catalog, ref, metadata=manifest, issuer_only=True)
@@ -1257,10 +1057,10 @@ class _CanonicalBrowse:
         revision = pinned_payload.get("revision")
         if not isinstance(revision, str) or not _TOKEN_RE.fullmatch(revision):
             raise CanonicalBrowseError("invalid_proof_snapshot_id")
-        stockwiki = pinned_payload.get("stockwiki")
+        proof = pinned_payload.get("verified_issuer_proof")
         return _Snapshot(
             entity, listing, as_of, pinned_filters,
-            stockwiki if isinstance(stockwiki, dict) else None,
+            proof if isinstance(proof, dict) else None,
             pinned_payload.get("issuer"), revision,
             token_text=_encode_token(pinned_payload),
         )
@@ -1351,7 +1151,7 @@ class _CanonicalBrowse:
                 "reason_codes": binding.reason_codes,
                 "association_scope": ASSOCIATION_SCOPE,
                 "issuer": binding.issuer_pin,
-                "stockwiki": binding.stockwiki,
+                "verified_issuer_proof": binding.verified_issuer_proof,
                 "cwp_resolved_source": binding.resolved_source,
             },
             "items": [version_item(version) for version in items] if verified
