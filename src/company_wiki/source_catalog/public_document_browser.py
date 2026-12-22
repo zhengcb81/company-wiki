@@ -56,18 +56,22 @@ from .document_browse_projection import (
 )
 from .models import CatalogBrowseVersion
 from .service import SourceCatalog
+from .source_reader import SourceVersionReader
 
 __all__ = [
     "BROWSE_REQUEST_SCHEMA",
     "BROWSE_RESPONSE_SCHEMA",
+    "BY_SOURCE_REF_REQUEST_SCHEMA",
     "REOPEN_REQUEST_SCHEMA",
     "REOPEN_RESPONSE_SCHEMA",
     "PublicBrowseError",
     "PublicDocumentBrowser",
+    "find_version_by_source_ref",
 ]
 
 
 BROWSE_REQUEST_SCHEMA = "company-wiki-public-document-browse-request/1"
+BY_SOURCE_REF_REQUEST_SCHEMA = "company-wiki-public-document-version-source-ref-request/1"
 REOPEN_REQUEST_SCHEMA = "company-wiki-public-document-version-request/1"
 BROWSE_RESPONSE_SCHEMA = "company-wiki-public-document-browse/1"
 REOPEN_RESPONSE_SCHEMA = "company-wiki-public-document-version/1"
@@ -617,3 +621,26 @@ def _envelope(state: str, reason_codes: list[str], entity: str,
         "facets": facets,
         "catalog_revision": snapshot.revision,
     }
+
+
+def find_version_by_source_ref(
+    catalog: SourceCatalog,
+    document_id: str,
+    source_id: str,
+    content_sha256: str,
+) -> dict[str, Any]:
+    """O(1) catalog lookup of one exact (document, source, sha) version."""
+    reader = SourceVersionReader(catalog)
+    ref = reader.query_exact_pair_ref(document_id, source_id, content_sha256)
+    records = catalog.browse_document_records(ref.document_id)
+    match = next(
+        (
+            record for record in records
+            if record.source_id == ref.source_id
+            and record.content_sha256 == ref.content_sha256
+        ),
+        None,
+    )
+    if match is None:
+        raise LookupError("source_version_not_projected")
+    return version_item(match)

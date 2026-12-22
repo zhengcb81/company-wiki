@@ -52,7 +52,7 @@ from company_wiki.source_contract.source_version import (
 )
 from .source_references import query_source_reference
 from .source_references import query_exact_pair_reference
-from . import source_availability
+import company_wiki.source_catalog.source_availability as source_availability
 from .canonical_scope import qualified_source_scope
 from .security_identity import (
                     SecurityIdentityError,

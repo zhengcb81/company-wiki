@@ -50,7 +50,7 @@ from .narrative_business_meaning import (
     reject_legacy_finance_only_text,
 )
 from .narrative_business_policy import detect_business_fact
-from . import narrative_business_groups
+import company_wiki.source_catalog.narrative_business_groups as narrative_business_groups
 from .narrative_business_groups import enrich_business_groups
 from .narrative_context import ContextRules, build_section_context
 from .narrative_document import (

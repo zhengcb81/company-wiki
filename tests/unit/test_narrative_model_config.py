@@ -294,14 +294,11 @@ def test_configured_entrypoint_selects_provider_through_authoritative_loader(mon
     ("glm", "glm-5.3-flash"), ("mimo", "mimo-v2.6-flash"), ("deepseek", "deepseek-flash"),
 ])
 def test_user_selected_flash_profiles_are_consistent_across_active_defaults(tmp_path, provider, expected):
-    from llm_client import LLMClient
     selected = Config().llm_for_provider(provider)
     direct = Config._build_config({"llm": {"provider": provider}}, tmp_path).llm
-    legacy_client = object.__new__(LLMClient)  # No SDK, key read or network.
     assert selected.model == direct.model == expected
-    assert legacy_client._get_default_model(provider) == expected
     if provider == "glm":
-        from company_wiki.config import LLMFallbackConfig
+        from company_wiki.runtime_config import LLMFallbackConfig
         assert LLMFallbackConfig().model == expected
 
 

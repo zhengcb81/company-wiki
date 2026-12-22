@@ -26,7 +26,8 @@ from .reading_provenance import (
     source_usability_version,
 )
 from .reading_recipe import business_algorithm_hashes
-from . import narrative_business_policy, narrative_budget
+import company_wiki.source_catalog.narrative_business_policy as narrative_business_policy
+import company_wiki.source_catalog.narrative_budget as narrative_budget
 from company_wiki import resource_budget
 from company_wiki.document_model import text_matching
 import company_wiki.document_normalization.units as normalization_units

@@ -101,11 +101,6 @@ from .financial_statement_writes import (
     upsert_coverage_observation,
 )
 from .historical_maintenance import CatalogHistoryMaintenance, open_catalog_history_maintenance
-from .legacy_database import LegacySQLiteDatabase
-from .legacy_question_registry import QuestionRegistry, load_questions_from_pilot
-from .legacy_run_store import RunStore
-from .legacy_scheduler import Budget, Job, JobStatus, SchedulerDB, Step, StepStatus, WriteMode
-from .legacy_source_registry import SourceRegistry
 from .narrative_bundle_versions import NarrativeArtifactVersion, insert_prepared_bundle_version
 from .narrative_artifact_writes import (
     activate_artifact_version,
@@ -160,13 +155,6 @@ __all__ = [
     "ATTEMPT_COLUMNS",
     "EVENT_COLUMNS",
     "JOB_COLUMNS",
-    "Budget",
-    "Job",
-    "JobStatus",
-    "SchedulerDB",
-    "Step",
-    "StepStatus",
-    "WriteMode",
     "require_current_narrative_parents",
     "insert_prepared_bundle_version",
     "ActiveContentLocations",
@@ -181,16 +169,12 @@ __all__ = [
     "FinancialStatementReads",
     "FactWriteTransaction",
     "JOURNAL_TABLE",
-    "LegacySQLiteDatabase",
     "LocalNarrativeReadObservation",
     "NarrativeArtifactVersion",
     "NarrativeReadResultVersion",
     "PipelineInventory",
     "PipelineInventoryUnavailable",
-    "QuestionRegistry",
     "ROLLBACK_JOURNAL_TABLE",
-    "RunStore",
-    "SourceRegistry",
     "ReadOnlyCatalogSession",
     "RetirementHistory",
     "StatementReadError",
@@ -227,7 +211,6 @@ __all__ = [
     "is_storage_error",
     "is_storage_integrity_error",
     "is_storage_operational_error",
-    "load_questions_from_pilot",
     "mark_assertions_active",
     "mark_assertions_shadow",
     "mark_missing_locations",

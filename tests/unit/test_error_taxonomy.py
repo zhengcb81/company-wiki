@@ -93,15 +93,10 @@ def test_unknown_error_type_fails_closed() -> None:
 
 
 def test_archived_legacy_evidence_is_explicit_and_non_retryable() -> None:
-    from company_wiki.source_catalog.evidence_query import EvidenceQueryArchivedError
-
-    exc = EvidenceQueryArchivedError("legacy_evidence_archived")
-    assert classify_exception(exc) == (LEGACY_EVIDENCE_ARCHIVED, False)
     assert classify_error_type("EvidenceQueryArchivedError") == (
         LEGACY_EVIDENCE_ARCHIVED,
         False,
     )
-    assert structured_error(exc)["error_type"] == LEGACY_EVIDENCE_ARCHIVED
 
 
 def test_operational_error_without_lock_text_fatal() -> None:

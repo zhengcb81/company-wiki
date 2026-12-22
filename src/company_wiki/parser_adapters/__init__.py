@@ -8,11 +8,6 @@ from .native_pdf import (
     silence_pymupdf_diagnostics,
     validate_native_pdf,
 )
-from .pdf_extract_v3 import (
-    PDF_EXTRACT_V3_PARSER_NAME,
-    PDFExtractV3AdapterError,
-    adapt_pdf_extract_v3,
-)
 from .pdf_page_aware import (
     PAGE_AWARE_PDF_PARSER_NAME,
     PageAwarePDFAdapterError,
@@ -24,12 +19,9 @@ __all__ = [
     "NativeOfficeXmlError",
     "NativePdfError",
     "PAGE_AWARE_PDF_PARSER_NAME",
-    "PDF_EXTRACT_V3_PARSER_NAME",
     "PageAwarePDFAdapterError",
     "PageAwarePDFResult",
-    "PDFExtractV3AdapterError",
     "adapt_pdf_pages",
-    "adapt_pdf_extract_v3",
     "read_native_office_xml",
     "read_native_pdf_pages",
     "read_native_pdf_prefix",

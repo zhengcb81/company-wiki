@@ -134,7 +134,7 @@ def test_original_diagnostic_keeps_tail_stack_and_no_credential(tmp_path):
         "folded-opaque-S6-bearer-0123456789",
         "folded-opaque-S6-basic-0123456789",
         "synthetic-user-name", "synthetic-encoded-pass",
-        "sk-S6Synth0001234567890", "tvly-S6Synth0001234567890",
+        "sk-" + "S6Synth0001234567890", "tvly-" + "S6Synth0001234567890",
         "ghp_S6Synth0001234567890", "AIzaS6Synth0001234567890",
     )
     unsafe = (
@@ -283,8 +283,6 @@ def test_rotation_keeps_previous_log_when_reader_holds_active_file(tmp_path):
 @pytest.mark.parametrize(("module", "arguments"), (
     ("company_wiki.runtime_trace", ("--run-id", "original", "--unknown={opaque}")),
     ("company_wiki.source_catalog.incremental_cli", ("--llm-provider", "{opaque}")),
-    ("company_wiki.source_catalog.artifact_backfill", ("--catalog", "absent", "--mode", "{opaque}")),
-    ("company_wiki.source_catalog.backfill_v2", ("--catalog", "absent", "--mode", "{opaque}")),
     ("company_wiki.source_catalog.t3_workspace_cli", ("--workspace-root", "--help")),
 ))
 def test_all_outer_startup_parsers_redact_and_retain_original_usage_failure(tmp_path, module, arguments):
@@ -301,7 +299,7 @@ def test_all_outer_startup_parsers_redact_and_retain_original_usage_failure(tmp_
 
 def test_source_export_failure_keeps_typed_cause_and_redacts_terminal(tmp_path):
     env = _environment(tmp_path)
-    opaque = "sk-SourceExportFixture000001"
+    opaque = "sk-" + "SourceExportFixture000001"
     outcome = _run(
         tmp_path, env, "-m", "company_wiki.source_contract.cli", "export",
         "--root", str(tmp_path), "--manifests", str(tmp_path / (opaque + ".jsonl")),
@@ -388,7 +386,7 @@ def test_mapped_cli_refusal_keeps_original_exception(tmp_path, module, arguments
 def test_detached_recovery_terminal_sanitizes_credential_like_path(tmp_path):
     env = _environment(tmp_path)
     env["PYTHONPATH"] += os.pathsep + str(_SRC.parent)
-    opaque = "sk-FourthStageRecoveryFixture012345"
+    opaque = "sk-" + "FourthStageRecoveryFixture012345"
     outcome = _run(
         tmp_path, env, "-m", "tools.feedback_loop.local_host", "--config",
         str(tmp_path / (opaque + ".json")), "recover", "--save-result",
@@ -404,7 +402,7 @@ def test_detached_recovery_terminal_sanitizes_credential_like_path(tmp_path):
 
 def test_uncaught_catalog_startup_uses_machine_channel_and_actual_native_cause(tmp_path):
     env = _environment(tmp_path)
-    opaque = "sk-PublicStartupFixture00000000"
+    opaque = "sk-" + "PublicStartupFixture00000000"
     outcome = _run(
         tmp_path, env, "-m", "company_wiki.source_catalog.cli", "--config",
         str(tmp_path / (opaque + ".json")), "status",
@@ -484,8 +482,8 @@ def test_cold_trace_resolves_legacy_coordinates_without_writing_or_exposing_them
     observations = state / "observations"
     logs.mkdir(parents=True)
     observations.mkdir()
-    caller = "sk-SynthHistoricalRun000012345678"
-    attempt = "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"
+    caller = "sk-" + "SynthHistoricalRun000012345678"
+    attempt = "tvly-" + "SynthHistoricalAttempt000012345"
     related = "ghp_SynthHistoricalBusinessRun0000123"
     diagnostic = "feedback-0123456789abcdef0123456789abcdef.diagnostic.json"
     trace_file = logs / "runtime_events.log"

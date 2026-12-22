@@ -72,7 +72,6 @@ MODEL_EXACT = (
     "company_wiki.parser_adapters._pdf_values",
     "company_wiki.parser_adapters.native_office_xml",
     "company_wiki.parser_adapters.native_pdf",
-    "company_wiki.parser_adapters.pdf_extract_v3",
     "company_wiki.parser_adapters.pdf_page_aware",
 )
 

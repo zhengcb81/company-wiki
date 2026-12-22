@@ -93,10 +93,6 @@ if TYPE_CHECKING:
         DuplicateCleanupService,
         recycle_to_windows_bin,
     )
-    from .focus_cleanup import (
-        FOCUS_CLEANUP_SCHEMA_VERSION,
-        FocusScopeCleanupService,
-    )
     from .extraction_quality import (
         EXTRACTION_QUALITY_SCHEMA_VERSION,
         MAX_QUALITY_LOCATOR_REFERENCES,
@@ -227,7 +223,6 @@ _EXPORTS_BY_MODULE = {
         "DuplicateCleanupService",
         "recycle_to_windows_bin",
     ),
-    ".focus_cleanup": ("FOCUS_CLEANUP_SCHEMA_VERSION", "FocusScopeCleanupService"),
     ".extraction_quality": (
         "EXTRACTION_QUALITY_SCHEMA_VERSION",
         "MAX_QUALITY_LOCATOR_REFERENCES",
@@ -326,8 +321,6 @@ __all__ = [
     'DuplicateCleanupError',
     'DuplicateCleanupJournal',
     'DuplicateCleanupService',
-    'FOCUS_CLEANUP_SCHEMA_VERSION',
-    'FocusScopeCleanupService',
     'EXTRACTION_QUALITY_SCHEMA_VERSION',
     'ExtractionLocatorReference',
     'ExtractionQualityAmbiguousError',

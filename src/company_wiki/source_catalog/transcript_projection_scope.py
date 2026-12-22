@@ -7,7 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from company_wiki.atomic_file import atomic_output
 from company_wiki.file_mutex import win32_filesystem_path
@@ -15,7 +15,13 @@ from company_wiki.file_mutex import win32_filesystem_path
 if TYPE_CHECKING:
     from .service import SourceCatalog
     from .source_request import SourceRequest
-    from .transcript_projection import TranscriptView
+
+
+class _TranscriptViewLike(Protocol):
+    listing: TranscriptListing | None
+    record: Any
+    source_ref: Any
+    projection_id: str
 
 
 _RECORD_KEY = re.compile(r"fmp-record/1:[0-9a-f]{64}")
@@ -93,7 +99,7 @@ class TranscriptScopeIndex:
         if not self._path(record_key, parent_sha).exists():
             self._write(record_key, parent_sha, None)
 
-    def publish(self, view: TranscriptView) -> None:
+    def publish(self, view: _TranscriptViewLike) -> None:
         if view.listing != self.listing:
             raise ValueError("selected FMP view differs from its listing index")
         self._write(view.record.key, view.source_ref.content_sha256, view.projection_id)

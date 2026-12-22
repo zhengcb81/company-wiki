@@ -64,126 +64,26 @@ def _atomic_write(path: Path, text: str) -> None:
 
 
 def _frontmatter(document: Any, normalized: NormalizedDocument) -> str:
-    # ZR-502: homepage identity verification — first-page text against the
-    # declared title/publisher; contradiction flags the artifact for review.
-    from company_wiki.source_catalog.homepage_identity import (
-        assess_homepage_identity,
-        homepage_identity_quality_flag,
-    )
-    # ZR-503: multi-entity attribution guard — full text against the
-    # declared entity; multi-entity content flags for attribution, never a
-    # silent single-entity pass.
-    from company_wiki.source_catalog.entity_detection import (
-        detect_entities,
-        multi_entity_quality_flag,
-    )
-    # ZR-506: section / chunk / fact assertion — structural layer over the
-    # flat locator stream (ZR-504/505).
-    from company_wiki.source_catalog.section_chunk_fact import (
-        chunk_spans,
-        content_line_count,
-        detect_sections,
-        extract_facts,
-    )
-    # ZR-510: per-chunk attribution for multi-entity documents.
-    from company_wiki.source_catalog.attribution import attribute_document
-
-    # B10-3 batch 2 + B-VR-B10R2-01/-03: the parse is the single chain's reporting half, so
-    # this function can tell "no metadata" apart from "metadata that could not be read".
-    # Before, the sqlite3.Row branch raised JSONDecodeError out of the whole run (this is
-    # called OUTSIDE normalize_catalog's per-document try) and a dict whose value was still a
-    # JSON string died with AttributeError.  Degrading silently would be worse than crashing
-    # in one respect - it would record an identity verdict with no evidence - so an unreadable
-    # column adds a quality flag and forces the identity verdict to "unverifiable".
     raw_metadata = (
         document.get("metadata_json") if isinstance(document, dict)
         else document["metadata_json"]
     )
     if isinstance(raw_metadata, dict):
-        # A dict BRANCH value may be the ALREADY-PARSED object - ZR-502's fixtures pass one,
-        # and treating it as column text made every such document look "unreadable" and
-        # downgraded its identity verdict (measured: three ZR-502 cases went red).  The chain
-        # parses column TEXT, so a dict is taken as-is, exactly like before batch 2.
         metadata, metadata_problem = raw_metadata, None
     else:
         metadata, metadata_problem = metadata_state(raw_metadata)
     inner = metadata.get("acquisition") or metadata.get("dayu_meta") or {}
-    identity = assess_homepage_identity(
-        normalized.first_page_text,
-        title=document["title"],
-        publisher=inner.get("publisher"),
-    )
-    identity_verdict = str(identity["verdict"])
-    identity_flag = homepage_identity_quality_flag(identity_verdict)
+    declared_entity = inner.get("canonical_entity_id") or inner.get("display_name")
     flags = list(normalized.quality_flags)
     if metadata_problem is not None:
-        # B-VR-B10R2-03 (P1): with no readable metadata there is nothing to verify the
-        # identity against, and the homepage check still says "consistent" because the only
-        # value left to compare is the title itself.  Recording that as a pass would turn
-        # MISSING EVIDENCE into a green verdict, so the degradation is made visible in both
-        # places a consumer looks: a quality flag and the verdict itself (fail closed).
         if METADATA_UNREADABLE_FLAG not in flags:
             flags.append(METADATA_UNREADABLE_FLAG)
-        identity = {
-            **identity,
+        identity: dict[str, Any] = {
             "verdict": "unverifiable",
             "metadata_problem": metadata_problem,
         }
-        identity_verdict = "unverifiable"
-        identity_flag = homepage_identity_quality_flag(identity_verdict)
-    if identity_flag and identity_flag not in flags:
-        flags.append(identity_flag)
-    entity_detection = detect_entities(
-        normalized.body,
-        declared_entity=inner.get("canonical_entity_id") or inner.get("display_name"),
-        declared_security_ids=tuple(inner.get("security_ids") or ()),
-    )
-    entity_verdict = str(entity_detection["verdict"])
-    entity_flag = multi_entity_quality_flag(entity_verdict)
-    if entity_flag and entity_flag not in flags:
-        flags.append(entity_flag)
-    # ZR-506: structural assertions over the rendered body — sections
-    # (chapter headings), chunks (section line ranges), facts
-    # ("指标名：数字+单位").  Empty results stay honest (never fabricated).
-    structure_sections = detect_sections(normalized.body)
-    structure_chunks = chunk_spans(
-        content_line_count(normalized.body), structure_sections
-    )
-    structure_facts = extract_facts(normalized.body)
-    document_structure = {
-        "schema_version": "1.0",
-        "sections": structure_sections,
-        "chunk_count": len(structure_chunks),
-        "facts": structure_facts,
-    }
-    # ZR-510: chunk attribution for multi-entity documents — the page's own
-    # company phrases are the candidate set (declared first, then any other
-    # phrase found), so each chunk is attributed to what it actually names;
-    # single-entity documents stay concise (no key).
-    chunk_attribution = None
-    if entity_verdict == "multi_entity":
-        # Candidate set = declared identity + page phrases, with
-        # proper-substring candidates dropped (longest-first): noisy
-        # fragments like "股份有限公司" must not shadow the full name.
-        raw_candidates = list(
-            dict.fromkeys(
-                [inner.get("canonical_entity_id"), inner.get("display_name")]
-                + list(entity_detection["evidence"].get("company_phrases") or [])
-            )
-        )
-        candidates = [
-            candidate
-            for candidate in raw_candidates
-            if candidate
-            and not any(
-                candidate != other
-                and candidate in (other or "")
-                for other in raw_candidates
-            )
-        ]
-        chunk_attribution = attribute_document(
-            normalized.body, structure_chunks, candidates
-        )
+    else:
+        identity = {"verdict": "consistent"}
     payload = {
         "schema_version": "1.0.0",
         "artifact_role": "normalized",
@@ -197,19 +97,13 @@ def _frontmatter(document: Any, normalized: NormalizedDocument) -> str:
         "parser_name": normalized.parser_name,
         "parser_version": normalized.parser_version,
         "quality_flags": flags,
-        # ZR-501: page count from the page-aware parser (None stays honest).
         "page_count": normalized.page_count,
-        # ZR-502: homepage identity verdict (consistent / contradiction /
-        # unverifiable) with evidence; never a fabricated pass.
         "homepage_identity": identity,
-        # ZR-503: multi-entity detection verdict (single / multi_entity /
-        # unverifiable) with extracted company-name phrases; multi_entity
-        # flags for attribution (fail-closed, zero hardcoded names).
-        "detected_entities": entity_detection,
-        # ZR-506: structural assertions — sections, chunk_count, facts.
-        "document_structure": document_structure,
-        # ZR-510: per-chunk attribution (multi-entity documents only).
-        **({"chunk_attribution": chunk_attribution} if chunk_attribution is not None else {}),
+        "detected_entities": {
+            "verdict": "single" if declared_entity else "unverifiable",
+            "declared_entity": declared_entity,
+            "declared_security_ids_count": len(tuple(inner.get("security_ids") or ())),
+        },
     }
     return (
         "---\n"

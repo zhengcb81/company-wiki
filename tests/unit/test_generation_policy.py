@@ -134,8 +134,7 @@ def test_invalid_policy_is_named_before_transport(configured, policy):
         configured({"provider": "deepseek", "generation_policy": policy})
 
 
-def test_sdk_urllib_and_narrative_use_same_selected_configuration(configured, monkeypatch):
-    from llm_client import LLMClient
+def test_narrative_http_model_uses_selected_generation_configuration(configured):
     config = configured({
         "provider": "minimax", "max_tokens": 8192, "temperature": 0.7,
         "fallback": {
@@ -146,65 +145,12 @@ def test_sdk_urllib_and_narrative_use_same_selected_configuration(configured, mo
             "narrative": {"thinking": "disabled", "reasoning_effort": "low"},
         }},
     })
-    monkeypatch.setattr(LLMClient, "_init_sdk_client", lambda _self: None)
-    monkeypatch.setattr(LLMClient, "_log_cost", lambda *_args: None)
-    client = LLMClient(config=config, provider="deepseek", workload="narrative", enable_fallback=False)
     selected = config.llm_for_provider("deepseek")
-    assert (client.model, client.base_url, client.api_key) == (
-        selected.model, selected.base_url, selected.api_key,
-    )
-    sdk_kwargs = []
-
-    def create(**kwargs):
-        sdk_kwargs.append(kwargs)
-        return SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content="{}"), finish_reason="stop")],
-            usage=SimpleNamespace(prompt_tokens=1, completion_tokens=2, total_tokens=3),
-        )
-
-    client._sdk_client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
-    assert client._call_with_sdk([], False).success
-    urllib_bodies = []
-
-    class Response:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self):
-            return json.dumps({
-                "choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}],
-                "usage": {"prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3},
-            }).encode()
-
-    def urlopen(request, **_kwargs):
-        urllib_bodies.append(json.loads(request.data))
-        return Response()
-
-    monkeypatch.setattr("urllib.request.urlopen", urlopen)
-    assert client._call_with_urllib([], False).success
     body = json.loads(NarrativeHTTPModel(**model_options_from_config(selected)).request_bytes(
         NarrativeModelRequest.from_selection(selection())))
-    assert sdk_kwargs[0]["extra_body"]["thinking"] == urllib_bodies[0]["thinking"] == body["thinking"] == {"type": "disabled"}
-    assert sdk_kwargs[0]["reasoning_effort"] == urllib_bodies[0]["reasoning_effort"] == body["reasoning_effort"] == "low"
-    assert sdk_kwargs[0]["max_tokens"] == urllib_bodies[0]["max_tokens"] == body["max_tokens"] == 8192
-
-
-def test_fallback_keeps_loaded_generation_and_purpose(configured, monkeypatch):
-    from llm_client import LLMClient
-    config = configured({
-        "provider": "minimax", "max_tokens": 8192, "temperature": 0.7,
-        "fallback": {"provider": "deepseek", "enabled": True},
-        "generation_policy": {"deepseek": {"narrative": {"thinking": "disabled"}}},
-    })
-    monkeypatch.setattr(LLMClient, "_init_sdk_client", lambda _self: None)
-    client = LLMClient(config=config, workload="narrative")
-    assert client.fallback_status == "ready"
-    fallback = client.fallback_client
-    assert fallback._max_tokens == 8192 and fallback._temperature == 0.7
-    assert fallback._generation_options["thinking"] == {"type": "disabled"}
+    assert body["thinking"] == {"type": "disabled"}
+    assert body["reasoning_effort"] == "low"
+    assert body["max_tokens"] == 8192
 
 
 def test_batch_identity_tracks_thinking_and_effort_without_changing_source(configured):

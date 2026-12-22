@@ -370,10 +370,11 @@ def test_shared_leaf_depends_on_contract_values_and_assembly_owns_runtime():
     leaf = SOURCE_ROOT / "leaf_probe.py"
     runtime = ast.parse("from company_wiki.source_catalog import SourceCatalog")
     contract = ast.parse("from company_wiki.source_contract import SourceRef")
-    entry = SOURCE_ROOT / "scheduled_reading.py"
+    entry = SOURCE_ROOT / "public_read.py"
     assert any("shared" in item for item in _scan(leaf, runtime).violations)
     assert not _scan(leaf, contract).violations
     assert not _scan(entry, ast.parse(entry.read_bytes())).violations
+    assert _BOUNDARIES.runtime_import_cycles() == ()
 
 
 def test_runtime_cycle_diagnostic_is_stable_and_ignores_type_only_imports(tmp_path):

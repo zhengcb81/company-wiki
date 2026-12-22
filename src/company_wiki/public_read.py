@@ -55,9 +55,11 @@ from company_wiki.source_catalog.public_canonical_browser import (
 )
 from company_wiki.source_catalog.public_document_browser import (
     BROWSE_REQUEST_SCHEMA,
+    BY_SOURCE_REF_REQUEST_SCHEMA,
     REOPEN_REQUEST_SCHEMA,
     PublicBrowseError,
     PublicDocumentBrowser,
+    find_version_by_source_ref as _find_version_by_source_ref,
 )
 from company_wiki.source_catalog.reader import CatalogReaderUnavailable
 from company_wiki.source_catalog.source_reader import (
@@ -68,8 +70,6 @@ from company_wiki.source_contract import SourceRef
 
 __all__ = ["BY_SOURCE_REF_REQUEST_SCHEMA", "CatalogReadClient", "CatalogReadError"]
 
-#: Additive public CLI request for an indexed exact SourceRef triple lookup.
-BY_SOURCE_REF_REQUEST_SCHEMA = "company-wiki-public-document-version-source-ref-request/1"
 _VERSION_ID_RE = re.compile(r"cwpdv1-[A-Za-z0-9_-]{43}\Z")
 
 
@@ -193,20 +193,10 @@ class CatalogReadClient:
         """
         doc, sid, sha = _reference_parts(document_id, source_id, content_sha256)
         with _read_errors(), self._catalog() as catalog:
-            reader = SourceVersionReader(catalog)
-            ref = reader.query_exact_pair_ref(doc, sid, sha)
-            records = catalog.browse_document_records(ref.document_id)
-            match = next(
-                (
-                    record for record in records
-                    if record.source_id == ref.source_id
-                    and record.content_sha256 == ref.content_sha256
-                ),
-                None,
-            )
-            if match is None:
-                raise CatalogReadError("unavailable", "source_version_not_projected")
-            return version_item(match)
+            try:
+                return _find_version_by_source_ref(catalog, doc, sid, sha)
+            except LookupError as exc:
+                raise CatalogReadError("unavailable", "source_version_not_projected") from exc
 
     # -- original bytes -----------------------------------------------------
 

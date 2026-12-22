@@ -83,7 +83,8 @@ from .issuer_identity import (
 from .models import CatalogBrowseVersion
 from .read_budget import ReadBudget
 from .service import SourceCatalog
-from . import cn_primary_issuer, source_reader
+import company_wiki.source_catalog.cn_primary_issuer as cn_primary_issuer
+import company_wiki.source_catalog.source_reader as source_reader
 from .cn_primary_issuer import (
     MAX_BYTES as CN_MAX_BYTES,
     PrimaryIssuerUnavailable,

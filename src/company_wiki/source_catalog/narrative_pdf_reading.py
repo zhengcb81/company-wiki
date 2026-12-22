@@ -21,7 +21,7 @@ from company_wiki.resource_budget import WorkBudget, WorkBudgetExceeded
 from company_wiki.source_contract import EvidenceSpan
 from company_wiki.source_contract.source_version import VerifiedContent
 
-from . import narrative_evidence as native
+import company_wiki.source_catalog.narrative_evidence as native
 from .narrative_document import NarrativeEvidencePackage, NarrativeParseResult
 from company_wiki.document_understanding.geometry_intent.reading import PdfReadingContext
 from .narrative_replay import verify_replayed_pdf_spans

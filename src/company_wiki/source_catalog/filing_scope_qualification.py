@@ -12,7 +12,7 @@ from company_wiki.source_contract import SourceReadError
 
 from .assertion_records import get_verified_assertion
 from .assertion_values import evidence_payload
-from . import dayu_fiscal_metadata
+import company_wiki.source_catalog.dayu_fiscal_metadata as dayu_fiscal_metadata
 from .document_kinds import (
     SEC_ANNUAL_FORMS,
     SEC_FISCAL_FORMS,

@@ -24,7 +24,7 @@ from company_wiki.bounded_process import run_bounded, TransportError, ChildTimeo
 from company_wiki.resource_budget import WorkBudget
 from .narrative_document import DocumentStructure
 from .narrative_pdf_environment import ENVIRONMENT_ALGORITHM, LEGACY_ENVIRONMENT_ALGORITHM
-from . import narrative_pdf_page_checkpoints as page_checkpoints
+import company_wiki.source_catalog.narrative_pdf_page_checkpoints as page_checkpoints
 from .narrative_pdf_paragraphs import (
     PARAGRAPH_ALIGNMENT_VERSION, ParagraphProposal, align_paragraphs, triage_paragraph_gaps,
     paragraph_triage_dependencies,

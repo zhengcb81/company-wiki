@@ -59,7 +59,7 @@ from .narrative_business_meaning import (
 )
 from company_wiki.document_understanding.operating_states.assertion_roles import prepare_source_assertions
 from company_wiki.document_understanding.structure.table_purpose import accounting_field
-from . import narrative_operating_resources
+import company_wiki.source_catalog.narrative_operating_resources as narrative_operating_resources
 from .narrative_support_use import source_support_use, source_narrative_relevance
 
 _ACTIVITY = re.compile(

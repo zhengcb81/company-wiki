@@ -17,20 +17,6 @@ from .announcement_receipt import (
     validate_official_announcement_url,
 )
 
-from .compatibility import (
-    MINIMUM_DEPRECATION_NOTICE_DAYS,
-    MINIMUM_MINOR_OVERLAP_RELEASES,
-    SOURCE_CONTRACT_COMPATIBILITY_POLICY_VERSION,
-    SOURCE_CONTRACT_NAMES,
-    ContractNegotiationError,
-    SourceContractCompatibilityError,
-    canonical_compatibility_policy_json,
-    compatibility_policy_sha256,
-    load_compatibility_policy,
-    negotiate_contract_versions,
-    validate_compatibility_policy,
-)
-
 from .evidence_span import (
     EVIDENCE_SPAN_ID_PREFIX,
     EVIDENCE_SPAN_SCHEMA_VERSION,
@@ -93,10 +79,6 @@ __all__ = [
     "ANNOUNCEMENT_COLLECTOR_VERSION",
     "EVIDENCE_SPAN_ID_PREFIX",
     "EVIDENCE_SPAN_SCHEMA_VERSION",
-    "MINIMUM_DEPRECATION_NOTICE_DAYS",
-    "MINIMUM_MINOR_OVERLAP_RELEASES",
-    "SOURCE_CONTRACT_COMPATIBILITY_POLICY_VERSION",
-    "SOURCE_CONTRACT_NAMES",
     "SOURCE_MANIFEST_SCHEMA_VERSION",
     "SOURCE_EXPORT_ID_PREFIX",
     "SOURCE_EXPORT_SCHEMA_VERSION",
@@ -114,7 +96,6 @@ __all__ = [
     "EvidenceCoordinates",
     "EvidenceSpan",
     "EvidenceSpanError",
-    "ContractNegotiationError",
     "ImmutableStatus",
     "ParseStatus",
     "QualityFlag",
@@ -141,16 +122,10 @@ __all__ = [
     "SourceExportBundleV2",
     "SourceExportConflictError",
     "SourceExportError",
-    "SourceContractCompatibilityError",
-    "canonical_compatibility_policy_json",
-    "compatibility_policy_sha256",
     "evidence_span_id_for",
     "load_evidence_span_schema",
-    "load_compatibility_policy",
     "load_source_manifest_schema",
-    "negotiate_contract_versions",
     "output_sha256_for",
     "source_id_for_sha256",
-    "validate_compatibility_policy",
     "validate_official_announcement_url",
 ]

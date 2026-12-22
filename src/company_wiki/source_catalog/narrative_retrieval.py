@@ -16,7 +16,7 @@ from pathlib import Path
 import unicodedata
 from typing import Any, Mapping, Sequence
 from company_wiki.source_contract import source_id_for_sha256
-from . import narrative_evidence
+import company_wiki.source_catalog.narrative_evidence as narrative_evidence
 from company_wiki.source_catalog.narrative_evidence import (
     NARRATIVE_PARSER_NAME, NARRATIVE_SELECTOR_NAME, NarrativeSelectorVersionError,
     resolve_narrative_selector_version, parse_pdf, select_narrative_evidence,

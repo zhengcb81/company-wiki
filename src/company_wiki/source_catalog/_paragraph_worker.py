@@ -25,8 +25,8 @@ def _ensure_package_importable() -> None:
 _ensure_package_importable()
 
 from company_wiki import runtime_feedback  # noqa: E402
-from company_wiki.source_catalog import narrative_pdf_environment  # noqa: E402
-from company_wiki.source_catalog import narrative_pdf_page_checkpoints as checkpoint_wire  # noqa: E402
+import company_wiki.source_catalog.narrative_pdf_environment as narrative_pdf_environment  # noqa: E402
+import company_wiki.source_catalog.narrative_pdf_page_checkpoints as checkpoint_wire  # noqa: E402
 from company_wiki.process_tree import WindowsJob  # noqa: E402
 
 

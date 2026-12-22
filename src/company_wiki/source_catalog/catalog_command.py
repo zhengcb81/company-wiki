@@ -75,7 +75,7 @@ from .close_gap import CloseGapBinding
 from .close_gap import CloseGapTransaction
 from .download_budget import AcquisitionBudget, AcquisitionLimits
 from .error_taxonomy import structured_error
-from . import official_source_command
+import company_wiki.source_catalog.official_source_command as official_source_command
 from .policy_2x import export_policy_2x
 from .reconciliation import reconcile_artifacts
 from .registration_scope import register_groups

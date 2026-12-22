@@ -8,7 +8,36 @@ from pathlib import Path
 
 import pytest
 
-from company_wiki.source_catalog.architecture_gate import import_names
+def _attr_name(node: ast.AST) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return _attr_name(node.value) + "." + node.attr
+    return ""
+
+
+def import_names(tree: ast.AST):
+    aliases: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for item in node.names:
+                aliases[item.asname or item.name.split(".")[0]] = item.name
+                yield item.name, node.lineno
+        elif isinstance(node, ast.ImportFrom):
+            for item in node.names:
+                name = "." * node.level + (node.module or "") + "." + item.name
+                aliases[item.asname or item.name] = name.lstrip(".")
+                yield name, node.lineno
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not node.args:
+            continue
+        target = _attr_name(node.func)
+        first, *rest = target.split(".")
+        target = ".".join((aliases.get(first, first), *rest))
+        if target in {"__import__", "importlib.import_module"}:
+            argument = node.args[0]
+            if isinstance(argument, ast.Constant) and isinstance(argument.value, str):
+                yield argument.value, node.lineno
 
 
 SOURCE = Path(__file__).resolve().parents[2] / "src/company_wiki"

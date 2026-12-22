@@ -12,8 +12,8 @@
 | Wave | 内容 | 状态 |
 |---|---|---|
 | Wave 0 | 归档 Tag + 清理历史 docs/tools/artifacts/脏根目录 + 移除 `anti_trick_gate_spec` + 建立三文件 PWF | 已完成 |
-| Wave 1 | 删除零调用死代码（~17–19K LOC）+ 打破 3 个运行时环与 35 模块 barrel 环 | 进行中 |
-| Wave 2A | 跨仓解除镜像门禁：`revenue-forecast`、`investment-dashboard` | 待执行 |
+| Wave 1 | 删除零调用死代码（-15,209 LOC，65 生产文件）+ 打破全部运行时与静态环依赖 | 已完成 |
+| Wave 2A | 跨仓解除镜像门禁：`revenue-forecast`、`investment-dashboard` | 进行中 |
 | Wave 2B | 清理 CWP 内部过度门禁与 R7 违规门（含删除 10.75MB NLTK/Jieba 与 `statement_grammar`） | 待执行 |
 | Wave 3A | AUTO 引擎从 13 表 24.8K 简化为 2 表（`summary_ledger` + `llm_usage_log`）+ 1 锁 + 3 档直退 | 待执行 |
 | Wave 3B | 保留 PyMuPDF 字号/bbox，用 ~5–7K `narrative/` 重写 56.4K DU+narrative 链（保留 RF `citation_views`） | 待执行 |

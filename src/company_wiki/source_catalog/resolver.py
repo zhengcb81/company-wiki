@@ -37,7 +37,7 @@ from company_wiki.source_catalog.location_read_contract import (
     RegisteredLocationDescriptor,
     SourceLocationReadResult,
 )
-from . import source_location
+import company_wiki.source_catalog.source_location as source_location
 from .source_location import (
     SourceLocationError,
     inside_configured_roots,
