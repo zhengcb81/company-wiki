@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, replace
 import hashlib
-import json
 from pathlib import Path
 import re
 from typing import Any
@@ -13,6 +12,7 @@ from typing import Any
 from company_wiki.atomic_file import atomic_output
 from company_wiki.file_mutex import win32_filesystem_path
 from company_wiki.source_contract import SourceReadBudgetPort, SourceRef, VerifiedContent
+from company_wiki.wire_json import canonical_json, parse_json
 
 from .service import SourceCatalog
 from .source_reader import SourceVersionReader
@@ -75,8 +75,7 @@ class ReadTranscriptView:
 
 
 def _canonical(payload: Mapping[str, Any]) -> bytes:
-    return json.dumps(payload, ensure_ascii=False, allow_nan=False, sort_keys=True,
-                      separators=(",", ":")).encode("utf-8")
+    return canonical_json(payload).encode("utf-8")
 
 
 def _projection_id(payload: Mapping[str, Any]) -> str:
@@ -97,23 +96,14 @@ def _path(catalog: SourceCatalog, projection_id: str) -> Path:
     return path
 
 
-def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise TranscriptProjectionError("duplicate transcript projection field")
-        result[key] = value
-    return result
-
-
 def _load(catalog: SourceCatalog, projection_id: str) -> dict[str, Any]:
     path = _path(catalog, projection_id)
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_object)
+        payload = parse_json(path.read_text(encoding="utf-8"))
         if (not isinstance(payload, dict) or payload.get("schema_version") not in {_SCHEMA, _SCOPED_SCHEMA}
                 or _projection_id(payload) != projection_id):
             raise TranscriptProjectionError("transcript projection identity mismatch")
-    except (OSError, ValueError, RecursionError) as exc:
+    except (OSError, ValueError, TypeError) as exc:
         raise TranscriptProjectionError("transcript projection is unavailable or corrupt") from exc
     return payload
 

@@ -12,6 +12,8 @@ from datetime import date, datetime, timezone
 from typing import Any
 from urllib.parse import urlsplit
 
+from company_wiki.wire_json import parse_json
+
 from .acquisition_contracts import DownloadCandidate
 from .source_request import SourceRequest
 from .transcript_fmp_contract import (
@@ -89,19 +91,6 @@ class ValidatedTranscriptPayload:
     json_content_verified: bool = False
 
 
-def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise TranscriptToolContractError("duplicate JSON object key")
-        result[key] = value
-    return result
-
-
-def _reject_constant(value: str) -> None:
-    raise TranscriptToolContractError(f"invalid JSON constant: {value}")
-
-
 def _text(value: Any, name: str, *, max_length: int = 2048) -> str:
     if (
         not isinstance(value, str)
@@ -147,12 +136,8 @@ def _raw_text(raw_result: bytes | str) -> str:
 
 def _load_payload(raw_result: bytes | str) -> dict[str, Any]:
     try:
-        payload = json.loads(
-            _raw_text(raw_result),
-            object_pairs_hook=_unique_object,
-            parse_constant=_reject_constant,
-        )
-    except (json.JSONDecodeError, TranscriptToolContractError) as exc:
+        payload = parse_json(_raw_text(raw_result))
+    except ValueError as exc:
         raise TranscriptToolContractError("tool result is invalid JSON") from exc
     if not isinstance(payload, dict):
         raise TranscriptToolContractError("tool result must be an object")
@@ -247,18 +232,6 @@ def _validate_period(
     if published.isoformat() != payload["published_date"] or published > as_of:
         raise TranscriptToolContractError("invalid or future published_date")
     return None, payload["published_date"], True
-
-
-def _canonical_date(value: Any, name: str) -> str:
-    if not isinstance(value, str):
-        raise TranscriptToolContractError(f"invalid {name}")
-    try:
-        parsed = date.fromisoformat(value)
-    except ValueError as exc:
-        raise TranscriptToolContractError(f"invalid {name}") from exc
-    if parsed.isoformat() != value:
-        raise TranscriptToolContractError(f"invalid {name}")
-    return value
 
 
 def _candidate_identity(candidate: DownloadCandidate) -> dict[str, Any]:

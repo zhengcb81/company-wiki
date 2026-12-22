@@ -136,6 +136,29 @@ def _load_model_profiles(base_dir: Optional[Path] = None) -> Dict[str, Dict[str,
     }
 
 
+def _fill_provider_defaults(
+    target: Any,
+) -> Optional[Dict[str, Dict[str, str]]]:
+    """Populate model/base_url/api_key_env/api_key from config/models.yaml if absent."""
+    profiles: Optional[Dict[str, Dict[str, str]]] = None
+    if not (target.model and target.base_url and target.api_key_env):
+        profiles = _load_model_profiles()
+        profile = profiles.get(target.provider)
+        if profile is None:
+            raise ValueError(
+                f"provider {target.provider!r} is not defined in config/models.yaml"
+            )
+        if not target.model:
+            target.model = profile["model"]
+        if not target.base_url:
+            target.base_url = profile["base_url"]
+        if not target.api_key_env:
+            target.api_key_env = profile["api_key_env"]
+    if not target.api_key:
+        target.api_key = os.getenv(target.api_key_env, "")
+    return profiles
+
+
 @dataclass
 class LLMFallbackConfig:
     """Secondary provider profile with an explicit workload policy."""
@@ -149,20 +172,7 @@ class LLMFallbackConfig:
     usage_scope: str = "general"
 
     def __post_init__(self) -> None:
-        if not (self.model and self.base_url and self.api_key_env):
-            profile = _load_model_profiles().get(self.provider)
-            if profile is None:
-                raise ValueError(
-                    f"provider {self.provider!r} is not defined in config/models.yaml"
-                )
-            if not self.model:
-                self.model = profile["model"]
-            if not self.base_url:
-                self.base_url = profile["base_url"]
-            if not self.api_key_env:
-                self.api_key_env = profile["api_key_env"]
-        if not self.api_key:
-            self.api_key = os.getenv(self.api_key_env, "")
+        _fill_provider_defaults(self)
 
 
 @dataclass
@@ -182,22 +192,7 @@ class LLMConfig:
     generation_policy: Dict[str, Dict[str, Dict[str, str]]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        profiles: Optional[Dict[str, Dict[str, str]]] = None
-        if not (self.model and self.base_url and self.api_key_env):
-            profiles = _load_model_profiles()
-            profile = profiles.get(self.provider)
-            if profile is None:
-                raise ValueError(
-                    f"provider {self.provider!r} is not defined in config/models.yaml"
-                )
-            if not self.model:
-                self.model = profile["model"]
-            if not self.base_url:
-                self.base_url = profile["base_url"]
-            if not self.api_key_env:
-                self.api_key_env = profile["api_key_env"]
-        if not self.api_key:
-            self.api_key = os.getenv(self.api_key_env, "")
+        profiles = _fill_provider_defaults(self)
         if self.fallbacks is None:
             chain = [self.fallback]
             if (
@@ -264,46 +259,17 @@ class Config:
     # 原始配置数据
     _raw: Dict[str, Any] = field(default_factory=dict)
 
-    @classmethod
-    def load(cls, config_path: Optional[Path] = None, *,
-             llm_provider: Optional[str] = None,
-             validation_scope: str = "all") -> 'Config':
-        """
-        加载配置
-
-        优先级: MiniMax/MiMo 项目受管 Key；DeepSeek 环境变量优先、.env 补缺。
-        模型参数来自 config/models.yaml（单一模型源），config.yaml 只选择 provider 并可逐项覆盖。
-
-        Args:
-            config_path: 配置文件路径。省略时使用本项目的 config.yaml。
-
-        Returns:
-            Config 对象
-
-        Raises:
-            FileNotFoundError: 配置文件不存在
-            ValueError: 配置验证失败
-        """
-        if validation_scope not in ("all", "llm"):
-            raise ValueError("unsupported configuration validation scope")
-        llm_only = validation_scope == "llm"
-
-        # 同一项目配置无论省略、绝对或相对路径，均使用同一凭证策略。
-        # 真正的外部/自定义配置仍保持隔离，不自动加载项目 .env。
+    @staticmethod
+    def _load_raw_yaml(config_path: Optional[Path]) -> tuple[Path, Dict[str, Any]]:
         explicit_config = config_path is not None
         project_config = project_config_path()
-        config_path = Path(config_path) if config_path is not None else project_config
-        if config_path.resolve() == project_config.resolve():
+        resolved_path = Path(config_path) if config_path is not None else project_config
+        if resolved_path.resolve() == project_config.resolve():
             _ensure_dotenv()
-
-        # 加载 YAML 配置
-        raw_config: Dict[str, Any] = {}
-        if config_path.exists():
-            with open(config_path, "r", encoding="utf-8") as f:
-                raw_config = yaml.safe_load(f) or {}
-        elif not explicit_config:
-            # An installed package carries no deployment configuration; name
-            # the published environment variable rather than a bare path.
+        if resolved_path.exists():
+            with open(resolved_path, "r", encoding="utf-8") as f:
+                return resolved_path, yaml.safe_load(f) or {}
+        if not explicit_config:
             raise ValueError(
                 "project configuration is missing: "
                 f"{project_config}. The installed package does not carry "
@@ -311,18 +277,24 @@ class Config:
                 "that holds config.yaml and config/models.yaml, or select the "
                 "configuration file explicitly."
             )
-        else:
-            logger.warning(f"配置文件不存在: {config_path}，使用默认值")
+        logger.warning(f"配置文件不存在: {resolved_path}，使用默认值")
+        return resolved_path, {}
 
-        # 应用环境变量覆盖
+    @classmethod
+    def load(cls, config_path: Optional[Path] = None, *,
+             llm_provider: Optional[str] = None,
+             validation_scope: str = "all") -> 'Config':
+        """加载配置（MiniMax/MiMo 受管 Key；DeepSeek 环境变量优先、.env 补缺）。"""
+        if validation_scope not in ("all", "llm"):
+            raise ValueError("unsupported configuration validation scope")
+        llm_only = validation_scope == "llm"
+        resolved_path, raw_config = cls._load_raw_yaml(config_path)
         raw_config = cls._apply_env_overrides(raw_config, llm_only=llm_only)
 
-        # 构建配置对象
-        config = cls._build_config(raw_config, config_path.parent, llm_only=llm_only,
+        config = cls._build_config(raw_config, resolved_path.parent, llm_only=llm_only,
                                    llm_provider=llm_provider if llm_only else None)
         config.llm = config.llm_for_provider(llm_provider)
 
-        # 验证配置（测试模式下使用宽松验证）
         is_test = os.getenv("PYTEST_CURRENT_TEST") is not None
         config.validate(strict=llm_only or not is_test, llm_only=llm_only)
 
@@ -346,27 +318,7 @@ class Config:
                 ).llm
             ]
 
-        explicit_config = config_path is not None
-        project_config = project_config_path()
-        resolved_path = Path(config_path) if config_path is not None else project_config
-        if resolved_path.resolve() == project_config.resolve():
-            _ensure_dotenv()
-
-        raw_config: Dict[str, Any] = {}
-        if resolved_path.exists():
-            with open(resolved_path, "r", encoding="utf-8") as f:
-                raw_config = yaml.safe_load(f) or {}
-        elif not explicit_config:
-            raise ValueError(
-                "project configuration is missing: "
-                f"{project_config}. The installed package does not carry "
-                "deployment configuration: set WIKI_ROOT to the project root "
-                "that holds config.yaml and config/models.yaml, or select the "
-                "configuration file explicitly."
-            )
-        else:
-            logger.warning(f"配置文件不存在: {resolved_path}，使用默认值")
-
+        resolved_path, raw_config = cls._load_raw_yaml(config_path)
         raw_config = cls._apply_env_overrides(raw_config, llm_only=True)
         llm_raw = raw_config.get("llm")
         if llm_raw is None:
@@ -727,30 +679,22 @@ class Config:
         except ValueError as exc:
             errors.append(str(exc))
 
-        # 类型即合同：布尔/字符串冒充数值是误配置，必须具名拒绝，不能静默
-        # 强转（bool("false") is True）。类型检查独立于 strict（凭据/路径）。
-        if isinstance(self.llm.temperature, bool) or not isinstance(
-            self.llm.temperature, (int, float)
-        ) or (isinstance(self.llm.temperature, float) and not math.isfinite(self.llm.temperature)):
-            errors.append(f"temperature 必须是有限数值: {self.llm.temperature!r}")
-        if isinstance(self.llm.max_tokens, bool) or not isinstance(self.llm.max_tokens, int):
-            errors.append(f"max_tokens 必须是整数: {self.llm.max_tokens!r}")
-        if isinstance(self.llm.max_document_chars, bool) or not isinstance(
-            self.llm.max_document_chars, int
-        ) or self.llm.max_document_chars < 1:
-            errors.append(f"max_document_chars 必须是正整数: {self.llm.max_document_chars!r}")
+        # 类型与数值范围验证（布尔/字符串冒充数值必须具名拒绝）
+        temp = self.llm.temperature
+        if isinstance(temp, bool) or not isinstance(temp, (int, float)) or not math.isfinite(temp):
+            errors.append(f"temperature 必须是有限数值: {temp!r}")
+        elif not (0 <= temp <= 2):
+            errors.append(f"temperature 超出范围 [0, 2]: {temp}")
+        max_tokens = self.llm.max_tokens
+        if isinstance(max_tokens, bool) or not isinstance(max_tokens, int):
+            errors.append(f"max_tokens 必须是整数: {max_tokens!r}")
+        elif max_tokens < 1:
+            errors.append(f"max_tokens 必须为正数: {max_tokens}")
+        max_doc = self.llm.max_document_chars
+        if isinstance(max_doc, bool) or not isinstance(max_doc, int) or max_doc < 1:
+            errors.append(f"max_document_chars 必须是正整数: {max_doc!r}")
         if type(self.llm.reasoning_split) is not bool:
             errors.append(f"reasoning_split 必须是布尔值: {self.llm.reasoning_split!r}")
-
-        # 数值范围验证
-        if self.llm.temperature is not None and not isinstance(self.llm.temperature, bool) \
-                and isinstance(self.llm.temperature, (int, float)) \
-                and math.isfinite(self.llm.temperature) \
-                and not (0 <= self.llm.temperature <= 2):
-            errors.append(f"temperature 超出范围 [0, 2]: {self.llm.temperature}")
-        if not isinstance(self.llm.max_tokens, bool) and isinstance(self.llm.max_tokens, int) \
-                and self.llm.max_tokens < 1:
-            errors.append(f"max_tokens 必须为正数: {self.llm.max_tokens}")
 
         if not llm_only:
             # 验证路径（仅在严格模式下检查）

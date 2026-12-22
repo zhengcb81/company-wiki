@@ -221,76 +221,57 @@ def _optional_text(value: object, name: str) -> str | None:
     return value
 
 
+_BUDGET_FIELDS = frozenset({
+    "schema_version", "operation", "usage_scope", "phase", "reason",
+    "limits", "consumed", "triggered_bound",
+})
+_BUDGET_LIMIT_FIELDS = frozenset({
+    "max_candidates", "max_bytes", "timeout_seconds",
+    "max_discovery_groups", "max_discovery_entries",
+})
+_BUDGET_INT_COUNTERS = frozenset({
+    "candidates", "charged_read_bytes", "observed_charge_bytes",
+    "discovery_groups", "discovery_entries",
+})
+_BUDGET_ALLOWED_BOUNDS = _BUDGET_LIMIT_FIELDS | {"cancelled"}
+_NAMED_CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,79}")
+
+
 def _local_read_budget(value: object) -> dict[str, Any] | None:
     """Validate the bounded local-read owner snapshot before projection."""
     if value is None:
         return None
-    observation = _object(value, "local_read_budget")
-    expected = {
-        "schema_version", "operation", "usage_scope", "phase", "reason",
-        "limits", "consumed", "triggered_bound",
-    }
-    if (set(observation) != expected
-            or observation["schema_version"] != "local-read-budget/1"
-            or observation["operation"] != "local_read_budget"
-            or observation["usage_scope"] != "local_original_verification"):
+    obs = _object(value, "local_read_budget")
+    if (
+        set(obs) != _BUDGET_FIELDS
+        or obs["schema_version"] != "local-read-budget/1"
+        or obs["operation"] != "local_read_budget"
+        or obs["usage_scope"] != "local_original_verification"
+    ):
         raise SourceOperationProjectionError("invalid local read budget observation")
-    for name in ("phase", "reason"):
-        if not isinstance(observation[name], str) or not re.fullmatch(
-            r"[a-z][a-z0-9_]{0,79}", observation[name]
-        ):
-            raise SourceOperationProjectionError("invalid local read budget token")
-
-    limits = _object(observation["limits"], "local_read_budget.limits")
-    if set(limits) != {
-        "max_candidates", "max_bytes", "timeout_seconds",
-        "max_discovery_groups", "max_discovery_entries",
-    }:
+    if any(not isinstance(obs[k], str) or not _NAMED_CODE_RE.fullmatch(obs[k]) for k in ("phase", "reason")):
+        raise SourceOperationProjectionError("invalid local read budget token")
+    limits = _object(obs["limits"], "local_read_budget.limits")
+    if set(limits) != _BUDGET_LIMIT_FIELDS:
         raise SourceOperationProjectionError("invalid local read budget limits")
     try:
         LocalPrepareLimits(**limits)
     except (TypeError, ValueError) as exc:
         raise SourceOperationProjectionError("invalid local read budget limits") from exc
-
-    consumed = _object(observation["consumed"], "local_read_budget.consumed")
-    required_consumed = {
-        "candidates", "charged_read_bytes", "observed_charge_bytes",
-        "discovery_groups", "discovery_entries", "elapsed_seconds",
-    }
-    optional_consumed = {"skipped_unhydrated_placeholders"}
-    if not (required_consumed <= set(consumed) <= (required_consumed | optional_consumed)):
+    consumed = _object(obs["consumed"], "local_read_budget.consumed")
+    required_consumed = _BUDGET_INT_COUNTERS | {"elapsed_seconds"}
+    if not (required_consumed <= set(consumed) <= (required_consumed | {"skipped_unhydrated_placeholders"})):
         raise SourceOperationProjectionError("invalid local read budget counters")
-    for name in (
-        "candidates", "charged_read_bytes", "observed_charge_bytes",
-        "discovery_groups", "discovery_entries",
-    ):
-        number = consumed[name]
-        if type(number) is not int or not 0 <= number <= 2**63 - 1:
-            raise SourceOperationProjectionError("invalid local read budget counters")
-    if "skipped_unhydrated_placeholders" in consumed:
-        skipped = consumed["skipped_unhydrated_placeholders"]
-        if type(skipped) is not int or not 0 <= skipped <= 2**63 - 1:
+    for name in (_BUDGET_INT_COUNTERS | ({"skipped_unhydrated_placeholders"} & set(consumed))):
+        if type(consumed[name]) is not int or not 0 <= consumed[name] <= 2**63 - 1:
             raise SourceOperationProjectionError("invalid local read budget counters")
     elapsed = consumed["elapsed_seconds"]
-    if (type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0):
+    if type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0:
         raise SourceOperationProjectionError("invalid local read budget elapsed time")
-    bound = observation["triggered_bound"]
-    allowed_bounds = {
-        "max_candidates", "max_bytes", "timeout_seconds", "cancelled",
-        "max_discovery_groups", "max_discovery_entries",
-    }
-    if bound is not None and (not isinstance(bound, str) or bound not in allowed_bounds):
+    bound = obs["triggered_bound"]
+    if bound is not None and (not isinstance(bound, str) or bound not in _BUDGET_ALLOWED_BOUNDS):
         raise SourceOperationProjectionError("invalid local read budget bound")
-    return {
-        "schema_version": observation["schema_version"],
-        "operation": observation["operation"],
-        "usage_scope": observation["usage_scope"],
-        "phase": observation["phase"],
-        "reason": observation["reason"],
-        "limits": dict(limits),
-        "consumed": dict(consumed),
-        "triggered_bound": bound,
-    }
+    return {**obs, "limits": dict(limits), "consumed": dict(consumed)}
 
 
 def _local_preparation(value):

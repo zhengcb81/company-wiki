@@ -276,6 +276,25 @@ def _encoded_size(value: Mapping[str, Any]) -> int:
 
 
 
+class _SubjectMixin:
+    source_ref: "SourceRefValue"
+    subject_binding: NarrativeSubject | None
+
+    @property
+    def subject(self) -> NarrativeSubject:
+        return self.subject_binding or NarrativeSubject.from_raw(
+            self.source_ref.to_dict()
+        )
+
+    @property
+    def item_key(self) -> str:
+        return (
+            self.subject_binding.item_key
+            if self.subject_binding is not None
+            else self.source_ref.document_id
+        )
+
+
 @dataclass(frozen=True)
 class SourceRefValue:
     schema_version: str
@@ -318,14 +337,7 @@ class SourceRefValue:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "document_id": self.document_id,
-            "source_id": self.source_id,
-            "content_sha256": self.content_sha256,
-            "byte_size": self.byte_size,
-            "mime_type": self.mime_type,
-        }
+        return dict(self.__dict__)
 
 
 @dataclass(frozen=True)
@@ -405,7 +417,7 @@ class SourceMetadataValue:
 
 
 @dataclass(frozen=True)
-class SourceRevisionEventPayload:
+class SourceRevisionEventPayload(_SubjectMixin):
     schema_version: str
     source_ref: SourceRefValue  # Real FK anchor; public projection DTO never labels it as the subject.
     expected_read_policy_sha256: str | None
@@ -458,20 +470,6 @@ class SourceRevisionEventPayload:
             SourceRefValue.from_dict(item["source_ref"]),
             _sha(item["expected_read_policy_sha256"], "expected_read_policy_sha256"),
             SourceMetadataValue.from_dict(item["source_metadata"]),
-        )
-
-    @property
-    def subject(self) -> NarrativeSubject:
-        return self.subject_binding or NarrativeSubject.from_raw(
-            self.source_ref.to_dict()
-        )
-
-    @property
-    def item_key(self) -> str:
-        return (
-            self.subject_binding.item_key
-            if self.subject_binding is not None
-            else self.source_ref.document_id
         )
 
     @property
@@ -536,13 +534,7 @@ class PromptReviewValue:
         return cls(status, *fields)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "status": self.status,
-            "source_sha256": self.source_sha256,
-            "evidence_sha256": self.evidence_sha256,
-            "policy_hash": self.policy_hash,
-            "reviewed_at": self.reviewed_at,
-        }
+        return dict(self.__dict__)
 
     def validate_source(self, source: SourceRefValue) -> None:
         if (
@@ -568,7 +560,7 @@ class ComponentValue:
         )
 
     def to_dict(self) -> dict[str, str]:
-        return {"name": self.name, "version": self.version}
+        return dict(self.__dict__)
 
 
 @dataclass(frozen=True)
@@ -638,20 +630,7 @@ class SelectionValue:
         return result
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "status": self.status,
-            "coverage_complete": self.coverage_complete,
-            "source_units": self.source_units,
-            "candidate_count": self.candidate_count,
-            "selected_count": self.selected_count,
-            "omitted_candidate_count": self.omitted_candidate_count,
-            "dropped_financial_count": self.dropped_financial_count,
-            "pages_total": self.pages_total,
-            "pages_read": self.pages_read,
-            "lines_total": self.lines_total,
-            "tables_total": self.tables_total,
-            "tables_scanned": self.tables_scanned,
-        }
+        return dict(self.__dict__)
 
 
 def _evidence(value: object) -> tuple[EvidenceSpan, ...]:
@@ -926,7 +905,7 @@ def _reading_dependencies(value: object) -> Mapping[str, Any] | None:
 
 
 @dataclass(frozen=True)
-class NarrativeSelectResult:
+class NarrativeSelectResult(_SubjectMixin):
     schema_version: str
     source_ref: SourceRefValue
     expected_read_policy_sha256: str | None
@@ -1099,20 +1078,6 @@ class NarrativeSelectResult:
             raise NarrativeContractError(
                 "transcript bindings must match selected evidence"
             )
-
-    @property
-    def subject(self) -> NarrativeSubject:
-        return self.subject_binding or NarrativeSubject.from_raw(
-            self.source_ref.to_dict()
-        )
-
-    @property
-    def item_key(self) -> str:
-        return (
-            self.subject_binding.item_key
-            if self.subject_binding is not None
-            else self.source_ref.document_id
-        )
 
     def to_dict(self) -> dict[str, Any]:
         value = {
@@ -1350,16 +1315,11 @@ class ModelValue:
         )
 
     def to_dict(self) -> dict[str, str]:
-        return {
-            "adapter_id": self.adapter_id,
-            "model_id": self.model_id,
-            "prompt_version": self.prompt_version,
-            "response_sha256": self.response_sha256,
-        }
+        return dict(self.__dict__)
 
 
 @dataclass(frozen=True)
-class NarrativeSummaryResult:
+class NarrativeSummaryResult(_SubjectMixin):
     schema_version: str
     source_ref: SourceRefValue
     language: str
@@ -1497,20 +1457,6 @@ class NarrativeSummaryResult:
             except SummaryValidationError as exc:
                 raise NarrativeContractError(str(exc)) from exc
 
-    @property
-    def subject(self) -> NarrativeSubject:
-        return self.subject_binding or NarrativeSubject.from_raw(
-            self.source_ref.to_dict()
-        )
-
-    @property
-    def item_key(self) -> str:
-        return (
-            self.subject_binding.item_key
-            if self.subject_binding is not None
-            else self.source_ref.document_id
-        )
-
     def to_dict(self) -> dict[str, Any]:
         value = {
             "schema_version": self.schema_version,
@@ -1595,14 +1541,7 @@ class VersionsValue:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "parser": self.parser,
-            "selector": self.selector,
-            "material": self.material,
-            "model": self.model,
-            "prompt": self.prompt,
-            "bundle_producer": self.bundle_producer,
-        }
+        return dict(self.__dict__)
 
 
 @dataclass(frozen=True)
@@ -1618,11 +1557,11 @@ class ReplayValue:
         return cls(True, _integer(item["locator_count"], "replay.locator_count"))
 
     def to_dict(self) -> dict[str, Any]:
-        return {"required": self.required, "locator_count": self.locator_count}
+        return dict(self.__dict__)
 
 
 @dataclass(frozen=True)
-class NarrativeBundle:
+class NarrativeBundle(_SubjectMixin):
     schema_version: str
     source_ref: SourceRefValue
     expected_read_policy_sha256: str | None
@@ -1846,20 +1785,6 @@ class NarrativeBundle:
             raise NarrativeContractError(
                 "bundle transcript lineage differs from selection"
             )
-
-    @property
-    def subject(self) -> NarrativeSubject:
-        return self.subject_binding or NarrativeSubject.from_raw(
-            self.source_ref.to_dict()
-        )
-
-    @property
-    def item_key(self) -> str:
-        return (
-            self.subject_binding.item_key
-            if self.subject_binding is not None
-            else self.source_ref.document_id
-        )
 
     def to_dict(self) -> dict[str, Any]:
         value = {

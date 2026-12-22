@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 import hashlib
-import json
 from pathlib import Path
 import re
 from typing import TYPE_CHECKING, Any, Protocol
 
 from company_wiki.atomic_file import atomic_output
 from company_wiki.file_mutex import win32_filesystem_path
+from company_wiki.wire_json import canonical_json, parse_json
 
 if TYPE_CHECKING:
     from .service import SourceCatalog
@@ -30,8 +30,7 @@ _INDEX_SCHEMA = "fmp-transcript-view-scope-index/1"
 
 
 def _wire(value: dict[str, Any]) -> bytes:
-    return json.dumps(value, ensure_ascii=False, allow_nan=False, sort_keys=True,
-                      separators=(",", ":")).encode("utf-8")
+    return canonical_json(value).encode("utf-8")
 
 
 @dataclass(frozen=True)
@@ -118,7 +117,7 @@ class TranscriptScopeIndex:
             seen = True
             try:
                 path = win32_filesystem_path(path)
-                value = (json.loads(path.read_text(encoding="utf-8"))
+                value = (parse_json(path.read_text(encoding="utf-8"))
                          if win32_filesystem_path(path.resolve()) == path else None)
                 if (not isinstance(value, dict) or value.get("schema_version") != _INDEX_SCHEMA
                         or value.get("scope") != self._identity

@@ -668,6 +668,7 @@ class FinancialStatementsService:
                 paper_code=fetched.paper_code,
                 source_key=page.statement_source,
                 retrieved_at=retrieved_at,
+                prevalidated_reports=page.prevalidated_reports,
                 provider=fetched.provider,
                 publisher=fetched.publisher,
             )

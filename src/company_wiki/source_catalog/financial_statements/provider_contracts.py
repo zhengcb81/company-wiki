@@ -1,12 +1,48 @@
 """Provider-independent acquisition port and source-page observations; no I/O."""
 from __future__ import annotations
 from dataclasses import dataclass
-from typing import Mapping, Protocol, Sequence
+from decimal import Decimal
+from typing import Any, Callable, Mapping, Protocol, Sequence
+
+import httpx
+
+from ..bounded_http import BudgetedHTTPTransport
 from ..download_budget import AcquisitionBudget
 from .contracts import HK_PROVIDER_ID, SEC_PROVIDER_ID, SINA_PROVIDER_ID, SINA_PUBLISHER
 from .hk_normalize import normalize_hk_page
 from .normalize import NormalizedPage, normalize_page
 from .sec_normalize import normalize_companyfacts
+
+
+def build_provider_http_client(
+    factory: Callable[[AcquisitionBudget], httpx.Client] | None,
+    budget: AcquisitionBudget,
+) -> httpx.Client:
+    if factory is not None:
+        return factory(budget)
+    return httpx.Client(transport=BudgetedHTTPTransport(httpx.HTTPTransport(), budget))
+
+
+def format_budget_cost(budget: AcquisitionBudget) -> str:
+    return (
+        str(budget.cost_usd_used.quantize(Decimal("0.01")))
+        if budget.cost_usd_used
+        else "0.00"
+    )
+
+
+def http_status_error(
+    status_code: int, *, not_found_is_no_data: bool = False
+) -> tuple[str, str | None, str | None] | None:
+    if status_code == 200:
+        return None
+    if not_found_is_no_data and status_code == 404:
+        return "no_data", None, None
+    if status_code == 403:
+        return "provider_error", "forbidden", None
+    if status_code == 429:
+        return "provider_error", "too_many_requests", None
+    return "provider_error", "http_error", f"status={status_code}"
 
 
 def normalize_provider_page(
@@ -46,6 +82,7 @@ class FetchedPage:
     report_count: int | None
     periods: tuple[str, ...]
     provider: str = SINA_PROVIDER_ID
+    prevalidated_reports: tuple[Any, ...] | None = None
 
     def normalized(self, statement_type: str) -> NormalizedPage:
         return normalize_provider_page(

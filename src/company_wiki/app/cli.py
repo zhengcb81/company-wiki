@@ -163,6 +163,20 @@ _NARRATIVE_DISPATCH: _Target[_NarrativeDispatch] = _Target(
 )
 
 
+def _bind(
+    operation: str, target: _Target[Any], *, entry: bool = False, machine_stderr: bool = False,
+) -> Callable[[Any], int]:
+    decorator = runtime_feedback.entry if entry else runtime_feedback.command
+    kw = {"machine_stderr": True} if machine_stderr else {}
+
+    @decorator(operation, **kw)
+    def _runner(argv: Any = None) -> int:
+        return _load(operation, target)(argv)
+
+    _runner.__name__ = operation.replace("-", "_")
+    return _runner
+
+
 @runtime_feedback.command("source-catalog", machine_stderr=True)
 def source_catalog(argv: Sequence[str] | None = None) -> int:
     effective_argv = sys.argv[1:] if argv is None else argv
@@ -176,39 +190,13 @@ def source_catalog(argv: Sequence[str] | None = None) -> int:
     return _load("source-catalog", _SOURCE_CATALOG)(argv)
 
 
-@runtime_feedback.command("source-export")
-def source_export(argv: Sequence[str] | None = None) -> int:
-    return _load("source-export", _SOURCE_EXPORT)(argv)
-
-
-@runtime_feedback.command("source-identity", machine_stderr=True)
-def source_identity(argv: Sequence[str] | None = None) -> int:
-    return _load("source-identity", _SOURCE_IDENTITY)(argv)
-
-
-@runtime_feedback.command("source-query")
-def source_query(argv: Sequence[str] | None = None) -> int:
-    return _load("source-query", _SOURCE_QUERY)(argv)
-
-
-@runtime_feedback.command("company-sources", machine_stderr=True)
-def company_sources(argv: Sequence[str] | None = None) -> int:
-    return _load("company-sources", _COMPANY_SOURCES)(argv)
-
-
-@runtime_feedback.command("source-export-v2", machine_stderr=True)
-def source_export_v2(argv: Sequence[str] | None = None) -> int:
-    return _load("source-export-v2", _SOURCE_EXPORT_V2)(argv)
-
-
-@runtime_feedback.command("transcript-import", machine_stderr=True)
-def transcript_import(argv: list[str] | None = None) -> int:
-    return _load("transcript-import", _TRANSCRIPT_IMPORT)(argv)
-
-
-@runtime_feedback.command("narrative-read", machine_stderr=True)
-def narrative_read(argv: Sequence[str] | None = None) -> int:
-    return _load("narrative-read", _NARRATIVE_READ)(argv)
+source_export = _bind("source-export", _SOURCE_EXPORT)
+source_identity = _bind("source-identity", _SOURCE_IDENTITY, machine_stderr=True)
+source_query = _bind("source-query", _SOURCE_QUERY)
+company_sources = _bind("company-sources", _COMPANY_SOURCES, machine_stderr=True)
+source_export_v2 = _bind("source-export-v2", _SOURCE_EXPORT_V2, machine_stderr=True)
+transcript_import = _bind("transcript-import", _TRANSCRIPT_IMPORT, machine_stderr=True)
+narrative_read = _bind("narrative-read", _NARRATIVE_READ, machine_stderr=True)
 
 
 @runtime_feedback.command("narrative-batch")
@@ -218,49 +206,15 @@ def narrative_batch(
     return _load("narrative-batch", _NARRATIVE_BATCH)(argv, loaded_model_options=loaded_model_options)
 
 
-@runtime_feedback.entry("local-source-prepare")
-def local_prepare(argv: Sequence[str] | None = None) -> int:
-    return _load("local-source-prepare", _LOCAL_PREPARE)(argv)
-
-
-@runtime_feedback.entry("processed-document", machine_stderr=True)
-def processed_document(argv: Sequence[str] | None = None) -> int:
-    return _load("processed-document", _PROCESSED_DOCUMENT)(argv)
-
-
-@runtime_feedback.entry("canonical-browser", machine_stderr=True)
-def canonical_browser(argv: Sequence[str] | None = None) -> int:
-    return _load("canonical-browser", _CANONICAL_BROWSER)(argv)
-
-
-@runtime_feedback.entry("document-browser", machine_stderr=True)
-def document_browser(argv: Sequence[str] | None = None) -> int:
-    return _load("document-browser", _DOCUMENT_BROWSER)(argv)
-
-
-@runtime_feedback.entry("legacy-source-link", machine_stderr=True)
-def legacy_source_link(argv: Sequence[str] | None = None) -> int:
-    return _load("legacy-source-link", _LEGACY_SOURCE_LINK)(argv)
-
-
-@runtime_feedback.entry("legacy-source-recovery", machine_stderr=True)
-def legacy_source_recovery(argv: Sequence[str] | None = None) -> int:
-    return _load("legacy-source-recovery", _LEGACY_SOURCE_RECOVERY)(argv)
-
-
-@runtime_feedback.entry("source-citation", machine_stderr=True)
-def source_citation(argv: Sequence[str] | None = None) -> int:
-    return _load("source-citation", _SOURCE_CITATION)(argv)
-
-
-@runtime_feedback.entry("source-stream", machine_stderr=True)
-def source_stream(argv: Sequence[str] | None = None) -> int:
-    return _load("source-stream", _SOURCE_STREAM)(argv)
-
-
-@runtime_feedback.entry("financial-statements")
-def financial_statements(argv: Sequence[str] | None = None) -> int:
-    return _load("financial-statements", _FINANCIAL_STATEMENTS)(argv)
+local_prepare = _bind("local-source-prepare", _LOCAL_PREPARE, entry=True)
+processed_document = _bind("processed-document", _PROCESSED_DOCUMENT, entry=True, machine_stderr=True)
+canonical_browser = _bind("canonical-browser", _CANONICAL_BROWSER, entry=True, machine_stderr=True)
+document_browser = _bind("document-browser", _DOCUMENT_BROWSER, entry=True, machine_stderr=True)
+legacy_source_link = _bind("legacy-source-link", _LEGACY_SOURCE_LINK, entry=True, machine_stderr=True)
+legacy_source_recovery = _bind("legacy-source-recovery", _LEGACY_SOURCE_RECOVERY, entry=True, machine_stderr=True)
+source_citation = _bind("source-citation", _SOURCE_CITATION, entry=True, machine_stderr=True)
+source_stream = _bind("source-stream", _SOURCE_STREAM, entry=True, machine_stderr=True)
+financial_statements = _bind("financial-statements", _FINANCIAL_STATEMENTS, entry=True)
 
 
 @runtime_feedback.entry("scheduled-reading")

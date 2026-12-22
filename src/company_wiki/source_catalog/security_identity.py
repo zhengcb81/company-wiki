@@ -621,6 +621,14 @@ def _security_master_snapshot_signature(
     return tuple(entries)
 
 
+def _record_identity_tokens(record: SecurityRecord) -> set[str]:
+    return {
+        token
+        for value in (record.canonical_name, record.ticker, record.security_id, *record.aliases)
+        if (token := normalize_identity_text(value))
+    }
+
+
 class SecurityMasterStore:
     """Versioned per-market JSON snapshots with atomic replacement."""
 
@@ -688,19 +696,15 @@ class SecurityMasterStore:
     def issuer_link_directory(self) -> Path:
         return self.cache_dir / "issuer_links"
 
-    def _write_issuer_link(self, evidence: IssuerListingEvidence) -> Path:
+    def _persist_issuer_link(self, evidence: IssuerListingEvidence) -> tuple[Path, bool]:
         """Store one source-derived issuer link, keyed by exact source bytes.
 
-        Market snapshots remain provider-owned and unchanged.  Evidence is an
-        append-only derived fact so refreshing a market can neither erase nor
-        silently rewrite a filing-backed cross-listing.
+        Returns ``(path, created)`` where ``created`` is True iff this exact
+        evidence was not already persisted.
         """
         if not isinstance(evidence, IssuerListingEvidence):
             raise TypeError("evidence must be IssuerListingEvidence")
-        try:
-            encoded = encode_evidence(evidence)
-        except ListingEvidenceError:
-            raise
+        encoded = encode_evidence(evidence)
         directory = self.issuer_link_directory
         directory.mkdir(parents=True, exist_ok=True)
         evidence_sha256 = evidence.to_dict()["evidence_sha256"]
@@ -731,17 +735,16 @@ class SecurityMasterStore:
                 )
             matching_path_exists = True
         if not matching_path_exists:
-            # The public SourceCatalog writer holds the catalog operation
-            # lock while doing this check and rename; the staging file keeps
-            # readers from seeing partial JSON. Replacing an invalid derived
-            # cache entry is safe because the verified filing bytes are the
-            # authority and the cache key binds those exact bytes.
             with atomic_output(path, mode="wb", sync=True) as stream:
                 stream.write(encoded)
         for invalid_path in invalid_paths:
             if invalid_path != path:
                 invalid_path.unlink(missing_ok=True)
         _invalidate_security_master_cache(self.cache_dir)
+        return path, not matching_path_exists
+
+    def _write_issuer_link(self, evidence: IssuerListingEvidence) -> Path:
+        path, _ = self._persist_issuer_link(evidence)
         return path
 
     def _load_issuer_link_evidence(self) -> tuple[IssuerListingEvidence, ...]:
@@ -782,18 +785,64 @@ class SecurityMasterStore:
         """Persist verified listing evidence through the security-master owner.
 
         Return ``True`` only when this exact evidence was not already present.
-        Callers use this public operation instead of coordinating the private
-        cache reader and writer themselves.
         """
-        if not isinstance(evidence, IssuerListingEvidence):
-            raise TypeError("evidence must be IssuerListingEvidence")
-        existed = any(
-            item.issuer_link_id == evidence.issuer_link_id
-            and item.source_sha256 == evidence.source_sha256
-            for item in self._load_issuer_link_evidence()
+        _, created = self._persist_issuer_link(evidence)
+        return created
+
+    def _linked_market_tokens(
+        self,
+        wanted: str,
+        *,
+        target_market: str,
+        security_id: str | None,
+        issuer_link_id: str | None,
+    ) -> tuple[str, ...] | None:
+        """Project target-market tokens through verified cross-market links.
+
+        Returns ``()`` on explicit mismatch/unavailability, a non-empty tuple
+        when a unique link resolves target listings, or ``None`` when no
+        inferred cross-market link applies so the caller may fall back.
+        """
+        try:
+            master, link_ids = self._load_with_link_ids()
+        except (OSError, SecurityIdentityError, SecurityMasterUnavailableError):
+            return ()
+        source_links = {
+            link_ids[key]
+            for record in master.records
+            if (issuer_link_id is not None or record.market != target_market)
+            and (key := (record.market, _ticker_key(record.security_id, record.market))) in link_ids
+            and wanted in _record_identity_tokens(record)
+        }
+        target_link = (
+            link_ids.get((target_market, _ticker_key(security_id, target_market)))
+            if security_id is not None else None
         )
-        self._write_issuer_link(evidence)
-        return not existed
+        if issuer_link_id is not None:
+            if issuer_link_id not in source_links:
+                return ()
+            if security_id is not None and target_link != issuer_link_id:
+                return ()
+            selected_links = {issuer_link_id}
+        else:
+            if target_link is not None and source_links and target_link not in source_links:
+                return ()
+            if target_link is not None and target_link in source_links:
+                source_links = {target_link}
+            if len(source_links) != 1:
+                return None
+            selected_links = source_links
+        linked = [
+            record for record in master.records
+            if record.market == target_market
+            and link_ids.get((record.market, _ticker_key(record.security_id, record.market)))
+            in selected_links
+        ]
+        if not linked:
+            return () if issuer_link_id is not None else None
+        return tuple(sorted({
+            token for record in linked for token in _record_identity_tokens(record)
+        }))
 
     def issuer_identity_tokens(
         self, entity: str, *, market: str | None = None, security_id: str | None = None,
@@ -810,56 +859,18 @@ class SecurityMasterStore:
         if market is not None:
             target_market = _market(market)
             if issuer_link_id is not None:
-                try:
-                    master = self.load()
-                except (OSError, SecurityIdentityError, SecurityMasterUnavailableError):
-                    return ()
-                link_ids = _cross_market_issuer_link_ids(master)
-                source_links = {
-                    link_ids[(record.market, _ticker_key(record.security_id, record.market))]
-                    for record in master.records
-                    if wanted in {
-                        normalize_identity_text(record.canonical_name),
-                        normalize_identity_text(record.ticker),
-                        normalize_identity_text(record.security_id),
-                        *(normalize_identity_text(alias) for alias in record.aliases),
-                    }
-                    and (record.market, _ticker_key(record.security_id, record.market)) in link_ids
-                }
-                if issuer_link_id not in source_links:
-                    return ()
-                if security_id is not None and link_ids.get((
-                    target_market, _ticker_key(security_id, target_market),
-                )) != issuer_link_id:
-                    return ()
-                linked = [
-                    record for record in master.records
-                    if record.market == target_market
-                    and link_ids.get((record.market, _ticker_key(record.security_id, record.market)))
-                    == issuer_link_id
-                ]
-                if not linked:
-                    return ()
-                return tuple(sorted({
-                    normalize_identity_text(value)
-                    for record in linked
-                    for value in (
-                        record.canonical_name, record.ticker, record.security_id, *record.aliases,
-                    )
-                    if normalize_identity_text(value)
-                }))
+                return self._linked_market_tokens(
+                    wanted, target_market=target_market,
+                    security_id=security_id, issuer_link_id=issuer_link_id,
+                ) or ()
             path = self.path_for(market)
             try:
                 stat = path.stat()
                 generation = stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
                 token_issuers, issuer_tokens, token_owners, security_issuers = _issuer_aliases(
-                    path, generation, _market(market),
+                    path, generation, target_market,
                 )
             except OSError:
-                # Existing catalogs may have no downloaded security master.
-                # The exact source-market/security metadata gate still runs
-                # downstream, so retain name discovery without implying a
-                # cross-market issuer relationship.
                 return (wanted,)
             issuer = token_issuers.get(wanted, "")
             matched_unambiguous_alias = bool(issuer)
@@ -869,8 +880,6 @@ class SecurityMasterStore:
             )
             if issuer and security_issuer and issuer != security_issuer:
                 return ()
-            # The explicit listing disambiguates a known alias or an equivalent
-            # market code. It does not rename an unrelated request entity.
             entity_code_issuer = security_issuers.get(_ticker_key(entity, target_market), "")
             if not issuer and security_issuer and (
                 security_issuer in token_owners.get(wanted, ())
@@ -878,55 +887,18 @@ class SecurityMasterStore:
             ):
                 issuer = security_issuer
             if not issuer and wanted not in token_owners:
-                try:
-                    master = self.load()
-                except (OSError, SecurityIdentityError, SecurityMasterUnavailableError):
-                    return ()
-                link_ids = _cross_market_issuer_link_ids(master)
-                source_links = {
-                    link_ids[(record.market, _ticker_key(record.security_id, record.market))]
-                    for record in master.records
-                    if record.market != target_market
-                    and wanted in {
-                        normalize_identity_text(record.canonical_name),
-                        normalize_identity_text(record.ticker),
-                        normalize_identity_text(record.security_id),
-                        *(normalize_identity_text(alias) for alias in record.aliases),
-                    }
-                    and (record.market, _ticker_key(record.security_id, record.market)) in link_ids
-                }
-                target_link = link_ids.get((
-                    target_market, _ticker_key(security_id, target_market),
-                )) if security_id is not None else None
-                if target_link is not None and source_links and target_link not in source_links:
-                    return ()
-                if target_link is not None and target_link in source_links:
-                    source_links = {target_link}
-                if len(source_links) == 1:
-                    linked = [
-                        record for record in master.records
-                        if record.market == target_market
-                        and link_ids.get((record.market, _ticker_key(record.security_id, record.market)))
-                        in source_links
-                    ]
-                    if linked:
-                        return tuple(sorted({
-                            normalize_identity_text(value)
-                            for record in linked
-                            for value in (record.canonical_name, record.ticker, record.security_id, *record.aliases)
-                            if normalize_identity_text(value)
-                        }))
+                projected = self._linked_market_tokens(
+                    wanted, target_market=target_market,
+                    security_id=security_id, issuer_link_id=None,
+                )
+                if projected is not None:
+                    return projected
             if not issuer:
-                # An ambiguous alias must not silently become a global text
-                # search. An exact same-market security id can disambiguate it.
                 return (wanted,) if wanted not in token_owners else ()
             scoped = {
                 token for token in issuer_tokens.get(issuer, ())
                 if token_issuers.get(token) == issuer
             }
-            # An exact security id can disambiguate a shared search alias,
-            # but the ambiguous alias itself must not be carried into the
-            # candidate query or it would match every issuer that owns it.
             if matched_unambiguous_alias:
                 scoped.add(wanted)
             return tuple(sorted(scoped))

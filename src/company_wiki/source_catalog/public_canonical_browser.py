@@ -53,8 +53,6 @@ the same zero-write read model:
 
 from __future__ import annotations
 
-import base64
-import binascii
 import hashlib
 import json
 import logging
@@ -66,7 +64,14 @@ from typing import Any
 from ..source_contract.source_version import SourceReadError
 from .filing_scope_qualification import source_scope_qualification
 from .document_browse_projection import (
+    BROWSE_TOKEN_RE as _TOKEN_RE,
+    decode_browse_token,
     document_version_id,
+    encode_browse_token as _encode_token,
+    filters_conflict,
+    optional_browse_int_list,
+    optional_browse_text_list,
+    required_browse_text,
     version_item,
     version_revision_member,
     version_sort_key,
@@ -123,7 +128,6 @@ _LST_ID_RE = re.compile(
     r"LST_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\Z")
 _AS_OF_RE = re.compile(
     r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)\Z")
-_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]+\Z")
 _REASON_RE = re.compile(r"[a-z0-9_]{1,100}\Z")
 
 _MAX_LIMIT = 500
@@ -164,71 +168,23 @@ class CanonicalBrowseError(RuntimeError):
         super().__init__(reason)
 
 
-def _encode_token(payload: dict[str, Any]) -> str:
-    raw = json.dumps(
-        payload, ensure_ascii=True, sort_keys=True, separators=(",", ":"),
-    ).encode("utf-8")
-    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-
-
 def _decode_token(token: Any, field: str) -> dict[str, Any]:
-    if not isinstance(token, str) or not _TOKEN_RE.fullmatch(token) \
-            or len(token) > _MAX_TOKEN_LENGTH:
-        raise CanonicalBrowseError(f"invalid_{field}")
-    try:
-        padded = token + "=" * (-len(token) % 4)
-        payload = json.loads(
-            base64.urlsafe_b64decode(padded.encode("ascii")),
-            object_pairs_hook=_unique_pairs, parse_constant=_reject_constant,
-        )
-    except (binascii.Error, UnicodeError, ValueError, RecursionError) as original_error:
-        raise CanonicalBrowseError(f"invalid_{field}") from original_error
-    if not isinstance(payload, dict) or payload.get("v") != _SNAPSHOT_VERSION:
-        raise CanonicalBrowseError(f"unsupported_{field}")
-    return payload
+    return decode_browse_token(
+        token, field, version=_SNAPSHOT_VERSION, error_cls=CanonicalBrowseError,
+        max_length=_MAX_TOKEN_LENGTH,
+    )
 
 
 def _required_text(value: Any, field: str, *, max_length: int = 300) -> str:
-    if not isinstance(value, str) or not value.strip() \
-            or len(value) > max_length:
-        raise CanonicalBrowseError(f"invalid_{field}")
-    return value.strip()
+    return required_browse_text(value, field, error_cls=CanonicalBrowseError, max_length=max_length)
 
 
 def _optional_text_list(value: Any, field: str) -> tuple[str, ...] | None:
-    if value is None or value == []:
-        return None
-    if not isinstance(value, list) or not value \
-            or any(not isinstance(item, str) or not _TOKEN_RE.fullmatch(item)
-                   for item in value):
-        raise CanonicalBrowseError(f"invalid_{field}")
-    return tuple(sorted(dict.fromkeys(value)))
+    return optional_browse_text_list(value, field, error_cls=CanonicalBrowseError)
 
 
 def _optional_int_list(value: Any, field: str) -> tuple[int, ...] | None:
-    if value is None or value == []:
-        return None
-    if not isinstance(value, list) or not value \
-            or any(isinstance(item, bool) or not isinstance(item, int)
-                   or not 1900 <= item <= 2200 for item in value):
-        raise CanonicalBrowseError(f"invalid_{field}")
-    return tuple(sorted(dict.fromkeys(value)))
-
-
-# --- verified issuer proof ---------------------------------------------------
-
-
-def _reject_constant(name: str) -> Any:
-    raise ValueError(f"nonfinite JSON constant: {name}")
-
-
-def _unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("duplicate JSON key")
-        result[key] = value
-    return result
+    return optional_browse_int_list(value, field, error_cls=CanonicalBrowseError)
 
 
 # --- issuer binding -----------------------------------------------------------
@@ -1066,13 +1022,8 @@ class _CanonicalBrowse:
         if not isinstance(pinned_filters, dict) \
                 or set(pinned_filters) != set(_FILTER_KEYS):
             raise CanonicalBrowseError("invalid_proof_snapshot_id")
-        for key in _FILTER_KEYS:
-            requested = filters.get(key)
-            pinned = pinned_filters.get(key)
-            if requested is not None and requested != [] \
-                    and (pinned is None or pinned == []
-                         or list(requested) != list(pinned)):
-                raise CanonicalBrowseError("snapshot_filter_conflict")
+        if filters_conflict(filters, pinned_filters, _FILTER_KEYS):
+            raise CanonicalBrowseError("snapshot_filter_conflict")
         revision = pinned_payload.get("revision")
         if not isinstance(revision, str) or not _TOKEN_RE.fullmatch(revision):
             raise CanonicalBrowseError("invalid_proof_snapshot_id")

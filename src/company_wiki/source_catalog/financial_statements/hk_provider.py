@@ -17,16 +17,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from decimal import Decimal
 from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import urlencode, urlsplit
 
 import httpx
 
-from company_wiki.source_catalog.bounded_http import (
-    BudgetedHTTPTransport,
-    ProviderBudgetStop,
-)
+from company_wiki.source_catalog.bounded_http import ProviderBudgetStop
 from company_wiki.source_catalog.download_budget import AcquisitionBudget
 
 from . import hk_normalize
@@ -35,6 +31,9 @@ from .provider_contracts import (
     FetchedPage,
     StatementFetchResult,
     StatementProviderError,
+    build_provider_http_client,
+    format_budget_cost,
+    http_status_error,
 )
 
 #: single source of truth in contracts; re-exported for provider callers
@@ -110,11 +109,7 @@ class EastMoneyHKStatementsProvider:
         self._summary_cache: dict[str, dict[str, dict[str, Any]]] = {}
 
     def _client(self, budget: AcquisitionBudget) -> httpx.Client:
-        if self._http_client_factory is not None:
-            return self._http_client_factory(budget)
-        return httpx.Client(
-            transport=BudgetedHTTPTransport(httpx.HTTPTransport(), budget)
-        )
+        return build_provider_http_client(self._http_client_factory, budget)
 
     # -- report metadata ---------------------------------------------------
 
@@ -172,14 +167,10 @@ class EastMoneyHKStatementsProvider:
             raise StatementProviderError(
                 "http_error", f"{type(exc).__name__}"
             ) from exc
-        if response.status_code == 403:
-            raise StatementProviderError("forbidden", "provider returned 403")
-        if response.status_code == 429:
-            raise StatementProviderError("too_many_requests", "provider returned 429")
-        if response.status_code != 200:
-            raise StatementProviderError(
-                "http_error", f"status={response.status_code}"
-            )
+        status_err = http_status_error(response.status_code)
+        if status_err is not None:
+            _, code, detail = status_err
+            raise StatementProviderError(code or "http_error", detail or f"provider returned {response.status_code}")
         try:
             payload = json.loads(response.content.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -253,9 +244,7 @@ class EastMoneyHKStatementsProvider:
                 error_code=error_code,
                 http_exchanges=budget.http_exchanges_used,
                 response_bytes=budget.response_bytes_used,
-                cost_usd=str(budget.cost_usd_used.quantize(Decimal("0.01")))
-                if budget.cost_usd_used
-                else "0.00",
+                cost_usd=format_budget_cost(budget),
                 detail=detail,
                 **overrides,
             )
@@ -322,18 +311,9 @@ class EastMoneyHKStatementsProvider:
                     error_code = "http_error"
                     detail = f"{type(exc).__name__}"
                     return usage()
-                if response.status_code == 403:
-                    terminal = "provider_error"
-                    error_code = "forbidden"
-                    return usage()
-                if response.status_code == 429:
-                    terminal = "provider_error"
-                    error_code = "too_many_requests"
-                    return usage()
-                if response.status_code != 200:
-                    terminal = "provider_error"
-                    error_code = "http_error"
-                    detail = f"status={response.status_code}"
+                status_err = http_status_error(response.status_code)
+                if status_err is not None:
+                    terminal, error_code, detail = status_err
                     return usage()
                 raw = response.content
                 try:
@@ -414,19 +394,6 @@ class EastMoneyHKStatementsProvider:
                     report.period_end_compact for report in normalized.reports
                 )
                 new_periods = page_periods - seen_periods
-                if page_number > 1 and not new_periods:
-                    pages.append(FetchedPage(
-                        page_number=page_number,
-                        url=url,
-                        raw_bytes=wrapper_bytes,
-                        sha256=hashlib.sha256(wrapper_bytes).hexdigest(),
-                        statement_source=report_name,
-                        report_count=len(page_periods),
-                        periods=tuple(sorted(page_periods, reverse=True)),
-                        provider=EASTMONEY_PROVIDER_ID,
-                    ))
-                    terminal = "no_progress"
-                    return usage()
                 pages.append(FetchedPage(
                     page_number=page_number,
                     url=url,
@@ -436,7 +403,11 @@ class EastMoneyHKStatementsProvider:
                     report_count=len(page_periods),
                     periods=tuple(sorted(page_periods, reverse=True)),
                     provider=EASTMONEY_PROVIDER_ID,
+                    prevalidated_reports=normalized.reports,
                 ))
+                if page_number > 1 and not new_periods:
+                    terminal = "no_progress"
+                    return usage()
                 seen_periods |= page_periods
                 if len(data) < EASTMONEY_PAGE_SIZE:
                     # The server returned a short page: older history is done.

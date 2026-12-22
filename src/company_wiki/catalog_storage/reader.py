@@ -16,7 +16,66 @@ from .narrative_local_reads import (
     latest_local_read_observation,
 )
 
-__all__ = ["ReadOnlyCatalogSession", "configure_tolerant_sqlite_text_decoding"]
+__all__ = [
+    "ReadOnlyCatalogSession",
+    "catalog_status_counts",
+    "configure_tolerant_sqlite_text_decoding",
+    "summarize_scan_runs",
+]
+
+
+_CATALOG_STATUS_QUERIES: tuple[tuple[str, str], ...] = (
+    ("sources", "SELECT COUNT(*) FROM sources"),
+    ("documents", "SELECT COUNT(*) FROM documents"),
+    ("active_locations", "SELECT COUNT(*) FROM locations WHERE location_status='active'"),
+    ("missing_locations", "SELECT COUNT(*) FROM locations WHERE location_status='missing'"),
+    ("normalized_artifacts", "SELECT COUNT(*) FROM artifacts WHERE artifact_role='normalized'"),
+    ("summary_artifacts", "SELECT COUNT(*) FROM artifacts WHERE artifact_role='summary'"),
+    (
+        "llm_summary_artifacts",
+        "SELECT COUNT(*) FROM artifacts WHERE artifact_role='summary' "
+        "AND generator_name='source_catalog_llm_summary'",
+    ),
+    ("evidence_spans", "SELECT COUNT(*) FROM evidence_spans"),
+)
+
+
+def catalog_status_counts(fetchone: Callable[[str], sqlite3.Row | None]) -> dict[str, int]:
+    """Return the standard catalog row counts from a single read snapshot."""
+    return {
+        key: int(row[0]) if (row := fetchone(sql)) is not None else 0
+        for key, sql in _CATALOG_STATUS_QUERIES
+    }
+
+
+def summarize_scan_runs(
+    fetchall: Callable[[str], list[sqlite3.Row]],
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, int, int]:
+    """Return (latest_running, latest_completed, interrupted_count, total_runs)."""
+    rows = fetchall(
+        "SELECT * FROM scan_runs ORDER BY started_at DESC, rowid DESC LIMIT 20"
+    )
+    latest_running: dict[str, Any] | None = None
+    latest_completed: dict[str, Any] | None = None
+    interrupted = 0
+    for row in rows:
+        status = row["status"]
+        if status == "running" and latest_running is None:
+            latest_running = {
+                "run_id": row["run_id"],
+                "started_at": row["started_at"],
+                "status": "running",
+            }
+        if status in {"completed", "completed_with_errors"} and latest_completed is None:
+            latest_completed = {
+                "run_id": row["run_id"],
+                "started_at": row["started_at"],
+                "completed_at": row["completed_at"],
+                "status": status,
+            }
+        if status == "interrupted":
+            interrupted += 1
+    return latest_running, latest_completed, interrupted, len(rows)
 
 
 def configure_tolerant_sqlite_text_decoding(connection: sqlite3.Connection) -> None:

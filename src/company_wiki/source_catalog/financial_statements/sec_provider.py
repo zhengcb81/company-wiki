@@ -11,22 +11,23 @@ text; every termination is named and the shared budget meters the exchange.
 from __future__ import annotations
 
 import hashlib
-import json
-from decimal import Decimal
 from typing import Callable, Mapping, Sequence
 
 import httpx
 
-from company_wiki.source_catalog.bounded_http import (
-    BudgetedHTTPTransport,
-    ProviderBudgetStop,
-)
+from company_wiki.source_catalog.bounded_http import ProviderBudgetStop
 from company_wiki.source_catalog.download_budget import AcquisitionBudget
 
 from .contracts import SEC_PROVIDER_ID, SEC_PUBLISHER
 from .normalize import NormalizeProtocolError
-from .provider_contracts import (FetchedPage, StatementFetchResult,
-    StatementProviderError)
+from .provider_contracts import (
+    FetchedPage,
+    StatementFetchResult,
+    StatementProviderError,
+    build_provider_http_client,
+    format_budget_cost,
+    http_status_error,
+)
 from .sec_normalize import SEC_STATEMENT_SOURCE, normalize_companyfacts
 
 SEC_COMPANYFACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/"
@@ -44,11 +45,7 @@ class SecEdgarStatementsProvider:
         self._documents: dict[str, tuple[bytes, str | None, str | None, str | None]] = {}
 
     def _client(self, budget: AcquisitionBudget) -> httpx.Client:
-        if self._http_client_factory is not None:
-            return self._http_client_factory(budget)
-        return httpx.Client(
-            transport=BudgetedHTTPTransport(httpx.HTTPTransport(), budget)
-        )
+        return build_provider_http_client(self._http_client_factory, budget)
 
     @staticmethod
     def _cik(identifiers: Mapping[str, str] | None) -> str:
@@ -99,30 +96,12 @@ class SecEdgarStatementsProvider:
                 return outcome
         finally:
             client.close()
-        if response.status_code == 404:
-            outcome = (b"", "no_data", None, None)
+        status_err = http_status_error(response.status_code, not_found_is_no_data=True)
+        if status_err is not None:
+            outcome = (b"", *status_err)
             self._documents[cik] = outcome
             return outcome
-        if response.status_code == 403:
-            outcome = (b"", "provider_error", "forbidden", None)
-            self._documents[cik] = outcome
-            return outcome
-        if response.status_code == 429:
-            outcome = (b"", "provider_error", "too_many_requests", None)
-            self._documents[cik] = outcome
-            return outcome
-        if response.status_code != 200:
-            outcome = (b"", "provider_error", "http_error", f"status={response.status_code}")
-            self._documents[cik] = outcome
-            return outcome
-        raw = response.content
-        try:
-            json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            outcome = (b"", "provider_error", "protocol_error", str(exc))
-            self._documents[cik] = outcome
-            return outcome
-        outcome = (raw, None, None, None)
+        outcome = (response.content, None, None, None)
         self._documents[cik] = outcome
         return outcome
 
@@ -146,23 +125,9 @@ class SecEdgarStatementsProvider:
             raise ValueError("stop_before_period must be YYYYMMDD")
         raw, terminal, error_code, detail = self._document(cik, budget)
         if terminal is not None:
-            return StatementFetchResult(
-                statement_type=statement_type,
-                provider=SEC_PROVIDER_ID,
-                publisher=SEC_PUBLISHER,
-                exchange=exchange.upper(),
-                code=code,
-                paper_code=cik,
-                pages=(),
-                observed_period_count=None,
-                terminal_reason=terminal,
-                error_code=error_code,
-                http_exchanges=budget.http_exchanges_used,
-                response_bytes=budget.response_bytes_used,
-                cost_usd=str(budget.cost_usd_used.quantize(Decimal("0.01")))
-                if budget.cost_usd_used
-                else "0.00",
-                detail=detail,
+            return self._result(
+                statement_type, exchange, code, cik, budget,
+                terminal=terminal, pages=(), error_code=error_code, detail=detail,
             )
         if not raw:
             return self._result(statement_type, exchange, code, cik, budget,
@@ -170,23 +135,10 @@ class SecEdgarStatementsProvider:
         try:
             normalized = normalize_companyfacts(raw, statement_type=statement_type, page_number=1)
         except NormalizeProtocolError as exc:
-            return StatementFetchResult(
-                statement_type=statement_type,
-                provider=SEC_PROVIDER_ID,
-                publisher=SEC_PUBLISHER,
-                exchange=exchange.upper(),
-                code=code,
-                paper_code=cik,
-                pages=(),
-                observed_period_count=None,
-                terminal_reason="provider_error",
-                error_code="protocol_error",
-                http_exchanges=budget.http_exchanges_used,
-                response_bytes=budget.response_bytes_used,
-                cost_usd=str(budget.cost_usd_used.quantize(Decimal("0.01")))
-                if budget.cost_usd_used
-                else "0.00",
-                detail=str(exc),
+            return self._result(
+                statement_type, exchange, code, cik, budget,
+                terminal="provider_error", pages=(),
+                error_code="protocol_error", detail=str(exc),
             )
         if not normalized.reports:
             return self._result(statement_type, exchange, code, cik, budget,
@@ -201,6 +153,7 @@ class SecEdgarStatementsProvider:
             report_count=None,
             periods=periods,
             provider=SEC_PROVIDER_ID,
+            prevalidated_reports=normalized.reports,
         )
         return self._result(statement_type, exchange, code, cik, budget,
                             terminal="end_of_data", pages=(page,))
@@ -215,6 +168,8 @@ class SecEdgarStatementsProvider:
         *,
         terminal: str,
         pages: tuple[FetchedPage, ...],
+        error_code: str | None = None,
+        detail: str | None = None,
     ) -> StatementFetchResult:
         return StatementFetchResult(
             statement_type=statement_type,
@@ -226,13 +181,11 @@ class SecEdgarStatementsProvider:
             pages=pages,
             observed_period_count=None,
             terminal_reason=terminal,
-            error_code=None,
+            error_code=error_code,
             http_exchanges=budget.http_exchanges_used,
             response_bytes=budget.response_bytes_used,
-            cost_usd=str(budget.cost_usd_used.quantize(Decimal("0.01")))
-            if budget.cost_usd_used
-            else "0.00",
-            detail=None,
+            cost_usd=format_budget_cost(budget),
+            detail=detail,
         )
 
 

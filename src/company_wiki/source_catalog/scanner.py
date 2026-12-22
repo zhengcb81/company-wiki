@@ -623,10 +623,7 @@ def _scan_root_v1(
                 metadata["security_id"] = str(metadata["ticker"])
             # ADR-008 Strategy B: HK/CN dayu documents carry the bare ticker
             # only; backfill market from the entity-level meta.json
-            # (portfolio/<ticker>/meta.json) and security_id from the ticker.
-            # The resolver normalizes leading zeros ("02020" == "2020").
-            if not metadata.get("security_id") and metadata.get("ticker"):
-                metadata["security_id"] = str(metadata["ticker"])
+            # (portfolio/<ticker>/meta.json).
             if not metadata.get("market") and ticker:
                 entity_meta_path = root.path / ticker / "meta.json"
                 entity_payload = read_dayu_metadata(entity_meta_path, metadata_reader)
@@ -1933,24 +1930,40 @@ def _merge_document_row(
                      "value_hash": _short_value_hash(incoming_value)},
                 ],
             )
+    source_id = primary.source_id if primary else None
+    stored_columns = {
+        "title": existing_document["title"],
+        "source_type": existing_document["source_type"],
+        "document_kind": existing_document["document_kind"],
+        "published_date": existing_document["published_date"],
+        "source_status": existing_document["source_status"],
+        "primary_source_id": existing_document["primary_source_id"],
+    }
+    incoming_columns = {
+        "title": title,
+        "source_type": source_type,
+        "document_kind": document_kind,
+        "published_date": published,
+        "source_status": source_status,
+        "primary_source_id": source_id,
+    }
+    stored_declared = _stored_column_declarations(
+        existing_inner=existing_inner,
+        stored_columns=stored_columns,
+        previous_fields=previous_fields,
+    )
+    stored_declared.update({key: True for key in fact_columns})
+    merged_columns, column_provenance, _conflicted = _merge_columns(
+        stored_columns,
+        incoming=incoming_columns,
+        source_id=source_id,
+        observed_at=scan_time,
+        fields={},
+        incoming_declared=_declared_columns(new_inner, incoming_columns),
+        stored_declared=stored_declared,
+        previous_fields=previous_fields,
+    )
     if priority <= existing_document["metadata_priority"]:
-        # B10-3: the parse is the single chain's (store.metadata_object).  Malformed means
-        # "no mergeable metadata", never a crash in the ingest path (B-VR05M-04 history:
-        # only JSONDecodeError was caught here, so a valid-JSON non-object payload fell
-        # through and `.get(...)` raised AttributeError during a re-scan).
-        # Phase 16.5: when the same content-addressed document is
-        # re-ingested from another path, prefer the metadata that
-        # carries a source URL (an old bare sidecar must not
-        # overwrite a complete one).
-        # Phase 17 pilot: likewise prefer metadata that carries
-        # market/security identity when the stored copy predates
-        # the identity backfill (Alphabet 10-K capture_ready
-        # deadlock).
-        # ADR-008 Strategy B: and prefer metadata that carries a
-        # provider document id when the stored copy lacks one —
-        # otherwise the scanner's ticker identity backfill would
-        # block the promotion's acquisition metadata (whose
-        # provider identity the REUSED_EXACT assert requires).
         prefer_new = (
             (
                 not (existing_inner.get("source_url") or existing_inner.get("https_url"))
@@ -1965,47 +1978,7 @@ def _merge_document_row(
                 and bool(new_inner.get("provider_document_id"))
             )
         )
-        source_id = primary.source_id if primary else None
-        # Per-column merge (design §B05): priority only ranks candidates now, it
-        # no longer decides which truth is written, and a real disagreement is
-        # recorded instead of silently resolved.
-        stored_columns = {
-            "title": existing_document["title"],
-            "source_type": existing_document["source_type"],
-            "document_kind": existing_document["document_kind"],
-            "published_date": existing_document["published_date"],
-            "source_status": existing_document["source_status"],
-            "primary_source_id": existing_document["primary_source_id"],
-        }
-        # A recorded declaration is authoritative; only a row written before
-        # B05 falls back to reading the stored container (B-VR05-02).
-        stored_declared = _stored_column_declarations(
-            existing_inner=existing_inner,
-            stored_columns=stored_columns,
-            previous_fields=previous_fields,
-        )
-        stored_declared.update({key: True for key in fact_columns})
-        incoming_columns = {
-            "title": title,
-            "source_type": source_type,
-            "document_kind": document_kind,
-            "published_date": published,
-            "source_status": source_status,
-            "primary_source_id": source_id,
-        }
-        merged_columns, provenance_fields, _conflicted = _merge_columns(
-            stored_columns,
-            incoming=incoming_columns,
-            source_id=source_id,
-            observed_at=scan_time,
-            fields={},
-            incoming_declared=_declared_columns(new_inner, incoming_columns),
-            stored_declared=stored_declared,
-            previous_fields=previous_fields,
-        )
-        provenance_fields.update(capture_conflicts)
-        # The business container follows the pre-B05 `prefer_new` rule; every
-        # key it holds is recorded with the same per-field provenance shape.
+        provenance_fields = {**column_provenance, **capture_conflicts}
         winning_inner = (
             (document_metadata if prefer_new else existing_meta).get("dayu_meta")
             or (document_metadata if prefer_new else existing_meta).get("acquisition")
@@ -2042,44 +2015,7 @@ def _merge_document_row(
             document_id=document_id,
         )
         return
-    # A lower-priority capture cannot replace the selected metadata container,
-    # but it still participates in field conflict/agreement provenance. If we
-    # skip this merge, the recorded conflicts differ when only root priority is
-    # reversed (e.g. Dayu vs Dropbox publication dates). Preserve only facts
-    # represented by the current stored columns; don't claim a lower-priority
-    # fill was written when this branch intentionally leaves values unchanged.
-    stored_columns = {
-        "title": existing_document["title"],
-        "source_type": existing_document["source_type"],
-        "document_kind": existing_document["document_kind"],
-        "published_date": existing_document["published_date"],
-        "source_status": existing_document["source_status"],
-        "primary_source_id": existing_document["primary_source_id"],
-    }
-    incoming_columns = {
-        "title": title,
-        "source_type": source_type,
-        "document_kind": document_kind,
-        "published_date": published,
-        "source_status": source_status,
-        "primary_source_id": primary.source_id if primary else None,
-    }
-    stored_declared = _stored_column_declarations(
-        existing_inner=existing_inner,
-        stored_columns=stored_columns,
-        previous_fields=previous_fields,
-    )
-    stored_declared.update({key: True for key in fact_columns})
-    _, column_provenance, _ = _merge_columns(
-        stored_columns,
-        incoming=incoming_columns,
-        source_id=primary.source_id if primary else None,
-        observed_at=scan_time,
-        fields={},
-        incoming_declared=_declared_columns(new_inner, incoming_columns),
-        stored_declared=stored_declared,
-        previous_fields=previous_fields,
-    )
+    # Lower-priority capture: keep stored values unchanged, record agreement/conflict provenance.
     lower_priority_provenance = {
         name: record
         for name, record in column_provenance.items()

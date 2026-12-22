@@ -38,6 +38,8 @@ from company_wiki.catalog_storage import (
     CatalogCandidateReads,
     LocalNarrativeReadObservation,
     ReadOnlyCatalogSession,
+    catalog_status_counts,
+    summarize_scan_runs,
 )
 
 from .assertion_records import AssertionRecords
@@ -370,56 +372,12 @@ class ReadOnlyCatalogReader:
         return {str(row["location_status"]): int(row["n"]) for row in rows}
 
     def status(self) -> dict[str, int]:
-        counts = {
-            "sources": "SELECT COUNT(*) FROM sources",
-            "documents": "SELECT COUNT(*) FROM documents",
-            "active_locations": (
-                "SELECT COUNT(*) FROM locations WHERE location_status='active'"
-            ),
-            "missing_locations": (
-                "SELECT COUNT(*) FROM locations WHERE location_status='missing'"
-            ),
-            "normalized_artifacts": (
-                "SELECT COUNT(*) FROM artifacts WHERE artifact_role='normalized'"
-            ),
-            "summary_artifacts": (
-                "SELECT COUNT(*) FROM artifacts WHERE artifact_role='summary'"
-            ),
-            "llm_summary_artifacts": (
-                "SELECT COUNT(*) FROM artifacts WHERE artifact_role='summary' "
-                "AND generator_name='source_catalog_llm_summary'"
-            ),
-            "evidence_spans": "SELECT COUNT(*) FROM evidence_spans",
-        }
-        return {key: int(row[0]) if (row := self.fetchone(sql)) is not None else 0
-                for key, sql in counts.items()}
+        return catalog_status_counts(self.fetchone)
 
     def scan_health(self) -> dict[str, Any]:
-        rows = self.fetchall(
-            "SELECT * FROM scan_runs ORDER BY started_at DESC, rowid DESC LIMIT 20"
+        latest_running, latest_completed, interrupted, _ = summarize_scan_runs(
+            self.fetchall
         )
-        latest_running = None
-        latest_completed = None
-        interrupted = 0
-        for row in rows:
-            if row["status"] == "running" and latest_running is None:
-                latest_running = {
-                    "run_id": row["run_id"],
-                    "started_at": row["started_at"],
-                    "status": "running",
-                }
-            if (
-                row["status"] in {"completed", "completed_with_errors"}
-                and latest_completed is None
-            ):
-                latest_completed = {
-                    "run_id": row["run_id"],
-                    "started_at": row["started_at"],
-                    "completed_at": row["completed_at"],
-                    "status": row["status"],
-                }
-            if row["status"] == "interrupted":
-                interrupted += 1
         return {
             "latest_running": latest_running,
             "latest_completed": latest_completed,

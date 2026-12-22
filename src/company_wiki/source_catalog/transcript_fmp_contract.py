@@ -10,6 +10,8 @@ import re
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from company_wiki.wire_json import parse_json
+
 from .acquisition_contracts import DownloadCandidate
 from .source_request import SourceRequest
 from .transcript_tool_errors import TranscriptToolContractError
@@ -111,21 +113,9 @@ def validate_fmp_period(payload: dict[str, Any], candidate: DownloadCandidate, r
 
 
 def decode_fmp_records(original: bytes) -> list[Any]:
-    def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        record: dict[str, Any] = {}
-        for key, value in pairs:
-            if key in record:
-                raise TranscriptToolContractError("duplicate FMP original JSON key")
-            record[key] = value
-        return record
-
-    def reject_constant(value: str) -> None:
-        raise TranscriptToolContractError("invalid FMP original JSON constant")
-
     try:
-        data = json.loads(original.decode("utf-8", errors="strict"), object_pairs_hook=unique,
-                          parse_constant=reject_constant)
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, TranscriptToolContractError) as exc:
+        data = parse_json(original.decode("utf-8", errors="strict"))
+    except (UnicodeDecodeError, ValueError) as exc:
         raise TranscriptToolContractError("FMP original JSON is invalid") from exc
     if not isinstance(data, list):
         raise TranscriptToolContractError("FMP original must contain a record array")

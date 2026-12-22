@@ -38,7 +38,6 @@ of the v2 read slice:
 
 from __future__ import annotations
 
-import base64
 from collections.abc import Sequence
 import hashlib
 import json
@@ -46,10 +45,17 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from ..wire_json import parse_json
 from .document_browse_projection import (
+    BROWSE_TOKEN_RE as _TOKEN_RE,
     DOCUMENT_VERSION_ID_PREFIX,
+    decode_browse_token,
     document_version_id,
+    encode_browse_token as _encode_token,
+    filters_conflict,
+    optional_browse_int_list,
+    optional_browse_text,
+    optional_browse_text_list,
+    required_browse_text,
     version_item,
     version_revision_member,
     version_sort_key,
@@ -77,7 +83,6 @@ BROWSE_RESPONSE_SCHEMA = "company-wiki-public-document-browse/1"
 REOPEN_RESPONSE_SCHEMA = "company-wiki-public-document-version/1"
 
 _VERSION_ID_RE = re.compile(rf"{DOCUMENT_VERSION_ID_PREFIX}[A-Za-z0-9_-]{{43}}\Z")
-_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]+\Z")
 _ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 
 _MAX_LIMIT = 500
@@ -127,65 +132,24 @@ class _Snapshot:
         })
 
 
-def _encode_token(payload: dict[str, Any]) -> str:
-    raw = json.dumps(
-        payload, ensure_ascii=True, sort_keys=True, separators=(",", ":"),
-    ).encode("utf-8")
-    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-
-
 def _decode_token(token: Any, field: str) -> dict[str, Any]:
-    if not isinstance(token, str) or not _TOKEN_RE.fullmatch(token):
-        raise PublicBrowseError(f"invalid_{field}")
-    try:
-        padded = token + "=" * (-len(token) % 4)
-        payload = parse_json(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
-    except ValueError as original_error:
-        raise PublicBrowseError(f"invalid_{field}") from original_error
-    if not isinstance(payload, dict) or payload.get("v") != _SNAPSHOT_VERSION:
-        raise PublicBrowseError(f"unsupported_{field}")
-    return payload
+    return decode_browse_token(token, field, version=_SNAPSHOT_VERSION, error_cls=PublicBrowseError)
 
 
 def _required_text(value: Any, field: str, *, max_length: int = 300) -> str:
-    if not isinstance(value, str) or not value.strip() \
-            or len(value) > max_length:
-        raise PublicBrowseError(f"invalid_{field}")
-    return value.strip()
+    return required_browse_text(value, field, error_cls=PublicBrowseError, max_length=max_length)
 
 
 def _optional_text(value: Any, field: str, *, max_length: int = 200) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str) or not value.strip() \
-            or len(value) > max_length:
-        raise PublicBrowseError(f"invalid_{field}")
-    return value.strip()
+    return optional_browse_text(value, field, error_cls=PublicBrowseError, max_length=max_length)
 
 
 def _optional_text_list(value: Any, field: str) -> tuple[str, ...] | None:
-    if value is None or value == []:
-        # An explicitly empty list means "no filter", like an absent field.
-        return None
-    if not isinstance(value, list) or not value \
-            or len(value) > 32 \
-            or any(not isinstance(item, str) or not _TOKEN_RE.fullmatch(item)
-                   for item in value):
-        raise PublicBrowseError(f"invalid_{field}")
-    # Sorted at the seam: filter identity is a set, so a replayed page may
-    # re-send the same values in any order.
-    return tuple(sorted(dict.fromkeys(value)))
+    return optional_browse_text_list(value, field, error_cls=PublicBrowseError, max_items=32)
 
 
 def _optional_int_list(value: Any, field: str) -> tuple[int, ...] | None:
-    if value is None or value == []:
-        return None
-    if not isinstance(value, list) or not value \
-            or len(value) > 200 \
-            or any(isinstance(item, bool) or not isinstance(item, int)
-                   or not 1900 <= item <= 2200 for item in value):
-        raise PublicBrowseError(f"invalid_{field}")
-    return tuple(sorted(dict.fromkeys(value)))
+    return optional_browse_int_list(value, field, error_cls=PublicBrowseError, max_items=200)
 
 
 def _optional_security_hints(value: Any) -> tuple[dict[str, str | None], ...]:
@@ -245,18 +209,7 @@ def _normalize_filters(market: str | None,
 
 def _filters_conflict(request_filters: dict[str, Any],
                       pinned_filters: dict[str, Any]) -> bool:
-    """A replayed page takes its filters from the pinned snapshot; an
-    explicitly re-sent filter may only repeat the pinned value."""
-    for key in _FILTER_KEYS:
-        requested = request_filters[key]
-        if requested is None or requested == []:
-            continue
-        pinned = pinned_filters.get(key)
-        if pinned is None or pinned == []:
-            return True
-        if list(requested) != list(pinned):
-            return True
-    return False
+    return filters_conflict(request_filters, pinned_filters, _FILTER_KEYS)
 
 
 def _language_matches(actual: str | None, requested: Sequence[str]) -> bool:

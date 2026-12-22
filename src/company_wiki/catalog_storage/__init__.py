@@ -8,13 +8,6 @@ from .assertion_records import (
 from .candidate_reads import CatalogCandidateReads
 from .catalog_database import CatalogDatabase, CatalogDatabaseSchema
 from .catalog_inventory import CatalogCapacity, read_catalog_capacity
-from .catalog_quality_reads import (
-    current_normalized_artifacts,
-    has_narrative_artifacts,
-    quality_document_rows,
-    quality_evidence_rows,
-    quality_location_counts,
-)
 from .encoding import canonical_json
 from .financial_statement_reads import (
     FinancialStatementReads,
@@ -51,7 +44,12 @@ from .narrative_local_reads import (
     NarrativeReadResultVersion,
     require_current_narrative_parents,
 )
-from .reader import ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding
+from .reader import (
+    ReadOnlyCatalogSession,
+    catalog_status_counts,
+    configure_tolerant_sqlite_text_decoding,
+    summarize_scan_runs,
+)
 from .retirement_history import RetirementHistory, read_catalog_retirement_history
 from .scanner_writes import (
     begin_scan_run,
@@ -106,13 +104,12 @@ __all__ = [
     "activate_artifact_version",
     "begin_scan_run",
     "canonical_json",
+    "catalog_status_counts",
     "configure_tolerant_sqlite_text_decoding",
     "current_fact_record",
-    "current_normalized_artifacts",
     "delete_document_entities",
     "delete_document_row",
     "ensure_assertion_v2_columns",
-    "has_narrative_artifacts",
     "insert_document",
     "insert_entity_if_absent",
     "insert_observation_source",
@@ -124,9 +121,6 @@ __all__ = [
     "insert_statement_version",
     "interrupt_running_scan_runs",
     "mark_missing_locations",
-    "quality_document_rows",
-    "quality_evidence_rows",
-    "quality_location_counts",
     "query_financial_statements_readonly",
     "read_catalog_capacity",
     "read_catalog_retirement_history",
@@ -141,6 +135,7 @@ __all__ = [
     "select_source_identity_for_document",
     "select_statement_version_by_content",
     "select_statement_version_ids",
+    "summarize_scan_runs",
     "touch_document_last_seen",
     "touch_statement_versions",
     "update_document_merge_columns",

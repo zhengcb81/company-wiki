@@ -17,9 +17,11 @@ from company_wiki.catalog_storage import (
     FINANCIAL_STATEMENTS_DDL,
     SOURCE_METADATA_ASSERTIONS_DDL as source_metadata_assertions_schema,
     canonical_json as canonical_json,
+    catalog_status_counts,
     CatalogDatabase,
     CatalogDatabaseSchema,
     ensure_assertion_v2_columns,
+    summarize_scan_runs,
 )
 
 from .admission import processing_priority_sql
@@ -286,53 +288,15 @@ class CatalogStore(CatalogDatabase):
         return {row["relative_path"]: row for row in rows}
 
     def status(self) -> dict[str, int]:
-        counts = {
-            "sources": "SELECT COUNT(*) FROM sources",
-            "documents": "SELECT COUNT(*) FROM documents",
-            "active_locations": "SELECT COUNT(*) FROM locations WHERE location_status='active'",
-            "missing_locations": "SELECT COUNT(*) FROM locations WHERE location_status='missing'",
-            "normalized_artifacts": "SELECT COUNT(*) FROM artifacts WHERE artifact_role='normalized'",
-            "summary_artifacts": "SELECT COUNT(*) FROM artifacts WHERE artifact_role='summary'",
-            "llm_summary_artifacts": (
-                "SELECT COUNT(*) FROM artifacts WHERE artifact_role='summary' "
-                "AND generator_name='source_catalog_llm_summary'"
-            ),
-            "evidence_spans": "SELECT COUNT(*) FROM evidence_spans",
-        }
         with self._read_session(snapshot=True) as reader:
-            return {
-                key: int(row[0]) if (row := reader.fetchone(sql)) is not None else 0
-                for key, sql in counts.items()
-            }
+            return catalog_status_counts(reader.fetchone)
 
     def scan_health(self) -> dict[str, Any]:
         """Return scan-run health diagnostics from the catalog."""
         with self._read_session(snapshot=True) as reader:
-            runs = reader.fetchall(
-                "SELECT * FROM scan_runs ORDER BY started_at DESC,rowid DESC LIMIT 20"
+            latest_running, latest_completed, interrupted_count, total_runs = (
+                summarize_scan_runs(reader.fetchall)
             )
-            latest_running = None
-            latest_completed = None
-            interrupted_count = 0
-            for r in runs:
-                if r["status"] == "running" and latest_running is None:
-                    latest_running = {
-                        "run_id": r["run_id"],
-                        "started_at": r["started_at"],
-                        "status": "running",
-                    }
-                if (
-                    r["status"] in {"completed", "completed_with_errors"}
-                    and latest_completed is None
-                ):
-                    latest_completed = {
-                        "run_id": r["run_id"],
-                        "started_at": r["started_at"],
-                        "completed_at": r["completed_at"],
-                        "status": r["status"],
-                    }
-                if r["status"] == "interrupted":
-                    interrupted_count += 1
             stale_running = (
                 latest_running is not None
                 and latest_completed is not None
@@ -346,7 +310,7 @@ class CatalogStore(CatalogDatabase):
                 "last_completed_scan": latest_completed,
                 "stale_running_scan": stale_running,
                 "recent_interrupted_count": interrupted_count,
-                "total_runs": len(runs),
+                "total_runs": total_runs,
             }
 
     def artifact_health(self) -> dict[str, Any]:

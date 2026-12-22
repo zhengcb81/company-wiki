@@ -9,21 +9,23 @@ arbitrary URLs. Every termination is named; no hidden retries exist.
 from __future__ import annotations
 
 import hashlib
-from decimal import Decimal
 from typing import Any, Callable, Mapping, Sequence
 
 import httpx
 
-from company_wiki.source_catalog.bounded_http import (
-    BudgetedHTTPTransport,
-    ProviderBudgetStop,
-)
+from company_wiki.source_catalog.bounded_http import ProviderBudgetStop
 from company_wiki.source_catalog.download_budget import AcquisitionBudget
 
 from . import normalize
 from .contracts import STATEMENT_PROVIDER_SOURCES, SINA_PROVIDER_ID, SINA_PUBLISHER
-from .provider_contracts import (FetchedPage, StatementFetchResult,
-    StatementProviderError as SinaProviderError)
+from .provider_contracts import (
+    FetchedPage,
+    StatementFetchResult,
+    StatementProviderError as SinaProviderError,
+    build_provider_http_client,
+    format_budget_cost,
+    http_status_error,
+)
 
 SINA_ENDPOINT = (
     "https://quotes.sina.cn/cn/api/openapi.php/"
@@ -69,11 +71,7 @@ class SinaStatementsProvider:
         self._http_client_factory = http_client_factory
 
     def _client(self, budget: AcquisitionBudget) -> httpx.Client:
-        if self._http_client_factory is not None:
-            return self._http_client_factory(budget)
-        return httpx.Client(
-            transport=BudgetedHTTPTransport(httpx.HTTPTransport(), budget)
-        )
+        return build_provider_http_client(self._http_client_factory, budget)
 
     def fetch_statement(
         self,
@@ -129,9 +127,7 @@ class SinaStatementsProvider:
                 error_code=error_code,
                 http_exchanges=budget.http_exchanges_used,
                 response_bytes=budget.response_bytes_used,
-                cost_usd=str(budget.cost_usd_used.quantize(Decimal("0.01")))
-                if budget.cost_usd_used
-                else "0.00",
+                cost_usd=format_budget_cost(budget),
                 detail=detail,
                 **overrides,
             )
@@ -167,18 +163,9 @@ class SinaStatementsProvider:
                     error_code = "http_error"
                     detail = f"{type(exc).__name__}"
                     return usage()
-                if response.status_code == 403:
-                    terminal = "provider_error"
-                    error_code = "forbidden"
-                    return usage()
-                if response.status_code == 429:
-                    terminal = "provider_error"
-                    error_code = "too_many_requests"
-                    return usage()
-                if response.status_code != 200:
-                    terminal = "provider_error"
-                    error_code = "http_error"
-                    detail = f"status={response.status_code}"
+                status_err = http_status_error(response.status_code)
+                if status_err is not None:
+                    terminal, error_code, detail = status_err
                     return usage()
                 raw = response.content
                 try:
@@ -205,41 +192,25 @@ class SinaStatementsProvider:
                     report.period_end_compact for report in page.reports
                 )
                 new_periods = page_periods - seen_periods
-                if page_number > 1 and not new_periods:
-                    # The page was fetched (bytes are real) and stays in the
-                    # result; pagination stops because it adds nothing.
-                    url = str(response.request.url)
-                    pages.append(
-                        FetchedPage(
-                            page_number=page_number,
-                            url=url,
-                            raw_bytes=raw,
-                            sha256=hashlib.sha256(raw).hexdigest(),
-                            statement_source=source_key,
-                            report_count=page.report_count,
-                            periods=tuple(sorted(page_periods, reverse=True)),
-                        )
+                pages.append(
+                    FetchedPage(
+                        page_number=page_number,
+                        url=str(response.request.url),
+                        raw_bytes=raw,
+                        sha256=hashlib.sha256(raw).hexdigest(),
+                        statement_source=source_key,
+                        report_count=page.report_count,
+                        periods=tuple(sorted(page_periods, reverse=True)),
+                        prevalidated_reports=page.reports,
                     )
+                )
+                if page_number > 1 and not new_periods:
                     terminal = (
                         "duplicate_page"
                         if page_periods == previous_periods
                         else "no_progress"
                     )
                     return usage()
-                url = str(response.request.url)
-                pages.append(
-                    FetchedPage(
-                        page_number=page_number,
-                        url=url,
-                        raw_bytes=raw,
-                        sha256=hashlib.sha256(raw).hexdigest(),
-                        statement_source=source_key,
-                        report_count=page.report_count,
-                        periods=tuple(
-                            sorted(page_periods, reverse=True)
-                        ),
-                    )
-                )
                 seen_periods |= page_periods
                 previous_periods = page_periods
                 previous_count = page.report_count

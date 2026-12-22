@@ -889,74 +889,6 @@ def _first_page_text(result: PageAwarePDFResult) -> str | None:
     return "\n".join(str(item.raw_text) for item in page_one)
 
 
-def _docling_markdown(path: Path, source_id: str) -> NormalizedDocument:
-    from docling_core.types.doc.document import DoclingDocument
-
-    document = DoclingDocument.load_from_json(str(path))
-    parser_version = str(getattr(document, "version", "1.0.0"))
-    markdown = _nfc_lf(document.export_to_markdown()).strip()
-    if not markdown:
-        raise ValueError("Docling export is empty")
-    pages: dict[int, list[str]] = {}
-    for item in document.texts:
-        text = _nfc_lf(str(getattr(item, "text", ""))).strip()
-        provenance = getattr(item, "prov", None) or []
-        page_number = int(provenance[0].page_no) if provenance else 0
-        if text and page_number > 0:
-            pages.setdefault(page_number, []).append(text)
-    results: list[ParserResult] = []
-    for page_number, values in sorted(pages.items()):
-        results.append(
-            _parser_result(
-                source_id=source_id,
-                raw_text="\n\n".join(values),
-                page_number=page_number,
-                parser_name="dayu_docling",
-                parser_version=parser_version,
-                structured_value={"source": "dayu_docling", "page_number": page_number},
-            )
-        )
-    table_index_by_page: dict[int, int] = {}
-    locator_lines = ["", "## Locator index", ""]
-    for result in results:
-        locator_lines.append(f"- `{result.coordinates.locator()}`")
-    for table in document.tables:
-        provenance = getattr(table, "prov", None) or []
-        if not provenance:
-            continue
-        page_number = int(provenance[0].page_no)
-        table_index = table_index_by_page.get(page_number, 0)
-        table_index_by_page[page_number] = table_index + 1
-        table_text = _nfc_lf(table.export_to_markdown(doc=document)).strip()
-        if not table_text:
-            continue
-        result = _parser_result(
-            source_id=source_id,
-            raw_text=table_text,
-            page_number=page_number,
-            table_index=table_index,
-            parser_name="dayu_docling",
-            parser_version=parser_version,
-            structured_value={
-                "kind": "table",
-                "page_number": page_number,
-                "table_index": table_index,
-            },
-        )
-        results.append(result)
-        locator_lines.append(f"- `{result.coordinates.locator()}`")
-    if not results:
-        raise ValueError("Docling provenance contains no page-aware output")
-    return NormalizedDocument(
-        body=markdown + "\n" + "\n".join(locator_lines) + "\n",
-        parser_results=tuple(results),
-        parser_name="dayu_docling",
-        parser_version=parser_version,
-        status="completed",
-        quality_flags=(),
-    )
-
-
 def _html_text_markdown(
     text: str, source_id: str, *, format_name: str, repaired: bool
 ) -> NormalizedDocument:
@@ -1293,14 +1225,10 @@ def _unsupported(path: Path, reason: str) -> NormalizedDocument:
 def _normalize_source(
     path: Path, manifest: SourceManifest, docling_path: Path | None
 ) -> NormalizedDocument:
+    del docling_path
     source_id = manifest.source_id
     suffix = path.suffix.lower()
     if suffix == ".pdf":
-        if docling_path is not None:
-            try:
-                return _docling_markdown(docling_path, source_id)
-            except Exception as exc:
-                runtime_feedback.record_optional_failure("cached_docling_output_unavailable", exc)
         return _pdf_markdown(path, manifest)
     if suffix in {".txt", ".md", ".csv"}:
         return _text_markdown(
@@ -1554,6 +1482,7 @@ def backfill_text_fingerprints(
                 raise SourceManifestMismatchError("fingerprint source does not match its manifest")
             source_root = Path(location.root_path)
             manifest.verify_file(root=source_root, file_path=source_path)
+            pre_stat = source_path.stat()
             normalized = _run_parser_isolated(
                 source_path,
                 manifest,
@@ -1565,9 +1494,10 @@ def backfill_text_fingerprints(
                 progress=parser_progress,
                 should_stop=should_stop,
             )
-            # The child may have parsed different bytes if a file was replaced
-            # during processing. Never commit that result under the old source.
-            manifest.verify_file(root=source_root, file_path=source_path)
+            # Detect mid-parse replacement via stat before re-hashing.
+            post_stat = source_path.stat()
+            if (post_stat.st_mtime_ns, post_stat.st_size) != (pre_stat.st_mtime_ns, pre_stat.st_size):
+                manifest.verify_file(root=source_root, file_path=source_path)
             raw_text = "\n\n".join(
                 result.raw_text or "" for result in normalized.parser_results
             )
