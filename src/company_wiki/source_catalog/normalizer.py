@@ -31,6 +31,7 @@ from typing import Any, Callable, Iterable, cast
 from company_wiki.atomic_file import atomic_output
 from company_wiki.document_model import ParserResult
 from company_wiki.catalog_metadata import metadata_state
+from company_wiki.process_tree import WindowsJob
 from company_wiki.parser_adapters import (
     PAGE_AWARE_PDF_PARSER_NAME,
     PageAwarePDFResult,
@@ -411,105 +412,9 @@ def _parser_process_entry(
     _write_parser_envelope(result_path, envelope, result_max_bytes=result_max_bytes)
 
 
-class _WindowsParserJob:
-    """Kill a parser and its descendants if the owning worker handle closes."""
-
-    def __init__(self, process: BaseProcess):
-        self._handle: int | None = None
-        if os.name != "nt":
-            return
-        import ctypes
-        from ctypes import wintypes
-
-        class _IoCounters(ctypes.Structure):
-            _fields_ = [
-                ("ReadOperationCount", ctypes.c_ulonglong),
-                ("WriteOperationCount", ctypes.c_ulonglong),
-                ("OtherOperationCount", ctypes.c_ulonglong),
-                ("ReadTransferCount", ctypes.c_ulonglong),
-                ("WriteTransferCount", ctypes.c_ulonglong),
-                ("OtherTransferCount", ctypes.c_ulonglong),
-            ]
-
-        class _BasicLimitInformation(ctypes.Structure):
-            _fields_ = [
-                ("PerProcessUserTimeLimit", ctypes.c_longlong),
-                ("PerJobUserTimeLimit", ctypes.c_longlong),
-                ("LimitFlags", wintypes.DWORD),
-                ("MinimumWorkingSetSize", ctypes.c_size_t),
-                ("MaximumWorkingSetSize", ctypes.c_size_t),
-                ("ActiveProcessLimit", wintypes.DWORD),
-                ("Affinity", ctypes.c_size_t),
-                ("PriorityClass", wintypes.DWORD),
-                ("SchedulingClass", wintypes.DWORD),
-            ]
-
-        class _ExtendedLimitInformation(ctypes.Structure):
-            _fields_ = [
-                ("BasicLimitInformation", _BasicLimitInformation),
-                ("IoInfo", _IoCounters),
-                ("ProcessMemoryLimit", ctypes.c_size_t),
-                ("JobMemoryLimit", ctypes.c_size_t),
-                ("PeakProcessMemoryUsed", ctypes.c_size_t),
-                ("PeakJobMemoryUsed", ctypes.c_size_t),
-            ]
-
-        kernel32 = cast(Any, ctypes).WinDLL("kernel32", use_last_error=True)
-        kernel32.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
-        kernel32.CreateJobObjectW.restype = wintypes.HANDLE
-        kernel32.SetInformationJobObject.argtypes = (
-            wintypes.HANDLE,
-            ctypes.c_int,
-            wintypes.LPVOID,
-            wintypes.DWORD,
-        )
-        kernel32.SetInformationJobObject.restype = wintypes.BOOL
-        kernel32.AssignProcessToJobObject.argtypes = (
-            wintypes.HANDLE,
-            wintypes.HANDLE,
-        )
-        kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
-        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
-        kernel32.CloseHandle.restype = wintypes.BOOL
-
-        handle = kernel32.CreateJobObjectW(None, None)
-        if not handle:
-            raise OSError(cast(Any, ctypes).get_last_error(), "CreateJobObjectW failed")
-        self._kernel32 = kernel32
-        self._handle = int(handle)
-        try:
-            information = _ExtendedLimitInformation()
-            information.BasicLimitInformation.LimitFlags = 0x00002000
-            if not kernel32.SetInformationJobObject(
-                handle,
-                9,
-                ctypes.byref(information),
-                ctypes.sizeof(information),
-            ):
-                raise OSError(cast(Any, ctypes).get_last_error(), "SetInformationJobObject failed")
-            # ``Process.sentinel`` is the public OS wait handle on Windows.
-            # ``_handle`` belongs to subprocess.Popen, not multiprocessing.Process.
-            process_handle = process.sentinel
-            if not kernel32.AssignProcessToJobObject(
-                handle, wintypes.HANDLE(int(process_handle))
-            ):
-                raise OSError(
-                    cast(Any, ctypes).get_last_error(), "AssignProcessToJobObject failed"
-                )
-        except BaseException:
-            self.close()
-            raise
-
-    def close(self) -> None:
-        if self._handle is None:
-            return
-        handle, self._handle = self._handle, None
-        self._kernel32.CloseHandle(handle)
-
-
 def _terminate_parser_process(
     process: BaseProcess,
-    job: _WindowsParserJob | None,
+    job: WindowsJob | None,
     *,
     grace_seconds: float = 2.0,
 ) -> None:
@@ -582,7 +487,7 @@ def _run_parser_isolated(
         name="source-catalog-document-parser",
         daemon=False,
     )
-    job: _WindowsParserJob | None = None
+    job: WindowsJob | None = None
     ownership_mode = "process_group"
     started_at = time.monotonic()
     try:
@@ -596,7 +501,7 @@ def _run_parser_isolated(
         parent_liveness_reader.close()
         if os.name == "nt":
             try:
-                job = _WindowsParserJob(process)
+                job = WindowsJob(int(process.sentinel))
                 ownership_mode = "windows_job"
             except OSError:
                 # Some test/desktop hosts place this process in a restrictive job.

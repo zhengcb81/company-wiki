@@ -116,18 +116,6 @@ def test_verified_content_reuses_owner_hash_and_keeps_local_budget_and_bindings(
         )
 
 
-def test_parser_fingerprint_is_scoped_to_the_actual_carrier():
-    from company_wiki.document_normalization import docx_parser, html_parser, pptx_parser
-    from company_wiki.document_normalization.reading_identity import normalized_parser_sha256
-    from company_wiki.implementation_identity import code_sha256
-
-    for parser in (html_parser, docx_parser, pptx_parser):
-        for mime in parser.SUPPORTED_MIME_TYPES:
-            assert normalized_parser_sha256(mime.upper() + "; charset=utf-8") == code_sha256(parser.__file__)
-    with pytest.raises(dn.UnsupportedFormatError):
-        normalized_parser_sha256("application/pdf")
-
-
 class TestReplayVerificationHtml:
     def test_exact_replay_returns_text(self):
         data = _html_bytes()

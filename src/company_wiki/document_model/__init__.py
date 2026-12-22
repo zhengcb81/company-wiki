@@ -22,8 +22,6 @@ paths re-export these exact objects for existing consumers.
 
 from __future__ import annotations
 
-import company_wiki.document_model.form_fields as form_fields
-import company_wiki.document_model.pdf_table_observations as pdf_table_observations
 import company_wiki.document_model.table_shapes as table_shapes
 import company_wiki.document_model.text_matching as text_matching
 from .narrative import (
@@ -75,10 +73,8 @@ __all__ = [
     "AnonymousTurnObserver",
     "body_start",
     "detect_narrative_text_language",
-    "form_fields",
     "legacy_speaker_fields",
     "narrative_language_family",
-    "pdf_table_observations",
     "selected_summary_input",
     "speaker_fields",
     "table_shapes",

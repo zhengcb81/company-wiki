@@ -92,6 +92,15 @@ from .storage_errors import (
 )
 
 from .retirement_history import RetirementHistory, read_catalog_retirement_history
+from .schema_ddl import (
+    ASSERTION_V2_COLUMNS,
+    CATALOG_CORE_DDL,
+    FINANCIAL_STATEMENTS_DDL,
+    FINANCIAL_STATEMENTS_SCHEMA_NOTE,
+    FINANCIAL_STATEMENT_OBSERVATION_SOURCES_DDL,
+    SOURCE_METADATA_ASSERTIONS_DDL,
+    ensure_assertion_v2_columns,
+)
 from .scanner_writes import (
     begin_scan_run,
     delete_document_entities,
@@ -117,7 +126,14 @@ __all__ = [
     "require_current_narrative_parents",
     "insert_prepared_bundle_version",
     "ActiveContentLocations",
+    "ASSERTION_V2_COLUMNS",
     "AssertionRecords",
+    "CATALOG_CORE_DDL",
+    "FINANCIAL_STATEMENTS_DDL",
+    "FINANCIAL_STATEMENTS_SCHEMA_NOTE",
+    "FINANCIAL_STATEMENT_OBSERVATION_SOURCES_DDL",
+    "SOURCE_METADATA_ASSERTIONS_DDL",
+    "ensure_assertion_v2_columns",
     "CatalogCapacity",
     "CatalogCandidateReads",
     "CatalogDatabase",

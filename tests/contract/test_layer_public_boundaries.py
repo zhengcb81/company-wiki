@@ -457,10 +457,6 @@ def test_production_uses_canonical_owners_instead_of_upward_compatibility_shims(
         "company_wiki.source_catalog.narrative_transport_cli": set(),
         "company_wiki.source_contract.announcement_cli": set(),
         "company_wiki.source_contract.announcement_collector": set(),
-        "company_wiki.document_normalization.pdf_table_observations": set(),
-        "company_wiki.document_normalization.pdf_table_observations.adapter": {
-            "document_normalization/pdf_table_observations/__init__.py",
-        },
     }
     violations = []
     for path, tree in _parsed_production_python_files():
@@ -580,11 +576,8 @@ def test_cross_layer_symbols_are_listed_in_their_owner_public_exports():
         "resource_budget.py": {
             "BudgetPolicy", "WorkBudget", "WorkBudgetExceeded", "load_budget_policy",
         },
-        "document_model/native_table_rows.py": {"observes_pdf_table_row"},
-        "document_model/pdf_table_observations.py": {"SCHEMA_OUT", "build_pdf_table_observations"},
-        "document_model/reading_identity.py": {"native_table_rows_sha256", "pdf_table_observation_sha256"},
-        "document_normalization/pdf_table_observations/__init__.py": {
-            "build_pdf_table_observations",
+        "catalog_storage/schema_ddl.py": {
+            "CATALOG_CORE_DDL", "FINANCIAL_STATEMENTS_DDL", "ensure_assertion_v2_columns",
         },
         "narrative/__init__.py": {
             "classify_document_kind",
