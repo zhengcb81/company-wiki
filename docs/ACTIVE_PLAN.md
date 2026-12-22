@@ -51,10 +51,19 @@
 - 删除 Wave 3A/3B 之后残留的 16 个零调用孤儿模块（`layout_snapshots/`、`pdf_table_observations/`、`document_model/reading_identity.py`、`processing_demand.py`、`adapters/parity.py` 等，共 -2K 生产 LOC + 清理 5 个过时契约测试）。
 - 保留面向 `revenue-forecast`、`filing-fetch`、`investment-dashboard`、`StockWiki`、`rfa` 的全部 11 个 console script 与 `-m` CLI 入口及 `runtime_journal` / `diagnostic_redaction.py`。
 - **结果**：生产代码由 `178,960` LOC 降至 `95,484` LOC（`-46.6%`），全仓文件 `-90.9%`，体积 `-91.8%`，运行时环依赖 `0`，四仓离线验收全绿。
-- **可选后续（不阻断当前使用）**：如需进一步压缩 `source_catalog/` 内大型领域文件（`resolver.py` / `service.py` / `scanner.py` / `security_identity.py`）与 `normalizer.py` 内 HTML/DOCX/PPTX 格式桥接，可在原主力机完成 `StockWiki` & `rfa` 联调后按单模块增量拆分。
+
+### Wave 5A & 5B：二次深审清理、去 R7 过度门禁与活跃核心去重（已完成）
+- **Wave 5A-1（跨仓联动）**：
+  - `C:\Projects\investment-dashboard`（`78d260c`）：`backend/dashboard/adapters/narrative.py` 放宽 `source_read_policy_sha256` 为可选。
+  - `C:\Projects\filing-fetch`（`86f25e4`）：与 CWP 双仓同步退役 `t3_workspace` & `ff-t3-receipt`（`-1,248` LOC，更新 `ratchet_baseline.json`）。
+- **Wave 5A-2（`0b26f52c` — 死子系统与退役入口清理）**：删除 52 个零调用生产文件、`config/resource_budget.yaml` 及 32 个过时测试（含 `extraction_quality`、`collect-announcement`、`t3_workspace`、旧 `narrative_batch_engine` 与旧 `policy` 链；`-26,033` 行）。
+- **Wave 5A-3（`be29b9c8` — R7 过度门禁与 6 个阻塞 Bug 修复）**：移除 OCR 二次字表重加载与过紧表示截断门，修复 `public_canonical_browser` CN USCC 走持久化 `SecurityMasterStore` 索引及 `acquisition_journal` 幂等结果修复等 6 处阻塞问题。
+- **Wave 5B（`a2d538cf` — 活跃核心去重与冗余 I/O 消除）**：删除死模块 `catalog_storage/catalog_quality_reads.py`；消除 `normalizer.py` 二次全盘校验及 SEC/HK/Sina 财报二次 JSON 解析（`prevalidated_reports`）；统一 4 个 transcript 模块复用 `wire_json`、两套浏览器共享 `document_browse_projection` token/filter 工具、`store`/`reader` 共享 `catalog_status_counts`/`summarize_scan_runs`、`security_identity` 复用缓存 `_load_with_link_ids()` 并消除 `register_issuer_link_evidence` 二次扫盘、`scanner._merge_document_row` 去重与 `runtime_config`/`narrative_contracts`/`app/cli` 精简（24 文件净减 `-557` LOC）。
+- **最终结果**：生产代码降至 **`79,524` LOC**（`303` 文件 `78,715` LOC + `scripts/` `809` LOC，较基线 `178,960` 净减 **`-99,436` LOC / `-55.6%`**），全仓追踪 `1,264` 文件（`-92.0%`）/ `16.14 MB`（`-93.6%`），Tarjan 环依赖 **`0`**，10/10 console scripts `--help` 通过，四仓离线验收全绿。
+- **可选后续（不阻断当前使用）**：如需进一步拆分 `source_catalog/` 内大型领域文件（`resolver.py` / `service.py` / `scanner.py` / `security_identity.py`），可在原主力机完成 `StockWiki` & `rfa` 联调后按单模块增量进行。
 
 ## 延后项（仅存在于原主力机的本地仓库）
 
 以下两仓库无 GitHub 远端且不在本机，本次重构**禁止破坏其依赖契约**，回到原主力机后按 `STATUS.md` 第 4 节完成联调与清理：
-- **`StockWiki`**：依赖 `company_source_index_cli`（D4-01）、`processed_document_cli` / `projection/`（D5）、`SourceExport v2`。
-- **`revenue-forecast-audit`（`rfa`）**：依赖 `narrative-bundle/2.x`、`narrative-ref/3`。
+- **`StockWiki`**：依赖 `company_source_index_cli`（D4-01）、`processed_document_cli` / `projection/`（D5）、`SourceExport v2`、`public_legacy_source_link*`、`public_legacy_source_recovery*`、`public_source_citation*`、`official_json_projection*`。
+- **`revenue-forecast-audit`（`rfa`）**：依赖 `narrative-bundle/2.x`、`narrative-ref/3`（已保留 `NarrativeBundle.to_dict()` 的 `prompt_review` 与 `expected_read_policy_sha256` wire 默认值）。

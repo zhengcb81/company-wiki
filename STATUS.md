@@ -7,7 +7,7 @@
 ## 1. 当前主线：架构瘦身与去过度门禁
 
 - **审查基线（`cc59ab0d`）**：全仓 `15,827` 文件 / `254.09 MB`；生产代码 `178,960` LOC（`src/company_wiki/` `173,455` + `scripts/` `5,505`）。
-- **收官结果（2026-12-22）**：全仓 `1,435` 文件（`-90.9%`）/ `20.89 MB`（`-91.8%`）；生产代码 **`95,484` LOC**（`src/company_wiki/` `94,675` + `scripts/` `809`，净减 **`-83,476` LOC / `-46.6%`**）；Tarjan 运行时/静态环依赖 **`0`**；11/11 console 入口与跨仓 Wire 契约 **100% 兼容**。剩余代码均为服务 RF / FF / Dashboard / StockWiki / rfa 的有效领域代码（采集、安全身份、财报、目录检索、只读 Facade 与原件校验），未做破坏兼容性的人为裁切。
+- **收官结果（2026-12-22，含 Wave 5A+5B 二次审计瘦身）**：全仓追踪 `1,264` 文件（`-92.0%`）/ `16.14 MB`（`-93.6%`）；生产代码 **`79,524` LOC**（`src/company_wiki/` `303` 文件 `78,715` LOC + `scripts/` `5` 文件 `809` LOC，较基线净减 **`-99,436` LOC / `-55.6%`**，较 Wave 4 再净减 **`-15,960` LOC**）；Tarjan 运行时/静态环依赖 **`0`**；10/10 现役 console 入口与跨仓 Wire 契约 **100% 兼容**（已按用户决策退役 `extraction_quality`、`collect-announcement`、`t3_workspace`）。剩余代码均为服务 RF / FF / Dashboard / StockWiki / rfa 的有效领域代码。
 
 | Wave | 内容 | Commit | 状态 |
 |---|---|---|---|
@@ -17,13 +17,17 @@
 | Wave 2B | 清理 CWP 内部过度门禁与 R7 违规门（删 10.78MB 权重、`decision_dependencies`、`acquisition` 411L 反门禁、`py3langid` 误杀、单遍 SHA、入库期 CN USCC） | `ddbe991f` | 已完成 |
 | Wave 3A | AUTO 引擎从 13 表 24.8K 简化为 2 表（`summary_ledger` + `llm_usage_log`）+ 1 锁 + 3 档直退（降至 142K LOC） | `f93a5fbc` | 已完成 |
 | Wave 3B | 保留 PyMuPDF 字号/bbox，以 ~1.9K `narrative/` 取代 56K DU+regex 链（保留 RF `citation_views`；降至 97.5K LOC） | `3355deae` | 已完成 |
-| Wave 4 | SQLite DDL 统一归口 `catalog_storage/schema_ddl.py`、`normalizer` 复用 `process_tree.WindowsJob`、清理 16 个后 DU 孤儿模块（降至 95.5K LOC） | `5f9cad5f` | 已完成 |
+| Wave 4 | SQLite DDL 统一归口 `catalog_storage/schema_ddl.py`、`normalizer` 复用 `process_tree.WindowsJob`、清理 16 个后 DU 孤儿模块（降至 95.5K LOC） | `5f9cad5f` / `5402b99e` | 已完成 |
+| Wave 5A-1 | 跨仓二次联动：`investment-dashboard`（`78d260c`）放宽 `source_read_policy_sha256` 为可选；`filing-fetch`（`86f25e4`）双仓退役 `t3_workspace` & `ff-t3-receipt`（-1,248 LOC） | 跨仓独立提交 | 已完成 |
+| Wave 5A-2 | 删除 52 个死生产模块 + `config/resource_budget.yaml` + 32 个过时测试（含 `extraction_quality`、`collect-announcement`、`t3_workspace`、`narrative_batch_engine` 旧状态机等；`-26,033` 行） | `0b26f52c` | 已完成 |
+| Wave 5A-3 | 移除残余 R7 过度门禁（OCR 二次字表加载、过紧字节/字符截断门、重复校验 I/O），修复 6 个阻塞 Bug（CN USCC 查持久化 security master、acquisition journal 幂等键等） | `be29b9c8` | 已完成 |
+| Wave 5B | 活跃核心去重与精简（24 文件净减 557 LOC）：删死模块 `catalog_quality_reads`；消除 `normalizer` 二次全盘校验与 SEC/HK/Sina 财报二次 JSON 解析；统一 `wire_json`、浏览器 token/filter 投影、`catalog_status_counts`/`summarize_scan_runs`、`security_identity` 缓存查链、`scanner` 合并与 `runtime_config`/`narrative_contracts`/`app.cli` | `a2d538cf` | 已完成 |
 
-### 跨仓验收快照（2026-12-22，离线 Hermetic）
-- **`company-wiki`**：`compileall` PASS；`config_doctor --structure-only` OK（`config/source_catalog.yaml` 零改动）；`secret_audit scan-staged` 0 findings；Tarjan 运行时环 `()`；`test_layer_public_boundaries.py`、`test_source_catalog_module_contracts.py`、`test_module_owner_isolation.py`、`test_source_catalog_independent.py`、`test_narrative_engine_v2.py`（含直连 RF 真实 wire validator）、`test_summary_pipeline_v2.py`、`test_narrative_transport_cli.py`（含 `current-v3` golden）、`test_public_read_facade.py`、32 向量脱敏契约 (`test_redaction_compliance.py` + `test_p5_d5_diagnostics_redaction.py`) 全部通过（仅本机缺失可选包 `pymupdf`/`python-pptx` 的用例 skip/排除）。
-- **`revenue-forecast`** (`main` @ `b6ec0387`)：`tests/test_company_wiki_*.py` + `tests/test_d4_narrative_consumption_port.py` **148 passed, 1 skipped, 0 failed**。
-- **`filing-fetch`** (`main`)：`tests/test_decoupled_connection.py` + `tests/test_ff_t3_receipt.py` + `tests/test_scheduled_read_owner_pinning.py` **28 passed, 0 failed**。
-- **`investment-dashboard`** (`main` @ `0f36e06`)：`CatalogReadClient` 优先路径 + 日志桥接/滚动持久化与全部非 `uvicorn`/`pymupdf` 契约测试 **通过，0 真实失败**。
+### 跨仓验收快照（2026-12-22，离线 Hermetic，Wave 5B 后）
+- **`company-wiki`**（`master` @ `a2d538cf`）：`compileall` PASS；`config_doctor --structure-only` OK（`config/source_catalog.yaml` 零改动）；`secret_audit scan-staged` 0 findings；Tarjan 运行时/静态环 `0`；10/10 console scripts `--help` PASS；核心套件全绿（`test_wave5_gate_fixes` 8/8、`test_narrative_engine_v2` 4/4、`test_summary_pipeline_v2` 7/7、财报套件 94/94、`test_narrative_artifact_store` 27/27、`test_narrative_http_model` 61/61、`test_source_operation_v2` 23/23、`test_public_document_browser` 30/30、`test_public_canonical_browser` 16/16、`test_public_read_facade` 10/10、`test_source_catalog_module_contracts` 6/6、`test_layer_public_boundaries` 102/102、`test_narrative_transport_cli` 14 passed / 2 skipped、`test_module_owner_isolation` 12/12、`test_source_catalog_operation_lock` 10/10、`test_transcript_fmp_admission` 30/30、`test_catalog_reader*` 25/25、`test_redaction_compliance` + `test_p5_d5_diagnostics_redaction` 6/6、`test_config_doctor` 14/14）。
+- **`revenue-forecast`**（`main` @ `b6ec0387`）：`tests/test_company_wiki_*.py` + `tests/test_d4_narrative_consumption_port.py` **148 passed, 1 skipped, 0 failed**。
+- **`filing-fetch`**（`main` @ `86f25e4`）：`test_anti_trick_gates.py` + `test_decoupled_connection.py` + `test_feedback_ordinary_failures.py` + `test_scheduled_read_owner_pinning.py` **45 passed, 0 failed**。
+- **`investment-dashboard`**（`main` @ `78d260c`）：`test_narrative_read.py` + `test_cwp_stream_units.py` + `test_independent_narrative.py` **62/62 passed, 0 real failures**（`test_independent_cwp.py` 14 项仅因本机未装可选 `pymupdf`）。
 
 ## 2. 不可妥协的四条底线
 
@@ -37,8 +41,8 @@
 - **revenue-forecast (RF)**：`narrative_transport_cli`（`narrative-bundle/2.x..3.x`、`narrative-ref/1,3`、`citation_views` 的 `support`/`context` 分区、`as_of_date` PIT）、`source_reader_cli`、`source_export_v2_cli`、`financial_statements.cli`（I06）、PPTX 图片 OCR。
 - **filing-fetch (FF)**：`public_read.CatalogReadClient.query_statements`、`tools/public_catalog.py`、`source_catalog.cli` / `source_query_cli` / `local_prepare_cli` / `source_reader_cli` / `transcript_import_cli` / `financial_statements.cli`。
 - **investment-dashboard**：统一收敛至 `public_read.CatalogReadClient`。
-- **StockWiki（本地独占，本次不动）**：`company_source_index_cli`（D4-01）、`processed_document_cli` + `projection/`（D5）、`SourceExport v2`。
-- **revenue-forecast-audit / rfa（本地独占，本次不动）**：`narrative-bundle/2.x`、`narrative-ref/3`。
+- **StockWiki（本地独占，本次不动）**：`company_source_index_cli`（D4-01）、`processed_document_cli` + `projection/`（D5）、`SourceExport v2`、`public_legacy_source_link*`、`public_legacy_source_recovery*`、`public_source_citation*`、`official_json_projection*`。
+- **revenue-forecast-audit / rfa（本地独占，本次不动）**：`narrative-bundle/2.x`、`narrative-ref/3`（`NarrativeBundle.to_dict()` 保留 `prompt_review` 与 `expected_read_policy_sha256` wire 默认值兼容）。
 
 ## 4. 待在原主力机同步处理的本地仓库（`StockWiki` & `revenue-forecast-audit`）
 
