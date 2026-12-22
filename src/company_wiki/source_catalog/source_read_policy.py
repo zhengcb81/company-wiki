@@ -25,7 +25,6 @@ from typing import Any
 
 from .models import CatalogConfig, RootSpec
 from .policy import root_is_reusable_for_filing
-from .runtime_policy import resolver_visibility_projection
 
 
 READ_POLICY_FINGERPRINT_SCHEMA_VERSION = "2.0"
@@ -60,21 +59,9 @@ def _root_read_policy(root: RootSpec, config: CatalogConfig) -> dict[str, Any]:
 
 
 def _runtime_read_policy(snapshot: Mapping[str, Any] | None) -> dict[str, Any]:
-    if snapshot is None:
-        return {"reader": "steady", "current_epoch": None, "active_cohorts": (),
-                "legacy_bridge_allowed": True}
-    snapshot_digest = snapshot.get("snapshot_sha256")
-    if not isinstance(snapshot_digest, str) or not _SHA256.fullmatch(snapshot_digest):
-        raise ValueError("runtime snapshot must carry a valid SHA-256")
-    visibility = resolver_visibility_projection(dict(snapshot))
-    # Only the historical v2 reader filters assertions by epoch/cohort.
-    # The steady reader and v1 legacy reader do not use those rollout labels.
-    if visibility["reader"] != "v2":
-        visibility["current_epoch"] = None
-        visibility["active_cohorts"] = ()
-    else:
-        visibility["active_cohorts"] = tuple(sorted(set(visibility["active_cohorts"])))
-    return visibility
+    del snapshot
+    return {"reader": "steady", "current_epoch": None, "active_cohorts": (),
+            "legacy_bridge_allowed": True}
 
 
 def source_read_policy_sha256(

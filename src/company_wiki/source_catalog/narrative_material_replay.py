@@ -14,7 +14,6 @@ from .transcript_text_extract import (
     extract_transcript_material,
 )
 from company_wiki.source_contract import EvidenceSpan
-from company_wiki.source_contract.selection_annotations import READING_ANNOTATION_FIELDS
 from company_wiki.source_contract.source_version import SourceRefMismatchError, VerifiedContent
 from .narrative_normalization import NarrativeNormalization
 from .narrative_pdf_reading import PdfReading
@@ -237,7 +236,10 @@ _SELECTION_ANNOTATIONS = frozenset(
         "topics",
         "selection_reasons",
         "selection_group_id",
-        *READING_ANNOTATION_FIELDS,
+        "reading_priority",
+        "reading_value_band",
+        "reading_fact_purpose",
+        "reading_score",
         "unit_kind",
         "text_sha256",
     }

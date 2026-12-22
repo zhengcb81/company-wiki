@@ -110,29 +110,8 @@ def test_transport_has_no_reader_back_channel_for_configuration():
 
 
 # --------------------------------------------------------------------------
-# CWP-02: PDF selection must take its work budget from an injected port
+# CWP-02: reading modules import without external budget config
 # --------------------------------------------------------------------------
-
-BUDGET_PROBE = _REFUSING_IMPORTER + '''
-import company_wiki.source_catalog.narrative_selection as selection
-
-assert not hasattr(selection, "new_document_work_budget"), (
-    "the selection module must not own a global budget factory"
-)
-import inspect
-
-signature = inspect.signature(selection.RawNarrativeSelector.__init__)
-assert "work_budget_factory" in signature.parameters, signature
-print("ok")
-'''
-
-
-def test_raw_selector_does_not_own_a_global_budget_factory():
-    """CWP-02: the selector takes a budget port instead of reading config."""
-    completed = run_probe(BUDGET_PROBE)
-    assert completed.returncode == 0, completed.stderr
-    assert "ok" in completed.stdout
-
 
 @pytest.mark.parametrize(
     "module",
@@ -143,11 +122,7 @@ def test_raw_selector_does_not_own_a_global_budget_factory():
     ],
 )
 def test_document_reading_modules_import_without_a_budget_policy_file(module):
-    """CWP-02: importing a reading module never needs a budget policy file.
-
-    An installed wheel ships no repository ``config/`` directory, so a module
-    that resolved its ceiling at import time could not start there.
-    """
+    """CWP-02: importing a reading module never needs a budget policy file."""
     completed = run_probe(
         _REFUSING_IMPORTER
         + f'''
@@ -163,22 +138,12 @@ print("ok")
     assert "ok" in completed.stdout
 
 
-def test_budget_policy_file_is_not_inside_the_installed_package():
-    """CWP-02: the ceiling is deployment configuration, not package data."""
-    from company_wiki import resource_budget
-
-    package_root = Path(resource_budget.__file__).resolve().parents[1]
-    assert not (package_root / "config" / "resource_budget.yaml").is_file()
-    assert resource_budget.budget_policy_path().parent.name == "config"
-
-
 # --------------------------------------------------------------------------
 # CWP-04: base entry points must start without any optional SDK
 # --------------------------------------------------------------------------
 
 _BASE_CONSOLE_MODULES = (
     "company_wiki.source_contract.cli",
-    "company_wiki.source_catalog.announcement_cli",
     "company_wiki.source_catalog.source_reader_cli",
     "company_wiki.source_catalog.source_query_cli",
     "company_wiki.source_catalog.company_source_index_cli",

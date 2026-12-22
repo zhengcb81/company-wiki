@@ -9,36 +9,11 @@ import math
 import re
 from typing import Any
 
-from company_wiki.document_normalization import (
-    PARSER_VERSION as NORMALIZATION_PARSER_VERSION,
-)
-from company_wiki.source_catalog.narrative_evidence import (
-    NARRATIVE_PARSER_VERSION,
-    NARRATIVE_SELECTOR_VERSION,
-    resolve_narrative_selector_version,
-)
-from company_wiki.source_catalog.narrative_formats import NORMALIZED_MIME_TYPES
-from company_wiki.source_catalog.narrative_official_json_view import (
-    NARRATIVE_OFFICIAL_JSON_ADAPTER_VERSION,
-)
+from company_wiki.source_catalog.narrative_evidence import resolve_narrative_selector_version
 
-from .models import canonical_json, canonical_json_hash
+from .models import canonical_json
 from .narrative_contracts import SourceRefValue
 from .narrative_http_model import NarrativeHTTPModel
-from .narrative_model import (
-    MODEL_REQUEST_SCHEMA,
-    NARRATIVE_PROMPT_VERSION,
-    PROJECTION_MODEL_REQUEST_SCHEMA,
-    PROJECTION_NARRATIVE_PROMPT_VERSION,
-)
-
-
-class BatchResumeError(ValueError):
-    """A stable machine refusal; no provider body, physical path or secret detail."""
-
-    def __init__(self, code: str) -> None:
-        self.code = code
-        super().__init__(code)
 
 
 BATCH_REQUEST_SCHEMA = "narrative-batch-request/1"
@@ -307,39 +282,9 @@ class NarrativeBatchRequest:
             "max_scratch_bytes": self.max_scratch_bytes,
         }
 
-    @property
-    def request_sha256(self) -> str:
-        return canonical_json_hash(self.to_dict())
-
-    @property
-    def execution_versions(self) -> dict[str, str]:
-        versions = {
-            "adapter": NarrativeHTTPModel.adapter_id,
-            "model_request_schema": MODEL_REQUEST_SCHEMA,
-            "prompt": NARRATIVE_PROMPT_VERSION,
-            "parser": NARRATIVE_PARSER_VERSION,
-            "selector": self.selector_version or NARRATIVE_SELECTOR_VERSION,
-        }
-        if any(source.mime_type in NORMALIZED_MIME_TYPES for source in self.sources):
-            versions["document_normalization"] = NORMALIZATION_PARSER_VERSION
-        if any(item.kind == "official_json" for item in self.work_items):
-            versions.update(
-                projection_prompt=PROJECTION_NARRATIVE_PROMPT_VERSION,
-                projection_model_request_schema=PROJECTION_MODEL_REQUEST_SCHEMA,
-                official_json_adapter=NARRATIVE_OFFICIAL_JSON_ADAPTER_VERSION,
-            )
-        return versions
-
-    @property
-    def input_hash(self) -> str:
-        return canonical_json_hash(
-            {"request": self.to_dict(), "execution_versions": self.execution_versions}
-        )
-
 
 __all__ = [
     "BATCH_REQUEST_SCHEMA",
-    "BatchResumeError",
     "NarrativeBatchItem",
     "NarrativeBatchRequest",
     "PROJECTED_BATCH_REQUEST_SCHEMA",

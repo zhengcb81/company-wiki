@@ -27,7 +27,7 @@ from company_wiki.source_catalog.transcript_import_command import (
     CANDIDATE_WIRE_FIELDS,
     SOURCE_REQUEST_WIRE_FIELDS,
 )
-from company_wiki.source_catalog.transcript_material import extract_transcript_material
+from company_wiki.source_catalog.transcript_text_extract import extract_transcript_material
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

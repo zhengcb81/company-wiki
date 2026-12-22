@@ -24,7 +24,7 @@ from company_wiki.source_catalog.transcript_import import (
     TranscriptImportError,
     import_transcript_tool_result,
 )
-from company_wiki.source_catalog.transcript_material import (
+from company_wiki.source_catalog.transcript_text_extract import (
     extract_transcript_material,
     load_transcript_material,
 )

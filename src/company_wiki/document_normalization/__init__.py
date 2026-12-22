@@ -40,7 +40,7 @@ from .local_ocr import (
 )
 from .pptx_parser import parse_pptx as parse_pptx
 from .normalize import normalization_identity, normalize_document, normalize_verified_document
-from .replay import replay_unit, replay_units, replay_evidence_spans, replay_verified_evidence_spans
+from .replay import replay_evidence_spans, replay_verified_evidence_spans
 from .units import (
     FORMAT_DOCX,
     DOCX_PARSER_VERSION,
@@ -88,8 +88,6 @@ __all__ = [
     'html_transport_charset',
     'normalize_document',
     'normalize_verified_document',
-    'replay_unit',
-    'replay_units',
     'replay_evidence_spans',
     'replay_verified_evidence_spans',
     'normalization_identity',

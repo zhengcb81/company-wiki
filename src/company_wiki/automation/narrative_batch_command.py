@@ -14,7 +14,7 @@ from company_wiki.document_model import NarrativeLanguageError
 from company_wiki.source_contract import SourceReadError
 
 from .models import canonical_json
-from .narrative_batch_request import BatchResumeError, NarrativeBatchRequest
+from .narrative_batch_request import NarrativeBatchRequest
 from .summary_pipeline import run_summary_batch
 from .summary_store import SummaryBudgetExceededError, SummaryLedger
 
@@ -132,7 +132,7 @@ def execute(
             error = exc
             receipt = _failure_receipt(request, args.automation_db, "failed", exc.reason)
             exit_code = 2
-        except (BatchResumeError, SummaryBudgetExceededError) as exc:
+        except SummaryBudgetExceededError as exc:
             error = exc
             receipt = _failure_receipt(request, args.automation_db, "failed", exc.code)
             exit_code = 2

@@ -1,15 +1,5 @@
 """Public storage ports for the company-wiki source catalog."""
 
-from .activation_journal import (
-    insert_activation_journal_receipt,
-    mark_assertions_active,
-    mark_assertions_shadow,
-    read_assertion_row,
-    retag_assertions_activation,
-    select_activation_journal,
-    select_activation_journal_apply,
-    select_activation_rollback_exists,
-)
 from .assertion_records import (
     AssertionRecords,
     FactWriteTransaction,
@@ -17,23 +7,7 @@ from .assertion_records import (
 )
 from .candidate_reads import CatalogCandidateReads
 from .catalog_database import CatalogDatabase, CatalogDatabaseSchema
-from .catalog_evidence import CatalogEvidenceSnapshot, read_section_artifact
-from .catalog_inventory import (
-    ActiveContentLocations,
-    CatalogCapacity,
-    has_active_content_in_roots,
-    read_active_content_location_counts,
-    read_catalog_capacity,
-    read_catalog_object_counts,
-)
-from .catalog_migrations import (
-    JOURNAL_TABLE,
-    ROLLBACK_JOURNAL_TABLE,
-    CatalogMigrationBatch,
-    copy_catalog_migration,
-    edit_catalog_migration,
-    read_catalog_migration,
-)
+from .catalog_inventory import CatalogCapacity, read_catalog_capacity
 from .catalog_quality_reads import (
     current_normalized_artifacts,
     has_narrative_artifacts,
@@ -62,45 +36,23 @@ from .financial_statement_writes import (
     update_statement_last_checked,
     upsert_coverage_observation,
 )
-from .historical_maintenance import CatalogHistoryMaintenance, open_catalog_history_maintenance
-from .narrative_bundle_versions import NarrativeArtifactVersion, insert_prepared_bundle_version
 from .narrative_artifact_writes import (
     activate_artifact_version,
     select_artifact_version_by_effect,
     select_artifact_version_by_work_or_effect,
     select_source_identity_for_document,
 )
+from .narrative_bundle_versions import (
+    NarrativeArtifactVersion,
+    insert_prepared_bundle_version,
+)
 from .narrative_local_reads import (
-    LocalNarrativeReadObservation, NarrativeReadResultVersion, require_current_narrative_parents,
-)
-from .pipeline_inventory import PipelineInventory, PipelineInventoryUnavailable, read_pipeline_inventory
-from .producer_attempts import (
-    insert_producer_attempt,
-    select_attempt_outcome_counts,
-    select_producer_attempts,
-)
-from .prompt_injection_metadata import (
-    read_document_metadata_json,
-    read_document_metadata_json_row,
-    swap_document_metadata_json,
+    LocalNarrativeReadObservation,
+    NarrativeReadResultVersion,
+    require_current_narrative_parents,
 )
 from .reader import ReadOnlyCatalogSession, configure_tolerant_sqlite_text_decoding
-from .storage_errors import (
-    is_storage_error,
-    is_storage_integrity_error,
-    is_storage_operational_error,
-)
-
 from .retirement_history import RetirementHistory, read_catalog_retirement_history
-from .schema_ddl import (
-    ASSERTION_V2_COLUMNS,
-    CATALOG_CORE_DDL,
-    FINANCIAL_STATEMENTS_DDL,
-    FINANCIAL_STATEMENTS_SCHEMA_NOTE,
-    FINANCIAL_STATEMENT_OBSERVATION_SOURCES_DDL,
-    SOURCE_METADATA_ASSERTIONS_DDL,
-    ensure_assertion_v2_columns,
-)
 from .scanner_writes import (
     begin_scan_run,
     delete_document_entities,
@@ -121,99 +73,74 @@ from .scanner_writes import (
     upsert_location,
     upsert_root,
 )
+from .schema_ddl import (
+    ASSERTION_V2_COLUMNS,
+    CATALOG_CORE_DDL,
+    FINANCIAL_STATEMENTS_DDL,
+    FINANCIAL_STATEMENTS_SCHEMA_NOTE,
+    FINANCIAL_STATEMENT_OBSERVATION_SOURCES_DDL,
+    SOURCE_METADATA_ASSERTIONS_DDL,
+    ensure_assertion_v2_columns,
+)
 
 __all__ = [
-    "require_current_narrative_parents",
-    "insert_prepared_bundle_version",
-    "ActiveContentLocations",
     "ASSERTION_V2_COLUMNS",
     "AssertionRecords",
     "CATALOG_CORE_DDL",
+    "CatalogCandidateReads",
+    "CatalogCapacity",
+    "CatalogDatabase",
+    "CatalogDatabaseSchema",
     "FINANCIAL_STATEMENTS_DDL",
     "FINANCIAL_STATEMENTS_SCHEMA_NOTE",
     "FINANCIAL_STATEMENT_OBSERVATION_SOURCES_DDL",
-    "SOURCE_METADATA_ASSERTIONS_DDL",
-    "ensure_assertion_v2_columns",
-    "CatalogCapacity",
-    "CatalogCandidateReads",
-    "CatalogDatabase",
-    "CatalogDatabaseSchema",
-    "CatalogEvidenceSnapshot",
-    "CatalogHistoryMaintenance",
-    "CatalogMigrationBatch",
-    "FinancialStatementReads",
     "FactWriteTransaction",
-    "JOURNAL_TABLE",
+    "FinancialStatementReads",
     "LocalNarrativeReadObservation",
     "NarrativeArtifactVersion",
     "NarrativeReadResultVersion",
-    "PipelineInventory",
-    "PipelineInventoryUnavailable",
-    "ROLLBACK_JOURNAL_TABLE",
     "ReadOnlyCatalogSession",
     "RetirementHistory",
+    "SOURCE_METADATA_ASSERTIONS_DDL",
     "StatementReadError",
     "activate_artifact_version",
     "begin_scan_run",
     "canonical_json",
     "configure_tolerant_sqlite_text_decoding",
-    "copy_catalog_migration",
     "current_fact_record",
     "current_normalized_artifacts",
     "delete_document_entities",
     "delete_document_row",
-    "edit_catalog_migration",
-    "has_active_content_in_roots",
+    "ensure_assertion_v2_columns",
     "has_narrative_artifacts",
     "insert_document",
     "insert_entity_if_absent",
     "insert_observation_source",
-    "insert_producer_attempt",
+    "insert_prepared_bundle_version",
     "insert_source_if_absent",
     "insert_statement_observation",
     "insert_statement_observation_returning_id",
     "insert_statement_values",
     "insert_statement_version",
-    "insert_activation_journal_receipt",
     "interrupt_running_scan_runs",
-    "is_storage_error",
-    "is_storage_integrity_error",
-    "is_storage_operational_error",
-    "mark_assertions_active",
-    "mark_assertions_shadow",
     "mark_missing_locations",
-    "open_catalog_history_maintenance",
     "quality_document_rows",
     "quality_evidence_rows",
     "quality_location_counts",
     "query_financial_statements_readonly",
-    "read_active_content_location_counts",
-    "read_assertion_row",
     "read_catalog_capacity",
     "read_catalog_retirement_history",
-    "read_catalog_migration",
-    "read_catalog_object_counts",
-    "read_document_metadata_json",
-    "read_document_metadata_json_row",
-    "read_pipeline_inventory",
-    "read_section_artifact",
-    "retag_assertions_activation",
-    "select_activation_journal",
-    "select_activation_journal_apply",
-    "select_activation_rollback_exists",
+    "require_current_narrative_parents",
     "select_archived_observation",
     "select_artifact_version_by_effect",
     "select_artifact_version_by_work_or_effect",
-    "select_attempt_outcome_counts",
     "select_document_merge_row",
     "select_observation_transition",
-    "select_producer_attempts",
     "select_removable_document",
     "select_source_content",
     "select_source_identity_for_document",
     "select_statement_version_by_content",
     "select_statement_version_ids",
-    "swap_document_metadata_json",
     "touch_document_last_seen",
     "touch_statement_versions",
     "update_document_merge_columns",

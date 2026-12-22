@@ -14,7 +14,7 @@ from .diagnostic_redaction import redact_text
 
 
 __all__ = [
-    "OWNER", "encode_observation", "freeze_worker_failure", "logical_observation_ref", "observation_stem",
+    "OWNER", "encode_observation", "logical_observation_ref", "observation_stem",
     "observation_token", "prepare_observation",
 ]
 
@@ -127,15 +127,3 @@ def prepare_observation(
     if source_id:
         details["source_id"] = source_id
     return stem, context, row, details
-
-
-def freeze_worker_failure(
-    job_id: str, attempt_id: str, status: str, reason: str, *,
-    message: str = "", error: BaseException | None = None,
-) -> str:
-    """Return one serialized, redacted original worker observation."""
-    _, _, row, details = prepare_observation(
-        "worker", status, run=job_id, attempt=attempt_id, reason=reason,
-        message=message, error=error,
-    )
-    return encode_observation({"row": row, "details": details}).decode("ascii")

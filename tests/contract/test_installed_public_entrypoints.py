@@ -34,7 +34,6 @@ MODULE_CLIS = (
     "company_wiki.source_catalog.source_stream_cli",
     "company_wiki.source_catalog.public_document_browser_cli",
     "company_wiki.source_catalog.public_canonical_browser_cli",
-    "company_wiki.source_catalog.public_source_readiness_cli",
     "company_wiki.source_catalog.public_legacy_source_link_cli",
     "company_wiki.source_catalog.public_legacy_source_recovery_cli",
     "company_wiki.source_catalog.public_source_citation_cli",
@@ -43,7 +42,6 @@ MODULE_CLIS = (
 #: Console entry points that must start with base dependencies only.
 BASE_CONSOLE = frozenset({
     "company-wiki-source-export",
-    "company-wiki-collect-announcement",
     "company-wiki-source-read",
     "company-wiki-source-query",
     "company-wiki-company-sources",

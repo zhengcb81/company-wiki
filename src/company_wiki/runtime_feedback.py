@@ -23,7 +23,6 @@ from .file_mutex import FileMutexLockedError, os_file_mutex, win32_filesystem_pa
 from .runtime_feedback_values import (
     OWNER as _OWNER,
     encode_observation as _encoded,
-    freeze_worker_failure as _freeze_worker_failure,
     logical_observation_ref,
     observation_stem as _stem,
     observation_token as _token,
@@ -34,8 +33,8 @@ _logger = logging.getLogger(__name__)
 
 
 __all__ = [
-    "ArgumentParser", "checkpoint", "command", "document_results", "entry", "freeze_worker_failure",
-    "publish_worker_failure", "record", "record_optional_failure", "refusal", "retain_local_text", "run_cli",
+    "ArgumentParser", "checkpoint", "command", "document_results", "entry",
+    "record", "record_optional_failure", "refusal", "retain_local_text", "run_cli",
     "isolated_state", "runtime_identity", "subprocess_environment", "trace_reference",
 ]
 
@@ -159,20 +158,6 @@ def _atomic(path: Path, data: bytes) -> None:
         stream.write(data)
 
 
-def freeze_worker_failure(
-    job_id: str, attempt_id: str, status: str, reason: str, *,
-    message: str = "", error: BaseException | None = None,
-) -> str:
-    """Freeze the original, redacted diagnostic before AUTO commits the attempt."""
-    try:
-        return _freeze_worker_failure(
-            job_id, attempt_id, status, reason, message=message, error=error,
-        )
-    except Exception as exc:
-        log_exception(_logger, logging.WARNING, "runtime_feedback could not capture worker cause", exc)
-        return _freeze_worker_failure(job_id, attempt_id, status, reason)
-
-
 def _feedback_folders() -> tuple[Path, ...]:
     _, override = runtime_journal.delivery_overrides(_active_scope().diagnostic_root)
     folders = [override] if override is not None else []
@@ -181,75 +166,6 @@ def _feedback_folders() -> tuple[Path, ...]:
     except (OSError, RuntimeError, ValueError):
         pass
     return tuple(dict.fromkeys(win32_filesystem_path(folder) for folder in folders))
-
-
-def _read_if_present(path: Path) -> bytes | None:
-    try:
-        return path.read_bytes()
-    except FileNotFoundError:
-        return None
-
-
-def publish_worker_failure(payload: str, *, job_id: str, attempt_id: str) -> bool:
-    """Publish one frozen AUTO observation without updating existing packet bytes."""
-    try:
-        packet = json.loads(payload)
-        row, details = packet["row"], packet["details"]
-        context = {"owner": _OWNER, "run_id": logical_observation_ref(job_id),
-                   "attempt_id": logical_observation_ref(attempt_id), "step_id": "worker"}
-        if any(row[key] != value for key, value in context.items()):
-            raise ValueError("worker observation does not match the original job and attempt")
-        stem = _stem(context["run_id"], context["attempt_id"], context["step_id"], row["actual"])
-        details_name = stem + ".diagnostic.json"
-        if row["details_ref"] != details_name or any(details[key] != value for key, value in context.items()):
-            raise ValueError("worker observation details do not match the row")
-        row_data, details_data = _encoded(row), _encoded(details)
-    except (TypeError, ValueError, KeyError) as exc:
-        log_exception(_logger, logging.WARNING, "runtime_feedback invalid pending worker observation", exc)
-        return False
-
-    # Prefer existing durable bytes, including a prior fallback publication.
-    # A supervised append sidecar is not an acknowledgment of an AUTO outcome.
-    folders = _feedback_folders()
-    try:
-        folders = tuple(sorted(folders, key=lambda folder: not (folder / (stem + ".jsonl")).is_file()))
-    except OSError:
-        pass
-    last_error: Exception | None = None
-    for folder in folders:
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-            with os_file_mutex(folder / ".worker-observation.lock", timeout_seconds=0.2):
-                data_path = folder / (stem + ".jsonl")
-                details_path = folder / details_name
-                existing_row = _read_if_present(data_path)
-                existing_details = _read_if_present(details_path)
-                if existing_details is not None and existing_details != details_data:
-                    _logger.warning("runtime_feedback worker diagnostic differs from its frozen payload")
-                    return False
-                if existing_row is not None:
-                    if existing_row == row_data and existing_details == details_data:
-                        # F4 accepts the exact atomically written unmarked file
-                        # if an earlier process died or already consumed .ready.
-                        return True
-                    _logger.warning("runtime_feedback worker observation packet differs from its frozen payload")
-                    return False
-                if existing_details is None:
-                    _atomic(details_path, details_data)
-                _atomic(data_path, row_data)
-                try:
-                    _atomic(folder / (stem + ".ready"), _encoded(context))
-                except OSError as exc:
-                    log_exception(_logger, logging.WARNING, "runtime_feedback worker observation marker pending", exc)
-                    return False
-                return True
-        except FileMutexLockedError:
-            return False
-        except OSError as exc:
-            last_error = exc
-    _logger.warning("runtime_feedback worker observation remains pending\n%s",
-                    format_diagnostic_exception(last_error) if last_error else "")
-    return False
 
 
 def record(operation: str, status: str, *, reason: str = "", error: BaseException | None = None,

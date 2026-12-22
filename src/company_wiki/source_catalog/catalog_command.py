@@ -28,17 +28,6 @@ from .acquisition_service import (
     SourceEnsureStatus,
 )
 from .canonical_writer import CanonicalSourceWriter
-from .control import WorkerController
-from .duplicate_cleanup import DuplicateCleanupService
-from .reconcile_retire_state import ReconcileRetireStateService
-from .extraction_quality import ExtractionQualityService
-from .maintenance_retirement import RetiredMaintenanceError
-from .portfolio_promoter import (
-    PromotionIdentity,
-    configured_portfolio_root,
-    promote_all_for_entity,
-    promote_from_portfolio,
-)
 from .catalog_facade import SourceCatalog
 from .source_read_policy import source_read_policy_sha256
 from .resolver import (
@@ -58,26 +47,17 @@ from .security_identity import (
     SecurityMasterStore,
     load_identity_master,
 )
-from .pipeline_status import read_pipeline_status
-from .startup import (
-    DEFAULT_TASK_NAME,
-    startup_task_status,
-    uninstall_startup_task,
-)
 from .lock import CatalogOperationLockedError
 from .acquisition_failure import attach_acquisition_failure, published_acquisition_failure
 from .acquisition_failure import failure_from_result
 from .acquisition_observation import observation_from_budget, validated_observation
 from .acquisition_journal import AcquisitionJournal
-from .assertion_service import preview_assertion, verify_assertion, reject_assertion
 from .catalog_size_report import catalog_size_report
 from .close_gap import CloseGapBinding
 from .close_gap import CloseGapTransaction
 from .download_budget import AcquisitionBudget, AcquisitionLimits
 from .error_taxonomy import structured_error
-import company_wiki.source_catalog.official_source_command as official_source_command
 from .policy import export_policy_2x
-from .reconciliation import reconcile_artifacts
 from .registration_scope import register_groups
 from .resolver import build_resolution_envelope
 from .source_operation import project_operation_result
@@ -125,65 +105,10 @@ def _retry_on_catalog_lock(
             backoff *= factor
 
 
-def _read_recent_worker_events(catalog_dir: Path) -> dict[str, Any]:
-    """Return ``recent_process_event`` + ``recent_launcher_event`` fields.
-
-    Used by ``worker-status`` so callers can see the most recent Python
-    worker process lifecycle event and the most recent PowerShell launcher
-    event without scrolling JSONL files. Parse failures are communicated as
-    ``recent_process_event_error`` / ``recent_launcher_event_error`` and
-    never raise.
-    """
-    out: dict[str, Any] = {}
-
-    def _read_last(path: Path) -> tuple[dict[str, Any] | None, str | None]:
-        if not path.is_file():
-            return (None, None)
-        try:
-            raw = path.read_text(encoding="utf-8", errors="replace")
-        except OSError as exc:
-            return (None, f"OSError: {exc}")
-        if raw.startswith("\ufeff"):
-            raw = raw.lstrip("\ufeff")
-        lines = [ln for ln in raw.splitlines() if ln.strip()]
-        if not lines:
-            return (None, None)
-        last = lines[-1].strip()
-        try:
-            return (json.loads(last), None)
-        except json.JSONDecodeError as exc:
-            return (None, f"JSONDecodeError: {exc.msg}")
-
-    process_event, process_error = _read_last(
-        catalog_dir / "worker_process_events.jsonl"
-    )
-    if process_event is not None:
-        out["recent_process_event"] = process_event
-    else:
-        out["recent_process_event"] = None
-        if process_error is not None:
-            out["recent_process_event_error"] = process_error
-
-    launcher_event, launcher_error = _read_last(
-        catalog_dir / "worker_launcher_events.jsonl"
-    )
-    if launcher_event is not None:
-        out["recent_launcher_event"] = launcher_event
-    else:
-        out["recent_launcher_event"] = None
-        if launcher_error is not None:
-            out["recent_launcher_event_error"] = launcher_error
-
-    return out
-
-
-RETIRED_MAINTENANCE_COMMANDS = ('activation', 'runtime-policy', 'focus-cleanup', 'archive-retired-evidence', 'prune-retired-evidence', 'duplicate-preview', 'duplicate-recycle')
-
-
 def _parser() -> argparse.ArgumentParser:
     parser = runtime_feedback.ArgumentParser(
         prog="company-wiki-source-catalog",
-        description="Catalog source versions, verify raw documents, and export read-only indexes.",
+        description="Catalog source versions, verify raw documents, and export read-only policy snapshots.",
     )
     parser.add_argument(
         "--config",
@@ -197,9 +122,6 @@ def _parser() -> argparse.ArgumentParser:
         help="emit a structured result on a bound ensure or close-gap error with --source-ref-v2",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
-    subparsers.add_parser(
-        "official", help="import, project, replay, export or read official originals"
-    )
     subparsers.add_parser(
         "discover-incremental",
         help="enumerate bounded provider metadata for the scheduled refresh",
@@ -235,28 +157,16 @@ def _parser() -> argparse.ArgumentParser:
     fingerprint_backfill.add_argument("--limit", type=int)
 
     subparsers.add_parser(
-        "export", help="export documents.csv, artifacts.csv, and index.md"
-    )
-    subparsers.add_parser(
         "policy-export",
         help=(
             "export the root policy snapshot (policy_hash + roots with "
             "${PROJECT_ROOT}-tokenized path_refs) for consumers"
         ),
     )
-    derived_audit = subparsers.add_parser(
-        "derived-audit", help="audit detached derived files against current catalog"
-    )
-    derived_audit.add_argument(
-        "--limit",
-        type=int,
-        default=0,
-        help="limit the number of derived files to audit (0=all)",
-    )
     subparsers.add_parser("status", help="show catalog counts")
 
     documents_cmd = subparsers.add_parser(
-        "documents", help="manage catalog documents (retire, ...)"
+        "documents", help="manage catalog documents (retire, restore)"
     )
     documents_sub = documents_cmd.add_subparsers(dest="document_action")
     retire_cmd = documents_sub.add_parser(
@@ -271,38 +181,6 @@ def _parser() -> argparse.ArgumentParser:
     restore_cmd.add_argument("--document-id", required=True)
     restore_cmd.add_argument("--reason", required=True)
     restore_cmd.add_argument("--created-by", default="cli")
-
-    identity_enrich = subparsers.add_parser(
-        "identity-enrichment",
-        help="manage source metadata assertions: preview, verify, reject",
-    )
-    identity_enrich_sub = identity_enrich.add_subparsers(dest="enrichment_action")
-    id_preview = identity_enrich_sub.add_parser(
-        "preview", help="record a candidate assertion; does not verify it"
-    )
-    id_preview.add_argument("--source-id", required=True)
-    id_preview.add_argument("--document-id", required=True)
-    id_preview.add_argument("--content-sha256", required=True)
-    id_preview.add_argument("--entity")
-    id_preview.add_argument("--market")
-    id_preview.add_argument("--security-id")
-    id_preview.add_argument("--document-kind")
-    id_preview.add_argument("--provider")
-    id_preview.add_argument("--provider-document-id")
-    id_preview.add_argument("--evidence-basis", required=True)
-    id_preview.add_argument("--evidence-json")
-    id_verify = identity_enrich_sub.add_parser(
-        "verify", help="promote a candidate assertion to verified"
-    )
-    id_verify.add_argument("--assertion-id", required=True)
-    id_verify.add_argument("--current-sha256", required=True)
-    id_verify.add_argument("--confirmed-by", default="cw-2.28-automation")
-    id_reject = identity_enrich_sub.add_parser(
-        "reject", help="reject a candidate assertion"
-    )
-    id_reject.add_argument("--assertion-id", required=True)
-    id_reject.add_argument("--reason", required=True)
-    id_reject.add_argument("--rejected-by", default="cw-2.28-automation")
 
     identify = subparsers.add_parser(
         "identify",
@@ -331,39 +209,9 @@ def _parser() -> argparse.ArgumentParser:
     query.add_argument("--source-status")
     query.add_argument("--limit", type=int, default=100)
 
-    reconcile_retire = subparsers.add_parser(
-        "reconcile-retire",
-        help="align phase-15.6 retire-audit with document status (dry-run default)",
-    )
-    reconcile_retire.add_argument("--apply", action="store_true")
-
     subparsers.add_parser(
         "size-report",
         help="read-only catalog size / disk-health report (Phase 4 monitoring)",
-    )
-
-    extraction_quality = subparsers.add_parser(
-        "extraction-quality",
-        help="assess deterministic source/extraction quality without span bodies",
-    )
-    extraction_identity = extraction_quality.add_mutually_exclusive_group(required=True)
-    extraction_identity.add_argument("--source-id")
-    extraction_identity.add_argument("--document-id")
-    extraction_quality.add_argument("--locator-limit", type=int, default=100)
-
-    duplicates = subparsers.add_parser(
-        "duplicates",
-        help="list exact-copy groups and their protected canonical locations",
-    )
-    duplicates.add_argument(
-        "--text", help="filter by company, title, kind, date, or path"
-    )
-    duplicates.add_argument("--limit", type=int, default=50)
-    duplicates.add_argument("--offset", type=int, default=0)
-    duplicates.add_argument(
-        "--include-semantic",
-        action="store_true",
-        help="also list semantic (same-text, different-bytes) groups; review-only, not recyclable",
     )
 
     resolve = subparsers.add_parser(
@@ -499,81 +347,6 @@ def _parser() -> argparse.ArgumentParser:
         default=Path("config/source_catalog_worker.yaml"),
         help="deprecated compatibility option; close-gap does not read it",
     )
-
-    import_portfolio = subparsers.add_parser(
-        "import-portfolio",
-        help=(
-            "promote already-indexed dayu-portfolio documents into company_raw "
-            "canonical sources so filing-fetch reuses them without re-downloading"
-        ),
-    )
-    ip_identity = import_portfolio.add_mutually_exclusive_group(required=True)
-    ip_identity.add_argument("--entity")
-    ip_identity.add_argument("--company-query")
-    import_portfolio.add_argument("--market")
-    import_portfolio.add_argument("--exchange")
-    import_portfolio.add_argument("--security-id")
-    import_portfolio.add_argument("--document-id")
-    import_portfolio.add_argument("--document-kind")
-    import_portfolio.add_argument("--fiscal-year", type=int)
-    import_portfolio.add_argument(
-        "--as-of-date",
-        help="information date used for the SourceRequest (default: today)",
-    )
-    import_portfolio.add_argument(
-        "--all",
-        action="store_true",
-        help="promote every matching portfolio document of the entity",
-    )
-    import_portfolio.add_argument("--dry-run", action="store_true")
-    import_portfolio.add_argument(
-        "--acquisition-config",
-        type=Path,
-        default=Path("config/source_acquisition.yaml"),
-    )
-
-    def add_worker_control_parser(name: str, help_text: str) -> argparse.ArgumentParser:
-        command = subparsers.add_parser(name, help=help_text)
-        command.add_argument(
-            "--worker-config",
-            type=Path,
-            default=Path("config/source_catalog_worker.yaml"),
-        )
-        return command
-
-    worker_status = add_worker_control_parser(
-        "worker-status", "inspect any remaining legacy worker and startup-task state"
-    )
-    worker_status.add_argument("--task-name", default=DEFAULT_TASK_NAME)
-
-    worker_stop = add_worker_control_parser(
-        "worker-stop", "stop a remaining legacy worker process"
-    )
-    worker_stop.add_argument("--graceful-timeout-seconds", type=float, default=5.0)
-    worker_stop.add_argument(
-        "--no-force",
-        action="store_false",
-        dest="force",
-        help="request a graceful stop without the identity-checked force fallback",
-    )
-    worker_stop.set_defaults(force=True)
-
-    uninstall = subparsers.add_parser(
-        "uninstall-startup", help="remove the Windows logon task"
-    )
-    uninstall.add_argument("--task-name", default=DEFAULT_TASK_NAME)
-
-    startup = subparsers.add_parser(
-        "startup-status", help="show Windows logon task status"
-    )
-    startup.add_argument("--task-name", default=DEFAULT_TASK_NAME)
-
-    # Compatibility names return a named retirement; they are absent from help.
-    for command in RETIRED_MAINTENANCE_COMMANDS:
-        subparsers.add_parser(command, add_help=False)
-    subparsers.metavar = '{' + ','.join(
-        name for name in subparsers.choices if name not in RETIRED_MAINTENANCE_COMMANDS
-    ) + '}'
     return parser
 
 
@@ -734,14 +507,6 @@ def _run_ensure_command(
     )
 
 
-def _run_export_command(command: str, config, get_catalog) -> dict[str, Any]:
-    """ZR-405: the ``export``/``policy-export`` dispatch (kept in a helper
-    so main()'s branch count stays under the frozen ratchet)."""
-    if command == "policy-export":
-        return _policy_export_payload(config)
-    return get_catalog().export_indexes()
-
-
 def _policy_export_payload(config) -> dict[str, Any]:
     """ZR-405: the root policy export payload (policy_hash + roots),
     shared by the ``policy-export`` command and the resolve/ensure response
@@ -796,48 +561,16 @@ def _report_error(
 
 
 def execute(argv: Sequence[str] | None = None) -> int:
-    # Official operations own their parser, catalog lifecycle and raw-byte output.
-    # Delegate before configuring streams or opening the generic catalog.
-    effective_argv = sys.argv[1:] if argv is None else argv
-    if effective_argv and effective_argv[0] == "official":
-
-        return official_source_command.main(effective_argv[1:])
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if hasattr(sys.stderr, "reconfigure"):
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     parser = _parser()
-    args, unknown = parser.parse_known_args(argv)
+    args = parser.parse_args(argv)
     runtime_feedback.checkpoint(args.command or "catalog-operation", input_path=args.config)
-    if args.command in RETIRED_MAINTENANCE_COMMANDS:
-        error = RetiredMaintenanceError(args.command)
-        runtime_feedback.record("source-catalog", "refused", reason=error.code, error=error, expected=True)
-        print(json.dumps({
-            'status': 'failed', 'error_type': 'maintenance_operation_retired',
-            'error_code': error.code, 'operation': error.operation,
-            'error': str(error), 'retryable': False,
-        }, ensure_ascii=False), file=sys.stderr)
-        return 1
-    if unknown:
-        parser.error('unrecognized arguments: ' + ' '.join(unknown))
     config_path = args.config.resolve(strict=True)
     project_root = config_path.parents[1]
     config = load_catalog_config(config_path, project_root=project_root)
-
-    def worker_config_path() -> Path:
-        path = args.worker_config
-        if not path.is_absolute():
-            path = project_root / path
-        return path.resolve(strict=True)
-
-    def worker_controller() -> WorkerController:
-        return WorkerController(
-            catalog_dir=config.catalog_dir,
-            project_root=project_root,
-            config_path=config_path,
-            worker_config_path=worker_config_path(),
-            python_executable=Path(sys.executable),
-        )
 
     catalog: SourceCatalog | None = None
 
@@ -960,16 +693,8 @@ def execute(argv: Sequence[str] | None = None) -> int:
             )
         elif args.command == "fingerprint-backfill":
             result = get_catalog().backfill_text_fingerprints(limit=args.limit)
-        elif args.command in ("export", "policy-export"):
-            result = _run_export_command(args.command, config, get_catalog)
-        elif args.command == "derived-audit":
-
-            derived_dir = config.catalog_dir / "derived"
-            result = reconcile_artifacts(
-                config.database_path,
-                derived_dir,
-                limit=getattr(args, "limit", 0),
-            )
+        elif args.command == "policy-export":
+            result = _policy_export_payload(config)
         elif args.command == "status":
             result = get_catalog().status()
         elif args.command == "documents":
@@ -988,45 +713,6 @@ def execute(argv: Sequence[str] | None = None) -> int:
                     document_id=args.document_id,
                     reason=args.reason,
                     created_by=getattr(args, "created_by", "cli"),
-                )
-            else:
-                return 2
-        elif args.command == "identity-enrichment":
-
-            store = get_catalog().store
-            if args.enrichment_action == "preview":
-                evidence_json = (
-                    json.loads(args.evidence_json)
-                    if getattr(args, "evidence_json", None)
-                    else None
-                )
-                result = preview_assertion(
-                    store,
-                    source_id=args.source_id,
-                    document_id=args.document_id,
-                    content_sha256=args.content_sha256,
-                    entity=getattr(args, "entity", None),
-                    market=getattr(args, "market", None),
-                    security_id=getattr(args, "security_id", None),
-                    document_kind=getattr(args, "document_kind", None),
-                    provider=getattr(args, "provider", None),
-                    provider_document_id=getattr(args, "provider_document_id", None),
-                    evidence_basis=args.evidence_basis,
-                    evidence_json=evidence_json,
-                )
-            elif args.enrichment_action == "verify":
-                result = verify_assertion(
-                    store,
-                    assertion_id=args.assertion_id,
-                    current_sha256=args.current_sha256,
-                    confirmed_by=getattr(args, "confirmed_by", "cw-2.28-automation"),
-                )
-            elif args.enrichment_action == "reject":
-                result = reject_assertion(
-                    store,
-                    assertion_id=args.assertion_id,
-                    reason=args.reason,
-                    rejected_by=getattr(args, "rejected_by", "cw-2.28-automation"),
                 )
             else:
                 return 2
@@ -1062,26 +748,8 @@ def execute(argv: Sequence[str] | None = None) -> int:
                 source_status=args.source_status,
                 limit=args.limit,
             )
-        elif args.command == "reconcile-retire":
-            result = ReconcileRetireStateService(config).reconcile(
-                apply=args.apply
-            )
         elif args.command == "size-report":
-
             result = catalog_size_report(config.database_path)
-        elif args.command == "extraction-quality":
-            result = ExtractionQualityService(config.database_path).assess(
-                source_id=args.source_id,
-                document_id=args.document_id,
-                locator_limit=args.locator_limit,
-            )
-        elif args.command == "duplicates":
-            result = DuplicateCleanupService(get_catalog()).list_groups(
-                text=args.text,
-                limit=args.limit,
-                offset=args.offset,
-                include_semantic=args.include_semantic,
-            )
         elif args.command == "resolve":
             request, identity = source_request()
             policy = None  # Legacy runtime snapshots require an explicit compatibility caller.
@@ -1149,153 +817,6 @@ def execute(argv: Sequence[str] | None = None) -> int:
                 if identity
                 else closed.to_dict()
             )
-        elif args.command == "import-portfolio":
-            optional_identity = identify_company() if args.company_query else None
-            resolved = optional_identity.resolved if optional_identity else None
-            if resolved is not None:
-                promotion_identity = PromotionIdentity(
-                    canonical_name=resolved.canonical_name,
-                    market=resolved.market,
-                    security_id=resolved.security_id,
-                )
-            else:
-                promotion_identity = PromotionIdentity(
-                    canonical_name=args.entity,
-                    market=args.market,
-                    security_id=args.security_id,
-                )
-            acquisition_config_path = args.acquisition_config
-            if not acquisition_config_path.is_absolute():
-                acquisition_config_path = project_root / acquisition_config_path
-            acquisition_config = load_acquisition_config(
-                acquisition_config_path.resolve(strict=True),
-                project_root=project_root,
-            )
-            writer = CanonicalSourceWriter(
-                get_catalog(),
-                staging_root=acquisition_config.staging_root,
-            )
-            portfolio_root = configured_portfolio_root(config)
-            as_of_date = args.as_of_date or time.strftime("%Y-%m-%d")
-
-            def _run_promotions() -> list:
-                if args.document_id:
-                    return [
-                        promote_from_portfolio(
-                            get_catalog(),
-                            writer,
-                            portfolio_root,
-                            promotion_identity,
-                            document_id=args.document_id,
-                            as_of_date=as_of_date,
-                            dry_run=args.dry_run,
-                        )
-                    ]
-                if args.all or args.fiscal_year is not None or args.document_kind:
-                    return promote_all_for_entity(
-                        get_catalog(),
-                        writer,
-                        portfolio_root,
-                        promotion_identity,
-                        as_of_date=as_of_date,
-                        dry_run=args.dry_run,
-                        document_kind=args.document_kind,
-                        fiscal_year=args.fiscal_year,
-                    )
-                raise RuntimeError(
-                    "import-portfolio requires --document-id, --all, "
-                    "--fiscal-year, or --document-kind"
-                )
-
-            promotions = _retry_on_catalog_lock(
-                _run_promotions, action="import-portfolio"
-            )
-            result = {"promotions": [promotion.to_dict() for promotion in promotions]}
-            if optional_identity:
-                result["identity"] = optional_identity.to_dict()
-        elif args.command == "worker-status":
-            controller = worker_controller()
-            result = controller.status()
-            result["startup"] = startup_task_status(task_name=args.task_name)
-            state_path = config.catalog_dir / "worker_state.json"
-            scheduler: dict[str, Any] = {}
-            if state_path.is_file():
-                scheduler = json.loads(state_path.read_text(encoding="utf-8"))
-                result["scheduler"] = scheduler
-            pipeline = read_pipeline_status(config.database_path)
-            live = result.get("runtime_state") == "running"
-            stage = str(
-                result.get("worker_status") or ("waiting" if live else "stopped")
-            )
-            if stage == "idle":
-                stage = "waiting"
-                result["worker_status"] = stage
-            active_documents = 0
-            if pipeline["available"] and live:
-                if stage == "normalizing" and pipeline["markdown"]["pending"] > 0:
-                    pipeline["markdown"]["in_progress"] = 1
-                    active_documents = 1
-                elif stage == "summarizing" and pipeline["llm_summary"]["pending"] > 0:
-                    pipeline["llm_summary"]["in_progress"] = 1
-                    active_documents = 1
-            retry_after = scheduler.get("llm_retry_after")
-            retry_active = bool(
-                retry_after is not None and float(retry_after) > time.time()
-            )
-            pipeline["llm_summary"]["deferred"] = retry_active
-            last_llm_report = scheduler.get("last_llm_summary_report")
-            global_report = (
-                last_llm_report
-                if isinstance(last_llm_report, dict)
-                and last_llm_report.get("failure_scope") == "global"
-                else None
-            )
-            global_deferred = bool(
-                retry_active
-                and (
-                    global_report is not None
-                    or scheduler.get("last_error_scope") == "llm_global"
-                )
-            )
-            pipeline["llm_summary"].update(
-                {
-                    "global_deferred": global_deferred,
-                    "global_retry_after": retry_after if global_deferred else None,
-                    "global_error": (
-                        str(global_report.get("error") or scheduler.get("last_error"))
-                        if global_deferred and global_report is not None
-                        else scheduler.get("last_error")
-                        if global_deferred
-                        else None
-                    ),
-                }
-            )
-            pipeline["current"] = {
-                "stage": stage if live else "stopped",
-                "active_documents": active_documents,
-                "path": result.get("current_path") if live else None,
-                "current": int(result.get("progress_current") or 0) if live else 0,
-                "total": int(result.get("progress_total") or 0) if live else 0,
-                "percent": result.get("progress_percent") if live else None,
-                "detail": result.get("progress_detail") if live else None,
-                "updated_at": result.get("updated_at") if live else None,
-            }
-            pipeline["recent_batches"] = {
-                "scan": scheduler.get("last_scan_report"),
-                "markdown": scheduler.get("last_normalize_report"),
-                "llm_summary": scheduler.get("last_llm_summary_report"),
-            }
-            result["pipeline"] = pipeline
-            result.update(_read_recent_worker_events(config.catalog_dir))
-        elif args.command == "worker-stop":
-            result = worker_controller().stop(
-                graceful_timeout_seconds=args.graceful_timeout_seconds,
-                force=args.force,
-            )
-        elif args.command == "uninstall-startup":
-            result = uninstall_startup_task(task_name=args.task_name)
-        elif args.command == "startup-status":
-            result = startup_task_status(task_name=args.task_name)
         else:  # pragma: no cover - argparse requires a registered command
             raise RuntimeError(f"unsupported source-catalog command: {args.command}")
     except Exception as exc:

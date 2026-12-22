@@ -17,13 +17,13 @@ from pathlib import Path
 _ROOT = "company_wiki"
 _FEEDBACK_PACKAGE = "tools.feedback_loop"
 _SHARED_OWNER = "<shared>"
-_SHARED_CONTRACTS = {"document_model", "resource_budget", "source_contract"}
+_SHARED_CONTRACTS = {"document_model", "source_contract"}
 # These root facades compose owner runtime modules for trusted local callers;
 # other root helpers depend on value contracts without reaching runtime owners.
 _ASSEMBLY_OWNERS = {"scheduled_reading": "app", "public_read": "app"}
 _LAYERS = {
     "app", "automation", "catalog_storage", "document_model", "document_normalization", "narrative",
-    "narrative_artifact_contract", "narrative_subject", "parser_adapters", "projection", "resource_budget",
+    "narrative_artifact_contract", "narrative_subject", "parser_adapters", "projection",
     "source_catalog", "source_contract",
 }
 _RUNTIME_OWNERS = (_LAYERS - _SHARED_CONTRACTS) | {"feedback_loop"}

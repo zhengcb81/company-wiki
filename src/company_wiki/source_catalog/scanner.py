@@ -1330,12 +1330,6 @@ def _scan_catalog_impl(
 
 # Historical replay imports remain source-compatible; current scanning does
 # not invoke rollout decoding or the old dry-shadow acceptance ceremony.
-from .compat_scan_rollout import (  # noqa: E402
-    CutoverGateError as CutoverGateError,
-    cutover_decision as cutover_decision,
-    gate_production_dry_shadow as gate_production_dry_shadow,
-    v2_scan_shadow_from_snapshot as v2_scan_shadow_from_snapshot,
-)
 
 
 def root_fingerprint(candidates: list[Any]) -> dict[str, Any]:

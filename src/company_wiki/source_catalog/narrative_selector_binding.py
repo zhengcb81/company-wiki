@@ -7,9 +7,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING, Protocol
 from collections.abc import Callable
-from company_wiki.resource_budget import WorkBudget
+from typing import Any, Protocol
 
 from company_wiki.document_model.narrative import DocumentStructure, NarrativeEvidencePackage
 from .narrative_evidence import (
@@ -24,7 +23,7 @@ class NarrativeSelector(Protocol):
 
 class _BudgetedSelector(Protocol):
     def __call__(self, parsed: DocumentStructure, *, title: str, existing_kind: str,
-                 work_budget: WorkBudget | None) -> NarrativeEvidencePackage: ...
+                 work_budget: Any | None) -> NarrativeEvidencePackage: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,7 +33,7 @@ class BoundNarrativeSelector:
 
     def __call__(self, parsed: DocumentStructure, *, title: str,
                  existing_kind: str = "unknown",
-                 work_budget: WorkBudget | None = None) -> NarrativeEvidencePackage:
+                 work_budget: Any | None = None) -> NarrativeEvidencePackage:
         return self.__select(parsed, title=title, existing_kind=existing_kind, work_budget=work_budget)
 
 
@@ -53,7 +52,8 @@ def bind_narrative_selector(selector: NarrativeSelector | None = None, *,
         raise NarrativeSelectorVersionError("CUSTOM_SELECTOR_VERSION_REQUIRED")
 
     def custom(parsed: DocumentStructure, *, title: str, existing_kind: str,
-               work_budget: WorkBudget | None) -> NarrativeEvidencePackage:
+               work_budget: Any | None) -> NarrativeEvidencePackage:
+        del work_budget
         return selector(parsed, title=title, existing_kind=existing_kind)
 
     return BoundNarrativeSelector(custom, resolve_narrative_selector_version(selector_version))

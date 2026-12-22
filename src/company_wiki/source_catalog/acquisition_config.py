@@ -13,7 +13,6 @@ import yaml
 from .acquisition import AdapterRegistry
 from .adapter_process import JsonCommandAdapter
 from .config_paths import ConfigPathTokenError, expand_tokens, project_path
-from .dayu_cli_adapter import DayuCliDownloadAdapter
 from .download_budget import AcquisitionLimits
 
 
@@ -60,35 +59,18 @@ class AcquisitionConfig:
                 scratch_parent=self.staging_root,
             )
 
-        def build_dayu(spec: AdapterCommandSpec, market: str) -> DayuCliDownloadAdapter:
-            if spec.config_root is None:
-                raise AcquisitionConfigError("dayu_cli_v1 adapter requires config_root")
-            return DayuCliDownloadAdapter(
-                name=spec.name,
-                version=spec.version,
-                market=market,
-                command=spec.command,
-                project_root=spec.project_root,
-                config_root=spec.config_root,
-                # Use system temp dir to avoid exceeding Windows MAX_PATH (260 chars)
-                # when dayu creates deep nested paths inside the workspace.
-                workspace_parent=Path(tempfile.gettempdir()) / "company-wiki-dayu",
-                timeout_seconds=self.timeout_seconds,
-            )
-
         if self.cn.interface != "json_command_v1":
             raise AcquisitionConfigError("CN adapter must use json_command_v1")
-        def build_market(spec: AdapterCommandSpec, market: str):
+
+        def build_market(spec: AdapterCommandSpec):
             if spec.interface == "dayu_sdk_bounded_v1":
                 return build_json(spec)
-            if spec.interface == "dayu_cli_v1":
-                return build_dayu(spec, market)
-            raise AcquisitionConfigError("HK/US adapters must use a supported Dayu interface")
+            raise AcquisitionConfigError("HK/US adapters must use dayu_sdk_bounded_v1")
 
         return AdapterRegistry(
             cn=build_json(self.cn),
-            hk=build_market(self.hk, "HK"),
-            us=build_market(self.us, "US"),
+            hk=build_market(self.hk),
+            us=build_market(self.us),
         )
 
 
@@ -135,20 +117,14 @@ def _adapter(value: Any, *, project_root: Path, name: str) -> AdapterCommandSpec
         raise AcquisitionConfigError(f"{name}.command must be a non-empty array")
     command = tuple(_expand(item, project_root=project_root) for item in raw_command)
     interface = _expand(data["interface"], project_root=project_root)
-    if interface not in {"json_command_v1", "dayu_cli_v1", "dayu_sdk_bounded_v1"}:
+    if interface not in {"json_command_v1", "dayu_sdk_bounded_v1"}:
         raise AcquisitionConfigError(f"{name}.interface is unsupported")
     raw_config_root = data["config_root"]
-    if interface in {"json_command_v1", "dayu_sdk_bounded_v1"} and raw_config_root is not None:
+    if raw_config_root is not None:
         raise AcquisitionConfigError(f"{name}.config_root must be null for {interface}")
-    if interface == "dayu_cli_v1" and raw_config_root is None:
-        raise AcquisitionConfigError(f"{name}.config_root is required for dayu_cli_v1")
     supports_budget = data.get("supports_acquisition_budget", False)
     if not isinstance(supports_budget, bool):
         raise AcquisitionConfigError(f"{name}.supports_acquisition_budget must be boolean")
-    if interface == "dayu_cli_v1" and supports_budget:
-        raise AcquisitionConfigError(
-            f"{name}.supports_acquisition_budget is only available for json_command_v1"
-        )
     if interface == "dayu_sdk_bounded_v1" and not supports_budget:
         raise AcquisitionConfigError(f"{name}.dayu_sdk_bounded_v1 requires bounded acquisition")
     return AdapterCommandSpec(

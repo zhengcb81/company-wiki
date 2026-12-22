@@ -7,7 +7,7 @@ from copy import deepcopy
 
 import pytest
 
-from company_wiki.source_catalog.transcript_material import (
+from company_wiki.source_catalog.transcript_text_extract import (
     TranscriptMaterialError,
     extract_transcript_material,
     load_transcript_material,

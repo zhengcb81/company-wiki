@@ -29,7 +29,6 @@ from .models import (
     CATALOG_SCHEMA_VERSION, CATALOG_UPGRADEABLE_SCHEMA_VERSIONS as _UPGRADEABLE_SCHEMA_VERSIONS,
     FingerprintStatus, NORMALIZER_VERSION,
 )
-from .pipeline_status import read_pipeline_status as read_pipeline_status
 
 def _utc_iso(epoch: float | None = None) -> str:
     """UTC timestamp as a second-precision ISO-8601 string (sortable as text)."""
@@ -224,105 +223,6 @@ class CatalogStore(CatalogDatabase):
             connection.execute("ALTER TABLE artifacts ADD COLUMN schema_version TEXT")
         if "source_sha256" not in artifact_columns:
             connection.execute("ALTER TABLE artifacts ADD COLUMN source_sha256 TEXT")
-        tables = {
-            row["name"]
-            for row in connection.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            )
-        }
-        if "source_metadata_assertions" not in tables:
-            connection.execute(source_metadata_assertions_schema)
-        if "document_fingerprint_state" not in tables:
-            # _DDL normally creates this for fresh DBs; older DBs reach here via
-            # executescript(_DDL) too, but keep an explicit guard for safety.
-            connection.execute(
-                """CREATE TABLE IF NOT EXISTS document_fingerprint_state (
-                    document_id TEXT PRIMARY KEY,
-                    source_id TEXT NOT NULL,
-                    source_sha256 TEXT NOT NULL,
-                    status TEXT NOT NULL CHECK (
-                        status IN ('pending','completed','unsupported_terminal',
-                                   'retryable_failed','failed_terminal')
-                    ),
-                    attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
-                    terminal_reason TEXT,
-                    last_error_code TEXT,
-                    last_error_message_redacted TEXT,
-                    normalizer_version TEXT NOT NULL,
-                    last_attempt_at TEXT,
-                    next_retry_at TEXT,
-                    updated_at TEXT NOT NULL,
-                    FOREIGN KEY(document_id) REFERENCES documents(document_id),
-                    FOREIGN KEY(source_id) REFERENCES sources(source_id)
-                )"""
-            )
-            connection.execute(
-                "CREATE INDEX IF NOT EXISTS idx_fingerprint_state_dispatch "
-                "ON document_fingerprint_state(status, next_retry_at, document_id)"
-            )
-        if "document_retire_audit" not in tables:
-            connection.execute(
-                """CREATE TABLE IF NOT EXISTS document_retire_audit (
-                    audit_id TEXT PRIMARY KEY,
-                    document_id TEXT NOT NULL,
-                    reason TEXT NOT NULL,
-                    created_by TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    FOREIGN KEY(document_id) REFERENCES documents(document_id)
-                )"""
-            )
-        if "document_restore_audit" not in tables:
-            connection.execute(
-                """CREATE TABLE IF NOT EXISTS document_restore_audit (
-                    audit_id TEXT PRIMARY KEY,
-                    document_id TEXT NOT NULL,
-                    reason TEXT NOT NULL,
-                    created_by TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    FOREIGN KEY(document_id) REFERENCES documents(document_id)
-                )"""
-            )
-        if "narrative_read_results" not in tables:
-            # 1.4.0 → 1.5.0: the local reading tier's additive product table.
-            # _DDL normally creates it; keep the explicit guard for upgraded
-            # catalogs the same way the fingerprint state table does.
-            connection.execute(
-                """CREATE TABLE IF NOT EXISTS narrative_read_results (
-                    artifact_version_id TEXT PRIMARY KEY,
-                    work_key TEXT NOT NULL UNIQUE,
-                    document_id TEXT NOT NULL,
-                    source_id TEXT NOT NULL,
-                    source_sha256 TEXT NOT NULL,
-                    object_key TEXT NOT NULL,
-                    content_sha256 TEXT NOT NULL,
-                    byte_size INTEGER NOT NULL CHECK (byte_size >= 0),
-                    producer_name TEXT NOT NULL,
-                    producer_version TEXT NOT NULL,
-                    policy_sha256 TEXT NOT NULL,
-                    selection_status TEXT NOT NULL CHECK (
-                        selection_status IN (
-                            'selected', 'partial', 'skipped_no_narrative',
-                            'needs_review', 'blocked'
-                        )
-                    ),
-                    quality_status TEXT NOT NULL CHECK (
-                        quality_status IN ('verified', 'needs_review', 'skipped_no_narrative')
-                    ),
-                    metadata_json TEXT NOT NULL,
-                    status TEXT NOT NULL CHECK (
-                        status IN ('prepared', 'visible', 'retired', 'quarantined')
-                    ),
-                    created_at TEXT NOT NULL,
-                    activated_at TEXT,
-                    FOREIGN KEY(document_id) REFERENCES documents(document_id),
-                    FOREIGN KEY(source_id) REFERENCES sources(source_id)
-                )"""
-            )
-            connection.execute(
-                "CREATE INDEX IF NOT EXISTS idx_read_results_source_status "
-                "ON narrative_read_results(document_id, source_id, status, created_at)"
-            )
-
         CatalogStore._seed_fingerprint_state(connection)
 
         if recorded in _UPGRADEABLE_SCHEMA_VERSIONS:

@@ -24,7 +24,6 @@ from company_wiki.narrative_subject import NarrativeSubject, SubjectBindingError
 from company_wiki.wire_json import canonical_json, canonical_json_hash, freeze_json, plain_json
 from company_wiki.wire_json import walk_json_context
 from company_wiki.wire_json import copy_json, walk_json
-from company_wiki.implementation_identity import code_sha256
 
 # Reading-context wire schema constants (preserving read compatibility for
 # historical du-production-reading/1..4 bundles).
@@ -2379,11 +2378,6 @@ def select_material_verification_sha256(selected: NarrativeSelectResult) -> str:
     )
 
 
-def narrative_wire_sha256(*, universal_newlines: bool = False) -> str:
-
-    return code_sha256(__file__, universal_newlines=universal_newlines)
-
-
 __all__ = [
     "ASSESSED_BUNDLE_SCHEMA",
     "ASSESSED_PROJECTED_BUNDLE_SCHEMA",
@@ -2423,7 +2417,6 @@ __all__ = [
     "TranscriptLineageValue",
     "VersionsValue",
     "assert_no_physical_paths",
-    "narrative_wire_sha256",
     "parse_reading_context",
     "parse_selection_diagnostic_target",
     "select_material_verification_sha256",

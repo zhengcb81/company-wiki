@@ -13,7 +13,6 @@ import json
 import math
 from types import MappingProxyType
 from typing import Any, NoReturn
-from .implementation_identity import code_sha256
 
 
 def _scalar(value: Any) -> None:
@@ -178,12 +177,7 @@ def plain_json(value: Any) -> Any:
     return copy_json(value, transform=lambda item: item.value if isinstance(item, Enum) else item)
 
 
-def encoding_sha256(*, universal_newlines: bool = False) -> str:
-
-    return code_sha256(__file__, universal_newlines=universal_newlines)
-
-
 __all__ = [
-    "canonical_json", "canonical_json_hash", "copy_json", "encoding_sha256",
+    "canonical_json", "canonical_json_hash", "copy_json",
     "freeze_json", "parse_canonical_json", "parse_json", "plain_json", "require_canonical_json", "walk_json", "walk_json_context",
 ]

@@ -443,60 +443,6 @@ CREATE TABLE IF NOT EXISTS document_restore_audit (
     created_at TEXT NOT NULL,
     FOREIGN KEY(document_id) REFERENCES documents(document_id)
 );
-CREATE TABLE IF NOT EXISTS activation_journal (
-    receipt_id TEXT PRIMARY KEY,
-    schema_version TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('apply', 'rollback')),
-    epoch TEXT NOT NULL,
-    cohort TEXT NOT NULL,
-    assertion_ids_json TEXT NOT NULL,
-    policy_hash TEXT NOT NULL,
-    reviewer TEXT NOT NULL,
-    reason TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    applies_receipt_id TEXT,
-    FOREIGN KEY(applies_receipt_id) REFERENCES activation_journal(receipt_id)
-);
-CREATE TABLE IF NOT EXISTS remediation_proposals (
-    proposal_id TEXT PRIMARY KEY,
-    source_id TEXT NOT NULL,
-    document_id TEXT NOT NULL,
-    content_sha256 TEXT NOT NULL,
-    proposal_json TEXT NOT NULL,
-    policy_hash TEXT NOT NULL,
-    proposed_by TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'proposed'
-);
-CREATE TABLE IF NOT EXISTS producer_events (
-    event_id TEXT PRIMARY KEY,
-    document_id TEXT NOT NULL,
-    artifact_role TEXT NOT NULL,
-    producer_name TEXT NOT NULL,
-    producer_version TEXT NOT NULL,
-    event_type TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_producer_events_document
-    ON producer_events(document_id);
-CREATE TRIGGER IF NOT EXISTS trg_artifact_producer_event
-AFTER INSERT ON artifacts
-BEGIN
-    INSERT INTO producer_events(
-        event_id, document_id, artifact_role, producer_name,
-        producer_version, event_type, created_at)
-    VALUES (
-        'pe-' || NEW.artifact_id || '-' || hex(randomblob(8)),
-        NEW.document_id, NEW.artifact_role, NEW.generator_name,
-        NEW.generator_version,
-        CASE WHEN NEW.artifact_role IN ('normalized', 'sections')
-             THEN 'parser'
-             WHEN NEW.artifact_role IN ('summary', 'consumer_analysis')
-             THEN 'llm'
-             ELSE 'other' END,
-        datetime('now')
-    );
-END;
 """
     + FINANCIAL_STATEMENTS_DDL
 )

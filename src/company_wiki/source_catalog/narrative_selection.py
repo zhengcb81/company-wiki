@@ -9,12 +9,6 @@ from company_wiki.document_model.narrative import NarrativeEvidencePackage, Narr
 from company_wiki.document_normalization import html_content_type
 from company_wiki.document_normalization.replay import verify_parsed_evidence_spans
 from company_wiki.document_normalization.units import PARSER_NAME as NORMALIZATION_PARSER_NAME
-from company_wiki.implementation_identity import code_sha256
-from company_wiki.resource_budget import (
-    WorkBudget,
-    WorkBudgetExceeded,
-    document_work_budget_factory,
-)
 from company_wiki.source_contract import EvidenceSpan, ParseStatus
 from company_wiki.source_contract.source_version import SourceRefMismatchError, VerifiedContent
 
@@ -50,7 +44,7 @@ class RawNarrativeSelector:
         self, *, pdf_reading: PdfReading | None = None,
         normalization: NarrativeNormalization | None = None,
         selector: BoundNarrativeSelector | None = None,
-        work_budget_factory: Callable[[], WorkBudget] | None = None,
+        work_budget_factory: Callable[[], object] | None = None,
     ) -> None:
         self._pdf_reading = pdf_reading or PdfReading()
         self._normalization = normalization or NarrativeNormalization()
@@ -58,7 +52,6 @@ class RawNarrativeSelector:
         if work_budget_factory is not None and not callable(work_budget_factory):
             raise TypeError("work budget factory must be callable")
         self._work_budget_factory = work_budget_factory
-        self._default_budget_factory: Callable[[], WorkBudget] | None = None
 
     def select(
         self, data: bytes | VerifiedContent, *, source_ref: SourceRefValue, source_metadata: SourceMetadataValue,
@@ -107,18 +100,10 @@ class RawNarrativeSelector:
         package = self._require_usable_selection(parsed, package)
         return RawNarrativeSelection(parsed, package, None, (document.parser_name, document.parser_version))
 
-    def _work_budget(self) -> WorkBudget:
-        """The one account this document read spends.
-
-        An injected factory is the caller's explicit ceiling.  Without one the
-        selector resolves the policy once for its own lifetime instead of on
-        every document, so one read never re-reads a configuration file.
-        """
+    def _work_budget(self) -> object | None:
         if self._work_budget_factory is not None:
             return self._work_budget_factory()
-        if self._default_budget_factory is None:
-            self._default_budget_factory = document_work_budget_factory()
-        return self._default_budget_factory()
+        return None
 
     def _select_pdf(
         self, data: bytes | VerifiedContent, source_ref: SourceRefValue, source_metadata: SourceMetadataValue,
@@ -135,7 +120,7 @@ class RawNarrativeSelector:
                 data, self._pdf_request(source_ref, source_metadata), selector=self._selector,
                 work_budget=work_budget, checkpoint=checkpoint,
             )
-        except (WorkBudgetExceeded, PdfReadingError) as exc:
+        except PdfReadingError as exc:
             raise NarrativeMaterialError("PARSER_INCOMPLETE", str(exc)) from exc
         package = self._require_usable_selection(parsed, package)
         return RawNarrativeSelection(parsed, package, None, self._pdf_reading.parser_identity())
@@ -286,12 +271,7 @@ def transcript_byte_bindings(
     return tuple(bindings)
 
 
-def selection_algorithm_sha256() -> str:
-    """Return the portable fingerprint of the carrier and proof implementation."""
-    return code_sha256(__file__)
-
-
 __all__ = [
     "NarrativeMaterialError", "RawNarrativeSelection", "RawNarrativeSelector",
-    "selection_algorithm_sha256", "transcript_byte_bindings", "verify_selected_material",
+    "transcript_byte_bindings", "verify_selected_material",
 ]

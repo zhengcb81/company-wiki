@@ -31,7 +31,7 @@ from company_wiki.source_catalog.acquisition import DownloadCandidate
 from company_wiki.source_catalog.resolver import SourceRequest
 from company_wiki.source_contract.source_version import SourceRef
 from company_wiki.source_catalog.transcript_import_command import TranscriptImportCliError
-from company_wiki.source_catalog.transcript_material import (
+from company_wiki.source_catalog.transcript_text_extract import (
     TranscriptMaterialError, extract_transcript_material, load_transcript_material,
 )
 

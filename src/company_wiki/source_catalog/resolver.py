@@ -48,7 +48,6 @@ from .policy import root_is_reusable_for_filing
 from .qualification import SourceQualification, qualify_source
 from .filing_scope_qualification import source_issuer_identity, source_scope_qualification
 from .assertion_values import SOURCE_FACT_FIELDS
-from .runtime_policy import resolver_visibility_projection
 from .catalog_read_port import CatalogReadAccess
 from .identity_candidates import iter_identity_filing_candidates
 from .store import metadata_state
@@ -62,11 +61,6 @@ from .source_request import (
     SourceResolutionError,
 )
 from .metadata_observation import observe_metadata
-from .producer_events import count_producer_events
-from .prompt_injection import (
-            PromptInjectionReviewError,
-            read_prompt_injection_review,
-        )
 from .reader import CatalogReaderUnavailable
 from .document_kinds import document_kind_matches
 from .source_availability import stored_availability_evidence
@@ -634,16 +628,9 @@ class ResolutionResult:
 def resolver_visibility(
     snapshot: dict[str, Any],
 ) -> tuple[str, str | None, tuple[str, ...], bool]:
-    """Derive (reader, current_epoch, active_cohorts, legacy_bridge_allowed)
-    from a snapshot. Schema 2 is steady; schema 1 retains historical
-    flag/epoch/cohort visibility for compatibility."""
-    projection = resolver_visibility_projection(snapshot)
-    return (
-        projection["reader"],
-        projection["current_epoch"],
-        projection["active_cohorts"],
-        projection["legacy_bridge_allowed"],
-    )
+    """Always use steady visibility (v1/v2 rollout flags retired)."""
+    del snapshot
+    return ("steady", None, (), True)
 
 
 # --- FC-704: ResolutionEnvelope + AcquisitionTrace -----------------------------
@@ -948,21 +935,6 @@ def build_resolution_envelope(
     prompt_injection_status = "not_reviewed"
     parser_calls = None
     llm_calls = None
-    if store is not None and resolution.matches:
-
-        document_id = resolution.matches[0].document_id
-        try:
-            review = read_prompt_injection_review(store, document_id)
-        except (PromptInjectionReviewError, sqlite3.Error):
-            # Prompt-injection review is diagnostic metadata. A busy or
-            # malformed review store must not fail an otherwise valid source
-            # resolution/export.
-            review = None
-        if review is not None:
-            prompt_injection_status = review["status"]
-        counts = count_producer_events(store, document_id)
-        parser_calls = counts["parser_calls"]
-        llm_calls = counts["llm_calls"]
     source_sha256 = None
     canonical_rationale: dict[str, Any] | None = None
     qualification: dict[str, Any] | None = None
@@ -2420,157 +2392,6 @@ class SourceResolver:
             debug_trace=debug_trace,
             excluded_candidates=excluded_candidates,
             unknown_date_match_count=unknown_date_matches,
-        )
-
-    def read_verified_bytes(
-        self,
-        handle: SourceHandle,
-        *,
-        expected_content_sha256: str | None = None,
-        budget: SourceReadBudgetPort | None = None,
-    ) -> ByteReadResult:
-        """B03 — the read path's verified-byte entry point.
-
-        Serving the bytes means: read the file once, digest exactly the buffer
-        that is returned, compare it with the requested version's
-        ``content_sha256``, and only then hand the buffer over.  A copy that is
-        served on the catalog's claim (the pre-B02 trust level kept for the
-        preferred copy by decision S-10) therefore cannot leak drifted bytes
-        through this entry point: its digest will not match, and the answer is
-        an explicit ``unavailable`` with reason ``content_sha256_mismatch``.
-
-        Scope note, stated precisely: this is the gate for callers that ask this
-        resolver for bytes.  A consumer that keeps opening
-        ``SourceHandle.canonical_path`` by itself still bypasses it — replacing
-        those call sites is the versioned read contract's job (B07), not this
-        step's, so B03 delivers the primitive plus its acceptance and registers
-        the wiring as B07's.
-
-        Refusals before any read: a locator that resolves outside the configured
-        roots (``not_found`` / ``artifact_path_outside_allowed_root`` - the
-        registered taxonomy code for a path outside the allowed roots) and a cloud
-        placeholder whose bytes are not local
-        (``unavailable`` / ``placeholder_not_hydrated`` — opening it would
-        download).  Refusals during the read: interruption (``read_failed``),
-        the request byte budget (``budget_exceeded``), a size or mtime change
-        (``changed_during_read``) and caller cancellation (``cancelled``).
-
-        Passing the request's ``ReadBudget`` keeps the per-request resource
-        ceiling and cancellation semantics of ``resolve``. Without one, this
-        owner creates the standard finite request budget; there is no separate
-        hard-coded per-file ceiling.
-
-        ``expected_content_sha256`` is PINNED to the handle (B-VR03-01): it may
-        only repeat the version the handle already names.  Anything else is
-        refused, because otherwise the result would carry one version's
-        ``document_id`` next to another version's bytes and digest while calling
-        itself verified - the same fail-closed rule ``reader.resolve_handle``
-        and ``reader.bundle`` apply to this parameter.
-        """
-        if not isinstance(handle, SourceHandle):
-            raise TypeError("handle must be a SourceHandle")
-        if handle.schema_version != SOURCE_RESOLVER_SCHEMA_VERSION:
-            # B-VR07-02: a handle stamped with another version must not be read
-            # through this contract at all - the bytes would be "verified"
-            # against a version semantic this entry point does not implement.
-            return ByteReadResult(
-                document_id=handle.document_id,
-                content_sha256=handle.content_sha256,
-                status=B03_ERROR_UNAVAILABLE,
-                reason=B03_REASON_UNSUPPORTED_VERSION,
-                detail=str(handle.schema_version),
-                data=None,
-                byte_size=0,
-                bytes_source=B03_BYTES_SOURCE_NONE,
-                read_at=datetime.now(UTC).isoformat(),
-            )
-        expected = expected_content_sha256 or handle.content_sha256
-        read_at = datetime.now(UTC).isoformat()
-        if expected_content_sha256 and expected_content_sha256 != handle.content_sha256:
-            return ByteReadResult(
-                document_id=handle.document_id,
-                content_sha256=expected,
-                status=B03_ERROR_UNAVAILABLE,
-                reason=B03_REASON_EXPECTED_VERSION_MISMATCH,
-                detail=str(handle.content_sha256)[:12],
-                data=None,
-                byte_size=0,
-                bytes_source=B03_BYTES_SOURCE_NONE,
-                read_at=read_at,
-            )
-        path = Path(str(handle.canonical_path))
-        # Read the path the containment check RESOLVED, not the raw locator: the
-        # check and the open must look at the same object, otherwise a link
-        # swapped in between them is never seen (B-VR03-07).  The hardlink case
-        # stays a registered limitation - realpath does not resolve hardlinks.
-        resolved = Path(os.path.realpath(path))
-        if not inside_configured_roots(path, tuple(self.catalog.config.roots)):
-            # The reason code is the ALREADY REGISTERED one for this meaning
-            # ("artifact path outside allowed roots"), not a new one: the
-            # FC-1301 taxonomy gate fails closed on any unregistered
-            # ``reason="..."`` literal, and adding a code needs a registry edit
-            # plus a taxonomy-version bump in observability.py, which is outside
-            # this step's file scope.  The B03 plan's working name for this
-            # outcome was `path_outside_configured_roots`, and B-VR03-05 asks for
-            # the borrow to be recorded in the taxonomy follow-up (registered).
-            return ByteReadResult(
-                document_id=handle.document_id,
-                content_sha256=expected,
-                status=B03_ERROR_NOT_FOUND,
-                reason="artifact_path_outside_allowed_root",
-                detail=str(handle.canonical_location_id),
-                data=None,
-                byte_size=0,
-                bytes_source=B03_BYTES_SOURCE_NONE,
-                read_at=read_at,
-            )
-        # F-BAR-11 fix (owner instruction 2026-09-18): the deny a root can carry must bind
-        # THIS entry point too.  The decision path already refuses a root whose policy does
-        # not authorize reuse (`no_reusable_root_location`), but this primitive used to gate
-        # on containment only, so a caller that built its own handle could still be served
-        # the bytes of a denied root - measured, and registered as F-BAR-11.  The rule is the
-        # SAME function the decision path and the policy export use (``root_is_reusable_for_filing``),
-        # and the root is resolved with the SAME key the decision path uses (the location's
-        # root_id, with the path only as a fallback - B.VR-ba1 F-BA1-03), so the layers cannot
-        # disagree.  The reason code is the already-registered `policy_denied` ("root policy
-        # does not authorize reuse", observability.py:51) and no new taxonomy entry is invented.
-        roots = tuple(self.catalog.config.roots)
-        owning_root = _handle_owning_root(
-            handle, path, roots, getattr(self.catalog, "reader", None)
-        )
-        reusable_root_ids = frozenset(
-            root.root_id for root in roots
-            if root_is_reusable_for_filing(root, self.catalog.config)
-        )
-        if owning_root is None or owning_root.root_id not in reusable_root_ids:
-            return ByteReadResult(
-                document_id=handle.document_id,
-                content_sha256=expected,
-                status=B03_ERROR_NOT_FOUND,
-                reason="policy_denied",
-                detail=str(owning_root.root_id if owning_root is not None
-                           else handle.canonical_location_id),
-                data=None,
-                byte_size=0,
-                bytes_source=B03_BYTES_SOURCE_NONE,
-                read_at=read_at,
-            )
-        observation, status, reason, detail = _read_verified_bytes(
-            resolved, expected_sha256=expected, budget=budget
-        )
-        data = observation.data if observation is not None else None
-        return ByteReadResult(
-            document_id=handle.document_id,
-            content_sha256=expected,
-            status=status or B03_BYTES_VERIFIED,
-            reason=reason,
-            detail=detail,
-            data=data,
-            byte_size=len(data) if data is not None else 0,
-            bytes_source=(
-                B03_BYTES_SOURCE_HANDLE if data is not None else B03_BYTES_SOURCE_NONE
-            ),
-            read_at=read_at,
         )
 
 

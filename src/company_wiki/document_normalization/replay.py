@@ -14,8 +14,8 @@ from .local_ocr import LocalOCRError
 from .normalize import _normalize_source
 from .ocr_composition import OCR_LOCATOR_SCHEMA, adapter_identity, enrich_pptx
 from .units import (
-    FORMAT_DOCX, FORMAT_HTML, PARSER_NAME, PPTX_LOCATOR_SCHEMA,
-    PPTX_OCR_PARSER_VERSION, PPTX_PARSER_VERSION, verify_unit_identity,
+    PARSER_NAME, PPTX_LOCATOR_SCHEMA,
+    PPTX_OCR_PARSER_VERSION, PPTX_PARSER_VERSION,
 )
 
 
@@ -103,10 +103,6 @@ def _verify_original_for_replay(
         raise ReplayError(str(exc)) from exc
 
 
-def _by_locator(document):
-    return _index_units(document.units)
-
-
 def _index_units(units):
     index = {}
     for unit in units:
@@ -115,100 +111,6 @@ def _index_units(units):
             raise ReplayError("ambiguous normalized source locator")
         index[locator] = unit
     return index
-
-
-def replay_units(
-    original: bytes,
-    *,
-    source_sha256: str,
-    units,
-    limits: NormalizationLimits,
-    ocr=None,
-    ocr_limits=None,
-) -> tuple[str, ...]:
-    """Replay all requested units in one parse/OCR pass; incomplete recall stays visible."""
-    units = tuple(units)
-    if not units:
-        raise ReplayError("replay requires at least one unit")
-    first = units[0]
-    format_name = str(first.metadata.get("format", ""))
-    for unit in units:
-        verify_unit_identity(unit, format_name=format_name)
-        if (unit.source_id, unit.parser_name, unit.parser_version) != (
-            first.source_id,
-            PARSER_NAME,
-            first.parser_version,
-        ):
-            raise ReplayError("mixed source/parser identity")
-        if unit.metadata.get("source_sha256") != source_sha256:
-            raise ReplayError("unit source_sha256 differs")
-    mime = (
-        "text/html"
-        if format_name == FORMAT_HTML
-        else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        if format_name == FORMAT_DOCX
-        else "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-    )
-    source = _verify_original_for_replay(
-        original,
-        source_id=first.source_id,
-        source_sha256=source_sha256,
-        limits=limits,
-    )
-    doc = _parse(
-        source,
-        mime_type=mime,
-        version=first.parser_version,
-        limits=limits,
-        ocr=ocr,
-        ocr_limits=ocr_limits,
-        locators=[u.metadata.get("source_locator") for u in units],
-    )
-    index = _by_locator(doc)
-    result = []
-    for unit in units:
-        candidate = index.get(unit.metadata["source_locator"])
-        if candidate is None:
-            raise ReplayError("locator not found in source")
-        fields = (
-            "unit_id",
-            "source_id",
-            "parser_name",
-            "parser_version",
-            "coordinates",
-            "raw_text",
-            "unit_kind",
-            "source_role",
-            "language",
-            "quality_flags",
-        )
-        if any(getattr(candidate, k) != getattr(unit, k) for k in fields) or _plain(
-            candidate.metadata
-        ) != _plain(unit.metadata):
-            raise ReplayError(
-                "replayed source differs from claimed unit identity/text/coordinates/metadata"
-            )
-        result.append(candidate.raw_text)
-    return tuple(result)
-
-
-def replay_unit(
-    original: bytes,
-    *,
-    source_sha256: str,
-    unit,
-    limits: NormalizationLimits,
-    ocr=None,
-    ocr_limits=None,
-) -> str:
-    return replay_units(
-        original,
-        source_sha256=source_sha256,
-        units=(unit,),
-        limits=limits,
-        ocr=ocr,
-        ocr_limits=ocr_limits,
-    )[0]
 
 
 def replay_evidence_spans(
@@ -332,6 +234,6 @@ def verify_parsed_evidence_spans(units, *, source_id, evidence_spans) -> int:
 
 
 __all__ = [
-    "replay_unit", "replay_units", "replay_evidence_spans",
+    "replay_evidence_spans",
     "replay_verified_evidence_spans", "verify_parsed_evidence_spans",
 ]

@@ -65,7 +65,6 @@ def _load(operation: str, target: _Target[_T]) -> _T:
 
 __all__ = [
     "canonical_browser",
-    "collect_announcement",
     "company_sources",
     "dispatch_transport_request",
     "document_browser",
@@ -75,7 +74,6 @@ __all__ = [
     "local_prepare",
     "narrative_batch",
     "narrative_read",
-    "official_source",
     "processed_document",
     "run_incremental",
     "scheduled_reading",
@@ -86,9 +84,7 @@ __all__ = [
     "source_identity",
     "source_query",
     "source_read",
-    "source_readiness",
     "source_stream",
-    "t3_workspace",
     "transcript_import",
 ]
 
@@ -104,9 +100,6 @@ _SOURCE_CATALOG: _Target[_Command] = _Target(
 )
 _SOURCE_EXPORT: _Target[_Command] = _Target(
     "company_wiki.source_contract.export_command:execute"
-)
-_COLLECT_ANNOUNCEMENT: _Target[_Command] = _Target(
-    "company_wiki.source_catalog.announcement_command:execute"
 )
 _SOURCE_IDENTITY: _Target[_Command] = _Target(
     "company_wiki.source_catalog.identity_command:execute"
@@ -132,9 +125,6 @@ _NARRATIVE_BATCH: _Target[_NarrativeRun] = _Target(
 _LOCAL_PREPARE: _Target[_Command] = _Target(
     "company_wiki.source_catalog.local_prepare_command:execute"
 )
-_OFFICIAL_SOURCE: _Target[_Command] = _Target(
-    "company_wiki.source_catalog.official_source_command:execute"
-)
 _PROCESSED_DOCUMENT: _Target[_Command] = _Target(
     "company_wiki.source_catalog.processed_document_command:execute"
 )
@@ -153,17 +143,11 @@ _LEGACY_SOURCE_RECOVERY: _Target[_Command] = _Target(
 _SOURCE_CITATION: _Target[_Command] = _Target(
     "company_wiki.source_catalog.source_citation_command:execute"
 )
-_SOURCE_READINESS: _Target[_Command] = _Target(
-    "company_wiki.source_catalog.source_readiness_command:execute"
-)
 _SOURCE_STREAM: _Target[_Command] = _Target(
     "company_wiki.source_catalog.source_stream_command:execute"
 )
 _FINANCIAL_STATEMENTS: _Target[_Command] = _Target(
     "company_wiki.source_catalog.financial_statements.command:execute"
-)
-_T3_WORKSPACE: _Target[_WorkspaceRun] = _Target(
-    "company_wiki.source_catalog.t3_workspace_command:execute"
 )
 _SCHEDULED_READING: _Target[_IncrementalRun] = _Target(
     "company_wiki.source_catalog.incremental_command:run_incremental"
@@ -195,11 +179,6 @@ def source_catalog(argv: Sequence[str] | None = None) -> int:
 @runtime_feedback.command("source-export")
 def source_export(argv: Sequence[str] | None = None) -> int:
     return _load("source-export", _SOURCE_EXPORT)(argv)
-
-
-@runtime_feedback.command("collect-announcement")
-def collect_announcement(argv: Sequence[str] | None = None) -> int:
-    return _load("collect-announcement", _COLLECT_ANNOUNCEMENT)(argv)
 
 
 @runtime_feedback.command("source-identity", machine_stderr=True)
@@ -244,11 +223,6 @@ def local_prepare(argv: Sequence[str] | None = None) -> int:
     return _load("local-source-prepare", _LOCAL_PREPARE)(argv)
 
 
-@runtime_feedback.entry("official-source", machine_stderr=True)
-def official_source(argv: Sequence[str] | None = None) -> int:
-    return _load("official-source", _OFFICIAL_SOURCE)(argv)
-
-
 @runtime_feedback.entry("processed-document", machine_stderr=True)
 def processed_document(argv: Sequence[str] | None = None) -> int:
     return _load("processed-document", _PROCESSED_DOCUMENT)(argv)
@@ -279,11 +253,6 @@ def source_citation(argv: Sequence[str] | None = None) -> int:
     return _load("source-citation", _SOURCE_CITATION)(argv)
 
 
-@runtime_feedback.entry("source-readiness", machine_stderr=True)
-def source_readiness(argv: Sequence[str] | None = None) -> int:
-    return _load("source-readiness", _SOURCE_READINESS)(argv)
-
-
 @runtime_feedback.entry("source-stream", machine_stderr=True)
 def source_stream(argv: Sequence[str] | None = None) -> int:
     return _load("source-stream", _SOURCE_STREAM)(argv)
@@ -292,14 +261,6 @@ def source_stream(argv: Sequence[str] | None = None) -> int:
 @runtime_feedback.entry("financial-statements")
 def financial_statements(argv: Sequence[str] | None = None) -> int:
     return _load("financial-statements", _FINANCIAL_STATEMENTS)(argv)
-
-
-@runtime_feedback.entry("t3-workspace", quiet_success=True)
-def t3_workspace(argv: list[str] | None = None) -> int:
-    return _load("t3-workspace", _T3_WORKSPACE)(argv, bound_handlers={
-        "catalog": source_catalog, "query": source_query,
-        "local_prepare": local_prepare, "open": source_read,
-    })
 
 
 @runtime_feedback.entry("scheduled-reading")

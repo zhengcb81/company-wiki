@@ -1,17 +1,15 @@
 """Redacted local diagnostics with process-safe, durable rotation."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 import errno
-import json
 import logging
 import os
 from pathlib import Path
 import sys
 import threading
 import time
-from typing import Any
 
 from .diagnostic_redaction import format_diagnostic_exception, redact_text
 from .file_mutex import FileMutexLockedError, os_file_mutex, win32_filesystem_path
@@ -19,7 +17,6 @@ from .file_mutex import FileMutexLockedError, os_file_mutex, win32_filesystem_pa
 __all__ = [
     "DEFAULT_MAX_BYTES",
     "DEFAULT_MUTEX_TIMEOUT_SECONDS",
-    "RotatingJsonlWriter",
     "append_diagnostic",
     "append_diagnostic_routes",
     "diagnostic_log",
@@ -146,70 +143,6 @@ def _write_payload_to_path(
     except (OSError, FileMutexLockedError) as exc:
         return False, exc
     return True, None
-
-
-def _redact_json_value(value: Any) -> Any:
-    if isinstance(value, str):
-        return redact_text(value)
-    if isinstance(value, Mapping):
-        return {str(k): _redact_json_value(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_redact_json_value(item) for item in value]
-    if isinstance(value, tuple):
-        return [_redact_json_value(item) for item in value]
-    return value
-
-
-class RotatingJsonlWriter:
-    """Process-safe, durable rotating JSONL writer with transient lock deferral."""
-
-    def __init__(
-        self,
-        path: Path,
-        *,
-        max_bytes: int = DEFAULT_MAX_BYTES,
-        backup_count: int = 10,
-        mutex_timeout_seconds: float = DEFAULT_MUTEX_TIMEOUT_SECONDS,
-        on_loss: Callable[[], None] | None = None,
-    ) -> None:
-        self.path = win32_filesystem_path(Path(path))
-        self.max_bytes = max_bytes
-        self.backup_count = backup_count
-        self.mutex_timeout_seconds = max(float(mutex_timeout_seconds), 2.0)
-        self._on_loss = on_loss
-        self._lock = threading.Lock()
-        self._warned: set[tuple[str, str]] = set()
-
-    def _warn_error(self, stage: str, exc: BaseException) -> None:
-        error_name = type(exc).__name__
-        _warn_once(
-            self._warned,
-            self._lock,
-            (stage, error_name),
-            f"company-wiki local diagnostic could not be written ({stage}: {error_name})",
-        )
-
-    def write(self, record: Mapping[str, Any]) -> bool:
-        sanitized = _redact_json_value(record)
-        payload = (json.dumps(sanitized, ensure_ascii=True, sort_keys=True) + "\n").encode("utf-8")
-        ok, exc = _write_payload_to_path(
-            self.path,
-            payload,
-            max_bytes=self.max_bytes,
-            backup_count=self.backup_count,
-            mutex_timeout_seconds=self.mutex_timeout_seconds,
-            on_permanent_rollover_error=lambda err: self._warn_error("rollover", err),
-        )
-        if ok:
-            return True
-        if self._on_loss is not None:
-            self._on_loss()
-        elif exc is not None:
-            self._warn_error("write", exc)
-        return False
-
-    def __call__(self, record: Mapping[str, Any]) -> bool:
-        return self.write(record)
 
 
 class _Formatter(logging.Formatter):

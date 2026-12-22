@@ -177,27 +177,6 @@ def publish_selected_transcript_view(
     return ReadTranscriptView(view, material)
 
 
-def project_transcript_views(
-    catalog: SourceCatalog, source_ref: SourceRef, *, request: SourceRequest,
-    budget: SourceReadBudgetPort | None = None,
-) -> tuple[TranscriptView, ...]:
-    """Persist the eligible record views without changing or fetching the parent."""
-    if source_ref.mime_type != "application/json" or request.document_kind != "investor_call_transcript":
-        raise TranscriptProjectionError("transcript projection requires a JSON transcript carrier and request")
-    content = SourceVersionReader(catalog).open_version(source_ref, purpose="source_export", budget=budget)
-    eligible: dict[str, TranscriptView] = {}
-    for index, raw in enumerate(_records(content)):
-        ticker, year, quarter, record = _record(raw, index)
-        if (ticker, year, f"Q{quarter}") != (request.security_id, request.fiscal_year, request.fiscal_period):
-            continue
-        if record.call_date > request.as_of_date or record.key in eligible:
-            continue
-        eligible[record.key] = _make_view(source_ref, ticker, year, quarter, record)
-    for view in eligible.values():
-        _save(catalog, view)
-    return tuple(eligible.values())
-
-
 def open_transcript_views(
     catalog: SourceCatalog, projection_ids: Iterable[str], *,
     budget: SourceReadBudgetPort | None = None,

@@ -22,13 +22,8 @@ from .document_kinds import PERIODIC_DOCUMENT_KINDS
 from .policy import export_policy_2x_sha256
 from .qualification import qualify_source, latest_source_index
 from .filing_scope_qualification import source_scope_qualification
-from .prompt_injection import (
-    PromptInjectionReviewError,
-    read_prompt_injection_review,
-)
 from .source_read_policy import exact_source_read_policy_sha256, source_read_policy_sha256
 from .reader import CatalogReaderUnavailable
-from .runtime_policy import validate_snapshot
 from .metadata_observation import observe_metadata
 from company_wiki.source_catalog.read_budget import ReadBudget
 from .resolver import SourceRequest, SourceResolver
@@ -129,11 +124,8 @@ class SourceVersionReader:
     __slots__ = ("__catalog", "__runtime_policy", "__cached_read_policy")
 
     def __init__(self, catalog: CatalogReadAccess, *, runtime_policy: dict[str, Any] | None = None):
-        policy = deepcopy(runtime_policy)
-        if policy is not None and validate_snapshot(policy):
-            raise ValueError("invalid explicit compatibility snapshot")
         self.__catalog = catalog
-        self.__runtime_policy = policy
+        self.__runtime_policy = deepcopy(runtime_policy) if runtime_policy is not None else None
         self.__cached_read_policy: tuple[Any, str] | None = None
 
     def as_export_port(self) -> SourceExportPort:
@@ -628,25 +620,9 @@ class SourceVersionReader:
         return candidate
 
     def __current_review(self, ref: SourceRef) -> ReviewSnapshot:
-        """Return an optional review diagnostic, never a read prerequisite."""
-        try:
-            review = read_prompt_injection_review(
-                self.__catalog.reader, ref.document_id
-            )
-        except (PromptInjectionReviewError, sqlite3.Error):
-            return ReviewSnapshot("not_reviewed", None, None, None, None)
-        if (
-            review is None
-            or review.get("source_sha256") != ref.content_sha256
-            or not _SHA256.fullmatch(str(review.get("evidence_sha256") or ""))
-            or not _SHA256.fullmatch(str(review.get("policy_hash") or ""))
-        ):
-            return ReviewSnapshot("not_reviewed", None, None, None, None)
-        return ReviewSnapshot(
-            str(review["status"]), ref.content_sha256,
-            str(review["evidence_sha256"]), str(review["policy_hash"]),
-            str(review.get("reviewed_at") or "") or None,
-        )
+        """Return default diagnostic without extra DB lookups (prompt_review retired)."""
+        del ref
+        return ReviewSnapshot("not_reviewed", None, None, None, None)
 
     def __review_for_result(
         self, ref: SourceRef, *, purpose: str, retain_bytes: bool

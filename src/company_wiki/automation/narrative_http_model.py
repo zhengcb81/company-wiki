@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from company_wiki import runtime_feedback
-
-from hashlib import sha256
 import http.client
 import ipaddress
 import json
@@ -15,9 +12,7 @@ import time
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from .models import canonical_json_hash
 from .narrative_model import (
-    FailedFinalDiagnostic,
     ModelRateLimitError,
     ModelResponseError,
     ModelTimeoutError,
@@ -25,15 +20,6 @@ from .narrative_model import (
     NarrativeModelResponse,
     validate_reasoning_observation,
 )
-
-
-def metered_request_sha256(request: NarrativeModelRequest, body: bytes) -> str:
-    """Bind exact outbound bytes and the internal source/citation mapping."""
-    return canonical_json_hash({
-        "schema_version": "narrative-model-attempt/2",
-        "model_input_sha256": request.input_sha256,
-        "http_body_sha256": sha256(body).hexdigest(),
-    })
 
 
 class ModelRequestTooLargeError(ModelResponseError):
@@ -84,13 +70,11 @@ class ModelOutputTruncatedError(ModelResponseError):
         content_bytes: int | None = 0,
         reasoning_tokens: int | None = None,
         usage_diagnostic: str | None = None,
-        failed_final: FailedFinalDiagnostic | None = None,
     ) -> None:
         if content_bytes is not None and (type(content_bytes) is not int or content_bytes < 0):
             raise ValueError("invalid truncated content byte count")
         validate_reasoning_observation(reasoning_tokens, output_tokens, usage_diagnostic)
         self.reasoning_tokens, self.usage_diagnostic = reasoning_tokens, usage_diagnostic
-        self.failed_final = failed_final
         self.finish_reason = "length"
         self.content_bytes = content_bytes
         self.model_id = model_id
@@ -98,15 +82,6 @@ class ModelOutputTruncatedError(ModelResponseError):
         self.output_tokens = output_tokens
         self.duration_ms = duration_ms
         super().__init__("MODEL_OUTPUT_TRUNCATED")
-
-
-def _failed_final_observation(body: bytes, content: str | None) -> FailedFinalDiagnostic | None:
-    try:
-        return FailedFinalDiagnostic.from_observation(provider_body=body, content=content)
-    except Exception as exc:
-        # Observability is optional; keep the provider failure and its real usage.
-        runtime_feedback.record_optional_failure("model_failure_details_unavailable", exc)
-        return None
 
 
 class ModelEnvelopeError(ModelResponseError):
@@ -118,8 +93,7 @@ class ModelEnvelopeError(ModelResponseError):
     def __init__(self, response_stage: str, *, http_status: int = 200,
                  provider_code: int | None = None, input_tokens: int | None = None,
                  output_tokens: int | None = None, duration_ms: int = 0,
-                 reasoning_tokens: int | None = None, usage_diagnostic: str | None = None,
-                 failed_final: FailedFinalDiagnostic | None = None):
+                 reasoning_tokens: int | None = None, usage_diagnostic: str | None = None):
         if response_stage not in self.stages:
             raise ValueError("invalid response diagnostic stage")
         if type(http_status) is not int or not 100 <= http_status <= 599:
@@ -132,7 +106,6 @@ class ModelEnvelopeError(ModelResponseError):
             raise ValueError("invalid paired response usage")
         validate_reasoning_observation(reasoning_tokens, output_tokens, usage_diagnostic)
         self.reasoning_tokens, self.usage_diagnostic = reasoning_tokens, usage_diagnostic
-        self.failed_final = failed_final
         self.response_stage, self.http_status, self.provider_code = response_stage, http_status, provider_code
         self.input_tokens, self.output_tokens, self.duration_ms = input_tokens, output_tokens, duration_ms
         super().__init__("MODEL_RESPONSE_INVALID")
@@ -307,23 +280,6 @@ class NarrativeHTTPModel:
         self._port = parsed.port
         self._path = parsed.path or "/"
 
-    def effective_request_options(self) -> dict[str, Any]:
-        """Describe the actual request behavior for comparison with a frozen run."""
-        authority = f"[{self._host}]" if ":" in self._host else self._host
-        if self._port is not None:
-            authority += f":{self._port}"
-        effective = {
-            "model_id": self.model_id,
-            "endpoint": f"{self._scheme}://{authority}{self._path}",
-            "max_output_tokens": self.max_output_tokens,
-            "output_token_field": self.output_token_field,
-        }
-        for key in ("thinking", "reasoning_effort", "temperature", "reasoning_split"):
-            value = getattr(self, key)
-            if value is not None:
-                effective[key] = value
-        return effective
-
     def request_bytes(self, request: NarrativeModelRequest) -> bytes:
         """Build the exact wire and enforce the configured supplier send limit."""
         body = self.encode_wire(request)
@@ -361,7 +317,7 @@ class NarrativeHTTPModel:
             raise ModelResponseError("MODEL_REQUEST_INVALID") from original_error
         return body
 
-    def generate(self, request: NarrativeModelRequest, *, response_sink=None) -> NarrativeModelResponse:
+    def generate(self, request: NarrativeModelRequest) -> NarrativeModelResponse:
         body = self.request_bytes(request)
         # No key is cached in this object, options, request body or model identity.
         raw_key = os.environ.get(self.api_key_env, "")
@@ -419,11 +375,6 @@ class NarrativeHTTPModel:
             if size is not None and total != int(size):
                 raise ModelResponseError("MODEL_HTTP_INCOMPLETE")
             complete_body = b"".join(chunks)
-            if response_sink is not None:
-                # The sink owns durable bytes before any envelope interpretation.
-                # PaidResponseError is deliberately not a transport OSError.
-                response_sink(complete_body, http_status=response.status,
-                    duration_ms=max(0, int((time.monotonic() - started) * 1000)))
             return self._response(request, complete_body, started, http_status=response.status)
         except TimeoutError as original_error:
             raise ModelTimeoutError("MODEL_TIMEOUT") from original_error
@@ -503,15 +454,14 @@ class NarrativeHTTPModel:
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
                 duration_ms=duration_ms,
-                content_bytes=len(encoded) if observed_content is not None else None, reasoning_tokens=reasoning_tokens,
+                content_bytes=len(encoded) if observed_content is not None else None,
+                reasoning_tokens=reasoning_tokens,
                 usage_diagnostic=usage_diagnostic,
-                failed_final=_failed_final_observation(body, observed_content),
             )
         if not encoded:
             raise ModelEnvelopeError("empty_content", http_status=http_status,
                 input_tokens=input_tokens, output_tokens=output_tokens, duration_ms=duration_ms,
-                reasoning_tokens=reasoning_tokens, usage_diagnostic=usage_diagnostic,
-                failed_final=_failed_final_observation(body, observed_content))
+                reasoning_tokens=reasoning_tokens, usage_diagnostic=usage_diagnostic)
         return NarrativeModelResponse(
             adapter_id=self.adapter_id,
             model_id=actual_model,
@@ -523,15 +473,6 @@ class NarrativeHTTPModel:
             reasoning_tokens=reasoning_tokens, usage_diagnostic=usage_diagnostic,
         )
 
-    def replay_response(self, request: NarrativeModelRequest, body: bytes, *,
-                        http_status: int, duration_ms: int) -> NarrativeModelResponse:
-        """Decode verified saved transport bytes without credentials or a POST."""
-        if (not isinstance(body, bytes) or len(body) > self.max_response_bytes
-                or type(duration_ms) is not int or duration_ms < 0
-                or type(http_status) is not int or not 200 <= http_status < 300):
-            raise ModelResponseError("MODEL_PAID_RESPONSE_INVALID")
-        return self._response(request, body, 0, http_status=http_status, saved_duration_ms=duration_ms)
-
 
 __all__ = [
     "ModelCredentialsError",
@@ -541,6 +482,5 @@ __all__ = [
     "ModelRequestTooLargeError",
     "ModelResponseTooLargeError",
     "NarrativeHTTPModel",
-    "metered_request_sha256",
     "model_options_from_config",
 ]

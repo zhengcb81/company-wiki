@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from company_wiki.canonical_ingest import ParserResult
+from company_wiki.document_model import ParserResult
 from company_wiki.document_normalization import (
     PARSER_NAME as DN_PARSER_NAME,
     NormalizationError,

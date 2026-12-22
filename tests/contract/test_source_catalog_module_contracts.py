@@ -34,13 +34,6 @@ PUBLIC_PORTS = {
         "verify_pdf_evidence_spans_bytes", "verify_pdf_evidence_spans_verified",
         "verify_replayed_pdf_spans", "verify_transcript_evidence_spans",
     },
-    "official_source_flow.py": {
-        "OfficialSourceError", "attach_capture_http_observation",
-        "capture_official_source", "import_official_source", "journal_capture",
-        "list_retained_official_captures", "persist_capture",
-        "persist_completed_capture", "recover_official_source",
-        "validate_capture_receipt",
-    },
     "security_listing_evidence.py": {
         "IssuerListing", "IssuerListingEvidence", "LISTING_EVIDENCE_SCHEMA_VERSION",
         "ListingEvidenceError", "build_sec_20f_listing_evidence", "encode_evidence",

@@ -468,7 +468,7 @@ def test_production_uses_canonical_owners_instead_of_upward_compatibility_shims(
 
 
 def test_source_acquisition_flow_does_not_construct_automation_requests():
-    path = SOURCE_ROOT / "source_catalog" / "official_source_flow.py"
+    path = SOURCE_ROOT / "source_catalog" / "acquisition.py"
     tree = ast.parse(path.read_text(encoding="utf-8-sig"))
     violations = []
     for caller, module_name, _, line in _imports(path, tree):
@@ -572,9 +572,6 @@ def test_cross_layer_symbols_are_listed_in_their_owner_public_exports():
         "source_contract/__init__.py": {
             "SourceReadError", "SourceRef", "SourceRefError", "SourceVersionPort",
             "plain_json_value",
-        },
-        "resource_budget.py": {
-            "BudgetPolicy", "WorkBudget", "WorkBudgetExceeded", "load_budget_policy",
         },
         "catalog_storage/schema_ddl.py": {
             "CATALOG_CORE_DDL", "FINANCIAL_STATEMENTS_DDL", "ensure_assertion_v2_columns",

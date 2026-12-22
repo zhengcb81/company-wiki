@@ -18,7 +18,7 @@ from .canonical_writer import (
 )
 from .read_budget import ReadBudget
 from .source_request import SourceRequest
-from .transcript_material import (
+from .transcript_text_extract import (
     TranscriptMaterial,
     TranscriptMaterialError,
     extract_transcript_material,

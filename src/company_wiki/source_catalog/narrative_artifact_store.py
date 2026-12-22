@@ -20,7 +20,6 @@ from typing import TYPE_CHECKING, Callable, Iterator
 
 from company_wiki.atomic_file import atomic_replace
 from company_wiki.document_model import NARRATIVE_BUNDLE_ROLE, NARRATIVE_READ_RESULT_ROLE
-from company_wiki.id_scope import normalize_id_scope
 from company_wiki.narrative_artifact_contract import (
     NarrativeArtifactConflictError,
     NarrativeArtifactDraft,
@@ -63,7 +62,6 @@ _LATEST_VISIBLE_SQL = f"""SELECT * FROM narrative_artifact_versions
 _EXACT_VISIBLE_SQL = f"""SELECT * FROM narrative_artifact_versions
     WHERE artifact_version_id=? AND document_id=? AND source_id=?
       AND source_sha256=? AND status='visible' AND {_RAW_SUBJECT_SQL}"""
-_EFFECT_VISIBLE_SQL = "SELECT * FROM narrative_artifact_versions WHERE effect_id=? AND status='visible'"
 _CURRENT_ARTIFACT_SQL = """SELECT 1 FROM narrative_artifact_versions AS v
     JOIN documents AS d ON d.document_id=v.document_id
     JOIN sources AS s ON s.source_id=d.primary_source_id
@@ -113,11 +111,6 @@ class LocalNarrativeObjectStore:
         # Keep the persisted ledger key stable across upgrades. Policies use
         # it as an opaque identifier and perform writes through the callback.
         return self._write_policy(str(self.root.resolve()), len(data), write)
-
-    def put_with_usage(self, data: bytes, *,
-                       before_create: NarrativeObjectAdmission | None = None) -> NarrativeObjectPut:
-        """Return bytes actually created by this immutable-object writer."""
-        return self._write(data, before_create=before_create)
 
     def _write(self, data: bytes, *, before_create: NarrativeObjectAdmission | None = None,
                repair_mismatch: bool = False) -> NarrativeObjectPut:
@@ -483,18 +476,6 @@ class NarrativeArtifactStore:
                 document_id=document_id, source_id=source_id, source_sha256=source_sha256,
             )
 
-    def prepared_effects(
-        self, *, limit: int = 100, allowed_effect_ids: tuple[str, ...] | None = None,
-    ) -> tuple[NarrativeArtifactVersion, ...]:
-        if type(limit) is not int or limit < 1:
-            raise ValueError("limit must be a positive integer")
-        allowed_effect_ids = normalize_id_scope(allowed_effect_ids, name="allowed_effect_ids")
-        if allowed_effect_ids == ():
-            return ()
-        return self._catalog.committed_prepared_narrative_bundles(
-            limit=limit, allowed_effect_ids=allowed_effect_ids,
-        )
-
     def read_visible(
         self, *, document_id: str, source_id: str, source_sha256: str,
     ) -> tuple[NarrativeArtifactVersion, bytes]:
@@ -511,10 +492,6 @@ class NarrativeArtifactStore:
             return reader.latest_visible_version(
                 document_id=document_id, source_id=source_id, source_sha256=source_sha256,
             )
-
-    def visible_version_for_effect(self, effect_id: str) -> NarrativeArtifactVersion:
-        with self._committed_reader() as reader:
-            return reader.visible_version_for_effect(effect_id)
 
     def read_exact(
         self, *, artifact_version_id: str, document_id: str, source_id: str,
@@ -661,90 +638,6 @@ class NarrativeArtifactReader:
             self._require_subject_row_current(row, subject, generation_sha256)
         return tuple(NarrativeArtifactVersion.from_row(row) for row in rows)
 
-    def visible_base_generation_candidates(
-        self, *, subject: NarrativeSubject, base_generation_sha256: str, limit: int = 32,
-    ) -> tuple[NarrativeArtifactVersion, ...]:
-        """Locate completed selections without parsing or sending another model request.
-
-        The consumer still compares the stored source-specific decision trace
-        and replays the actual artifact through the public source reader.
-        """
-        return self._visible_reading_candidates(
-            subject, "$.base_generation_sha256", base_generation_sha256, limit,
-        )
-
-    def has_visible_paid_reuse_scope(self, *, subject: NarrativeSubject, scope_sha256: str) -> bool:
-        """Check for a candidate before the caller reconstructs the metered request."""
-        require_generation_sha(scope_sha256)
-        where, parameters = self._visible_reading_filter(subject)
-        return self._fetchone(
-            "SELECT 1 FROM narrative_artifact_versions WHERE " + where
-            + " AND json_extract(metadata_json, '$.paid_model_reuse.scope_sha256')=? LIMIT 1",
-            parameters + (scope_sha256,),
-        ) is not None
-
-    def visible_paid_reuse_candidates(
-        self, *, subject: NarrativeSubject, scope_sha256: str, request_sha256: str, limit: int = 32,
-    ) -> tuple[NarrativeArtifactVersion, ...]:
-        """Select exact paid requests before bounding the candidate list."""
-        return self._visible_reading_candidates(
-            subject, "$.paid_model_reuse.scope_sha256", scope_sha256, limit,
-            request_sha256=request_sha256,
-        )
-
-    @staticmethod
-    def _visible_reading_filter(subject: NarrativeSubject) -> tuple[str, tuple[str, ...]]:
-        if not isinstance(subject, NarrativeSubject):
-            raise TypeError("subject must be NarrativeSubject")
-        if subject.kind == "raw":
-            anchor = subject.anchor_ref
-            return (
-                f"status='visible' AND document_id=? AND source_id=? AND source_sha256=? AND {_RAW_SUBJECT_SQL}",
-                (anchor["document_id"], anchor["source_id"], anchor["content_sha256"]),
-            )
-        return (
-            "status='visible' AND json_extract(metadata_json, '$.subject_binding.kind')=? "
-            "AND json_extract(metadata_json, '$.subject_binding.item_key')=? "
-            "AND json_extract(metadata_json, '$.subject_binding.subject_sha256')=?",
-            (subject.kind, subject.item_key, subject.subject_sha256),
-        )
-
-    def _visible_reading_candidates(
-        self, subject: NarrativeSubject, field: str, digest: str, limit: int, *,
-        request_sha256: str | None = None,
-    ) -> tuple[NarrativeArtifactVersion, ...]:
-        require_generation_sha(digest)
-        if type(limit) is not int or not 1 <= limit <= 100:
-            raise ValueError("generation candidate limit must be 1 to 100")
-        where, subject_parameters = self._visible_reading_filter(subject)
-        where += " AND json_extract(metadata_json, ?)=?"
-        parameters = subject_parameters + (field, digest)
-        if request_sha256 is not None:
-            require_generation_sha(request_sha256)
-            where += " AND json_extract(metadata_json, '$.paid_model_reuse.request_sha256')=?"
-            parameters += (request_sha256,)
-        rows = self._fetchall(
-            "SELECT * FROM narrative_artifact_versions WHERE " + where
-            + " ORDER BY activated_at DESC, created_at DESC, artifact_version_id DESC LIMIT ?",
-            parameters + (limit,),
-        )
-        for row in rows:
-            stored, _ = _row_binding(row)
-            self._require_row_current(row, stored)
-        return tuple(NarrativeArtifactVersion.from_row(row) for row in rows)
-
-    def visible_subject_metadata(self, *, subject: NarrativeSubject,
-                                 artifact_version_id: str) -> NarrativeArtifactVersion:
-        """Read one pinned current metadata row; object bytes remain a read-port task."""
-        row = self._fetchone("SELECT * FROM narrative_artifact_versions "
-                             "WHERE artifact_version_id=? AND status='visible'", (artifact_version_id,))
-        if row is None:
-            raise NarrativeArtifactNotVisibleError("the exact subject artifact is not visible")
-        stored, _ = _row_binding(row)
-        _require_subject_match(row, subject, stored)
-        self._require_row_current(row, stored)
-        return NarrativeArtifactVersion.from_row(row)
-
     def read_current_subject(
         self, *, artifact_version_id: str, subject: NarrativeSubject,
         generation_sha256: str, expected_sha256: str | None = None,
@@ -775,28 +668,6 @@ class NarrativeArtifactReader:
             raise NarrativeArtifactConflictError("exact artifact metadata changed while reading")
         return version, data
 
-    def visible_generation_candidates(
-        self, *, document_id: str, source_id: str, source_sha256: str,
-        generation_sha256: str, limit: int = 32,
-    ) -> tuple[NarrativeArtifactVersion, ...]:
-        """Bounded exact-generation lookup; older compatible versions stay eligible."""
-        if not _SHA256.fullmatch(source_sha256) or not _SHA256.fullmatch(generation_sha256):
-            raise ValueError("generation/source SHA must be lowercase SHA-256")
-        if type(limit) is not int or not 1 <= limit <= 100:
-            raise ValueError("generation candidate limit must be 1 to 100")
-        sql = f"""SELECT * FROM narrative_artifact_versions
-            WHERE document_id=? AND source_id=? AND source_sha256=? AND status='visible'
-              AND {_RAW_SUBJECT_SQL} AND json_extract(metadata_json, '$.generation_sha256')=?
-            ORDER BY activated_at DESC, created_at DESC, artifact_version_id DESC LIMIT ?"""
-        params = (document_id, source_id, source_sha256, generation_sha256, limit)
-        rows = self._fetchall(sql, params)
-        if rows:
-            require_current_narrative_parents(
-                document_id=document_id, source_id=source_id, source_sha256=source_sha256,
-                subject=None, fetchone=self._fetchone,
-            )
-        return tuple(NarrativeArtifactVersion.from_row(row) for row in rows)
-
     def latest_visible_read_result(
         self, *, document_id: str, source_id: str, source_sha256: str,
     ) -> NarrativeReadResultVersion:
@@ -825,12 +696,6 @@ class NarrativeArtifactReader:
         if not _SHA256.fullmatch(source_sha256):
             raise ValueError("source_sha256 must be lowercase SHA-256")
         return self._version(_LATEST_VISIBLE_SQL, (document_id, source_id, source_sha256))
-
-    def visible_version_for_effect(self, effect_id: str) -> NarrativeArtifactVersion:
-        """Read exact current visible metadata without opening either payload."""
-        if not isinstance(effect_id, str) or not effect_id or effect_id != effect_id.strip():
-            raise ValueError("effect_id must be a nonempty, unpadded identifier")
-        return self._version(_EFFECT_VISIBLE_SQL, (effect_id,))
 
     def read_exact(
         self, *, artifact_version_id: str, document_id: str, source_id: str,

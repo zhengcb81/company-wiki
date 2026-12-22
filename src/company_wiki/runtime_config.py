@@ -19,16 +19,19 @@ from pathlib import Path
 from typing import Optional, Dict, Any, List
 import logging
 
-from .model_config import MODEL_CONFIG_SCHEMA, repository_models_path
+from .model_config import (
+    MODEL_CONFIG_SCHEMA,
+    ModelConfigError,
+    _expand_user_path as _model_expand_user_path,
+    load_model_profiles as _load_typed_model_profiles,
+    repository_models_path,
+)
 
 __all__ = [
     "Config",
-    "DownloaderConfig",
     "LLMConfig",
     "LLMFallbackConfig",
     "PathsConfig",
-    "ScheduleConfig",
-    "SearchConfig",
     "get_config",
     "load_config",
 ]
@@ -39,35 +42,10 @@ logger = logging.getLogger(__name__)
 
 
 def _expand_user_path(value: str | Path) -> Path:
-    text = os.fspath(value)
-    if not text.startswith("~"):
-        return Path(text)
-    if os.name == "nt":
-        for key in ("USERPROFILE", "HOME"):
-            val = os.environ.get(key)
-            if val is not None and val.strip():
-                if text == "~":
-                    return Path(val)
-                if text.startswith(("~/", "~\\")):
-                    return Path(val) / text[2:]
-                break
-        else:
-            drive = os.environ.get("HOMEDRIVE", "").strip()
-            homepath = os.environ.get("HOMEPATH", "").strip()
-            if not (drive and homepath) and any(
-                key in os.environ and not os.environ[key].strip()
-                for key in ("USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH")
-            ):
-                raise ValueError("user profile directory is unavailable")
-    elif "HOME" in os.environ and not os.environ["HOME"].strip():
-        raise ValueError("user profile directory is unavailable")
     try:
-        expanded = Path(text).expanduser()
-    except RuntimeError as exc:
-        raise ValueError("user profile directory is unavailable") from exc
-    if not expanded.is_absolute():
-        raise ValueError("user profile directory is unavailable")
-    return expanded
+        return _model_expand_user_path(os.fspath(value))
+    except ModelConfigError as exc:
+        raise ValueError(str(exc)) from exc
 
 
 def project_config_path() -> Path:
@@ -142,49 +120,20 @@ def _ensure_dotenv():
 
 
 def _load_model_profiles(base_dir: Optional[Path] = None) -> Dict[str, Dict[str, str]]:
-    """Read the single provider table (``config/models.yaml``).
-
-    Model ids, endpoints and credential variable names live only in that file;
-    this loader never carries provider defaults of its own.
-    """
-    candidates = []
-    if base_dir is not None:
-        candidates.append(Path(base_dir) / "config" / "models.yaml")
-    selected_root = os.environ.get("WIKI_ROOT")
-    if selected_root:
-        candidates.append(_expand_user_path(selected_root) / "config" / "models.yaml")
-    candidates.append(repository_models_path())
-    for path in candidates:
-        if not path.is_file():
-            continue
-        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        if not isinstance(raw, dict) or raw.get("schema_version") != MODEL_CONFIG_SCHEMA:
-            raise ValueError(
-                f"model config must declare schema_version {MODEL_CONFIG_SCHEMA!r}: {path}"
-            )
-        providers = raw.get("providers")
-        if not isinstance(providers, dict) or not providers:
-            raise ValueError(f"model config defines no providers: {path}")
-        profiles: Dict[str, Dict[str, str]] = {}
-        for provider, row in providers.items():
-            if not isinstance(row, dict):
-                raise ValueError(f"provider {provider!r} must be a mapping: {path}")
-            values = {}
-            for name in ("api_key_env", "model", "base_url"):
-                value = row.get(name)
-                if not isinstance(value, str) or not value.strip():
-                    raise ValueError(f"provider {provider!r} is incomplete: {path}")
-                values[name] = value.strip()
-            values["base_url"] = values["base_url"].rstrip("/")
-            profiles[str(provider)] = values
-        return profiles
-    raise ValueError(
-        "config/models.yaml not found; model configuration is required. "
-        "Searched: "
-        + ", ".join(str(candidate) for candidate in candidates)
-        + ". Set WIKI_ROOT to the project root that holds config/models.yaml, "
-        "or place the model configuration next to the project configuration."
-    )
+    """Read the single provider table (``config/models.yaml``) via model_config."""
+    config_marker = (Path(base_dir) / "config.yaml") if base_dir is not None else None
+    try:
+        typed = _load_typed_model_profiles(config_marker)
+    except ModelConfigError as exc:
+        raise ValueError(str(exc)) from exc
+    return {
+        provider: {
+            "api_key_env": profile.api_key_env,
+            "model": profile.model,
+            "base_url": profile.base_url,
+        }
+        for provider, profile in typed.items()
+    }
 
 
 @dataclass
@@ -299,33 +248,6 @@ class LLMConfig:
 
 
 @dataclass
-class SearchConfig:
-    """搜索配置"""
-    engine: str = "tavily"
-    api_key: str = ""
-    results_per_query: int = 8
-    language: str = "zh"
-    max_age_days: int = 7
-
-
-@dataclass
-class ScheduleConfig:
-    """调度配置"""
-    news_collection: str = "daily"
-    report_check: str = "weekly"
-    lint: str = "weekly"
-
-
-@dataclass
-class DownloaderConfig:
-    """下载器配置"""
-    tool_path: str = ""
-    save_dir: str = ""
-    browser_strategy: str = "playwright"
-    pages: List[Dict[str, Any]] = field(default_factory=list)
-
-
-@dataclass
 class PathsConfig:
     """路径配置"""
     wiki_root: Path = WIKI_ROOT
@@ -337,9 +259,6 @@ class PathsConfig:
 class Config:
     """统一配置类"""
     llm: LLMConfig = field(default_factory=LLMConfig)
-    search: SearchConfig = field(default_factory=SearchConfig)
-    schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
-    downloader: DownloaderConfig = field(default_factory=DownloaderConfig)
     paths: PathsConfig = field(default_factory=PathsConfig)
 
     # 原始配置数据
@@ -566,10 +485,6 @@ class Config:
                     if isinstance(entry, dict):
                         entry.pop("api_key", None)
 
-        # Search API Key
-        if not llm_only and os.getenv("TAVILY_API_KEY"):
-            raw.setdefault("search", {})["tavily_api_key"] = os.getenv("TAVILY_API_KEY")
-
         # Wiki Root
         if not llm_only and os.getenv("WIKI_ROOT"):
             raw.setdefault("paths", {})["wiki_root"] = os.getenv("WIKI_ROOT")
@@ -738,33 +653,6 @@ class Config:
                 wiki_root=base_dir, downloader_dir=None, windows_downloads=None,
             ))
 
-        # 搜索配置
-        search_raw = raw.get("search", {})
-        search = SearchConfig(
-            engine=search_raw.get("engine", "tavily"),
-            api_key=search_raw.get("tavily_api_key", search_raw.get("api_key", "")),
-            results_per_query=search_raw.get("results_per_query", 8),
-            language=search_raw.get("language", "zh"),
-            max_age_days=search_raw.get("max_age_days", 7),
-        )
-
-        # 调度配置
-        schedule_raw = raw.get("schedule", {})
-        schedule = ScheduleConfig(
-            news_collection=schedule_raw.get("news_collection", "daily"),
-            report_check=schedule_raw.get("report_check", "weekly"),
-            lint=schedule_raw.get("lint", "weekly"),
-        )
-
-        # 下载器配置
-        downloader_raw = raw.get("report_downloader", {})
-        downloader = DownloaderConfig(
-            tool_path=downloader_raw.get("tool_path", ""),
-            save_dir=downloader_raw.get("save_dir", ""),
-            browser_strategy=downloader_raw.get("browser_strategy", "playwright"),
-            pages=downloader_raw.get("pages", []),
-        )
-
         # 路径配置
         paths_raw = raw.get("paths", {})
         explicit_root = paths_raw.get("wiki_root")
@@ -790,9 +678,6 @@ class Config:
 
         return Config(
             llm=llm,
-            search=search,
-            schedule=schedule,
-            downloader=downloader,
             paths=paths,
         )
 
@@ -868,18 +753,6 @@ class Config:
             errors.append(f"max_tokens 必须为正数: {self.llm.max_tokens}")
 
         if not llm_only:
-            # 验证搜索配置
-            if strict and not self.search.api_key:
-                errors.append("缺少搜索 API Key (设置 TAVILY_API_KEY 环境变量)")
-
-            # 验证调度配置白名单
-            valid_intervals = {"hourly", "daily", "weekly", "monthly"}
-            if hasattr(self, '_raw'):
-                schedule = self._raw.get("schedule", {})
-                for task, interval in schedule.items():
-                    if isinstance(interval, str) and interval not in valid_intervals:
-                        errors.append(f"不支持的调度间隔: {task}={interval} (支持: {valid_intervals})")
-
             # 验证路径（仅在严格模式下检查）
             if strict and not self.paths.wiki_root.exists():
                 errors.append(f"Wiki 根目录不存在: {self.paths.wiki_root}")
@@ -892,10 +765,6 @@ class Config:
     def get_llm_api_key(self) -> str:
         """获取 LLM API Key"""
         return self.llm.api_key
-
-    def get_search_api_key(self) -> str:
-        """获取搜索 API Key"""
-        return self.search.api_key
 
     def get_wiki_root(self) -> Path:
         """获取 Wiki 根目录"""
@@ -928,19 +797,10 @@ def main() -> int:
         print(f"  Wiki 根目录: {config.paths.wiki_root}")
         print(f"  LLM 提供商: {config.llm.provider}")
         print(f"  LLM 模型: {config.llm.model}")
-        print(f"  搜索引擎: {config.search.engine}")
-
-        # 验证 API Key
         if config.llm.api_key:
             print("  LLM API Key: 已配置")
         else:
             print("  ⚠️ LLM API Key 为空")
-
-        if config.search.api_key:
-            print("  搜索 API Key: 已配置")
-        else:
-            print("  ⚠️ 搜索 API Key 为空")
-
         return 0
     except Exception as e:
         print(f"❌ 配置加载失败: {e}", file=sys.stderr)
