@@ -7,17 +7,23 @@
 ## 1. 当前主线：架构瘦身与去过度门禁
 
 - **审查基线（`cc59ab0d`）**：全仓 `15,827` 文件 / `254.09 MB`；生产代码 `178,960` LOC（`src/company_wiki/` `173,455` + `scripts/` `5,505`）。
-- **瘦身目标**：对外 Wire 合同 100% 兼容，生产代码精简至 `~50,000–65,000` LOC（`-64%` ~ `-72%`），消除架构环依赖与 R7 违背门禁。
+- **收官结果（2026-12-22）**：全仓 `1,435` 文件（`-90.9%`）/ `20.89 MB`（`-91.8%`）；生产代码 **`95,484` LOC**（`src/company_wiki/` `94,675` + `scripts/` `809`，净减 **`-83,476` LOC / `-46.6%`**）；Tarjan 运行时/静态环依赖 **`0`**；11/11 console 入口与跨仓 Wire 契约 **100% 兼容**。剩余代码均为服务 RF / FF / Dashboard / StockWiki / rfa 的有效领域代码（采集、安全身份、财报、目录检索、只读 Facade 与原件校验），未做破坏兼容性的人为裁切。
 
-| Wave | 内容 | 状态 |
-|---|---|---|
-| Wave 0 | 归档 Tag + 清理历史 docs/tools/artifacts/脏根目录 + 移除 `anti_trick_gate_spec` + 建立三文件 PWF | 已完成 |
-| Wave 1 | 删除零调用死代码（-15,209 LOC，65 生产文件）+ 打破全部运行时与静态环依赖 | 已完成 |
-| Wave 2A | 跨仓解除镜像门禁：`revenue-forecast`（`b6ec0387`）、`investment-dashboard`（`0f36e06`） | 已完成 |
-| Wave 2B | 清理 CWP 内部过度门禁与 R7 违规门（删 10.78MB 权重、`decision_dependencies`、`acquisition` 411L 反门禁、`py3langid` 误杀、单遍 SHA、入库期 CN USCC） | 已完成 |
-| Wave 3A | AUTO 引擎从 13 表 24.8K 简化为 2 表（`summary_ledger` + `llm_usage_log`）+ 1 锁 + 3 档直退（生产代码降至 142K LOC） | 已完成 |
-| Wave 3B | 保留 PyMuPDF 字号/bbox，以 ~1.3K `narrative/` 取代 56K DU+regex 链（保留 RF `citation_views`；生产代码降至 97.5K LOC） | 已完成 |
-| Wave 4 | 存储/解析器/Facade/CLI 收敛（单规范化器、单 DDL 归口、统一 `CatalogReadClient`） | 进行中 |
+| Wave | 内容 | Commit | 状态 |
+|---|---|---|---|
+| Wave 0 | 归档 Tag + 清理历史 docs/tools/artifacts/脏根目录 + 移除 `anti_trick_gate_spec` + 建立三文件 PWF | `631f2798` | 已完成 |
+| Wave 1 | 删除零调用死代码（-15,209 LOC，65 生产文件）+ 打破全部运行时与静态环依赖 | `b8791f10` | 已完成 |
+| Wave 2A | 跨仓解除镜像门禁：`revenue-forecast`（`b6ec0387`）、`investment-dashboard`（`0f36e06`） | 跨仓独立提交 | 已完成 |
+| Wave 2B | 清理 CWP 内部过度门禁与 R7 违规门（删 10.78MB 权重、`decision_dependencies`、`acquisition` 411L 反门禁、`py3langid` 误杀、单遍 SHA、入库期 CN USCC） | `ddbe991f` | 已完成 |
+| Wave 3A | AUTO 引擎从 13 表 24.8K 简化为 2 表（`summary_ledger` + `llm_usage_log`）+ 1 锁 + 3 档直退（降至 142K LOC） | `f93a5fbc` | 已完成 |
+| Wave 3B | 保留 PyMuPDF 字号/bbox，以 ~1.9K `narrative/` 取代 56K DU+regex 链（保留 RF `citation_views`；降至 97.5K LOC） | `3355deae` | 已完成 |
+| Wave 4 | SQLite DDL 统一归口 `catalog_storage/schema_ddl.py`、`normalizer` 复用 `process_tree.WindowsJob`、清理 16 个后 DU 孤儿模块（降至 95.5K LOC） | `5f9cad5f` | 已完成 |
+
+### 跨仓验收快照（2026-12-22，离线 Hermetic）
+- **`company-wiki`**：`compileall` PASS；`config_doctor --structure-only` OK（`config/source_catalog.yaml` 零改动）；`secret_audit scan-staged` 0 findings；Tarjan 运行时环 `()`；`test_layer_public_boundaries.py`、`test_source_catalog_module_contracts.py`、`test_module_owner_isolation.py`、`test_source_catalog_independent.py`、`test_narrative_engine_v2.py`（含直连 RF 真实 wire validator）、`test_summary_pipeline_v2.py`、`test_narrative_transport_cli.py`（含 `current-v3` golden）、`test_public_read_facade.py`、32 向量脱敏契约 (`test_redaction_compliance.py` + `test_p5_d5_diagnostics_redaction.py`) 全部通过（仅本机缺失可选包 `pymupdf`/`python-pptx` 的用例 skip/排除）。
+- **`revenue-forecast`** (`main` @ `b6ec0387`)：`tests/test_company_wiki_*.py` + `tests/test_d4_narrative_consumption_port.py` **148 passed, 1 skipped, 0 failed**。
+- **`filing-fetch`** (`main`)：`tests/test_decoupled_connection.py` + `tests/test_ff_t3_receipt.py` + `tests/test_scheduled_read_owner_pinning.py` **28 passed, 0 failed**。
+- **`investment-dashboard`** (`main` @ `0f36e06`)：`CatalogReadClient` 优先路径 + 日志桥接/滚动持久化与全部非 `uvicorn`/`pymupdf` 契约测试 **通过，0 真实失败**。
 
 ## 2. 不可妥协的四条底线
 

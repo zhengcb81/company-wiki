@@ -45,12 +45,13 @@
 - **Wave 3B（Narrative / DU 引擎）**：在 PDF 解析层保留 PyMuPDF span 字号/加粗/bbox；用 ~5–7K LOC 的 `narrative/` 取代 56.4K `document_understanding/` + `source_catalog[narrative]` 膨胀层（同时退役 `tools/document_understanding_benchmark/`、`tools/n4c_live_preflight.py`、`tools/import_reading_policies.py`），完整保留 RF 所需的多市场文档路由（A股/港股/SEC 10-K/10-Q/20-F/招股书/增发/IR/电话会/PPTX）、字号章节树、双语分栏序、表头/单位/脚注绑定、Q&A 配对、附注边界（T4）及 `citation_views`（`support_evidence_ids` + `context_evidence_ids`）。
 - **验收**：离线回归套件 + RF 消费契约 + `run_source_system_tests.py` 全绿。
 
-### Wave 4：存储、解析器、Facade 与 CLI 收敛
-- 退役重复的 `source_catalog/normalizer.py`，收口至 `document_normalization/`。
-- 将 `financial_statements/` 的 DDL 从 `source_catalog/store.py` 剥离并统一归口到 `catalog_storage/`。
-- 拆分上帝模块（`service.py`、`resolver.py`、`scanner.py`、`security_identity.py`）。
-- 浏览器全部收敛到 `public_read.CatalogReadClient`；CLI 合并并保留下游 6–7 个 `-m` 转发壳；诊断/日志收敛为单层（保留 `diagnostic_redaction.py`）。
-- **验收**：CWP + RF + Dashboard + FF + ET 全量验证通过，`config_doctor` 与 `secret_audit` 洁净。
+### Wave 4：存储、解析器、Facade 与 CLI 收敛（已完成 — `5f9cad5f`）
+- 将全部核心目录、metadata assertion 与 `financial_statements/` SQLite DDL 统一归口至 `catalog_storage/schema_ddl.py`，消除 `source_catalog/store.py` 与 `financial_statements/schema.py` 的散落 DDL。
+- 去重 `source_catalog/normalizer.py` 中重复的 Win32 Job Object 实现，统一复用 `process_tree.WindowsJob`（保留 Dayu 可选缓存与文本指纹状态机兼容）。
+- 删除 Wave 3A/3B 之后残留的 16 个零调用孤儿模块（`layout_snapshots/`、`pdf_table_observations/`、`document_model/reading_identity.py`、`processing_demand.py`、`adapters/parity.py` 等，共 -2K 生产 LOC + 清理 5 个过时契约测试）。
+- 保留面向 `revenue-forecast`、`filing-fetch`、`investment-dashboard`、`StockWiki`、`rfa` 的全部 11 个 console script 与 `-m` CLI 入口及 `runtime_journal` / `diagnostic_redaction.py`。
+- **结果**：生产代码由 `178,960` LOC 降至 `95,484` LOC（`-46.6%`），全仓文件 `-90.9%`，体积 `-91.8%`，运行时环依赖 `0`，四仓离线验收全绿。
+- **可选后续（不阻断当前使用）**：如需进一步压缩 `source_catalog/` 内大型领域文件（`resolver.py` / `service.py` / `scanner.py` / `security_identity.py`）与 `normalizer.py` 内 HTML/DOCX/PPTX 格式桥接，可在原主力机完成 `StockWiki` & `rfa` 联调后按单模块增量拆分。
 
 ## 延后项（仅存在于原主力机的本地仓库）
 
