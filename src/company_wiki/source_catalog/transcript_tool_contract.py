@@ -24,8 +24,8 @@ from .transcript_tool_errors import TranscriptToolContractError
 
 
 TRANSCRIPT_RESULT_SCHEMA = "earnings-transcript-result/2"
-MAX_TOOL_RESULT_BYTES = 25 * 1024 * 1024
-MAX_PROVIDER_PAYLOAD_BYTES = 16 * 1024 * 1024
+MAX_TOOL_RESULT_BYTES = 100 * 1024 * 1024
+MAX_PROVIDER_PAYLOAD_BYTES = 64 * 1024 * 1024
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _RETRIEVAL_TIMESTAMP = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}"
@@ -289,8 +289,8 @@ def _validate_security(
         isinstance(request.security_id, str)
         and _ticker_key(result_ticker) == _ticker_key(request.security_id)
         and isinstance(expected_exchange, str)
+        and bool(expected_exchange.strip())
         and result_exchange.casefold() == expected_exchange.casefold()
-        and result_exchange.casefold() in {"nyse", "nasdaq"}
         and identity.get("market") == request.market
         and security_id == request.security_id
     )
@@ -312,7 +312,7 @@ def _validate_byte_cap(original: bytes, max_bytes: int) -> None:
 def _validate_payload_metadata(
     payload: dict[str, Any], original: bytes, *, max_bytes: int
 ) -> tuple[str, str, str]:
-    _text(payload["title"], "title", max_length=512)
+    _text(payload["title"], "title", max_length=4096)
     extraction = _text(
         payload["extraction_version"], "extraction_version", max_length=128
     )

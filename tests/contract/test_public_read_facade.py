@@ -906,9 +906,46 @@ def test_query_statements_enforces_strict_reuse_only(tmp_path: Path) -> None:
 # --- 6. Multi-company PublicCanonicalBrowser regressions ---------------------
 
 
+def _seed_cn_uscc_master(catalog: SourceCatalog) -> None:
+    store = SecurityMasterStore(catalog.config.catalog_dir / "security_master")
+    store.write_market(
+        "CN",
+        (
+            SecurityRecord(
+                canonical_name="CN COMPANY A",
+                market="CN",
+                exchange="SSE",
+                ticker="600000",
+                security_id="600000",
+                aliases=("CN COMPANY A",),
+                active=True,
+                source_name="test",
+                source_url="https://example.invalid/cn",
+                source_record_id="cn-600000",
+                identifiers={"uscc": USCC_CN_A},
+            ),
+            SecurityRecord(
+                canonical_name="CN COMPANY B",
+                market="CN",
+                exchange="SSE",
+                ticker="600001",
+                security_id="600001",
+                aliases=("CN COMPANY B",),
+                active=True,
+                source_name="test",
+                source_url="https://example.invalid/cn",
+                source_record_id="cn-600001",
+                identifiers={"uscc": USCC_CN_B},
+            ),
+        ),
+        retrieved_at=AS_OF,
+        sources=("https://example.invalid/cn",),
+    )
+
+
 @pytest.mark.parametrize("first_is_a", [True, False], ids=["600000-first", "600001-first"])
 def test_cn_multi_company_uscc_lookup_has_no_target_security_poisoning(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first_is_a: bool,
+    tmp_path: Path, first_is_a: bool,
 ) -> None:
     body_a, body_b = _ordered_cn_bodies(first_is_a)
     if first_is_a:
@@ -931,21 +968,9 @@ def test_cn_multi_company_uscc_lookup_has_no_target_security_poisoning(
         catalog.scan()
         _record_cn_facts(catalog, body_a, "CN COMPANY A", "600000")
         _record_cn_facts(catalog, body_b, "CN COMPANY B", "600001")
+        _seed_cn_uscc_master(catalog)
     finally:
         catalog.close()
-
-    by_sha = {
-        _sha(body_a): {"key": {"value": USCC_CN_A}, "security": {"security_id": "600000"}},
-        _sha(body_b): {"key": {"value": USCC_CN_B}, "security": {"security_id": "600001"}},
-    }
-    monkeypatch.setattr(
-        canonical_browser_module.cn_primary_issuer, "pdf_text_pages", lambda _data: [],
-    )
-    monkeypatch.setattr(
-        canonical_browser_module.cn_primary_issuer,
-        "extract_cn_issuer",
-        lambda _catalog, ref, **_kwargs: by_sha[ref.content_sha256],
-    )
 
     client = CatalogReadClient(config_path)
 
@@ -1002,12 +1027,10 @@ def test_unindexed_us_and_hk_proofs_return_unknown_without_parsing_cn_pdfs(
     def _forbid_cn_parse(*_args: Any, **_kwargs: Any) -> Any:
         raise AssertionError("CN PDF must not be opened or parsed for a non-CN proof")
 
-    monkeypatch.setattr(
-        canonical_browser_module.cn_primary_issuer, "pdf_text_pages", _forbid_cn_parse,
-    )
-    monkeypatch.setattr(
-        canonical_browser_module.cn_primary_issuer, "extract_cn_issuer", _forbid_cn_parse,
-    )
+    import company_wiki.source_catalog.cn_primary_issuer as cn_primary_issuer_module
+
+    monkeypatch.setattr(cn_primary_issuer_module, "pdf_text_pages", _forbid_cn_parse)
+    monkeypatch.setattr(cn_primary_issuer_module, "extract_cn_issuer", _forbid_cn_parse)
 
     client = CatalogReadClient(config_path)
 
@@ -1034,7 +1057,7 @@ def test_unindexed_us_and_hk_proofs_return_unknown_without_parsing_cn_pdfs(
 
 
 def test_explicit_mismatched_source_urns_and_contradictory_filing_still_conflict(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     us_body = _us_html(CIK_INDEXED, "INDEXED US CORP", "INDEXED US Form 10-K 2025")
     cn_a_body, cn_b_body = _ordered_cn_bodies(first_is_a=True)
@@ -1072,19 +1095,7 @@ def test_explicit_mismatched_source_urns_and_contradictory_filing_still_conflict
         _record_dei_facts(
             catalog, contradictory_body, "SPLIT CORP", "SPLT", "222222", "SPLIT Form 10-K 2025",
         )
-
-        by_sha = {
-            _sha(cn_a_body): {"key": {"value": USCC_CN_A}, "security": {"security_id": "600000"}},
-            _sha(cn_b_body): {"key": {"value": USCC_CN_B}, "security": {"security_id": "600001"}},
-        }
-        monkeypatch.setattr(
-            canonical_browser_module.cn_primary_issuer, "pdf_text_pages", lambda _data: [],
-        )
-        monkeypatch.setattr(
-            canonical_browser_module.cn_primary_issuer,
-            "extract_cn_issuer",
-            lambda _catalog, ref, **_kwargs: by_sha[ref.content_sha256],
-        )
+        _seed_cn_uscc_master(catalog)
 
         # 1) Explicit US source_urn pointing to CIK=111111 when proof asserts CIK=999999.
         us_mismatch = PublicCanonicalBrowser(

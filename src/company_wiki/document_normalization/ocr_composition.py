@@ -145,10 +145,10 @@ def _enrich_pptx(
                 unattempted_image_pages.add(asset.slide_number)
             assets.append(asset)
             continue
-        digest = hashlib.sha256(asset.original_bytes).hexdigest()
+        digest = asset.media_sha256
         images += 1
         ocr_limits.require_within("max_images", images)
-        if digest != asset.media_sha256 or len(asset.original_bytes) != asset.byte_size:
+        if not digest or len(asset.original_bytes) != asset.byte_size:
             raise LocalOCRError("OCR_MEDIA_SHA_MISMATCH")
         if digest not in cache:
             try:

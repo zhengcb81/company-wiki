@@ -130,6 +130,24 @@ class AcquisitionJournal:
             raise TypeError("catalog_dir must be pathlib.Path")
         self.catalog_dir = catalog_dir
         self.path = catalog_dir / "acquisition_attempts.jsonl"
+        self._cache_stat: tuple[int, int] | None = None
+        self._cache_by_id: dict[str, AcquisitionAttempt] = {}
+
+    def _index_attempts(self) -> dict[str, AcquisitionAttempt]:
+        if not self.path.is_file():
+            self._cache_stat = None
+            self._cache_by_id = {}
+            return self._cache_by_id
+        st = self.path.stat()
+        key = (st.st_mtime_ns, st.st_size)
+        if self._cache_stat != key:
+            by_id: dict[str, AcquisitionAttempt] = {}
+            with closing(self._iter_attempts()) as history:
+                for existing in history:
+                    by_id.setdefault(existing.attempt_id, existing)
+            self._cache_by_id = by_id
+            self._cache_stat = key
+        return self._cache_by_id
 
     def record(
         self,
@@ -176,16 +194,19 @@ class AcquisitionJournal:
         # worker's long batches hold it for hours, and journaling every
         # acquisition outcome (even read-only MISSING) would block on it.
         with acquisition_mutex(self.path):
-            with closing(self._iter_attempts()) as history:
-                for existing in history:
-                    if existing.attempt_id == attempt.attempt_id:
-                        return existing
+            index = self._index_attempts()
+            existing = index.get(attempt.attempt_id)
+            if existing is not None:
+                return existing
             self.catalog_dir.mkdir(parents=True, exist_ok=True)
             encoded = (canonical_json(attempt.to_dict()) + "\n").encode("utf-8")
             with self.path.open("ab") as stream:
                 stream.write(encoded)
                 stream.flush()
                 os.fsync(stream.fileno())
+            st = self.path.stat()
+            index[attempt.attempt_id] = attempt
+            self._cache_stat = (st.st_mtime_ns, st.st_size)
         return attempt
 
     def read_all(self) -> tuple[AcquisitionAttempt, ...]:

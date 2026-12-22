@@ -456,22 +456,36 @@ def test_analysis_subject_is_unsupported(workspace):
     assert result["page"]["total_status"] == "unknown"
 
 
-def test_cn_uscc_is_independently_checked(workspace, monkeypatch):
+def test_cn_uscc_is_independently_checked(workspace):
     tmp_path, catalog, config_path = workspace
-    import company_wiki.source_catalog.public_canonical_browser as browser_module
-
-    monkeypatch.setattr(
-        browser_module.cn_primary_issuer, "pdf_text_pages", lambda _data: [],
-    )
-    monkeypatch.setattr(
-        browser_module.cn_primary_issuer, "extract_cn_issuer",
-        lambda *_args, **_kwargs: {
-            "key": {"value": USCC_ACME},
-            "security": {"security_id": "600000"},
-        },
-    )
     from company_wiki.source_catalog.public_canonical_browser import (
         PublicCanonicalBrowser,
+    )
+    from company_wiki.source_catalog.security_identity import (
+        SecurityMasterStore,
+        SecurityRecord,
+    )
+
+    store = SecurityMasterStore(catalog.config.catalog_dir / "security_master")
+    store.write_market(
+        "CN",
+        (
+            SecurityRecord(
+                market="CN",
+                exchange="SSE",
+                security_id="600000",
+                ticker="600000",
+                canonical_name="ACME CORP",
+                aliases=("ACME CORP",),
+                active=True,
+                source_name="test",
+                source_url="https://example.invalid/cn",
+                source_record_id="cn-600000",
+                identifiers={"uscc": USCC_ACME},
+            ),
+        ),
+        retrieved_at=AS_OF,
+        sources=("https://example.invalid/cn",),
     )
 
     result = PublicCanonicalBrowser(

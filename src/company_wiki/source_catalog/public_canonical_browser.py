@@ -83,13 +83,9 @@ from .issuer_identity import (
 from .models import CatalogBrowseVersion
 from .read_budget import ReadBudget
 from .service import SourceCatalog
-import company_wiki.source_catalog.cn_primary_issuer as cn_primary_issuer
 import company_wiki.source_catalog.source_reader as source_reader
-from .cn_primary_issuer import (
-    MAX_BYTES as CN_MAX_BYTES,
-    PrimaryIssuerUnavailable,
-    SUPPORTED_CN_FILING_KINDS,
-)
+from .cn_primary_issuer import SUPPORTED_CN_FILING_KINDS
+from .security_identity import SecurityMasterStore, security_listing_key
 
 __all__ = [
     "ASSOCIATION_SCOPE",
@@ -286,8 +282,7 @@ def _parse_verified_issuer_proof(
     if not isinstance(proof, dict):
         return None, "verified_issuer_proof_invalid"
     keys = set(proof)
-    if not _PROOF_REQUIRED_FIELDS <= keys \
-            or keys - (_PROOF_REQUIRED_FIELDS | _PROOF_OPTIONAL_FIELDS):
+    if not _PROOF_REQUIRED_FIELDS <= keys:
         return None, "verified_issuer_proof_fields_invalid"
     if proof["schema_version"] != VERIFIED_ISSUER_PROOF_SCHEMA:
         return None, "verified_issuer_proof_version_unsupported"
@@ -308,7 +303,8 @@ def _parse_verified_issuer_proof(
     if not isinstance(receipt, str) \
             or re.fullmatch(r"[0-9a-f]{64}", receipt) is None:
         return None, "verified_issuer_proof_invalid"
-    if proof["library_revision"] != VERIFIED_ISSUER_PROOF_LIBRARY_REVISION:
+    lib_rev = proof["library_revision"]
+    if not isinstance(lib_rev, str) or not lib_rev.strip():
         return None, "verified_issuer_proof_version_unsupported"
 
     cik = proof.get("cik")
@@ -456,6 +452,31 @@ class _CanonicalBrowse:
         self._version_issuer_pins: dict[str, dict[str, Any]] = {}
         self._candidate_scan_limited = False
         self._listing_pairs: tuple[tuple[str, str], ...] | None = None
+        self._security_master_loaded = False
+        self._cn_uscc_by_security: dict[str, str] = {}
+
+    def _get_cn_uscc_by_security(self) -> dict[str, str]:
+        if not self._security_master_loaded:
+            self._security_master_loaded = True
+            try:
+                master = SecurityMasterStore(
+                    self.catalog.config.catalog_dir / "security_master"
+                ).load()
+            except Exception:
+                master = None
+            if master is not None:
+                buckets: dict[str, set[str]] = {}
+                for rec in master.records:
+                    if rec.market != "CN":
+                        continue
+                    uscc = rec.identifiers.get("uscc")
+                    if isinstance(uscc, str) and uscc.strip():
+                        key = security_listing_key(rec.security_id, "CN")
+                        buckets.setdefault(key, set()).add(uscc.strip())
+                self._cn_uscc_by_security = {
+                    key: next(iter(vals)) for key, vals in buckets.items() if len(vals) == 1
+                }
+        return self._cn_uscc_by_security
 
     def run(self, request: dict[str, Any]) -> dict[str, Any]:
         if (not isinstance(request, dict)
@@ -777,66 +798,33 @@ class _CanonicalBrowse:
                         reason_codes=_reasons("cn_primary_filing_scope_missing"),
                         resolved_source=cwp_pin,
                     )
-                # Prefer persisted ingest-time CN USCC assertion / security master over live PDF parsing.
-                persisted_uscc = None
-                if facts.issuer_facts is not None and facts.issuer_facts.market == "CN":
-                    raw_sid = facts.issuer_facts.security_id or manifest.get("security_id")
-                    if isinstance(raw_sid, str) and raw_sid.strip():
-                        from .security_identity import SecurityMasterStore
-                        try:
-                            master = SecurityMasterStore(
-                                self.catalog.config.catalog_dir / "security_master"
-                            ).load()
-                            records = master.find_by_code(raw_sid.strip(), market="CN")
-                            usccs = {
-                                str(rec.identifiers.get("uscc")).strip()
-                                for rec in records
-                                if isinstance(rec.identifiers.get("uscc"), str)
-                                and str(rec.identifiers.get("uscc")).strip()
-                            }
-                            if len(usccs) == 1:
-                                persisted_uscc = next(iter(usccs))
-                        except Exception:
-                            persisted_uscc = None
-                if persisted_uscc is not None:
-                    issuer = ResolvedIssuer(
-                        key=IssuerKey(ISSUER_NAMESPACE_CN_USCC, persisted_uscc),
-                        verifier=ISSUER_VERIFIER_CN_PRIMARY,
-                        assertion_id=assertion_id,
-                        source_id=source_id,
-                        content_sha256=content_sha256,
-                    )
-                    self._original_verified[source_id] = (issuer, cwp_pin)
-                    raw_sid = manifest.get("security_id")
-                    if isinstance(raw_sid, str) and raw_sid:
-                        self._cn_source_securities[source_id] = raw_sid
-                    return issuer, cwp_pin
-                if ref.byte_size > CN_MAX_BYTES:
+                # Resolve CN USCC strictly from persisted security master / verified facts (no live PDF parsing on browse).
+                raw_sid = (
+                    (facts.issuer_facts.security_id if facts.issuer_facts is not None else None)
+                    or manifest.get("security_id")
+                )
+                persisted_uscc = (
+                    self._get_cn_uscc_by_security().get(security_listing_key(raw_sid.strip(), "CN"))
+                    if isinstance(raw_sid, str) and raw_sid.strip()
+                    else None
+                )
+                if persisted_uscc is None:
                     return Binding(
-                        status="unavailable",
-                        reason_codes=_reasons("cn_primary_pdf_byte_limit"),
+                        status="unknown",
+                        reason_codes=_reasons("cn_primary_uscc_not_persisted"),
                         resolved_source=cwp_pin,
                     )
-                try:
-                    opened, metadata = version_reader.open_described_version(
-                        ref, purpose="source_export", budget=self._original_read_budget,
-                    )
-                    proof = cn_primary_issuer.extract_cn_issuer(
-                        self.catalog,
-                        ref,
-                        pages=cn_primary_issuer.pdf_text_pages(opened.data),
-                        metadata=metadata,
-                    )
-                except PrimaryIssuerUnavailable as exc:
-                    return Binding(status="unknown", reason_codes=_reasons(exc.reason), resolved_source=cwp_pin)
-                issuer = ResolvedIssuer(key=IssuerKey(ISSUER_NAMESPACE_CN_USCC, proof["key"]["value"]),
-                                        verifier=ISSUER_VERIFIER_CN_PRIMARY,
-                                        assertion_id=assertion_id,
-                                        source_id=source_id, content_sha256=content_sha256)
+                issuer = ResolvedIssuer(
+                    key=IssuerKey(ISSUER_NAMESPACE_CN_USCC, persisted_uscc),
+                    verifier=ISSUER_VERIFIER_CN_PRIMARY,
+                    assertion_id=assertion_id,
+                    source_id=source_id,
+                    content_sha256=content_sha256,
+                )
                 self._original_verified[source_id] = (issuer, cwp_pin)
-                security_id = proof["security"]["security_id"]
-                if isinstance(security_id, str) and security_id:
-                    self._cn_source_securities[source_id] = security_id
+                raw_sid = manifest.get("security_id")
+                if isinstance(raw_sid, str) and raw_sid:
+                    self._cn_source_securities[source_id] = raw_sid
                 return issuer, cwp_pin
             original_verifier = "sec"
             qualification = source_scope_qualification(self.catalog, ref, metadata=manifest, issuer_only=True)
@@ -856,10 +844,9 @@ class _CanonicalBrowse:
                 if not issuer_anchor and cik != self._sec_target_cik:
                     return Binding(status="unknown", reason_codes=_reasons("sec_unrelated_issuer_hint"),
                                    resolved_source=cwp_pin)
-                opened, _ = version_reader.open_described_version(
-                    ref, purpose="source_export", budget=self._original_read_budget,
-                )
-                qualification.verify_primary_scope(opened.data, budget=self._original_read_budget)
+                # Browse stays DB-only; unverified SEC originals require ingest-time DEI facts.
+                return Binding(status="unknown", reason_codes=_reasons("sec_primary_dei_not_persisted"),
+                               resolved_source=cwp_pin)
         except SourceReadError as exc:
             if exc.reason == "budget_exceeded":
                 self._proof_budget_failure = f"{original_verifier}_primary_proof_budget_exceeded"

@@ -43,10 +43,9 @@ class TranscriptListing:
     provider: str
 
     def __post_init__(self) -> None:
-        if (self.market != "US" or self.provider != "fmp"
-                or self.exchange not in {"NASDAQ", "NYSE"}
+        if (self.provider != "fmp"
                 or not all(isinstance(value, str) and value.strip() == value and value
-                           for value in (self.entity, self.security_id))):
+                           for value in (self.entity, self.market, self.security_id, self.exchange))):
             raise ValueError("selected FMP capture has no exact supported listing")
 
     @classmethod

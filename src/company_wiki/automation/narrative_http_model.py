@@ -163,12 +163,6 @@ def model_options_from_config(llm: _LLMConfig, *, purpose: str = "narrative") ->
         options["reasoning_split"] = True
     resolver = getattr(llm, "generation_options", None)
     generation = resolver(purpose) if callable(resolver) else {}
-    if (
-        llm.provider == "minimax"
-        and llm.model.strip().casefold() == "minimax-m3.1-flash"
-        and generation.get("thinking") == {"type": "disabled"}
-    ):
-        raise ValueError("MINIMAX_M3_1_FLASH_THINKING_CANNOT_BE_DISABLED")
     if "thinking" in generation:
         options["thinking"] = generation["thinking"]["type"]
     if "reasoning_effort" in generation:
@@ -189,8 +183,8 @@ class NarrativeHTTPModel:
         api_key_env: str,
         max_output_tokens: int = 2400,
         timeout_seconds: float = 60,
-        max_request_bytes: int = 262_144,
-        max_response_bytes: int = 262_144,
+        max_request_bytes: int = 4 * 1024 * 1024,
+        max_response_bytes: int = 4 * 1024 * 1024,
         allow_local_http: bool = False,
         thinking: str | None = None,
         reasoning_effort: str | None = None,
@@ -226,12 +220,15 @@ class NarrativeHTTPModel:
         if parsed.scheme != "https":
             if parsed.scheme != "http" or not allow_local_http:
                 raise ValueError("endpoint must use HTTPS")
-            try:
-                loopback = ipaddress.ip_address(parsed.hostname).is_loopback
-            except ValueError:
-                loopback = False
+            if parsed.hostname.casefold() == "localhost":
+                loopback = True
+            else:
+                try:
+                    loopback = ipaddress.ip_address(parsed.hostname).is_loopback
+                except ValueError:
+                    loopback = False
             if not loopback:
-                raise ValueError("HTTP endpoint must be an explicit loopback IP")
+                raise ValueError("HTTP endpoint must be localhost or a loopback IP")
         if (
             isinstance(timeout_seconds, bool)
             or not isinstance(timeout_seconds, (int, float))

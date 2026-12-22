@@ -38,8 +38,8 @@ class NormalizationLimits:
 
     max_source_bytes: int = 64 * 1024 * 1024
     max_total_uncompressed_bytes: int = 512 * 1024 * 1024
-    max_text_output_bytes: int = 16 * 1024 * 1024
-    max_units: int = 20_000
+    max_text_output_bytes: int = 64 * 1024 * 1024
+    max_units: int = 200_000
     max_pages: int = 5_000
     max_media_bytes: int = 256 * 1024 * 1024
     deadline: float | None = None

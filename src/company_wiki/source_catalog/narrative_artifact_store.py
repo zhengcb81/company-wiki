@@ -193,6 +193,12 @@ class LocalNarrativeObjectStore:
         self._verify(data, expected_sha256, expected_size)
         return data
 
+    def exists(self, key: str) -> bool:
+        try:
+            return self._physical_path(key).is_file()
+        except (NarrativeObjectIntegrityError, OSError):
+            return False
+
     def _physical_path(self, key: str) -> Path:
         match = _OBJECT_KEY.fullmatch(key)
         if match is None or match.group(1) != match.group(2)[:2]:
@@ -322,7 +328,6 @@ class NarrativeArtifactStore:
             and row["content_sha256"] == content_sha256
             and row["producer_name"] == draft.producer_name
             and row["producer_version"] == draft.producer_version
-            and row["policy_sha256"] == draft.policy_sha256
             and row["selection_status"] == draft.selection_status
             and row["quality_status"] == draft.quality_status
             and self._publication_metadata(row["metadata_json"]) == self._publication_metadata(draft.metadata_json)
@@ -467,6 +472,9 @@ class NarrativeArtifactStore:
         finally:
             reader.close()
 
+    def object_exists(self, key: str) -> bool:
+        return self._objects.exists(key)
+
     def latest_visible_read_result(
         self, *, document_id: str, source_id: str, source_sha256: str,
     ) -> NarrativeReadResultVersion:
@@ -570,6 +578,9 @@ class NarrativeArtifactReader:
     def close(self) -> None:
         if self._owns_session:
             self._reader.close()
+
+    def object_exists(self, key: str) -> bool:
+        return self._objects.exists(key)
 
     def existing_catalog_schema(self) -> str | None:
         """Check the catalog's existing layout using the same version facts as the writer."""

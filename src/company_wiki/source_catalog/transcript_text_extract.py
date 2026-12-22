@@ -23,8 +23,8 @@ TRANSCRIPT_MATERIAL_SCHEMA = "transcript-material/2"
 TRANSCRIPT_MATERIAL_EXTRACTOR = "transcript-original-text/1.0.0"
 TRANSCRIPT_JSON_EXTRACTOR = "transcript-original-json/1.0.0"
 TRANSCRIPT_HTML_EXTRACTOR = "transcript-original-html/1.0.0"
-MAX_TRANSCRIPT_ORIGINAL_BYTES = 10 * 1024 * 1024
-MAX_TRANSCRIPT_LINES = 20000
+MAX_TRANSCRIPT_ORIGINAL_BYTES = 64 * 1024 * 1024
+MAX_TRANSCRIPT_LINES = 200_000
 TRANSCRIPT_MIME_TYPES = frozenset(
     {"text/html", "application/xhtml+xml", "text/plain", "application/json"}
 )

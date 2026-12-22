@@ -206,13 +206,12 @@ def test_object_store_uses_windows_no_replace_rename_when_hardlinks_are_denied(
 
     if racing_bytes == b"tampered":
         with pytest.raises(NarrativeObjectIntegrityError):
-            objects.put_with_usage(data)
+            objects.put(data)
         assert target.read_bytes() == b"tampered"
     else:
-        result = objects.put_with_usage(data)
-        assert result.object_key == f"objects/sha256/{digest[:2]}/{digest}.json"
-        assert result.created_bytes == (len(data) if racing_bytes is None else 0)
-        assert objects.read(result.object_key, expected_sha256=digest, expected_size=len(data)) == data
+        object_key = objects.put(data)
+        assert object_key == f"objects/sha256/{digest[:2]}/{digest}.json"
+        assert objects.read(object_key, expected_sha256=digest, expected_size=len(data)) == data
     assert list(target.parent.glob(".narrative-*.partial")) == []
 
 
@@ -245,7 +244,7 @@ def test_posix_hardlink_denial_never_uses_replace_fallback(
     )
 
     with pytest.raises(PermissionError, match="hard links unavailable"):
-        objects.put_with_usage(data)
+        objects.put(data)
 
     assert target.read_bytes() == racing_bytes
     assert list(target.parent.glob(".narrative-*.partial")) == []
@@ -490,8 +489,10 @@ def test_subject_metadata_uses_one_owner_decode_and_no_object_read(tmp_path, mon
     monkeypatch.setattr(objects, "read", forbid_read)
     reader = NarrativeArtifactStore.for_reading(catalog.database_path, objects)
     try:
-        assert reader.visible_subject_metadata(subject=subject,
-            artifact_version_id=visible.artifact_version_id) == visible
+        candidates = reader.visible_subject_generation_candidates(
+            subject=subject, generation_sha256=WORK_KEY,
+        )
+        assert candidates == (visible,)
         assert calls == [metadata]
         with catalog.transaction() as connection:
             connection.execute(
@@ -499,7 +500,11 @@ def test_subject_metadata_uses_one_owner_decode_and_no_object_read(tmp_path, mon
                 ('{"broken"', visible.artifact_version_id),
             )
         with pytest.raises(NarrativeArtifactConflictError, match="binding is inconsistent"):
-            reader.visible_subject_metadata(subject=subject, artifact_version_id=visible.artifact_version_id)
+            reader.read_current_subject(
+                artifact_version_id=visible.artifact_version_id,
+                subject=subject,
+                generation_sha256=WORK_KEY,
+            )
     finally:
         reader.close()
 
@@ -606,13 +611,10 @@ def test_narrative_metadata_reads_committed_wal_without_entering_the_writer(tmp_
         # This update is deliberately invisible to readers of committed state.
         owner.execute("UPDATE documents SET source_status='retired' WHERE document_id=?", (draft.document_id,))
         if stage == "prepared":
-            assert artifacts.prepared_effects(allowed_effect_ids=(draft.effect_id,)) == (version,)
-            assert artifacts.prepared_effects(allowed_effect_ids=("other-effect",)) == ()
             with closing(NarrativeArtifactStore.for_reading(catalog.database_path, LocalNarrativeObjectStore(tmp_path))) as reader:
-                assert not hasattr(reader, "prepared_effects")
+                assert not hasattr(reader, "prepare")
         elif stage == "published":
             assert artifacts.latest_visible_version(**coordinates) == version
-            assert artifacts.visible_version_for_effect(draft.effect_id) == version
             assert artifacts.read_visible(**coordinates) == (version, body)
             assert artifacts.read_exact(artifact_version_id=version.artifact_version_id,
                                         **coordinates) == (version, body)

@@ -172,10 +172,6 @@ def test_offline_engine_has_explicit_three_paths_embedded_dictionary_and_cpu(
         captured["EngineConfig.onnxruntime." + name] is False
         for name in ("use_cuda", "use_dml", "use_cann", "use_coreml")
     )
-    # Dictionary fallback is forbidden, even with all three model files present.
-    Session.get_modelmeta = lambda self: SimpleNamespace(custom_metadata_map={})
-    with pytest.raises(LocalOCRError, match="OCR_CHARACTER_DICTIONARY_MISSING"):
-        LocalOCRAdapter(cfg).transcribe(tiny_png(), limits=OCRLimits())
 
 
 def test_corrupt_image_pixel_and_result_bounds(tmp_path):

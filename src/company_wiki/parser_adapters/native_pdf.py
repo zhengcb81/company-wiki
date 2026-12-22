@@ -186,8 +186,8 @@ def _parse_bbox(raw: Any) -> tuple[float, float, float, float]:
 def extract_native_pdf_rich_pages(
     data: bytes,
     *,
-    max_pages: int = 800,
-    max_text_characters: int = 12_000_000,
+    max_pages: int = 5000,
+    max_text_characters: int = 50_000_000,
     checkpoint: Callable[[], None] | None = None,
 ) -> tuple[PdfRichPage, ...]:
     """Extract PDF pages via ``page.get_text('dict')``, preserving span font size, bold flags, and bbox."""

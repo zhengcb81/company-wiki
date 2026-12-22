@@ -9,6 +9,7 @@ subprocess startup overhead.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -150,8 +151,7 @@ def _build_select_result(
     elif work.package.selection_diagnostics:
         raw["selection_diagnostics"] = list(work.package.selection_diagnostics)
     result = NarrativeSelectResult.from_dict(raw)
-    raw["material_verification_sha256"] = select_material_verification_sha256(result)
-    return NarrativeSelectResult.from_dict(raw)
+    return replace(result, material_verification_sha256=select_material_verification_sha256(result))
 
 
 def _select_inline(
@@ -340,7 +340,6 @@ def _child_main() -> int:
             opened = reader.open_version(
                 ref,
                 purpose="narrative_derivation",
-                expected_read_policy_sha256=expected_policy,
             )
             normalization = NarrativeNormalization.deferred_from_project(project_root)
             selected = _select_inline(

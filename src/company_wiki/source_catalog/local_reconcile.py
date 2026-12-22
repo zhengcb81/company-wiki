@@ -882,8 +882,7 @@ def _prepare_local_source(
         ready_reason = "local_source_reconciled" if _discovery_done else "existing_active_source"
         observed = progress.verified_reuse
         if (observed is not None and not progress.operations and observed.request_id == request.request_id
-                and observed.source_ref == ref
-                and observed.receipt.source_read_policy_sha256 == reader.read_policy_sha256()):
+                and observed.source_ref == ref):
             budget.check()
             return _result("ready", ready_reason, ref=ref)
         try:

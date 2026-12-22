@@ -902,12 +902,19 @@ class CanonicalSourceWriter:
             raise CanonicalImportError("staged path is not a regular file")
         if staged.stat().st_size != receipt.byte_size:
             raise CanonicalImportError("staged byte_size does not match receipt")
-        if _hash_file(staged) != receipt.content_sha256:
+        digest = hashlib.sha256()
+        first_chunk = True
+        with staged.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                if first_chunk:
+                    first_chunk = False
+                    if receipt.mime_type == "application/pdf" and not chunk.startswith(b"%PDF-"):
+                        raise CanonicalImportError("staged PDF does not have PDF magic")
+                digest.update(chunk)
+        if first_chunk and receipt.mime_type == "application/pdf":
+            raise CanonicalImportError("staged PDF does not have PDF magic")
+        if digest.hexdigest() != receipt.content_sha256:
             raise CanonicalImportError("staged SHA-256 does not match receipt")
-        if receipt.mime_type == "application/pdf":
-            with staged.open("rb") as stream:
-                if stream.read(5) != b"%PDF-":
-                    raise CanonicalImportError("staged PDF does not have PDF magic")
         return staged
 
     def _reactivate_if_retired(self, content_sha256: str) -> None:

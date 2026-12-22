@@ -796,7 +796,6 @@ def summarize_item(
                 reader.open_version(
                     current,
                     purpose="narrative_derivation",
-                    expected_read_policy_sha256=policy,
                 )
                 if need_inline_open
                 else None

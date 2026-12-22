@@ -815,17 +815,18 @@ class AcquisitionCoordinator:
         if stat.st_size != receipt.byte_size:
             raise AcquisitionError("receipt byte_size does not match staged file")
         digest = hashlib.sha256()
+        first_chunk = True
         with path.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                if first_chunk:
+                    first_chunk = False
+                    if receipt.mime_type == "application/pdf" and not chunk.startswith(b"%PDF-"):
+                        raise AcquisitionError("staged PDF does not have PDF magic")
                 digest.update(chunk)
+        if first_chunk and receipt.mime_type == "application/pdf":
+            raise AcquisitionError("staged PDF does not have PDF magic")
         if digest.hexdigest() != receipt.content_sha256:
             raise AcquisitionError("receipt SHA-256 does not match staged file")
-        if (
-            receipt.mime_type == "application/pdf"
-        ):
-            with path.open("rb") as stream:
-                if stream.read(5) != b"%PDF-":
-                    raise AcquisitionError("staged PDF does not have PDF magic")
         if not 200 <= receipt.http_status < 300:
             raise AcquisitionError("receipt HTTP status is not successful")
 

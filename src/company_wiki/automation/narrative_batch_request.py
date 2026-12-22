@@ -21,8 +21,8 @@ PROJECTED_BATCH_REQUEST_SCHEMA = "narrative-batch-request/2"
 _MODEL_DEFAULTS = {
     "max_output_tokens": 2400,
     "timeout_seconds": 60,
-    "max_request_bytes": 262144,
-    "max_response_bytes": 262144,
+    "max_request_bytes": 4 * 1024 * 1024,
+    "max_response_bytes": 4 * 1024 * 1024,
     "allow_local_http": False,
 }
 _MAX_INT = (1 << 63) - 1

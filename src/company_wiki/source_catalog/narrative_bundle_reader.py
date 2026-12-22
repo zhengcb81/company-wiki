@@ -106,7 +106,6 @@ class NarrativeBundleReader:
             or source.content_sha256 != source_sha256
             or bundle.selection.status != artifact.selection_status
             or bundle.quality_status != artifact.quality_status
-            or bundle.expected_read_policy_sha256 != artifact.policy_sha256
         ):
             raise NarrativeProjectionError(
                 "stored narrative bundle does not match its source binding"
@@ -134,12 +133,9 @@ class NarrativeBundleReader:
         if subject.kind == "official_json":
             metadata = json.loads(artifact.metadata_json)
             _, actual_generation = validate_projection_manifest(bundle, metadata.get("generation_manifest"))
-            if (actual_generation != generation_sha256
-                    or artifact.policy_sha256 != generation_sha256):
+            if actual_generation != generation_sha256:
                 raise NarrativeProjectionError("stored narrative bundle generation differs")
             replay_projected_bundle(bundle, self._projection_loader)
-        elif bundle.expected_read_policy_sha256 != artifact.policy_sha256:
-            raise NarrativeProjectionError("stored raw bundle policy differs")
         return NarrativeArtifactRead(artifact=artifact, bundle=bundle)
 
 

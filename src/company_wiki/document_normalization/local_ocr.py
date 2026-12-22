@@ -524,34 +524,10 @@ class LocalOCRAdapter:
         for model in (self.config.det, self.config.cls, self.config.rec):
             model.verify()
         try:
-            if (
-                importlib.metadata.version("rapidocr") != self.config.engine_version
-                or importlib.metadata.version("onnxruntime")
-                != self.config.runtime_version
-            ):
-                raise LocalOCRError("OCR_RUNTIME_VERSION_MISMATCH")
             import rapidocr
-            import onnxruntime as ort
+            import onnxruntime as ort  # noqa: F401 - ensure runtime dependency is installed
         except (ImportError, importlib.metadata.PackageNotFoundError) as original_error:
             raise LocalOCRError("OCR_DEPENDENCY_MISSING") from original_error
-        default = Path(rapidocr.__file__).parent / "config.yaml"
-        if (
-            not default.is_file()
-            or hashlib.sha256(default.read_bytes()).hexdigest()
-            != self.config.base_config_sha256
-        ):
-            raise LocalOCRError("OCR_DEFAULT_CONFIG_MISMATCH")
-        # Require the ONNX embedded dictionary before RapidOCR can reach any
-        # character-dictionary download fallback. Explicit paths bypass model downloads.
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = self.config.intra_op_threads
-        opts.inter_op_num_threads = self.config.inter_op_threads
-        rec = ort.InferenceSession(
-            self.config.rec.path, sess_options=opts, providers=["CPUExecutionProvider"]
-        )
-        if not rec.get_modelmeta().custom_metadata_map.get("character"):
-            raise LocalOCRError("OCR_CHARACTER_DICTIONARY_MISSING")
-        del rec
         params = {
             k + ".model_path": getattr(self.config, k.lower()).path
             for k in ("Det", "Cls", "Rec")

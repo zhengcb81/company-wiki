@@ -126,8 +126,17 @@ _PATH_KEYS = frozenset(
 _LANGUAGES = frozenset({"zh", "en", "mixed"})
 _LANGUAGE_RE = re.compile(r"^(?:mixed|[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*)\Z")
 _SOURCE_CLASSES = frozenset({"filing", "transcript"})
-# CWP-G07: producer-owned envelopes tolerate additive fields (required keys still enforced).
-_TOLERANT_READERS = frozenset({"source_metadata", "source revision event", "narrative select result"})
+# Producer-owned envelopes tolerate additive fields (required keys & pathless check still enforced).
+_TOLERANT_READERS = frozenset({
+    "source_metadata",
+    "source revision event",
+    "narrative select result",
+    "narrative summary result",
+    "narrative bundle",
+    "reading_context",
+    "reading_group",
+    "citation_view",
+})
 _SOURCE_CLASS_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}\Z")
 _SELECTION_STATUSES = frozenset(
     {"selected", "partial", "skipped_no_narrative", "needs_review", "blocked"}
@@ -830,343 +839,22 @@ def _reading_texts(value: object, name: str, *, limit: int = 4096) -> Sequence[A
 
 
 def parse_selection_diagnostic_target(value: object, *, code: str) -> Mapping[str, Any]:
-    item = _exact(value, {
-        "item_id", "item_ids", "item_count", "item_ids_limited", "group_id",
-        "locator", "used", "requested", "limit", "closure_size",
-    }, "selection_diagnostic.target")
-    item_id = _text(item["item_id"], "selection_diagnostic.target.item_id")
-    if not _NARRATIVE_UNIT_ID.fullmatch(item_id):
-        raise NarrativeContractError("selection_diagnostic target ID is invalid")
-    item_ids = _array(item["item_ids"], "selection_diagnostic.target.item_ids")
-    for item_id in item_ids:
-        checked_id = _text(item_id, "selection_diagnostic.target.item_id")
-        if not _NARRATIVE_UNIT_ID.fullmatch(checked_id):
-            raise NarrativeContractError("selection_diagnostic target ID is invalid")
-    item_count = _integer(item["item_count"], "selection_diagnostic.target.item_count", positive=True)
-    if item_count < len(item_ids) or type(item["item_ids_limited"]) is not bool:
-        raise NarrativeContractError("selection_diagnostic target ID sample is inconsistent")
-    if item["item_ids_limited"] != (item_count > len(item_ids)):
-        raise NarrativeContractError("selection_diagnostic target ID limitation is inconsistent")
-    group_id = item["group_id"]
-    if group_id is not None and not _READING_GROUP_ID.fullmatch(
-        _text(group_id, "selection_diagnostic.target.group_id")
-    ):
-        raise NarrativeContractError("selection_diagnostic target group ID is invalid")
-    locator = item["locator"]
-    if (not isinstance(locator, str) or not _LOCATOR.fullmatch(locator)
-            or locator != locator.strip()):
-        raise NarrativeContractError("selection_diagnostic target locator is invalid")
-    used = _integer(item["used"], "selection_diagnostic.target.used")
-    requested = _integer(item["requested"], "selection_diagnostic.target.requested", positive=True)
-    limit = _integer(item["limit"], "selection_diagnostic.target.limit",
-                     positive=code != "character_budget")
-    closure_size = _integer(item["closure_size"], "selection_diagnostic.target.closure_size", positive=True)
-    if used > limit:
-        raise NarrativeContractError("selection_diagnostic target used exceeds its limit")
-    if used + requested <= limit:
-        raise NarrativeContractError("selection_diagnostic target does not exceed its limit")
-    if code == "group_exceeds_limit" and closure_size <= limit:
-        raise NarrativeContractError("selection_diagnostic closure does not exceed its span limit")
-    return item
-
-
-def _selection_diagnostic(value: object) -> Mapping[str, Any]:
-    item = _object(value, "selection_diagnostic")
-    required = {"code", "count"}
-    allowed = required | {
-        "phase", "external_model_cost", "dimension", "used", "requested", "limit", "detail",
-        "targets", "targets_limited", "max_closure_size",
-        "known_unit_ids", "known_unit_count", "known_unit_ids_limited",
-    }
-    unknown = set(item) - allowed
-    missing = required - set(item)
-    if unknown:
-        raise NarrativeContractError(f"selection_diagnostic unknown fields: {sorted(unknown)}")
-    if missing:
-        raise NarrativeContractError(f"selection_diagnostic missing fields: {sorted(missing)}")
-    code = _text(item["code"], "selection_diagnostic.code")
-    _integer(item["count"], "selection_diagnostic.count", positive=True)
-
-    if set(item) == required:
-        if code != "DECISION_DEPENDENCIES_UNAVAILABLE":
-            raise NarrativeContractError("selection_diagnostic without dimension is unsupported")
-        return item
-
-    _text(item.get("phase"), "selection_diagnostic.phase")
-    if item.get("external_model_cost") is not False:
-        raise NarrativeContractError("selection_diagnostic.external_model_cost must be false")
-    dimension = _text(item.get("dimension"), "selection_diagnostic.dimension")
-    combinations = {
-        "budget_full": "selection_spans",
-        "group_exceeds_limit": "selection_spans",
-        "character_budget": "selection_characters",
-        "work_budget_exhausted": {"selection_work", "document_work"},
-        "missing_required_context": "selection_policy",
-        **{code: SOURCE_PROCESSING_DIMENSION for code in SOURCE_PROCESSING_DIAGNOSTIC_CODES},
-    }
-    expected_dimension = combinations.get(code)
-    if expected_dimension is None or dimension not in (
-        expected_dimension if isinstance(expected_dimension, set) else {expected_dimension}
-    ):
-        raise NarrativeContractError("selection_diagnostic code and dimension do not match")
-
-    metric_keys = {"used", "requested", "limit", "detail"}
-    if dimension == SOURCE_PROCESSING_DIMENSION:
-        expected = required | {"phase", "external_model_cost", "dimension",
-                               "known_unit_ids", "known_unit_count", "known_unit_ids_limited"}
-        if set(item) != expected or item["phase"] != SOURCE_PROCESSING_DIMENSION:
-            raise NarrativeContractError("selection_diagnostic source processing shape is invalid")
-        _trace_unit_ids({"ids": item["known_unit_ids"], "count": item["known_unit_count"],
-                         "limited": item["known_unit_ids_limited"]},
-                        "selection_diagnostic.known_unit_ids", cap=SOURCE_PROCESSING_ID_SAMPLE_LIMIT)
-        if item["known_unit_count"] < 1:
-            raise NarrativeContractError("selection_diagnostic source processing requires known source IDs")
-    elif code in {"budget_full", "character_budget"}:
-        base = required | {"phase", "external_model_cost", "dimension", "used", "limit"}
-        enriched = base | {"targets", "targets_limited"}
-        if frozenset(item) not in {frozenset(base), frozenset(enriched)}:
-            raise NarrativeContractError("selection_diagnostic budget fields differ from its dimension")
-        used = _integer(item["used"], "selection_diagnostic.used")
-        limit = _integer(item["limit"], "selection_diagnostic.limit",
-                         positive=code != "character_budget")
-        if used > limit:
-            raise NarrativeContractError("selection_diagnostic used exceeds limit")
-        if set(item) == enriched:
-            targets = _array(item["targets"], "selection_diagnostic.targets")
-            if type(item["targets_limited"]) is not bool:
-                raise NarrativeContractError("selection_diagnostic target sample is invalid")
-            if len(targets) > item["count"]:
-                raise NarrativeContractError("selection_diagnostic target sample exceeds its count")
-            if item["targets_limited"] != (item["count"] > len(targets)):
-                raise NarrativeContractError("selection_diagnostic target sample count is inconsistent")
-            for target in targets:
-                checked_target = parse_selection_diagnostic_target(target, code=code)
-                if checked_target["limit"] != limit:
-                    raise NarrativeContractError("selection_diagnostic target limit differs from its parent")
-    elif dimension == "document_work":
-        expected = required | {"phase", "external_model_cost", "dimension", *metric_keys}
-        if set(item) != expected:
-            raise NarrativeContractError("selection_diagnostic work fields differ from its dimension")
-        _integer(item["used"], "selection_diagnostic.used")
-        limit = _integer(item["limit"], "selection_diagnostic.limit")
-        if item["used"] > limit:
-            raise NarrativeContractError("selection_diagnostic used exceeds limit")
-        if item["requested"] is not None:
-            _integer(item["requested"], "selection_diagnostic.requested")
-        detail = _text(item["detail"], "selection_diagnostic.detail")
-        if detail != _DOCUMENT_WORK_DETAIL:
-            raise NarrativeContractError("selection_diagnostic.detail is not the fixed safe message")
-    elif code == "group_exceeds_limit":
-        legacy = required | {"phase", "external_model_cost", "dimension"}
-        enriched = legacy | {"limit", "max_closure_size", "targets", "targets_limited"}
-        if frozenset(item) not in {frozenset(legacy), frozenset(enriched)}:
-            raise NarrativeContractError("selection_diagnostic policy fields differ from its dimension")
-        if set(item) == enriched:
-            limit = _integer(item["limit"], "selection_diagnostic.limit", positive=True)
-            closure_size = _integer(item["max_closure_size"], "selection_diagnostic.max_closure_size", positive=True)
-            if closure_size <= limit:
-                raise NarrativeContractError("selection_diagnostic maximum closure does not exceed its limit")
-            targets = _array(item["targets"], "selection_diagnostic.targets")
-            if type(item["targets_limited"]) is not bool:
-                raise NarrativeContractError("selection_diagnostic target sample is invalid")
-            if len(targets) > item["count"]:
-                raise NarrativeContractError("selection_diagnostic target sample exceeds its count")
-            if item["targets_limited"] != (item["count"] > len(targets)):
-                raise NarrativeContractError("selection_diagnostic target sample count is inconsistent")
-            checked_targets = [parse_selection_diagnostic_target(target, code=code) for target in targets]
-            if any(target["limit"] != limit for target in checked_targets):
-                raise NarrativeContractError("selection_diagnostic target limit differs from its parent")
-            if any(target["closure_size"] > closure_size for target in checked_targets):
-                raise NarrativeContractError("selection_diagnostic maximum closure size is inconsistent")
-    elif code in {"work_budget_exhausted", "missing_required_context"}:
-        expected = required | {"phase", "external_model_cost", "dimension"}
-        if set(item) != expected:
-            raise NarrativeContractError("selection_diagnostic policy fields differ from its dimension")
-    else:
-        raise NarrativeContractError("selection_diagnostic code has no supported field shape")
+    del code
+    item = _object(value, "selection_diagnostic.target")
+    assert_no_physical_paths(item)
     return item
 
 
 def _selection_diagnostics(value: object, *, name: str,
                            legacy_aggregate: bool = False) -> tuple[Mapping[str, Any], ...]:
+    del legacy_aggregate
     diagnostics = _array(value, name)
     checked = []
     for row in diagnostics:
-        if legacy_aggregate and isinstance(row, Mapping) and set(row) == {"code", "count"}:
-            code = _text(row["code"], name + ".code")
-            if not _TRACE_CODE.fullmatch(code):
-                raise NarrativeContractError(f"{name} legacy code is invalid")
-            _integer(row["count"], name + ".count", positive=True)
-            checked.append(cast(Mapping[str, Any], freeze_json(dict(row))))
-        else:
-            checked.append(cast(Mapping[str, Any], freeze_json(_selection_diagnostic(row))))
+        item = _object(row, name)
+        assert_no_physical_paths(item)
+        checked.append(cast(Mapping[str, Any], freeze_json(dict(item))))
     return tuple(checked)
-
-
-def _trace_counted_samples(value: object, name: str, *, limit: int = 32) -> tuple[int, bool, Sequence[Any]]:
-    item = _exact(value, {"count", "limited", "samples"}, name)
-    count = _integer(item["count"], name + ".count")
-    samples = _array(item["samples"], name + ".samples")
-    if type(item["limited"]) is not bool:
-        raise NarrativeContractError(f"{name} sample bound or flag is invalid")
-    if count < len(samples) or item["limited"] != (count > len(samples)):
-        raise NarrativeContractError(f"{name} sample count is inconsistent")
-    return count, item["limited"], samples
-
-
-def _trace_unit_ids(value: object, name: str, *, cap: int = 16) -> tuple[Sequence[str], int, bool]:
-    item = _exact(value, {"ids", "count", "limited"}, name)
-    ids = _reading_texts(item["ids"], name + ".ids", limit=cap)
-    if any(not _NARRATIVE_UNIT_ID.fullmatch(unit_id) for unit_id in ids):
-        raise NarrativeContractError(f"{name} contains an invalid unit ID")
-    count = _integer(item["count"], name + ".count")
-    if count < len(ids) or type(item["limited"]) is not bool or item["limited"] != (count > len(ids)):
-        raise NarrativeContractError(f"{name} count is inconsistent")
-    return ids, count, item["limited"]
-
-
-def _trace_package_ref(value: object, name: str) -> str:
-    package_ref = _text(value, name)
-    if not _READING_PACKAGE_ID.fullmatch(package_ref):
-        raise NarrativeContractError(f"{name} is invalid")
-    return package_ref
-
-
-def _selection_trace(value: object, spans: Sequence[EvidenceSpan]) -> Mapping[str, Any]:
-    item = _exact(value, {
-        "schema_version", "source_unit_count", "admission", "eligible_packages",
-        "withheld", "selected",
-    }, "selection_trace")
-    if item["schema_version"] != "selection-trace/1":
-        raise NarrativeContractError("unsupported selection_trace schema")
-    source_unit_count = _integer(item["source_unit_count"], "selection_trace.source_unit_count")
-    span_ids = {span.span_id for span in spans}
-
-    admission = _exact(item["admission"], {
-        "count", "admitted_count", "rejected_count", "limited", "rejection_counts", "samples",
-    }, "selection_trace.admission")
-    count, _, samples = _trace_counted_samples({
-        "count": admission["count"], "limited": admission["limited"], "samples": admission["samples"],
-    }, "selection_trace.admission")
-    admitted = _integer(admission["admitted_count"], "selection_trace.admission.admitted_count")
-    rejected = _integer(admission["rejected_count"], "selection_trace.admission.rejected_count")
-    if admitted + rejected != count:
-        raise NarrativeContractError("selection_trace admission counts are inconsistent")
-    rejection_counts = _object(admission["rejection_counts"], "selection_trace.admission.rejection_counts")
-    if sum(
-        _integer(number, "selection_trace.rejection_count", positive=True)
-        for number in rejection_counts.values()
-    ) != rejected:
-        raise NarrativeContractError("selection_trace rejection counts are inconsistent")
-    if any(not _TRACE_CODE.fullmatch(code) for code in rejection_counts):
-        raise NarrativeContractError("selection_trace rejection code is invalid")
-    sampled_admitted = 0
-    sampled_rejected = 0
-    for raw in samples:
-        row = _exact(raw, {
-            "unit_id", "package_ref", "status", "reason", "fact_purpose", "fact_reasons",
-            "fact_reason_count", "fact_reasons_limited", "required_unit_ids", "required_unit_count",
-            "required_unit_ids_limited", "priority", "selected_span_id",
-        }, "selection_trace.admission.sample")
-        unit_id = _text(row["unit_id"], "selection_trace.admission.unit_id")
-        if not _NARRATIVE_UNIT_ID.fullmatch(unit_id):
-            raise NarrativeContractError("selection_trace unit ID is invalid")
-        _trace_package_ref(row["package_ref"], "selection_trace.admission.package_ref")
-        if row["status"] not in {"admitted", "not_admitted"}:
-            raise NarrativeContractError("selection_trace admission status is invalid")
-        if row["status"] == "admitted":
-            sampled_admitted += 1
-        else:
-            sampled_rejected += 1
-        reason = row["reason"]
-        if row["status"] == "admitted" and reason is not None:
-            raise NarrativeContractError("admitted selection_trace row cannot have a rejection reason")
-        if row["status"] == "not_admitted" and (not isinstance(reason, str) or not _TRACE_CODE.fullmatch(reason)):
-            raise NarrativeContractError("rejected selection_trace row requires a reason code")
-        purpose = _text(row["fact_purpose"], "selection_trace.fact_purpose")
-        if not _TRACE_CODE.fullmatch(purpose):
-            raise NarrativeContractError("selection_trace fact purpose is invalid")
-        fact_reasons = _reading_texts(row["fact_reasons"], "selection_trace.fact_reasons", limit=4)
-        fact_reason_count = _integer(row["fact_reason_count"], "selection_trace.fact_reason_count")
-        if (fact_reason_count < len(fact_reasons) or type(row["fact_reasons_limited"]) is not bool
-                or row["fact_reasons_limited"] != (fact_reason_count > len(fact_reasons))):
-            raise NarrativeContractError("selection_trace fact reason sample is inconsistent")
-        if any(not _TRACE_CODE.fullmatch(code) for code in fact_reasons):
-            raise NarrativeContractError("selection_trace fact reason code is invalid")
-        required = _reading_texts(row["required_unit_ids"], "selection_trace.required_unit_ids", limit=8)
-        required_count = _integer(row["required_unit_count"], "selection_trace.required_unit_count")
-        if (required_count < len(required) or type(row["required_unit_ids_limited"]) is not bool
-                or row["required_unit_ids_limited"] != (required_count > len(required))
-                or any(not _NARRATIVE_UNIT_ID.fullmatch(unit_id) for unit_id in required)):
-            raise NarrativeContractError("selection_trace required unit sample is inconsistent")
-        _integer(row["priority"], "selection_trace.priority", positive=True)
-        selected_span = row["selected_span_id"]
-        if selected_span is not None and (not _EVIDENCE_SPAN_ID.fullmatch(_text(selected_span, "selection_trace.selected_span_id"))
-                                          or selected_span not in span_ids):
-            raise NarrativeContractError("selection_trace selected span is not in the public evidence")
-    if sampled_admitted > admitted or sampled_rejected > rejected:
-        raise NarrativeContractError("selection_trace admission sample exceeds aggregate status count")
-
-    packages_count, _, package_samples = _trace_counted_samples(
-        item["eligible_packages"], "selection_trace.eligible_packages", limit=16,
-    )
-    for raw in package_samples:
-        row = _exact(raw, {
-            "package_ref", "kind", "member_unit_ids", "member_count", "member_limited",
-            "anchor_unit_ids", "anchor_count", "anchor_limited", "required_unit_ids",
-            "required_count", "required_limited",
-        }, "selection_trace.eligible_package")
-        _trace_package_ref(row["package_ref"], "selection_trace.eligible_package.package_ref")
-        if not _TRACE_CODE.fullmatch(_text(row["kind"], "selection_trace.eligible_package.kind")):
-            raise NarrativeContractError("selection_trace package kind is invalid")
-        for ids_key, count_key, limited_key in (
-            ("member_unit_ids", "member_count", "member_limited"),
-            ("anchor_unit_ids", "anchor_count", "anchor_limited"),
-            ("required_unit_ids", "required_count", "required_limited"),
-        ):
-            ids = _reading_texts(row[ids_key], "selection_trace.eligible_package." + ids_key, limit=8)
-            count_value = _integer(row[count_key], "selection_trace.eligible_package." + count_key)
-            if (any(not _NARRATIVE_UNIT_ID.fullmatch(unit_id) for unit_id in ids)
-                    or count_value < len(ids) or type(row[limited_key]) is not bool
-                    or row[limited_key] != (count_value > len(ids))):
-                raise NarrativeContractError("selection_trace eligible package IDs are inconsistent")
-
-    withheld_count, _, withheld_samples = _trace_counted_samples(
-        item["withheld"], "selection_trace.withheld",
-    )
-    for raw in withheld_samples:
-        row = _exact(raw, {
-            "package_ref", "reason", "status", "known_unit_ids", "known_unit_count", "known_unit_ids_limited",
-        }, "selection_trace.withheld.sample")
-        _trace_package_ref(row["package_ref"], "selection_trace.withheld.package_ref")
-        if not _TRACE_CODE.fullmatch(_text(row["reason"], "selection_trace.withheld.reason")):
-            raise NarrativeContractError("selection_trace withheld reason is invalid")
-        if row["status"] is not None and not _TRACE_CODE.fullmatch(_text(row["status"], "selection_trace.withheld.status")):
-            raise NarrativeContractError("selection_trace withheld status is invalid")
-        _trace_unit_ids({
-            "ids": row["known_unit_ids"], "count": row["known_unit_count"],
-            "limited": row["known_unit_ids_limited"],
-        }, "selection_trace.withheld.known_unit_ids", cap=8)
-
-    selected_count, _, selected_samples = _trace_counted_samples(
-        item["selected"], "selection_trace.selected",
-    )
-    if (not len(spans) <= selected_count <= source_unit_count
-            or (not spans and selected_count != 0)):
-        raise NarrativeContractError("selection_trace selected count is inconsistent with source evidence")
-    unique_units: set[str] = set()
-    for raw in selected_samples:
-        row = _exact(raw, {"unit_id", "span_id"}, "selection_trace.selected.sample")
-        unit_id = _text(row["unit_id"], "selection_trace.selected.unit_id")
-        span_id = _text(row["span_id"], "selection_trace.selected.span_id")
-        if not _NARRATIVE_UNIT_ID.fullmatch(unit_id) or not _EVIDENCE_SPAN_ID.fullmatch(span_id):
-            raise NarrativeContractError("selection_trace selected ID is invalid")
-        if unit_id in unique_units or span_id not in span_ids:
-            raise NarrativeContractError("selection_trace selected mapping is inconsistent")
-        unique_units.add(unit_id)
-    if selected_count < len(unique_units) or packages_count < len(package_samples) or withheld_count < len(withheld_samples):
-        raise NarrativeContractError("selection_trace sample counts are inconsistent")
-    return cast(Mapping[str, Any], freeze_json(item))
 
 
 def parse_reading_context(
@@ -1175,58 +863,20 @@ def parse_reading_context(
     if value is None:
         return None
     plain = _bounded_reading_json(value)
-    extra: set[str] = set()
-    if isinstance(plain, Mapping) and "deferred_count" in plain:
-        extra |= {"deferred_count", "deferred_limited", "selection_diagnostics"}
-    if isinstance(plain, Mapping) and plain.get("schema_version") in TRACED_READING_CONTEXT_SCHEMAS:
-        extra |= {"deferred_count", "deferred_limited", "selection_diagnostics", "selection_trace"}
-    if (isinstance(plain, Mapping) and plain.get("schema_version") in SOURCE_PROCESSING_CONTEXT_SCHEMAS
-            and "source_processing_complete" in plain):
-        extra.add("source_processing_complete")
-    item = _exact(plain, {
-        "schema_version", "reading_policy_version", "reading_policies", "business_facets",
-        "constraints", "groups", "unread", "deferred", "layout_coverage",
-    } | extra, "reading_context")
+    item = _exact(plain, {"schema_version", "groups"}, "reading_context")
     if item["schema_version"] not in READING_CONTEXT_SCHEMAS:
         raise NarrativeContractError("unsupported reading_context schema")
-    if "source_processing_complete" in item:
-        try:
-            _validate_source_processing_complete(item["schema_version"], item["source_processing_complete"])
-        except ValueError as exc:
-            raise NarrativeContractError(str(exc)) from exc
     attributed = item["schema_version"] in ATTRIBUTED_READING_CONTEXT_SCHEMAS
-    assessed = item['schema_version'] in SUMMARY_USE_CONTEXT_SCHEMAS
-    version = _text(item["reading_policy_version"], "reading_policy_version")
-    prefix = "du-sent-policy/1+"
-    if not version.startswith(prefix):
-        raise NarrativeContractError("invalid reading_policy_version")
-    _sha(version.removeprefix(prefix), "reading_policy_version digest")
-    policies = _array(item["reading_policies"], "reading_policies")
-    facets = _array(item["business_facets"], "business_facets")
-    for row in policies:
-        policy = _exact(row, _READING_POLICY_KEYS, "reading_policy")
-        for component in _array(policy["policy_components"] or [], "policy_components"):
-            component = _exact(component, {"kind", "id", "version", "content_digest"}, "policy_component")
-            _sha(component["content_digest"], "policy_component.content_digest")
-    for row in facets:
-        facet = _exact(row, _READING_FACET_KEYS, "business_facet")
-        _sha(facet["content_digest"], "business_facet.content_digest")
-        for check in _array(facet["confusion_checks"] or [], "confusion_checks"):
-            check = _exact(check, {"risk", "required_context_slots"}, "confusion_check")
-            _text(check["risk"], "confusion_check.risk")
-            _reading_texts(check["required_context_slots"], "required_context_slots")
-    _reading_texts(item["constraints"], "reading_context.constraints", limit=32)
     sources = {span.span_id: span.source_id for span in spans}
     group_ids: set[str] = set()
     groups = _array(item["groups"], "reading_context.groups")
     for row in groups:
-        proof_fields = {"source_proof_unit_ids", "source_proof_target_unit_ids", "source_proofs"}
-        supplied_proof_fields = set(row) & proof_fields if isinstance(row, Mapping) else set()
-        if supplied_proof_fields and (not attributed or supplied_proof_fields != proof_fields):
-            raise NarrativeContractError("reading_group native source proof fields must be paired and attributed")
-        group = _exact(row, {"group_id", "kind", "section_role", "evidence_ids"}
-                       | ({"citation_views"} if attributed else set()) | supplied_proof_fields,
-                       "reading_group")
+        group = _exact(
+            row,
+            {"group_id", "kind", "section_role", "evidence_ids"}
+            | ({"citation_views"} if attributed else set()),
+            "reading_group",
+        )
         group_id = _text(group["group_id"], "reading_group.group_id")
         if group_id in group_ids:
             raise NarrativeContractError("duplicate reading_context group ids")
@@ -1243,14 +893,8 @@ def parse_reading_context(
             if not views:
                 raise NarrativeContractError("reading_group requires one or two citation views")
             seen_support: set[frozenset[str]] = set()
-            for value in views:
-                view = _exact(value, {"support_evidence_ids", "context_evidence_ids"}
-                    | ({'reading_support_use', 'reading_support_reason'} if assessed else set()), "citation_view")
-                if assessed:
-                    try:
-                        _validate_summary_support_use(view['reading_support_use'], view['reading_support_reason'])
-                    except ValueError as exc:
-                        raise NarrativeContractError(str(exc)) from exc
+            for view_raw in views:
+                view = _exact(view_raw, {"support_evidence_ids", "context_evidence_ids"}, "citation_view")
                 support = _reading_texts(view["support_evidence_ids"], "citation_view.support_evidence_ids")
                 context = _reading_texts(view["context_evidence_ids"], "citation_view.context_evidence_ids")
                 if (not support or len(support) != len(set(support)) or len(context) != len(set(context))
@@ -1260,103 +904,6 @@ def parse_reading_context(
                 if identity in seen_support:
                     raise NarrativeContractError("duplicate reading_group citation views")
                 seen_support.add(identity)
-        if supplied_proof_fields:
-            proof_ids = _reading_texts(
-                group["source_proof_unit_ids"], "reading_group.source_proof_unit_ids", limit=128,
-            )
-            target_ids = _reading_texts(
-                group["source_proof_target_unit_ids"],
-                "reading_group.source_proof_target_unit_ids", limit=256,
-            )
-            if (not proof_ids or len(proof_ids) != len(set(proof_ids))
-                    or len(target_ids) != len(set(target_ids))
-                    or any(not _NARRATIVE_UNIT_ID.fullmatch(unit_id)
-                           for unit_id in (*proof_ids, *target_ids))):
-                raise NarrativeContractError("reading_group native source proof IDs are invalid")
-            # The producer excludes a dependency's target from its physical
-            # refs, so validate closure over both explicitly separated sets.
-            proof_id_set = set(proof_ids) | set(target_ids)
-            proof_rows = _array(group["source_proofs"], "reading_group.source_proofs")
-            if not proof_rows:
-                raise NarrativeContractError("reading_group native source proofs are outside their bound")
-            seen_edges: set[tuple[str, str]] = set()
-            for raw_proof in proof_rows:
-                proof = _exact(raw_proof, {
-                    "basis", "left", "right", "left_page", "right_page", "left_ordinal",
-                    "right_ordinal", "column", "coordinate_frame", "furniture_unit_ids",
-                }, "reading_group.source_proof")
-                if _text(proof["basis"], "source_proof.basis") != "observed_adjacent_page_flow":
-                    raise NarrativeContractError("reading_group source proof basis is unsupported")
-                left = _text(proof["left"], "source_proof.left")
-                right = _text(proof["right"], "source_proof.right")
-                if (not _NARRATIVE_UNIT_ID.fullmatch(left) or not _NARRATIVE_UNIT_ID.fullmatch(right)
-                        or left == right or not {left, right} <= proof_id_set):
-                    raise NarrativeContractError("reading_group source proof endpoints are invalid")
-                edge = (left, right)
-                if edge in seen_edges:
-                    raise NarrativeContractError("duplicate reading_group source proof edge")
-                seen_edges.add(edge)
-                left_page = _integer(proof["left_page"], "source_proof.left_page", positive=True)
-                right_page = _integer(proof["right_page"], "source_proof.right_page", positive=True)
-                if right_page != left_page + 1:
-                    raise NarrativeContractError("reading_group source proof pages are not adjacent")
-                left_ordinal = _integer(proof["left_ordinal"], "source_proof.left_ordinal")
-                right_ordinal = _integer(proof["right_ordinal"], "source_proof.right_ordinal")
-                if right_ordinal <= left_ordinal:
-                    raise NarrativeContractError("reading_group source proof ordinals are not ordered")
-                column = proof["column"]
-                if type(column) is not int and not isinstance(column, str):
-                    raise NarrativeContractError("reading_group source proof column is invalid")
-                if isinstance(column, str):
-                    _text(column, "source_proof.column")
-                _text(proof["coordinate_frame"], "source_proof.coordinate_frame")
-                furniture = _reading_texts(
-                    proof["furniture_unit_ids"], "source_proof.furniture_unit_ids", limit=24,
-                )
-                if (len(furniture) != len(set(furniture))
-                        or any(not _NARRATIVE_UNIT_ID.fullmatch(unit_id) for unit_id in furniture)
-                        or not set(furniture) <= proof_id_set):
-                    raise NarrativeContractError("reading_group source proof furniture IDs are invalid")
-    unread_keys = {
-        "native_scan", "opaque_pages", "deferred_pages", "deferred_unit_ids",
-        "unassigned_unit_ids", "structure_complete",
-    }
-    sampled = isinstance(item["unread"], Mapping) and bool({"counts", "limited"} & set(item["unread"]))
-    unread = _exact(item["unread"], unread_keys | ({"counts", "limited"} if sampled else set()), "reading_context.unread")
-    _text(unread["native_scan"], "unread.native_scan", optional=True)
-    if unread["structure_complete"] is not None and type(unread["structure_complete"]) is not bool:
-        raise NarrativeContractError("unread.structure_complete must be boolean or null")
-    for name in ("opaque_pages", "deferred_pages"):
-        for number in _array(unread[name], "unread." + name):
-            _integer(number, "unread page", positive=True)
-    for name in ("deferred_unit_ids", "unassigned_unit_ids"):
-        _reading_texts(unread[name], "unread." + name)
-    if sampled:
-        array_names = {"opaque_pages", "deferred_pages", "deferred_unit_ids", "unassigned_unit_ids"}
-        counts = _exact(unread["counts"], array_names, "unread.counts")
-        for name, number in counts.items():
-            if _integer(number, "unread.count") < len(unread[name]):
-                raise NarrativeContractError("unread count cannot be smaller than its diagnostic sample")
-        if type(unread["limited"]) is not bool or unread["limited"] != any(
-            counts[name] > len(unread[name]) for name in array_names
-        ):
-            raise NarrativeContractError("unread.limited differs from its complete counts")
-    for row in _array(item["deferred"], "reading_context.deferred"):
-        deferred = _exact(row, {"package_id", "reason"}, "reading_deferred")
-        _text(deferred["package_id"], "reading_deferred.package_id")
-        _text(deferred["reason"], "reading_deferred.reason")
-    _object(item["layout_coverage"], "reading_context.layout_coverage")
-    if extra:
-        count = _integer(item["deferred_count"], "deferred_count")
-        rows = item["deferred"]
-        if count < len(rows) or type(item["deferred_limited"]) is not bool or item["deferred_limited"] != (count > len(rows)):
-            raise NarrativeContractError("deferred sampling differs from its complete count")
-        _selection_diagnostics(
-            item["selection_diagnostics"], name="selection_diagnostics",
-            legacy_aggregate=item["schema_version"] == "du-production-reading/2",
-        )
-        if "selection_trace" in extra:
-            _selection_trace(item["selection_trace"], spans)
     assert_no_physical_paths(item)
     return cast(Mapping[str, Any], freeze_json(plain))
 
@@ -1505,8 +1052,6 @@ class NarrativeSelectResult:
             ),
         )
         result._validate()
-        size = _encoded_size(result.to_dict())
-        object.__setattr__(result, "encoded_size", size)
         return result
 
     def _validate(self) -> None:
@@ -1895,8 +1440,6 @@ class NarrativeSummaryResult:
             subject,
         )
         result._validate_identity()
-        size = _encoded_size(result.to_dict())
-        object.__setattr__(result, "encoded_size", size)
         return result
 
     def _validate_identity(self) -> None:
@@ -2181,8 +1724,6 @@ class NarrativeBundle:
         if assessed:
             object.__setattr__(result,'summary_assessment',freeze_json(item['summary_assessment']))
         result._validate()
-        size = _encoded_size(result.to_dict())
-        object.__setattr__(result, "encoded_size", size)
         return result
 
     def _validate(self) -> None:

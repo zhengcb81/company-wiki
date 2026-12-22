@@ -312,13 +312,13 @@ def _read_result_work_key(
     selector_version: str, html_charset: str | None = None,
 ) -> str:
     """One logical read product of one exact original and execution identity."""
+    del policy_sha256  # Config/root policy digest is provenance, never a cache invalidator.
     payload = json.dumps(
         {
             "schema_version": "cwp-read-work-key/1",
             "document_id": source_ref.document_id,
             "source_id": source_ref.source_id,
             "source_sha256": source_ref.content_sha256,
-            "read_policy_sha256": policy_sha256,
             "parser": list(parser_identity),
             "selector_version": selector_version,
             "artifact_role": NARRATIVE_READ_RESULT_ROLE,
@@ -677,15 +677,15 @@ class IncrementalReadService:
             selector_version = NARRATIVE_SELECTOR_VERSION
         html_charset = source_html_transport_charset(self._reader, current)
         work_key = _read_result_work_key(ref, policy, parser_identity, selector_version, html_charset)
-        opened = self._reader.open_version(
-            current, purpose="narrative_derivation",
-            expected_read_policy_sha256=policy,
-        )
+        # Check the immutable read cache before opening & SHA-hashing the raw file on disk.
         existing = self._visible_read_result(ref)
         if existing is not None and existing.work_key == work_key:
             cached = self._local_product(ref, existing, reused=True)
             if self.result_available(cached.result_ref):
                 return cached
+        opened = self._reader.open_version(
+            current, purpose="narrative_derivation",
+        )
         checkpoint()
         if declared in {None, "unknown"}:
             language = detect_narrative_language(
@@ -823,7 +823,7 @@ class IncrementalReadService:
     # stays deferred.  A persisted local read never substitutes for a formal
     # summary.
     # ------------------------------------------------------------------
-    def _summary_bundle_state(self, ref: SourceRefValue) -> ReadItemResult | None:
+    def _summary_bundle_state(self, ref: SourceRefValue, *, verify_payload: bool = True) -> ReadItemResult | None:
         """Return the source's summary item, or None when it needs a summary."""
         try:
             bundle = self._artifacts.latest_visible_version(
@@ -838,13 +838,17 @@ class IncrementalReadService:
                           bundle.byte_size, NARRATIVE_BUNDLE_ROLE, ref),
             True, (),
         )
-        return item if self.result_available(item.result_ref) else None
+        if verify_payload:
+            return item if self.result_available(item.result_ref) else None
+        return item if self._artifacts.object_exists(bundle.object_key) else None
 
-    def existing_product(self, ref: SourceRefValue, level: str) -> ReadItemResult | None:
+    def existing_product(
+        self, ref: SourceRefValue, level: str, *, verify_payload: bool = True,
+    ) -> ReadItemResult | None:
         """Look up this exact source's visible product without running the parser."""
         if level == READING_LEVEL_SUMMARY:
-            return self._summary_bundle_state(ref)
-        return self._backlog_local_state(ref)
+            return self._summary_bundle_state(ref, verify_payload=verify_payload)
+        return self._backlog_local_state(ref, verify_payload=verify_payload)
 
     def result_available(self, result_ref: ReadResultRef | None, *, current_html_recipe: bool = False) -> bool:
         """Verify that an automatically selected artifact can actually be opened."""
@@ -919,7 +923,9 @@ class IncrementalReadService:
                     None if security_id is None else str(security_id), request.source_market,
                 ) != request.security_id:
                     continue
-            state = self.existing_product(ref, request.reading_level) or ReadItemResult(
+            state = self.existing_product(
+                ref, request.reading_level, verify_payload=False,
+            ) or ReadItemResult(
                 ref, BACKLOG_UNREAD, None, False, (),
             )
             items.append(ReadingBacklogItem(
@@ -934,11 +940,14 @@ class IncrementalReadService:
             usage={"listed": len(items), "model_requests": 0},
         )
 
-    def _backlog_local_state(self, ref: SourceRefValue) -> ReadItemResult:
+    def _backlog_local_state(self, ref: SourceRefValue, *, verify_payload: bool = True) -> ReadItemResult:
         version = self._visible_read_result(ref)
         if version is not None:
             item = self._local_product(ref, version, reused=True)
-            if self.result_available(item.result_ref, current_html_recipe=True):
+            if verify_payload:
+                if self.result_available(item.result_ref, current_html_recipe=True):
+                    return item
+            elif self._artifacts.object_exists(version.object_key):
                 return item
         return ReadItemResult(ref, BACKLOG_UNREAD, None, False, ())
 
