@@ -19,7 +19,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from company_wiki.source_catalog import CatalogConfig, RootSpec, SourceCatalog  # noqa: E402
-from company_wiki.source_catalog.policy_2x import export_policy_2x  # noqa: E402
+from company_wiki.source_catalog.policy import export_policy_2x  # noqa: E402
 from company_wiki.source_catalog.runtime_policy import build_snapshot  # noqa: E402
 from company_wiki.source_catalog.resolver import SourceRequest  # noqa: E402
 from company_wiki.source_catalog.read_budget import ReadBudget  # noqa: E402

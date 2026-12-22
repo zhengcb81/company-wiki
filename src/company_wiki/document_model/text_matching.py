@@ -12,8 +12,10 @@ SCRIPT_MATCHING_VERSION = "source-script-match/1"
 
 @lru_cache(maxsize=1)
 def _converter():
-    import opencc
-
+    try:
+        import opencc
+    except ImportError:
+        return None
     return opencc.OpenCC("t2s.json")
 
 
@@ -23,7 +25,8 @@ def matching_script_text(text: str) -> str:
         raise TypeError("matching text must be a string")
     if not any("\u3400" <= character <= "\u9fff" for character in text):
         return text
-    return str(_converter().convert(text))
+    converter = _converter()
+    return text if converter is None else str(converter.convert(text))
 
 
 def matching_reading_text(text: str) -> str:

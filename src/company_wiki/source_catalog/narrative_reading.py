@@ -1364,21 +1364,6 @@ def select_reading_evidence(parsed: DocumentStructure, *, title: str,
         eligible=eligible, withheld=withheld, selected_span_ids=pipeline["selected_span_ids"],
     )
     dependencies = None
-    try:
-        dependency_port = import_module("company_wiki.document_understanding.decision_dependencies")
-    except ModuleNotFoundError as exc:
-        if exc.name != "company_wiki.document_understanding.decision_dependencies":
-            raise
-        context["selection_diagnostics"].append({"code": "DECISION_DEPENDENCIES_UNAVAILABLE", "count": 1})
-    else:
-        trace = build_decision_trace(
-            pipeline, used_facet_ids=[facet["id"] for facet in context["business_facets"]],
-            source_parser_names=tuple({unit.parser_name for unit in parsed.units}),
-            document_work_limit=budget.max_work_units)
-        if not processing_complete or budget.exhausted or any(row["code"] == "work_budget_exhausted"
-                                   for row in result.selection_diagnostics):
-            trace["inventory_complete"] = False
-        dependencies = dependency_port.freeze_decision_dependencies(trace)
     if observe is not None:
         observe(_inspect_reading(parsed, pipeline, eligible, budget, result.selection_diagnostics, session))
     return replace(result, reading_context=context, reading_dependencies=dependencies)

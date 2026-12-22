@@ -6,7 +6,7 @@ import json
 import pytest
 
 from company_wiki.source_catalog import CatalogConfig, RootSpec, SourceCatalog
-from company_wiki.source_catalog.policy_2x import export_policy_2x
+from company_wiki.source_catalog.policy import export_policy_2x
 from company_wiki.source_catalog.runtime_policy import build_snapshot
 from company_wiki.source_catalog.source_reader import SourceVersionReader
 

@@ -18,7 +18,7 @@ import sys
 
 from company_wiki.source_catalog import SourceCatalog
 from company_wiki.source_catalog.config import load_catalog_config
-from company_wiki.source_catalog.policy_2x import export_policy_2x
+from company_wiki.source_catalog.policy import export_policy_2x
 from company_wiki.source_catalog.runtime_policy import build_snapshot
 from company_wiki.source_catalog.source_reader import SourceVersionReader
 from company_wiki.source_contract import (

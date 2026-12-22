@@ -19,7 +19,7 @@ from types import MappingProxyType
 from typing import Any, Callable, Protocol
 
 from .document_kinds import PERIODIC_DOCUMENT_KINDS
-from .policy_2x import export_policy_2x_sha256
+from .policy import export_policy_2x_sha256
 from .qualification import qualify_source, latest_source_index
 from .filing_scope_qualification import source_scope_qualification
 from .prompt_injection import (

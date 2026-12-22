@@ -13,8 +13,6 @@ dependencies = [
     "httpx>=0.27,<1",
     "openai>=1.0.0",
     "python-dotenv>=1.0,<2",
-    "nltk==3.10.3",
-    "jieba==0.42.1",
     # The identity path parses exchange listing evidence while it imports, so
     # the base read, query, catalog and export commands need the parser. A
     # base install without it cannot start four of the seven base commands.
@@ -52,7 +50,6 @@ catalog = [
     "python-docx>=1.1.0",
     "python-pptx>=1.0.0",
     "xlrd>=2.0.0",
-    "py3langid==0.4.0",
 ]
 all = [
     "PyMuPDF>=1.23.0,<2.0",
@@ -67,7 +64,6 @@ all = [
     "python-docx>=1.1.0",
     "python-pptx>=1.0.0",
     "xlrd>=2.0.0",
-    "py3langid==0.4.0",
 ]
 test = [
     "tomli>=2; python_version < '3.11'",
@@ -91,7 +87,6 @@ include = ["company_wiki*"]
 [tool.setuptools.package-data]
 "company_wiki.source_contract.schemas" = ["*.json"]
 "company_wiki.document_understanding.profiles" = ["reading_catalog.json"]
-"company_wiki.document_understanding.statement_grammar" = ["resources/*.json", "resources/*.txt"]
 
 [tool.ruff.lint]
 # Default ruff rules plus the safety/simplification families the codebase is

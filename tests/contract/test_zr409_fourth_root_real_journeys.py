@@ -132,7 +132,7 @@ def test_c1_production_config_has_fourth_root():
 def test_c1_policy_export_lists_four_reusable_roots():
     """The policy export (consumed by filing containment) lists all four
     roots as reusable — the future root is a first-class citizen."""
-    from company_wiki.source_catalog.policy_2x import export_policy_2x
+    from company_wiki.source_catalog.policy import export_policy_2x
     from company_wiki.source_catalog.config import load_catalog_config
 
     config = load_catalog_config(PRODUCTION_CONFIG, project_root=WIKI_ROOT)
@@ -381,7 +381,7 @@ def test_c3_ex08_future_root_scan_and_export(tmp_path):
 
     from company_wiki.source_catalog import SourceCatalog
     from company_wiki.source_catalog.config import load_catalog_config
-    from company_wiki.source_catalog.policy_2x import export_policy_2x
+    from company_wiki.source_catalog.policy import export_policy_2x
 
     config = load_catalog_config(config_path, project_root=project)
     catalog = SourceCatalog(config)

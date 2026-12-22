@@ -51,7 +51,7 @@ def _config_text(root_id: str, **root_fields) -> str:
 
 def _load2x(tmp_path, text: str):
     """Load via the 2.x loader (schema 2.0) with per-root explicit policy."""
-    from company_wiki.source_catalog.policy_2x import load_root_policy_2x
+    from company_wiki.source_catalog.policy import load_root_policy_2x
 
     path = _write(tmp_path / "source_catalog.yaml", text)
     return load_root_policy_2x(path, project_root=tmp_path)
@@ -169,7 +169,7 @@ def test_1x_config_still_loads_via_legacy_loader(tmp_path):
 
 
 def test_doctor_reports_1x_as_legacy(tmp_path):
-    from company_wiki.source_catalog.policy_2x import doctor_root_policy
+    from company_wiki.source_catalog.policy import doctor_root_policy
 
     path = _write(
         tmp_path / "source_catalog.yaml",
@@ -190,7 +190,7 @@ def test_doctor_reports_1x_as_legacy(tmp_path):
 
 
 def test_doctor_reports_2x_as_current(tmp_path):
-    from company_wiki.source_catalog.policy_2x import doctor_root_policy
+    from company_wiki.source_catalog.policy import doctor_root_policy
 
     path = _write(tmp_path / "source_catalog.yaml", _config_text("root_a"))
     report = doctor_root_policy(path, project_root=tmp_path)
@@ -202,7 +202,7 @@ def test_doctor_reports_2x_as_current(tmp_path):
 def test_doctor_2x_export_snapshot_hashes(tmp_path):
     """The 2.x export produces a canonical RootPolicySnapshot 2.0 with the
     contract fields and a stable hash (filing consumes only the hash)."""
-    from company_wiki.source_catalog.policy_2x import export_policy_2x
+    from company_wiki.source_catalog.policy import export_policy_2x
 
     cfg = _load2x(tmp_path, _config_text("root_a"))
     policy_hash, policy = export_policy_2x(cfg)

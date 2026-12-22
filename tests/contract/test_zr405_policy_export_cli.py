@@ -87,7 +87,7 @@ def test_zr405_policy_export_hash_matches_export_policy_2x(tmp_path):
     import hashlib
 
     from company_wiki.source_catalog.config import load_catalog_config
-    from company_wiki.source_catalog.policy_2x import export_policy_2x
+    from company_wiki.source_catalog.policy import export_policy_2x
 
     config_path = _config_path(tmp_path)
     config = load_catalog_config(config_path, project_root=tmp_path)

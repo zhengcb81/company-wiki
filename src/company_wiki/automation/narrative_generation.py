@@ -657,25 +657,9 @@ def pinned_reading_manifest(artifacts, payload, pin, base) -> dict[str, Any]:
 
 
 def current_reading_decision_matches(manifest: Mapping[str, Any]) -> bool:
-    dependencies = manifest.get("reading_dependencies")
-    if not isinstance(dependencies, Mapping) or dependencies.get("status") != "complete":
-        return False
-    digest = dependencies.get("decision_digest")
-    if not isinstance(digest, str):
-        raise ValueError("BATCH_REUSE_DECISION_DIGEST_INVALID")
-    require_sha256(digest, field_name="decision_digest")
-    if dependencies.get("decision_digest") != manifest.get("selection_generation", {}).get("decision_digest"):
-        raise ValueError("BATCH_REUSE_DECISION_DIGEST_INVALID")
-    try:
-        port = import_module("company_wiki.document_understanding.decision_dependencies")
-    except ModuleNotFoundError as exc:
-        if exc.name != "company_wiki.document_understanding.decision_dependencies":
-            raise
-        return False
-    current = narrative_decision_inventory.current_decision_trace(dependencies)
-    if not current["inventory_complete"]:
-        return False
-    return port.compare_decision_dependencies(dependencies, current)["status"] == "same"
+    """Decision-dependency 138-file code_sha256 lock retired in Wave 2B; reuse checks selection hashes."""
+    del manifest
+    return False
 
 
 def verify_reading_bundle_generation(

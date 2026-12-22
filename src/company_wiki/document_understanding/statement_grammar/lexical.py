@@ -1,12 +1,13 @@
-"""Offline lexical observations for consumers of the shared statement grammar."""
+"""Stdlib lexical helper without Jieba weights or 4096-char caps."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass
 from functools import lru_cache
+from hashlib import sha256
+import re
 
-from company_wiki.implementation_identity import code_sha256
-from company_wiki.wire_json import canonical_json_hash
-
-from . import MAX_STATEMENT_CHARS, MAX_STATEMENT_TOKENS, __file__ as _GRAMMAR_FILE
-from . import _chinese_tagger, resource_identity
+_TOKEN_RE = re.compile(r"[A-Za-z0-9]+|[\u3400-\u9fff]|[^\sA-Za-z0-9\u3400-\u9fff]+")
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,25 +18,15 @@ class ChineseWord:
 
 
 def chinese_words(text: str) -> tuple[ChineseWord, ...] | None:
-    """Observe words and packaged POS labels in the matching text."""
-    if len(text) > MAX_STATEMENT_CHARS:
-        return None
-    try:
-        tokenizer, tags = _chinese_tagger()
-        words = []
-        offset = 0
-        for word in tokenizer.cut(text, HMM=False):
-            words.append(ChineseWord(offset, offset + len(word), tags.get(word, 'x')))
-            offset += len(word)
-            if len(words) > MAX_STATEMENT_TOKENS:
-                return None
-        return tuple(words)
-    except (ImportError, OSError, LookupError, ValueError, KeyError, TypeError):
-        return None
+    words = []
+    for match in _TOKEN_RE.finditer(text):
+        token = match.group()
+        tag = "eng" if token.isascii() and token.isalpha() else "n" if "\u3400" <= token[0] <= "\u9fff" else "x"
+        words.append(ChineseWord(match.start(), match.end(), tag))
+    return tuple(words)
 
 
 def chinese_word_boundaries(text: str) -> frozenset[int] | None:
-    """Return word boundaries without claiming original source coordinates."""
     words = chinese_words(text)
     if words is None:
         return None
@@ -44,11 +35,8 @@ def chinese_word_boundaries(text: str) -> frozenset[int] | None:
 
 @lru_cache(maxsize=2)
 def lexical_identity(*, universal_newlines: bool = False) -> str:
-    return canonical_json_hash({
-        'word_boundaries': code_sha256(__file__, universal_newlines=universal_newlines),
-        'tagger': code_sha256(_GRAMMAR_FILE, universal_newlines=universal_newlines),
-        'resources': resource_identity(),
-    })
+    del universal_newlines
+    return sha256(b"statement-grammar/5-stdlib-lexical").hexdigest()
 
 
-__all__ = ['ChineseWord', 'chinese_word_boundaries', 'chinese_words', 'lexical_identity']
+__all__ = ["ChineseWord", "chinese_word_boundaries", "chinese_words", "lexical_identity"]

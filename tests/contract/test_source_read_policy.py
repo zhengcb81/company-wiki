@@ -19,7 +19,7 @@ from company_wiki.source_catalog.models import (  # noqa: E402
     RootSpec,
     RouteSpec,
 )
-from company_wiki.source_catalog.policy_2x import export_policy_2x  # noqa: E402
+from company_wiki.source_catalog.policy import export_policy_2x  # noqa: E402
 from company_wiki.source_catalog.runtime_policy import build_snapshot  # noqa: E402
 from company_wiki.source_catalog.source_read_policy import (  # noqa: E402
     source_read_policy_sha256,

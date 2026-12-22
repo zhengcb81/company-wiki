@@ -51,23 +51,10 @@ from .narrative_summary_assessment import assess_summary
 
 
 def reading_summary_validation_identity() -> dict[str, Any]:
-    """Freeze this summary boundary separately from the model's JSON decoder.
-
-    Source-owned boundaries consume the observer. Old None/v1 retain their exact
-    identity and wire. Paths and line endings are installation details.
-    """
-
-    try:
-        detector = "py3langid/" + version("py3langid")
-    except PackageNotFoundError:
-        detector = "py3langid/unavailable"
+    """Summary validation boundary identity (diagnostic only, R7)."""
     return {
-        "schema_version": "narrative-summary-validation/2",
-        "summary_handler_sha256": hashlib.sha256(
-            Path(__file__).read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
-        "observer_sha256": hashlib.sha256(
-            Path(observer.__file__).read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
-        "detector_distribution": detector,
+        "schema_version": "narrative-summary-validation/3",
+        "detector_distribution": "unicode-script/1",
         "language_observer": observer.language_observer_identity(),
     }
 
@@ -75,26 +62,18 @@ def reading_summary_validation_identity() -> dict[str, Any]:
 def _observe_output_language(
     result: NarrativeSummaryResult, selected: NarrativeSelectResult,
 ) -> NarrativeSummaryResult:
-    """Observe canonical claims against their own citations, without translating."""
-
+    """Observe output script family diagnostically without rejecting paid summaries (R7)."""
     assert result.draft is not None
-    observation = observer.observe_summary_language(result.draft.claims,
-        evidence_spans=selected.evidence_spans)
+    observation = observer.observe_summary_language(
+        result.draft.claims,
+        evidence_spans=selected.evidence_spans,
+    )
     if observation.state == "different":
-        raise _SummaryFailure("SUMMARY_INVALID", HandlerOutcome.TERMINAL_FAILURE,
-            "model prose differs from its cited original language (rule=OUTPUT_LANGUAGE)")
-    if observation.state in {"uncertain", "unavailable"}:
-        # Existing quality metadata remains consumable without any human permit.
-        # Never log excerpts or presume English when an observer abstains.
         logging.getLogger(__name__).warning(
-            "SUMMARY_LANGUAGE_UNCERTAIN" if observation.state == "uncertain"
-            else "SUMMARY_LANGUAGE_UNAVAILABLE")
-        wire = result.to_dict()
-        wire["draft"]["status"] = "needs_review"
-        for claim in wire["draft"]["claims"]:
-            claim["needs_review"] = True
-        result = NarrativeSummaryResult.from_dict(wire)
-        result.validate_against(selected)
+            "SUMMARY_LANGUAGE_OBSERVED_DIFFERENT output=%s source=%s",
+            observation.output_family,
+            observation.source_families,
+        )
     return result
 
 

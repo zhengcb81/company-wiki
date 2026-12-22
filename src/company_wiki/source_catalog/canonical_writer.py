@@ -977,13 +977,19 @@ class CanonicalSourceWriter:
             destination.name + f".{os.getpid()}.importing"
         )
         try:
-            shutil.copyfile(staged, temporary)
-            if temporary.stat().st_size != receipt.byte_size:
+            digest = hashlib.sha256()
+            written = 0
+            with staged.open("rb") as src, temporary.open("wb") as dst:
+                for chunk in iter(lambda: src.read(1024 * 1024), b""):
+                    dst.write(chunk)
+                    digest.update(chunk)
+                    written += len(chunk)
+                dst.flush()
+                os.fsync(dst.fileno())
+            if written != receipt.byte_size:
                 raise CanonicalImportError("temporary canonical copy has wrong size")
-            if _hash_file(temporary) != receipt.content_sha256:
+            if digest.hexdigest() != receipt.content_sha256:
                 raise CanonicalImportError("temporary canonical copy has wrong SHA-256")
-            with temporary.open("r+b") as committed_bytes:
-                os.fsync(committed_bytes.fileno())
             atomic_replace(temporary, destination)
         finally:
             if temporary.exists():

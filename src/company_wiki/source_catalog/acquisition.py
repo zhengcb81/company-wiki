@@ -311,28 +311,18 @@ class AcquisitionCoordinator:
                     status=AcquisitionStatus.REUSED, resolution=resolution,
                     reason="existing_local_source_reconciled_before_adapter"), verified)
         elif local["blocks_download"]:
-            # Local scan resource/timeout limits never veto an explicit download.
-            # Unrelated-file metadata noise and pinned-accession metadata gaps
-            # defer to post-discovery recheck so true URL/accession or target-
-            # period conflicts on an existing local file are still caught
-            # fail-closed.
-            if self._local_block_is_scan_limit(request, local):
-                recheck_local = False
-            elif self._local_block_defers_to_post_discovery(request, local):
-                recheck_local = True
-            else:
-                if self._local_has_corruption_diagnostic(local):
-                    raise SourceReadError("unavailable", "content_sha256_mismatch")
+            if self._local_has_corruption_diagnostic(local):
+                raise SourceReadError("unavailable", "content_sha256_mismatch")
+            if (
+                not request.allow_download
+                or local.get("status") == "ambiguous"
+                or self._local_has_hard_block_diagnostic(local)
+            ):
                 return self._blocked_local(local, resolution)
         if request.mode == "latest_as_of":
-            decision = self._gap_plan_result(request, resolution, budget=budget,
-                                             candidate_scope=candidate_scope)
-            if recheck_local:
-                if decision.result.status is AcquisitionStatus.SELECTED:
-                    return replace(decision, result=replace(decision.result, _recheck_local_after_discovery=True))
-                if self._local_block_has_deferred_same_kind_diagnostic(request, local):
-                    return self._blocked_local(local, resolution)
-            return decision
+            return self._gap_plan_result(
+                request, resolution, budget=budget, candidate_scope=candidate_scope,
+            )
         if not request.allow_download:
             return AcquisitionDecision(AcquisitionResult(
                 schema_version=ACQUISITION_SCHEMA_VERSION,
@@ -379,8 +369,7 @@ class AcquisitionCoordinator:
             ))
         return AcquisitionDecision(AcquisitionResult(schema_version=ACQUISITION_SCHEMA_VERSION,
             status=AcquisitionStatus.SELECTED, resolution=resolution,
-            adapter_name=adapter.name, candidate=candidates[0], reason="candidate_selected",
-            _recheck_local_after_discovery=recheck_local))
+            adapter_name=adapter.name, candidate=candidates[0], reason="candidate_selected"))
 
     def _prepare_local(self, request: SourceRequest, *, budget: AcquisitionBudget | None,
                        verified_reuse: FilingReuseObservation | None = None,
@@ -395,58 +384,10 @@ class AcquisitionCoordinator:
             budget.ensure_open()
         return result
 
-    _LOCAL_SCAN_LIMIT_REASONS = frozenset({
-        "local_prepare_deadline",
-        "budget_exceeded",
-        "local_candidate_limit",
-        "local_source_group_limit",
-        "local_discovery_entry_limit",
-        "local_reconcile_busy",
-    })
-    _LOCAL_METADATA_NOISE_BLOCK_REASONS = frozenset({
-        "local_metadata_gap",
-        "local_metadata_incomplete",
-        "local_document_kind_unresolved",
-        "fiscal_period_unresolved",
-    })
-    _NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS = frozenset({
-        "local_metadata_incomplete",
-        "local_document_kind_unresolved",
-        "fiscal_period_unresolved",
-        "local_candidate_scope_unresolved",
-        "local_original_missing",
-        "trusted_scope_not_relevant",
-        "optional_sec_cache_ignored",
-        "sec_publication_sidecar_ignored",
-        "inactive_issuer",
-    })
-    _DOCUMENT_SCOPED_NOISE_DIAGNOSTICS = frozenset({
-        "local_metadata_incomplete",
-        "local_document_kind_unresolved",
-        "fiscal_period_unresolved",
-        "local_candidate_scope_unresolved",
-    })
-    _PINNED_METADATA_GAP_DIAGNOSTICS = frozenset({
-        "publication_date_unknown",
-        "registered_identity_incomplete",
-    })
-    _PINNED_DIFFERENT_PERIOD_CONFLICT_DIAGNOSTICS = frozenset({
-        "primary_issuer_conflict",
-        "registered_identity_conflict",
-    })
     _HARD_BLOCK_LOCAL_DIAGNOSTICS = frozenset({
         "content_sha256_mismatch",
         "publication_after_as_of",
         "root_admission_denied",
-    })
-    _PERIOD_FIELDS = frozenset({"document_kind", "fiscal_year", "fiscal_period"})
-    _PROVENANCE_FIELDS = frozenset({
-        "provider",
-        "provider_document_id",
-        "accession_number",
-        "source_provider",
-        "source_id",
-        "document_id",
     })
 
     @classmethod
@@ -472,339 +413,6 @@ class AcquisitionCoordinator:
             isinstance(item, dict) and item.get("reason") == "content_sha256_mismatch"
             for item in diagnostics
         )
-
-    @classmethod
-    def _local_block_is_scan_limit(
-        cls, request: SourceRequest, local: dict[str, Any],
-    ) -> bool:
-        """Local-scan timeout/budget ceilings never veto an explicit download."""
-        if not request.allow_download or local.get("status") == "ambiguous":
-            return False
-        reason = local.get("reason")
-        if reason not in cls._LOCAL_SCAN_LIMIT_REASONS:
-            return False
-        diagnostics = local.get("diagnostics")
-        if diagnostics is not None:
-            if not isinstance(diagnostics, (list, tuple)):
-                return False
-            for item in diagnostics:
-                if not isinstance(item, dict):
-                    return False
-                diag_reason = item.get("reason")
-                if not isinstance(diag_reason, str) or diag_reason not in cls._NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS:
-                    return False
-        if request.mode in {"exact", "latest_as_of"}:
-            return True
-        # Legacy default mode (mode=None) preserves explicit byte-budget stops
-        # before provider start while passing through scan timeouts/entry caps.
-        return request.mode is None and reason != "budget_exceeded"
-
-    def _local_block_is_verified_pinned_scan_limit(
-        self, request: SourceRequest, local: dict[str, Any],
-    ) -> bool:
-        """Pinned scan-limit with metadata-gap diagnostics requires per-doc verification and recheck."""
-        if not (request.allow_download and request.provider and request.provider_document_id):
-            return False
-        if local.get("status") == "ambiguous":
-            return False
-        reason = local.get("reason")
-        if reason not in self._LOCAL_SCAN_LIMIT_REASONS:
-            return False
-        if not (request.mode in {"exact", "latest_as_of"} or (request.mode is None and reason != "budget_exceeded")):
-            return False
-        diagnostics = local.get("diagnostics")
-        if not isinstance(diagnostics, (list, tuple)) or not diagnostics:
-            return False
-        saw_pinned_gap = False
-        for item in diagnostics:
-            if not isinstance(item, dict):
-                return False
-            diag_reason = item.get("reason")
-            if not isinstance(diag_reason, str):
-                return False
-            valid_id, doc_id = self._diagnostic_document_id(item)
-            if not valid_id:
-                return False
-            if diag_reason in self._NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS:
-                if diag_reason in self._DOCUMENT_SCOPED_NOISE_DIAGNOSTICS:
-                    if doc_id is None or self._diagnostic_has_same_accession(doc_id, request):
-                        return False
-                continue
-            if diag_reason in self._PINNED_METADATA_GAP_DIAGNOSTICS:
-                if doc_id is None:
-                    return False
-                if self._load_diagnostic_metadata(doc_id, check_provenance=True) is None:
-                    return False
-                if self._diagnostic_has_same_accession(doc_id, request):
-                    return False
-                saw_pinned_gap = True
-                continue
-            return False
-        return saw_pinned_gap
-
-    @classmethod
-    def _has_disputed_field(cls, fields: Any, target_fields: frozenset[str]) -> bool:
-        if not fields:
-            return False
-        for field_path in fields:
-            if not isinstance(field_path, str):
-                return True
-            leaf = field_path.rsplit(".", 1)[-1]
-            if leaf in target_fields:
-                return True
-        return False
-
-    @classmethod
-    def _has_disputed_period_field(cls, fields: Any) -> bool:
-        return cls._has_disputed_field(fields, cls._PERIOD_FIELDS)
-
-    @staticmethod
-    def _diagnostic_document_id(item: dict[str, Any]) -> tuple[bool, str | None]:
-        """Extract a validated document_id from a diagnostic entry, failing closed on bad shapes."""
-        if "document_id" in item and item["document_id"] is not None:
-            doc_id = item["document_id"]
-            if not isinstance(doc_id, str) or not doc_id.strip():
-                return False, None
-            return True, doc_id
-        if "source_ref" in item and item["source_ref"] is not None:
-            source_ref = item["source_ref"]
-            if not isinstance(source_ref, dict):
-                return False, None
-            doc_id = source_ref.get("document_id")
-            if not isinstance(doc_id, str) or not doc_id.strip():
-                return False, None
-            return True, doc_id
-        return True, None
-
-    def _load_diagnostic_metadata(
-        self, document_id: str, *, check_provenance: bool = False,
-    ) -> tuple[dict[str, Any], dict[str, Any]] | None:
-        """Read and project one indexed document's metadata, returning None fail-closed on errors/disputes."""
-        try:
-            row = self.catalog.reader.exact_source_version(document_id)
-            if row is None:
-                return None
-            row_dict = dict(row)
-            obs = observe_metadata(row_dict.get("metadata_json"))
-            checked_fields = (
-                self._PERIOD_FIELDS | self._PROVENANCE_FIELDS
-                if check_provenance
-                else self._PERIOD_FIELDS
-            )
-            if obs.problems or self._has_disputed_field(obs.disputed_declarations, checked_fields):
-                return None
-            projected = obs.project_document(row_dict)
-            metadata = SourceResolver(self.catalog).project_source_metadata(projected)
-            if self._has_disputed_field(metadata.get("_conflicted_fields") or (), checked_fields):
-                return None
-        except (SourceReadError, ValueError, KeyError, TypeError, OSError, sqlite3.Error):
-            return None
-        return projected, metadata
-
-    def _diagnostic_matches_target_period(
-        self, document_id: str, request: SourceRequest,
-    ) -> bool:
-        """True if an indexed document explicitly declares the exact requested period.
-
-        Fails closed (returns True) on missing catalog rows, corrupt/disputed
-        metadata, same-year unresolved fiscal_period, or lookup errors.
-        For unperioded ``latest_as_of`` pre-discovery requests (no fiscal_year or
-        fiscal_period yet), a valid indexed row is rechecked post-discovery
-        against the selected candidate's concrete period.
-        For non-periodic document kinds (e.g. ``prospectus``) on a pinned
-        official download, period matching delegates to accession matching so
-        unrelated legacy/retired files do not veto a distinct pinned filing.
-        """
-        loaded = self._load_diagnostic_metadata(document_id)
-        if loaded is None:
-            return True  # unprovable: fail closed
-        projected, metadata = loaded
-        doc_kind = metadata.get("document_kind") or projected.get("document_kind")
-        if doc_kind != request.document_kind:
-            return False
-        if (
-            request.document_kind not in PERIODIC_DOCUMENT_KINDS
-            and request.allow_download
-            and request.provider
-            and request.provider_document_id
-        ):
-            return self._diagnostic_has_same_accession(document_id, request)
-        if (
-            request.mode == "latest_as_of"
-            and request.fiscal_year is None
-            and request.fiscal_period is None
-        ):
-            return False
-        if request.fiscal_year is not None:
-            if metadata.get("fiscal_year") != request.fiscal_year:
-                return False
-            if metadata.get("fiscal_period") is None:
-                return True
-        if request.fiscal_period is not None and metadata.get("fiscal_period") != request.fiscal_period:
-            return False
-        return True
-
-    def _local_block_has_deferred_same_kind_diagnostic(
-        self, request: SourceRequest, local: dict[str, Any],
-    ) -> bool:
-        """True if a deferred latest_as_of block contains a same-kind or unprovable diagnostic."""
-        diagnostics = local.get("diagnostics")
-        if not isinstance(diagnostics, (list, tuple)) or not diagnostics:
-            return True
-        for item in diagnostics:
-            if not isinstance(item, dict):
-                return True
-            reason = item.get("reason")
-            if not isinstance(reason, str) or reason not in self._NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS:
-                return True
-            if reason not in self._DOCUMENT_SCOPED_NOISE_DIAGNOSTICS:
-                continue
-            valid_id, doc_id = self._diagnostic_document_id(item)
-            if not valid_id or doc_id is None:
-                return True
-            loaded = self._load_diagnostic_metadata(doc_id)
-            if loaded is None:
-                return True
-            projected, metadata = loaded
-            doc_kind = metadata.get("document_kind") or projected.get("document_kind")
-            if doc_kind == request.document_kind:
-                return True
-        return False
-
-    def _diagnostic_has_same_accession(
-        self, document_id: str, request: SourceRequest,
-    ) -> bool:
-        """True if an indexed document declares or disputes the same accession as request (fail-closed)."""
-        if not request.provider_document_id:
-            return False
-        loaded = self._load_diagnostic_metadata(document_id, check_provenance=True)
-        if loaded is None:
-            return True
-        projected, metadata = loaded
-        containers: list[dict[str, Any]] = [metadata]
-        raw_meta = projected.get("metadata")
-        if isinstance(raw_meta, dict):
-            for container_key in ("acquisition", "dayu_meta"):
-                nested = raw_meta.get(container_key)
-                if isinstance(nested, dict) and nested:
-                    containers.append(nested)
-        req_provider = request.provider.strip().casefold() if request.provider else None
-        raw_target_id = request.provider_document_id.strip().casefold()
-        for container in containers:
-            obs_provider, _preferred, identities = SourceResolver.provider_identity(container)
-            if not identities:
-                continue
-            provider_compatible = (
-                req_provider is None
-                or obs_provider is None
-                or obs_provider.casefold() == req_provider
-            )
-            if not provider_compatible:
-                continue
-            effective_provider = req_provider or (obs_provider.casefold() if obs_provider else None)
-            target_id = raw_target_id.replace("-", "") if effective_provider == "sec" else raw_target_id
-            for observed in identities:
-                observed_norm = observed.strip().casefold()
-                if effective_provider == "sec":
-                    observed_norm = observed_norm.replace("-", "")
-                if observed_norm == target_id:
-                    return True
-        return False
-
-    def _local_block_is_unrelated_noise(
-        self, request: SourceRequest, local: dict[str, Any],
-    ) -> bool:
-        """True only when a local metadata block is proven unrelated non-target noise
-        or legacy metadata gaps resolved by an explicitly pinned official download.
-        """
-        if request.mode not in {None, "exact", "latest_as_of"} or not request.allow_download:
-            return False
-        if local.get("status") == "ambiguous":
-            return False
-        pinned = bool(request.provider and request.provider_document_id)
-        allowed_block_reasons = (
-            self._LOCAL_METADATA_NOISE_BLOCK_REASONS | {"primary_issuer_conflict"}
-            if pinned
-            else self._LOCAL_METADATA_NOISE_BLOCK_REASONS
-        )
-        if local.get("reason") not in allowed_block_reasons:
-            return False
-        diagnostics = local.get("diagnostics")
-        if not isinstance(diagnostics, (list, tuple)) or not diagnostics:
-            return False
-        saw_document_noise = False
-        for item in diagnostics:
-            if not isinstance(item, dict):
-                return False
-            reason = item.get("reason")
-            if not isinstance(reason, str):
-                return False
-            valid_id, doc_id = self._diagnostic_document_id(item)
-            if not valid_id:
-                return False
-            if reason in self._NON_BLOCKING_LOCAL_NOISE_DIAGNOSTICS:
-                if reason in self._DOCUMENT_SCOPED_NOISE_DIAGNOSTICS:
-                    if doc_id is None:
-                        return False
-                    if self._diagnostic_has_same_accession(doc_id, request):
-                        return False
-                    if self._diagnostic_matches_target_period(doc_id, request):
-                        return False
-                    saw_document_noise = True
-                continue
-            if pinned and reason in self._PINNED_METADATA_GAP_DIAGNOSTICS:
-                if doc_id is None:
-                    return False
-                if self._load_diagnostic_metadata(doc_id, check_provenance=True) is None:
-                    return False
-                if self._diagnostic_has_same_accession(doc_id, request):
-                    return False
-                saw_document_noise = True
-                continue
-            if pinned and reason in self._PINNED_DIFFERENT_PERIOD_CONFLICT_DIAGNOSTICS:
-                if doc_id is None:
-                    return False
-                if self._diagnostic_has_same_accession(doc_id, request):
-                    return False
-                if self._diagnostic_matches_target_period(doc_id, request):
-                    return False
-                saw_document_noise = True
-                continue
-            return False
-        return saw_document_noise
-
-    def _local_block_defers_to_post_discovery(
-        self, request: SourceRequest, local: dict[str, Any],
-    ) -> bool:
-        """Allow discovery before a locked post-discovery local recheck."""
-        if not request.allow_download or local.get("status") == "ambiguous":
-            return False
-        if self._local_has_hard_block_diagnostic(local):
-            return False
-        if self._local_block_is_verified_pinned_scan_limit(request, local):
-            return True
-        if (
-            request.provider
-            and request.provider_document_id
-            and local.get("reason") in self._LOCAL_METADATA_NOISE_BLOCK_REASONS
-        ):
-            return True
-        return self._local_block_is_unrelated_noise(request, local)
-
-    def _local_block_allows_exact_download(
-        self, request: SourceRequest, local: dict[str, Any],
-    ) -> bool:
-        """Unrelated local-scan limits or metadata noise must not veto an explicit download.
-
-        Genuine target integrity, tampering, issuer-conflict, root-admission,
-        ambiguity, publication-after-as-of, and exact-accession conflicts still
-        block fail-closed.
-        """
-        if self._local_block_is_scan_limit(request, local):
-            return True
-        if self._local_block_is_verified_pinned_scan_limit(request, local):
-            return True
-        return self._local_block_is_unrelated_noise(request, local)
 
     @staticmethod
     def _blocked_local(local: dict[str, Any], resolution: ResolutionResult,
@@ -943,18 +551,6 @@ class AcquisitionCoordinator:
         discovered_resolution, verified = resolver.resolve_for_acquisition(
             discovered_request, observed_original_url=candidate.source_url,
         )
-        if discovered_resolution.status is ResolutionStatus.MISSING and selection._recheck_local_after_discovery:
-            local = self._prepare_local(discovered_request, budget=budget, verified_original_url=candidate.source_url)
-            if local["blocks_download"] and not self._local_block_allows_exact_download(discovered_request, local):
-                return self._blocked_local(local, replace(discovered_resolution, request_id=request.request_id),
-                                           selection)
-            if local["status"] == "ready":
-                # The local inventory can register an original during the scoped retry.
-                discovered_resolution, verified = resolver.resolve_for_acquisition(
-                    discovered_request, observed_original_url=candidate.source_url,
-                )
-                if discovered_resolution.status is ResolutionStatus.MISSING:
-                    raise SourceReadError("unavailable", "source_ref_changed", discovered_resolution.reason)
         if discovered_resolution.status in {
             ResolutionStatus.REUSED_EXACT,
             ResolutionStatus.REUSED_EQUIVALENT,

@@ -764,9 +764,6 @@ class _CanonicalBrowse:
                                resolved_source=cwp_pin)
             if ref.mime_type == "application/pdf" and manifest.get("market") == "CN":
                 target = self._cn_target_security
-                # The hint only excludes unrelated candidates (never explicit
-                # caller-supplied anchors). Inclusion still requires exact
-                # original proof of the full legal-issuer key.
                 if (
                     not issuer_anchor
                     and target is not None
@@ -774,16 +771,50 @@ class _CanonicalBrowse:
                 ):
                     return Binding(status="unknown", reason_codes=_reasons("cn_unrelated_security_hint"),
                                    resolved_source=cwp_pin)
-                if ref.byte_size > CN_MAX_BYTES:
-                    return Binding(
-                        status="unavailable",
-                        reason_codes=_reasons("cn_primary_pdf_byte_limit"),
-                        resolved_source=cwp_pin,
-                    )
                 if manifest.get("document_kind") not in SUPPORTED_CN_FILING_KINDS:
                     return Binding(
                         status="unknown",
                         reason_codes=_reasons("cn_primary_filing_scope_missing"),
+                        resolved_source=cwp_pin,
+                    )
+                # Prefer persisted ingest-time CN USCC assertion / security master over live PDF parsing.
+                persisted_uscc = None
+                if facts.issuer_facts is not None and facts.issuer_facts.market == "CN":
+                    raw_sid = facts.issuer_facts.security_id or manifest.get("security_id")
+                    if isinstance(raw_sid, str) and raw_sid.strip():
+                        from .security_identity import SecurityMasterStore
+                        try:
+                            master = SecurityMasterStore(
+                                self.catalog.config.catalog_dir / "security_master"
+                            ).load()
+                            records = master.find_by_code(raw_sid.strip(), market="CN")
+                            usccs = {
+                                str(rec.identifiers.get("uscc")).strip()
+                                for rec in records
+                                if isinstance(rec.identifiers.get("uscc"), str)
+                                and str(rec.identifiers.get("uscc")).strip()
+                            }
+                            if len(usccs) == 1:
+                                persisted_uscc = next(iter(usccs))
+                        except Exception:
+                            persisted_uscc = None
+                if persisted_uscc is not None:
+                    issuer = ResolvedIssuer(
+                        key=IssuerKey(ISSUER_NAMESPACE_CN_USCC, persisted_uscc),
+                        verifier=ISSUER_VERIFIER_CN_PRIMARY,
+                        assertion_id=assertion_id,
+                        source_id=source_id,
+                        content_sha256=content_sha256,
+                    )
+                    self._original_verified[source_id] = (issuer, cwp_pin)
+                    raw_sid = manifest.get("security_id")
+                    if isinstance(raw_sid, str) and raw_sid:
+                        self._cn_source_securities[source_id] = raw_sid
+                    return issuer, cwp_pin
+                if ref.byte_size > CN_MAX_BYTES:
+                    return Binding(
+                        status="unavailable",
+                        reason_codes=_reasons("cn_primary_pdf_byte_limit"),
                         resolved_source=cwp_pin,
                     )
                 try:
