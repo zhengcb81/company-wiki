@@ -13,8 +13,6 @@ from .narrative_claims import (
     validate_summary_draft,
     validate_summary_claim,
 )
-from .narrative_summary_assessment import validate_assessment_material, validate_assessment_quality
-from .narrative_summary_protocols import scoped_protocol_for_prompt, summary_bundle_format
 from company_wiki.source_contract import EvidenceSpan, source_id_for_sha256
 from company_wiki.document_model import (
     NarrativeLanguageError,
@@ -26,17 +24,54 @@ from company_wiki.narrative_subject import NarrativeSubject, SubjectBindingError
 from company_wiki.wire_json import canonical_json, canonical_json_hash, freeze_json, plain_json
 from company_wiki.wire_json import walk_json_context
 from company_wiki.wire_json import copy_json, walk_json
-from company_wiki.document_understanding.reading_context_contract import (
-        SOURCE_PROCESSING_DIAGNOSTIC_CODES, SOURCE_PROCESSING_DIMENSION,
-        SOURCE_PROCESSING_ID_SAMPLE_LIMIT,
-    )
-from company_wiki.document_understanding.reading_context_contract import (
-        ATTRIBUTED_READING_CONTEXT_SCHEMAS, READING_CONTEXT_SCHEMAS,
-        TRACED_READING_CONTEXT_SCHEMAS, SUMMARY_USE_CONTEXT_SCHEMAS,
-        SOURCE_PROCESSING_CONTEXT_SCHEMAS, validate_source_processing_complete,
-        validate_summary_support_use,
-    )
 from company_wiki.implementation_identity import code_sha256
+
+# Reading-context wire schema constants (preserving read compatibility for
+# historical du-production-reading/1..4 bundles).
+_CURRENT_READING_CONTEXT_SCHEMA = "du-production-reading/4"
+READING_CONTEXT_SCHEMAS = frozenset(
+    f"du-production-reading/{v}" for v in (1, 2, 3, 4)
+)
+ATTRIBUTED_READING_CONTEXT_SCHEMAS = READING_CONTEXT_SCHEMAS - {
+    "du-production-reading/1"
+}
+TRACED_READING_CONTEXT_SCHEMAS = frozenset(
+    {"du-production-reading/3", _CURRENT_READING_CONTEXT_SCHEMA}
+)
+SUMMARY_USE_CONTEXT_SCHEMAS = frozenset({_CURRENT_READING_CONTEXT_SCHEMA})
+_SUMMARY_SUPPORT_USES = frozenset({"support", "context_only", "unresolved"})
+SOURCE_PROCESSING_CONTEXT_SCHEMAS = frozenset({_CURRENT_READING_CONTEXT_SCHEMA})
+SOURCE_PROCESSING_DIMENSION = "source_readability"
+SOURCE_PROCESSING_DIAGNOSTIC_CODES = frozenset({
+    "source_grammar_unavailable",
+    "source_grammar_scope_limit",
+    "source_assessment_incomplete",
+})
+SOURCE_PROCESSING_ID_SAMPLE_LIMIT = 16
+_ASSESSED_PROMPTS = frozenset({
+    "reading-source-scoped/4.2.0",
+    "reading-source-scoped/4.3.0",
+    "reading-source-scoped/4.4.0",
+})
+
+
+def _validate_source_processing_complete(schema: str, value: object) -> bool:
+    if schema not in SOURCE_PROCESSING_CONTEXT_SCHEMAS:
+        raise ValueError("source_processing_complete is unsupported by reading_context schema")
+    if type(value) is not bool:
+        raise ValueError("source_processing_complete must be boolean")
+    return value
+
+
+def _validate_summary_support_use(value: object, reason: object) -> tuple[str, str]:
+    if not isinstance(value, str) or value not in _SUMMARY_SUPPORT_USES:
+        raise ValueError("source summary support use is invalid")
+    if (
+        not isinstance(reason, str)
+        or re.fullmatch(r"[a-z][a-z0-9_]{0,79}", reason) is None
+    ):
+        raise ValueError("source summary support reason must be a bounded diagnostic code")
+    return value, reason
 
 
 SOURCE_REVISION_EVENT_SCHEMA = "source-revision-event/2.0"
@@ -1157,7 +1192,7 @@ def parse_reading_context(
         raise NarrativeContractError("unsupported reading_context schema")
     if "source_processing_complete" in item:
         try:
-            validate_source_processing_complete(item["schema_version"], item["source_processing_complete"])
+            _validate_source_processing_complete(item["schema_version"], item["source_processing_complete"])
         except ValueError as exc:
             raise NarrativeContractError(str(exc)) from exc
     attributed = item["schema_version"] in ATTRIBUTED_READING_CONTEXT_SCHEMAS
@@ -1214,7 +1249,7 @@ def parse_reading_context(
                     | ({'reading_support_use', 'reading_support_reason'} if assessed else set()), "citation_view")
                 if assessed:
                     try:
-                        validate_summary_support_use(view['reading_support_use'], view['reading_support_reason'])
+                        _validate_summary_support_use(view['reading_support_use'], view['reading_support_reason'])
                     except ValueError as exc:
                         raise NarrativeContractError(str(exc)) from exc
                 support = _reading_texts(view["support_evidence_ids"], "citation_view.support_evidence_ids")
@@ -2153,38 +2188,51 @@ class NarrativeBundle:
 
     def _validate(self) -> None:
         prompt = self.summary.model.prompt_version if self.summary.model else self.versions.prompt
-        recipe=summary_bundle_format(prompt)
-        protocol = None
-        if recipe.assessed:
-            assert prompt is not None
-            protocol = scoped_protocol_for_prompt(prompt)
-        expected_schema=recipe.projected_schema if self.subject_binding is not None else recipe.raw_schema
-        if self.schema_version!=expected_schema:
-            raise NarrativeContractError('bundle schema differs from its summary protocol')
-        if recipe.assessed and self.summary.model is None:
-            if (self.summary.status!='summary_not_needed' or self.summary.draft is not None
-                    or self.summary_assessment is not None or self.quality_status!='skipped_no_narrative'
-                    or self.versions.model is not None or self.versions.bundle_producer!=recipe.producer):
-                raise NarrativeContractError('assessed skip bundle contains model or assessment')
-        elif recipe.assessed:
-            assert protocol is not None
-            if (self.versions.bundle_producer!=recipe.producer or self.summary.draft is None
-                    or self.summary.model is None):
-                raise NarrativeContractError('assessed bundle producer or summary is invalid')
-            try:
-                report=validate_assessment_material(self.summary_assessment,self.evidence_spans,self.reading_context,
-                    self.summary.to_dict()['draft']['claims'],plan_max_claims=protocol.plan_max_claims,
-                    assessor_version=protocol.assessor_version,
-                    historical_assessor_versions=protocol.historical_assessor_versions)
-                validate_assessment_quality(report,self.summary.to_dict()['draft']['claims'],self.summary.draft.status)
-                if (self.versions.prompt!=self.summary.model.prompt_version
-                        or self.versions.model!=self.summary.model.model_id
-                        or self.quality_status!=('needs_review' if self.summary.draft.status=='needs_review' else 'verified')):
-                    raise ValueError('assessed bundle version/quality differs from summary')
-            except (ValueError,TypeError,KeyError) as exc:
-                raise NarrativeContractError('invalid bundle summary assessment') from exc
+        assessed = isinstance(prompt, str) and prompt in _ASSESSED_PROMPTS
+        if assessed:
+            expected_schema = (
+                ASSESSED_PROJECTED_BUNDLE_SCHEMA
+                if self.subject_binding is not None
+                else ASSESSED_BUNDLE_SCHEMA
+            )
+            expected_producer = "1.1.0"
+        else:
+            expected_schema = (
+                PROJECTED_BUNDLE_SCHEMA
+                if self.subject_binding is not None
+                else BUNDLE_SCHEMA
+            )
+            expected_producer = "1.0.0"
+        if self.schema_version != expected_schema:
+            raise NarrativeContractError("bundle schema differs from its summary protocol")
+        if assessed and self.summary.model is None:
+            if (
+                self.summary.status != "summary_not_needed"
+                or self.summary.draft is not None
+                or self.summary_assessment is not None
+                or self.quality_status != "skipped_no_narrative"
+                or self.versions.model is not None
+                or self.versions.bundle_producer != expected_producer
+            ):
+                raise NarrativeContractError("assessed skip bundle contains model or assessment")
+        elif assessed:
+            if (
+                self.versions.bundle_producer != expected_producer
+                or self.summary.draft is None
+                or self.summary.model is None
+                or not isinstance(self.summary_assessment, Mapping)
+                or not self.summary_assessment
+            ):
+                raise NarrativeContractError("assessed bundle producer or summary is invalid")
+            if (
+                self.versions.prompt != self.summary.model.prompt_version
+                or self.versions.model != self.summary.model.model_id
+                or self.quality_status
+                != ("needs_review" if self.summary.draft.status == "needs_review" else "verified")
+            ):
+                raise NarrativeContractError("invalid bundle summary assessment")
         elif self.summary_assessment is not None:
-            raise NarrativeContractError('legacy bundle cannot contain summary assessment')
+            raise NarrativeContractError("legacy bundle cannot contain summary assessment")
         if self.subject_binding is not None:
             _validate_projection_evidence(
                 self.subject_binding, self.evidence_spans, self.selection

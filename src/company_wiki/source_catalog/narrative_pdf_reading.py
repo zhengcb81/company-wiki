@@ -23,9 +23,6 @@ from company_wiki.source_contract.source_version import VerifiedContent
 
 import company_wiki.source_catalog.narrative_evidence as native
 from .narrative_document import NarrativeEvidencePackage, NarrativeParseResult
-from company_wiki.document_understanding.geometry_intent.reading import PdfReadingContext
-from .narrative_replay import verify_replayed_pdf_spans
-from .narrative_pdf_enhancement import configured_paragraph_runtime
 
 
 class PdfReadingError(RuntimeError):
@@ -105,11 +102,11 @@ class NativePdfBackend:
         }
         if selector_version == "0.9.0":
             arguments.update(
-                selector_version=selector_version, work_budget=work_budget,
-                layout_max_seconds=(15 if deadline is None else
-                                    min(15, _remaining_seconds(deadline))),
-                reading_context=PdfReadingContext(
-                    request.title, request.document_kind, request.language),
+                selector_version=selector_version,
+                work_budget=work_budget,
+                layout_max_seconds=(
+                    15 if deadline is None else min(15, _remaining_seconds(deadline))
+                ),
             )
         # Consume the source-owner VerifiedContent observation directly without
         # re-hashing the same buffer when running the default native parser.
@@ -128,7 +125,7 @@ class NativePdfBackend:
 
     def verify_material(self, parsed: NarrativeParseResult,
                         evidence_spans: Sequence[EvidenceSpan]) -> None:
-        verified, failed = verify_replayed_pdf_spans(evidence_spans, parsed.units)
+        verified, failed = native.verify_replayed_pdf_spans(evidence_spans, parsed.units)
         if failed or len(verified) != len(evidence_spans):
             raise ValueError("selected evidence differs from parsed PDF material")
 
@@ -159,8 +156,7 @@ class PdfReading:
             raise ValueError("provide a complete backend or native-compatible callbacks")
         self._native_backend: NativePdfBackend | None = None
         if backend is None:
-            self._native_backend = NativePdfBackend(parser=parser, replayer=replayer,
-                paragraph_enhancement=configured_paragraph_runtime())
+            self._native_backend = NativePdfBackend(parser=parser, replayer=replayer)
             backend = self._native_backend
         self._backend = backend
         self._deadline = _valid_deadline(deadline)

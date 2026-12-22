@@ -34,15 +34,6 @@ from company_wiki.automation.narrative_transport_contracts import (
     NarrativeReadRequest,
     NarrativeTransportError,
 )
-from company_wiki.document_understanding.decision_dependencies import (
-    contract as dd_contract,
-)
-from company_wiki.document_understanding.layout_hints import (
-    contract as lh_contract,
-)
-from company_wiki.document_understanding.structure import (
-    contract as st_contract,
-)
 from company_wiki.source_catalog import (
     CatalogConfig,
     RootSpec,
@@ -60,11 +51,8 @@ from company_wiki.source_catalog.security_identity import (
     SecurityRecord,
 )
 from company_wiki.source_contract import (
-    SourceContractCompatibilityError,
     SourceExportBundleV2,
     SourceExportError,
-    load_compatibility_policy,
-    validate_compatibility_policy,
 )
 from support.narrative_transport_fixture import published_fixture
 
@@ -205,57 +193,6 @@ def test_narrative_read_default_enforces_zero_io_root_admission_and_zero_arg_pol
             transport.read(req)
         assert (exc_loc.value.status, exc_loc.value.reason) == ("unavailable", "no_indexed_location")
         assert raw_opens == []
-
-
-# ── 2. document_understanding lifts tighten-only ceilings ──────────────────────
-
-
-def test_document_understanding_limits_accept_explicit_larger_finite_integers() -> None:
-    # decision_dependencies
-    dd_effective, dd_err = dd_contract.resolve_limits({
-        "max_scopes": 512,
-        "max_components": 4_096,
-        "max_candidates": 25_000,
-        "max_input_bytes": 16 * 1024 * 1024,
-        "max_work_units": 2_000_000,
-    })
-    assert dd_err is None
-    assert dd_effective["max_scopes"] == 512
-    assert dd_effective["max_candidates"] == 25_000
-    assert dd_effective["max_work_units"] == 2_000_000
-    for bad in ({"max_scopes": -1}, {"max_scopes": True}, {"max_scopes": 1.5}, {"unknown": 1}):
-        _, err = dd_contract.resolve_limits(bad)
-        assert err is not None
-
-    # layout_hints
-    lh_effective = lh_contract.resolve_limits({
-        "max_units": 200_000,
-        "max_groups": 50_000,
-        "max_work_units": 10_000_000,
-        "max_fine_elements": 600_000,
-    })
-    assert lh_effective["max_units"] == 200_000
-    assert lh_effective["max_groups"] == 50_000
-    assert lh_effective["max_work_units"] == 10_000_000
-    assert lh_effective["max_fine_elements"] == 600_000
-    for bad in ({"max_units": -1}, {"max_units": True}, {"max_units": "200000"}):
-        with pytest.raises(ValueError):
-            lh_contract.resolve_limits(bad)
-
-    # structure
-    st_effective = st_contract.resolve_limits({
-        "max_units": 250_000,
-        "max_relations": 500_000,
-        "max_group_members": 256,
-        "max_work_units": 10_000_000,
-    })
-    assert st_effective["max_units"] == 250_000
-    assert st_effective["max_relations"] == 500_000
-    assert st_effective["max_group_members"] == 256
-    assert st_effective["max_work_units"] == 10_000_000
-    for bad in ({"max_units": 0}, {"max_units": -5}, {"max_units": True}, {"max_units": 1.2}):
-        with pytest.raises(st_contract.StructureInputError):
-            st_contract.resolve_limits(bad)
 
 
 # ── 3. source_contract allows additive wire fields while staying hash-strict ──
@@ -399,20 +336,6 @@ def test_source_export_v2_allows_additive_fields_and_blocks_paths_or_bad_sha(
             )
     finally:
         catalog.close()
-
-
-def test_compatibility_policy_allows_additive_fields_and_requires_core_keys() -> None:
-    policy = load_compatibility_policy()
-    policy["additive_metadata"] = {"owner": "cwp"}
-    policy["compatibility"]["unknown_fields_fail_closed"] = False
-    policy["compatibility"]["additive_rule"] = "ignored"
-    validated = validate_compatibility_policy(policy)
-    assert validated["compatibility"]["unknown_fields_fail_closed"] is False
-
-    broken = load_compatibility_policy()
-    del broken["contracts"]
-    with pytest.raises(SourceContractCompatibilityError):
-        validate_compatibility_policy(broken)
 
 
 # ── 4. delisted/inactive issuers can read verified historical filings ─────────

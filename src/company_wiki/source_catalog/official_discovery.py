@@ -9,7 +9,7 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 from typing import Any
 from bs4 import BeautifulSoup, Comment
 from ..document_normalization.html_parser import decode_html_bytes
-from .narrative_routing import classify_document_kind
+from company_wiki.narrative import classify_document_kind
 from .download_budget import AcquisitionBudget
 from .bounded_http import BudgetedAsyncHTTPTransport, ProviderBudgetStop
 

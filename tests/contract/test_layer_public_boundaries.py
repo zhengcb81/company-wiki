@@ -86,7 +86,7 @@ def test_boundary_scanner_rejects_undeclared_module_attributes():
         "import company_wiki.source_catalog.narrative_evidence as source_api\nsource_api.not_exported()",
         "from company_wiki.source_catalog import narrative_evidence as source_api\nsource_api.not_exported()",
         "import company_wiki.source_catalog.narrative_evidence as source_api\ngetattr(source_api, 'not_exported')()",
-        "import company_wiki.document_understanding.operating_states.patterns as du_patterns\ndu_patterns.COURTESY.search('text')",
+        "import company_wiki.narrative.selector as nar_sel\nnar_sel._BOILERPLATE_RE.search('text')",
         "from importlib import import_module\nsource_api = import_module('company_wiki.source_catalog.narrative_evidence')\nsource_api.not_exported()",
         "import importlib as loader\nMODULE = 'company_wiki.source_catalog.narrative_evidence'\nsource_api = loader.import_module(MODULE)\ngetattr(source_api, 'not_exported')()",
     )
@@ -100,8 +100,8 @@ def test_boundary_scanner_rejects_undeclared_module_attributes():
     )
     assert not _scan(source_path, ast.parse(import_metadata)).violations
     private_import = (
-        "from company_wiki.document_understanding.operating_states.patterns "
-        "import COURTESY"
+        "from company_wiki.narrative.selector "
+        "import _BOILERPLATE_RE"
     )
     assert _scan(source_path, ast.parse(private_import)).violations
 
@@ -109,89 +109,89 @@ def test_boundary_scanner_rejects_undeclared_module_attributes():
 @pytest.mark.parametrize(
     "source, expected",
     [
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "du._implementation()", "_implementation"),
-        ("from .. import document_understanding as du\n"
+        ("from .. import narrative as du\n"
          "du._implementation()", "_implementation"),
-        ("from .. import document_understanding as du\n"
+        ("from .. import narrative as du\n"
          "alias = du\nalias._implementation()", "_implementation"),
         ("from importlib import import_module as load\n"
-         "load('..document_understanding', __package__)._implementation()", "_implementation"),
+         "load('..narrative', __package__)._implementation()", "_implementation"),
         ("from importlib import import_module\nloader = import_module\n"
-         "du = loader(name='company_wiki.document_understanding')\n"
+         "du = loader(name='company_wiki.narrative')\n"
          "from builtins import getattr as attr\nattr(du, '_implementation')", "_implementation"),
-        ("__import__('company_wiki', fromlist=['document_understanding'])"
-         ".document_understanding._implementation()", "_implementation"),
-        ("import sys\nsys.modules['company_wiki.document_understanding']._implementation()",
+        ("__import__('company_wiki', fromlist=['narrative'])"
+         ".narrative._implementation()", "_implementation"),
+        ("import sys\nsys.modules['company_wiki.narrative']._implementation()",
          "_implementation"),
-        ("from company_wiki import document_understanding as du\ndu.__path__", "__path__"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\ndu.__path__", "__path__"),
+        ("from company_wiki import narrative as du\n"
          "getattr(du, '__file__', None)", "__file__"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "du.__dict__['_implementation']", "__dict__"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "vars(du)['_implementation']", "vars"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "modules = {'engine': du}\nfor module in modules.values():\n    module.__file__",
          "module object"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "fingerprint(du)", "module object"),
-        ("import company_wiki as root\nroot.__dict__['document_understanding']",
+        ("import company_wiki as root\nroot.__dict__['narrative']",
          "__dict__"),
-        ("from company_wiki import __dict__ as registry\nregistry['document_understanding']",
+        ("from company_wiki import __dict__ as registry\nregistry['narrative']",
          "__dict__"),
-        ("import company_wiki as root\nvars(root)['document_understanding']", "vars"),
-        ("from company_wiki import document_understanding as du\n"
+        ("import company_wiki as root\nvars(root)['narrative']", "vars"),
+        ("from company_wiki import narrative as du\n"
          "def engine():\n    return du", "module object"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine():\n    return lambda: du", "module object"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine(condition):\n    return du if condition else None", "module object"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine(condition):\n    return [du if condition else None]", "module object"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine():\n    return [du for _ in (0,)]", "module object"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine():\n    return {0: du for _ in (0,)}", "module object"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine():\n    return {du for _ in (0,)}", "module object"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine():\n    return (du for _ in (0,))", "module object"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine():\n    return du or None", "module object"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine():\n    return True and du", "module object"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine(condition):\n    return lambda: du if condition else None", "module object"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine():\n    yield du", "module object"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine(condition):\n    yield du if condition else None", "module object"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine():\n    yield from du", "module object"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine():\n    return (alias := du)", "module object"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine(condition):\n    alias = du if condition else None\n    return alias._implementation()",
          "_implementation"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine():\n    [(alias := du) and 0 for _ in (0,)]\n    return alias._implementation()",
          "_implementation"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine():\n    alias = du\n    [(alias := None) and 0 for _ in ()]\n"
          "    return alias._implementation()", "_implementation"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def engine():\n    [0 for du in ()]\n    return du", "module object"),
         ("from importlib import import_module as load\n"
-         "def engine():\n    return load('company_wiki.document_understanding')", "module object"),
-        ("from company_wiki import document_understanding as du\n"
+         "def engine():\n    return load('company_wiki.narrative')", "module object"),
+        ("from company_wiki import narrative as du\n"
          "owner._engine = du", "module object"),
-        ("from company_wiki import document_understanding as du\n"
+        ("from company_wiki import narrative as du\n"
          "def caller(engine=du):\n    return engine._implementation()", "module object"),
         ("from importlib import import_module as load\n"
-         "root = 'company_wiki'\nload(f'{root}.document_understanding')._implementation()",
+         "root = 'company_wiki'\nload(f'{root}.narrative')._implementation()",
          "_implementation"),
-        ("import inspect as introspection\nfrom company_wiki import document_understanding as du\n"
+        ("import inspect as introspection\nfrom company_wiki import narrative as du\n"
          "introspection.getsourcefile(du)", "inspect.getsourcefile"),
     ],
 )
@@ -204,7 +204,7 @@ def test_boundary_scanner_resolves_indirect_cross_layer_access(source, expected)
 def test_boundary_scanner_does_not_mix_local_aliases_across_functions():
     path = SOURCE_ROOT / "automation" / "_boundary_probe.py"
     source = """
-from company_wiki import document_understanding as engine
+from company_wiki import narrative as engine
 
 def first(engine):
     return engine._internal()
@@ -217,15 +217,15 @@ def third():
     return engine._internal()
 """
     assert _scan(path, ast.parse(source)).violations == (
-        "automation/_boundary_probe.py:12: private attribute company_wiki.document_understanding._internal",
+        "automation/_boundary_probe.py:12: private attribute company_wiki.narrative._internal",
     )
 
 
 def test_boundary_scanner_allows_passing_a_published_callable_as_a_port():
     path = SOURCE_ROOT / "automation" / "_boundary_probe.py"
     source = """
-from company_wiki import document_understanding as du
-configure(understand=du.understand_units)
+from company_wiki import narrative as du
+configure(understand=du.select_narrative_evidence)
 """
     assert not _scan(path, ast.parse(source)).violations
 
@@ -233,7 +233,7 @@ configure(understand=du.understand_units)
 def test_boundary_scanner_allows_lambda_parameter_shadowing_imported_module():
     path = SOURCE_ROOT / "automation" / "_boundary_probe.py"
     source = """
-from company_wiki import document_understanding as du
+from company_wiki import narrative as du
 identity = lambda du: du
 """
     assert not _scan(path, ast.parse(source)).violations
@@ -242,7 +242,7 @@ identity = lambda du: du
 def test_boundary_scanner_preserves_comprehension_scope_and_truthy_short_circuit():
     path = SOURCE_ROOT / "automation" / "_boundary_probe.py"
     source = """
-from company_wiki import document_understanding as du
+from company_wiki import narrative as du
 
 def engine():
     return None and du
@@ -256,10 +256,10 @@ def second():
 def test_boundary_scanner_allows_public_member_in_conditional_result():
     path = SOURCE_ROOT / "automation" / "_boundary_probe.py"
     source = """
-from company_wiki import document_understanding as du
+from company_wiki import narrative as du
 
 def engine(condition):
-    return du.understand_units if condition else None
+    return du.select_narrative_evidence if condition else None
 """
     assert not _scan(path, ast.parse(source)).violations
 
@@ -345,23 +345,23 @@ def test_feedback_host_code_uses_the_same_public_contract():
 
 
 @pytest.mark.parametrize(("access", "diagnostic"), [
-    ("registry._implementation()", "private attribute"),
-    ("getattr(registry, setting)()", "dynamic attribute"),
-    ("configure(provider=registry)", "module object"),
-    ("vars(registry)", "reads implementation"),
+    ("selector._implementation()", "private attribute"),
+    ("getattr(selector, setting)()", "dynamic attribute"),
+    ("configure(provider=selector)", "module object"),
+    ("vars(selector)", "reads implementation"),
 ])
 def test_distinct_owned_subpackages_share_public_members(access, diagnostic):
     source = ast.parse(
-        "from company_wiki.document_understanding.profiles import registry\n"
+        "import company_wiki.narrative.selector as selector\n"
         + access
     )
-    adjacent = SOURCE_ROOT / "document_understanding" / "operating_states" / "_boundary_probe.py"
-    sibling = SOURCE_ROOT / "document_understanding" / "profiles" / "_boundary_probe.py"
+    adjacent = SOURCE_ROOT / "source_catalog" / "_boundary_probe.py"
+    sibling = SOURCE_ROOT / "narrative" / "_boundary_probe.py"
     assert any(diagnostic in item for item in _scan(adjacent, source).violations)
     assert not _scan(sibling, source).violations
     public = ast.parse(
-        "from company_wiki.document_understanding.profiles import registry\n"
-        "configure(provider=registry.decision_inventory_inputs)"
+        "import company_wiki.narrative.selector as selector\n"
+        "configure(provider=selector.select_narrative_evidence)"
     )
     assert not _scan(adjacent, public).violations
 
@@ -399,17 +399,17 @@ def test_runtime_cycle_diagnostic_is_stable_and_ignores_type_only_imports(tmp_pa
 @pytest.mark.parametrize(
     "source",
     [
-        "from .. import document_understanding as du",
-        "import importlib as loader\nloader.import_module('company_wiki.document_understanding')",
-        "from importlib import import_module as load\nload('..document_understanding', __package__)",
-        "__import__('company_wiki', fromlist=['document_understanding'])",
-        "import sys\nsys.modules.get('company_wiki.document_understanding')",
+        "from .. import narrative as du",
+        "import importlib as loader\nloader.import_module('company_wiki.narrative')",
+        "from importlib import import_module as load\nload('..narrative', __package__)",
+        "__import__('company_wiki', fromlist=['narrative'])",
+        "import sys\nsys.modules.get('company_wiki.narrative')",
     ],
 )
 def test_direction_checks_see_imports_through_namespace_and_loaders(source):
     path = SOURCE_ROOT / "document_normalization" / "_boundary_probe.py"
     assert any(
-        module == "company_wiki.document_understanding"
+        module == "company_wiki.narrative"
         for _, module, _, _ in _imports(path, ast.parse(source))
     )
 
@@ -425,17 +425,17 @@ def test_cross_package_names_are_declared_by_the_provider_public_api():
 @pytest.mark.parametrize(
     "layer,forbidden",
     [
-        ("source_contract", {"catalog_storage", "document_model", "document_normalization", "document_understanding",
+        ("source_contract", {"catalog_storage", "document_model", "document_normalization", "narrative",
                              "narrative_artifact_contract", "parser_adapters", "projection", "source_catalog", "automation"}),
-        ("document_model", {"catalog_storage", "document_normalization", "document_understanding",
+        ("document_model", {"catalog_storage", "document_normalization", "narrative",
                             "narrative_artifact_contract", "parser_adapters", "projection", "source_catalog", "automation"}),
         ("narrative_artifact_contract", {"app", "automation", "catalog_storage", "document_normalization",
-                                         "document_understanding", "parser_adapters", "projection", "source_catalog"}),
+                                         "narrative", "parser_adapters", "projection", "source_catalog"}),
         ("catalog_storage", {"app", "automation", "source_catalog", "projection", "parser_adapters",
-                             "document_normalization", "document_understanding"}),
-        ("document_normalization", {"document_understanding", "projection", "source_catalog", "automation"}),
-        ("document_understanding", {"document_normalization", "projection", "source_catalog", "automation", "parser_adapters"}),
-        ("parser_adapters", {"document_understanding", "projection", "source_catalog", "automation"}),
+                             "document_normalization", "narrative"}),
+        ("document_normalization", {"narrative", "projection", "source_catalog", "automation"}),
+        ("narrative", {"app", "automation", "catalog_storage", "document_normalization", "projection", "source_catalog"}),
+        ("parser_adapters", {"narrative", "projection", "source_catalog", "automation"}),
         ("projection", {"app", "automation", "source_catalog"}),
         ("source_catalog", {"automation"}),
     ],
@@ -457,8 +457,6 @@ def test_production_uses_canonical_owners_instead_of_upward_compatibility_shims(
         "company_wiki.source_catalog.narrative_transport_cli": set(),
         "company_wiki.source_contract.announcement_cli": set(),
         "company_wiki.source_contract.announcement_collector": set(),
-        "company_wiki.document_understanding.decision_inventory": set(),
-        "company_wiki.document_understanding.pdf_table_observations": set(),
         "company_wiki.document_normalization.pdf_table_observations": set(),
         "company_wiki.document_normalization.pdf_table_observations.adapter": {
             "document_normalization/pdf_table_observations/__init__.py",
@@ -471,47 +469,6 @@ def test_production_uses_canonical_owners_instead_of_upward_compatibility_shims(
             if module in shims and relative not in shims[module]:
                 violations.append(f"{relative}:{line}: {module}")
     assert not violations, "\n".join(violations)
-
-
-def test_source_qa_scope_uses_the_operating_state_public_qualifier_contract():
-    path = SOURCE_ROOT / "source_catalog" / "narrative_qa_scopes.py"
-    tree = ast.parse(path.read_text(encoding="utf-8-sig"))
-    imports = [
-        node for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom)
-        and node.module == "company_wiki.document_understanding.operating_states"
-    ]
-    imported_names = {alias.name for node in imports for alias in node.names}
-    assert "classify_qualifiers" in imported_names
-    assert not any(
-        isinstance(node, ast.ImportFrom)
-        and node.module == "company_wiki.document_understanding.operating_states.patterns"
-        for node in ast.walk(tree)
-    ), "source QA scope may use DU decisions, not DU regex tables"
-
-
-def test_source_catalog_uses_discourse_observation_protocol_not_du_regex_objects():
-    path = SOURCE_ROOT / "source_catalog" / "narrative_source_context.py"
-    tree = ast.parse(path.read_text(encoding="utf-8-sig"))
-    imported = {
-        alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom)
-        and node.module == "company_wiki.document_understanding"
-        for alias in node.names
-    }
-    assert "observe_source_discourse" in imported
-    assert not any(
-        isinstance(node, ast.ImportFrom)
-        and (node.module or "").startswith(
-            "company_wiki.document_understanding.operating_states.patterns"
-        )
-        for node in ast.walk(tree)
-    ), "source catalog consumes a DU observation, not its regex implementation"
-
-    assert _literal_exports(
-        SOURCE_ROOT / "document_understanding" / "operating_states" / "patterns.py"
-    ) == set(), "operating-state regex tables are not a cross-layer API"
 
 
 def test_source_acquisition_flow_does_not_construct_automation_requests():
@@ -549,61 +506,6 @@ def test_automation_parser_route_is_only_a_compatibility_reexport():
         assert getattr(compatibility, name) is getattr(owner, name)
 
 
-def test_selection_algorithm_identity_uses_owner_bytes_without_loading_runtime():
-    from hashlib import sha256
-    import os
-    import subprocess
-    import sys
-
-    from company_wiki.source_catalog.narrative_selection import selection_algorithm_sha256
-    from company_wiki.wire_json import canonical_json_hash
-
-    selector = "company_wiki.source_catalog.narrative_selection"
-    owner_path = SOURCE_ROOT / "source_catalog" / "narrative_selection.py"
-    owner_exports = _literal_exports(owner_path)
-    assert owner_exports is not None and "selection_algorithm_sha256" in owner_exports
-    digest = sha256(owner_path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-    assert selection_algorithm_sha256() == digest
-    expected = "source-usability/4+" + canonical_json_hash({selector: digest})
-
-    # Verify the public provenance operation in a cold process. It must use
-    # the same installed bytes as the owner without initializing the selector.
-    program = """
-import sys
-from company_wiki.source_catalog.reading_provenance import source_usability_version
-
-selector, expected = sys.argv[1:]
-assert selector not in sys.modules
-assert source_usability_version(None) == expected
-assert selector not in sys.modules
-"""
-    checkout = SOURCE_ROOT.parents[1]
-    result = subprocess.run(
-        [sys.executable, "-B", "-c", program, selector, expected],
-        cwd=checkout,
-        env={**os.environ, "PYTHONPATH": str(checkout / "src")},
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=20,
-        check=False,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-    assert result.returncode == 0, result.stderr
-
-
-def test_pdf_identity_ports_keep_the_native_component_keys_and_hashes():
-    from company_wiki.document_understanding.geometry_intent import contracts, planner, reading
-    from company_wiki.document_understanding.profiles import geometry_policy
-    from company_wiki.document_understanding.reading_identity import pdf_reading_algorithm_hashes
-    from company_wiki.implementation_identity import code_sha256
-
-    assert pdf_reading_algorithm_hashes() == {
-        module.__name__: code_sha256(module.__file__)
-        for module in (reading, planner, contracts, geometry_policy)
-    }
-
-
 def test_narrative_read_cli_is_owned_by_application_layer():
     cli_path = SOURCE_ROOT / "automation" / "narrative_read_command.py"
     source_path = SOURCE_ROOT / "source_catalog" / "narrative_transport_cli.py"
@@ -631,15 +533,6 @@ if __name__ == "__main__":
     from company_wiki.automation.narrative_transport_cli import main
 
     assert main is narrative_read
-
-
-def test_retired_document_inventory_alias_cannot_load_the_source_catalog():
-    from importlib.util import find_spec
-
-    assert find_spec("company_wiki.document_understanding.decision_inventory") is None
-    from company_wiki.source_catalog.narrative_decision_inventory import decision_versions
-
-    assert "inventory" in decision_versions()
 
 
 def test_processed_document_uses_source_contract_not_automation_dto():
@@ -693,14 +586,12 @@ def test_cross_layer_symbols_are_listed_in_their_owner_public_exports():
         "document_normalization/pdf_table_observations/__init__.py": {
             "build_pdf_table_observations",
         },
-        "document_understanding/observation_adapter.py": {"wire_kind"},
-        "document_understanding/summary_input.py": {
-            "sent_policies", "unread_units", "SHARED_CONSTRAINTS",
+        "narrative/__init__.py": {
+            "classify_document_kind",
+            "parse_pdf_bytes",
+            "parse_transcript_text",
+            "select_narrative_evidence",
         },
-        "document_understanding/operating_states/assertion_roles.py": {
-            "STATE_HEAD_PATTERN",
-        },
-        "source_catalog/narrative_decision_inventory.py": {"decision_versions"},
         "file_mutex.py": {
             "FileMutexLockedError", "os_file_mutex", "win32_filesystem_path",
         },
@@ -737,7 +628,7 @@ def test_package_public_exports_are_importable_attributes():
 
     package_names = (
         "source_catalog",
-        "document_understanding",
+        "narrative",
         "document_normalization",
         "source_contract",
         "automation",
@@ -755,21 +646,6 @@ def test_package_public_exports_are_importable_attributes():
 
     assert not missing, "declared package exports are not available:\n" + "\n".join(missing)
 
-
-def test_profile_registry_exposes_isolated_public_catalog_views():
-    from company_wiki.document_understanding.profiles import registry
-
-    first = registry.decision_inventory_inputs()
-    original_id = first["families"][0]["id"]
-    first["families"][0]["id"] = "caller-mutation"
-    assert registry.decision_inventory_inputs()["families"][0]["id"] == original_id
-
-    context = registry.context_policy_config()
-    context["generic_navigation_titles"] = ["caller-mutation"]
-    assert "caller-mutation" not in registry.context_policy_config().get(
-        "generic_navigation_titles", ()
-    )
-    assert registry.normalize_form_type("20-F/A") == "20-f"
 
 def test_app_loader_connects_only_literal_public_owner_ports():
     path = SOURCE_ROOT / "app" / "cli.py"
@@ -814,66 +690,16 @@ def test_normalization_and_replay_have_no_runtime_import_cycle():
     assert not cycles, cycles
 
 
-def test_model_protocols_and_neutral_document_values_have_no_runtime_cycles():
+def test_narrative_and_source_catalog_have_no_runtime_import_cycle():
     owners = {
-        "company_wiki.automation.narrative_model_runtime",
-        "company_wiki.automation.narrative_model_scoped",
-        "company_wiki.automation.narrative_model_extractive",
-        "company_wiki.automation.narrative_summary_execution",
-        "company_wiki.document_model",
-    }
-    loops = tuple(group for group in _BOUNDARIES.runtime_import_cycles() if owners.intersection(group))
-    assert loops == ()
-
-
-def test_assessment_and_bundle_codec_do_not_form_a_runtime_cycle():
-    owners = {
-        "company_wiki.source_catalog.narrative_contracts",
-        "company_wiki.source_catalog.narrative_summary_assessment",
-    }
-    cycles = tuple(
-        group for group in _BOUNDARIES.runtime_import_cycles() if owners.intersection(group)
-    )
-    assert cycles == ()
-
-
-def test_structure_builder_and_layout_consumers_do_not_form_a_runtime_cycle():
-    package = "company_wiki.document_understanding.structure"
-    cycles = tuple(
-        group for group in _BOUNDARIES.runtime_import_cycles()
-        if any(member == package or member.startswith(package + ".") for member in group)
-    )
-    assert cycles == ()
-
-
-def test_profile_probe_and_attachment_owners_do_not_form_a_runtime_cycle():
-    package = "company_wiki.document_understanding.profiles"
-    cycles = tuple(
-        group for group in _BOUNDARIES.runtime_import_cycles()
-        if any(member == package or member.startswith(package + ".") for member in group)
-    )
-    assert cycles == ()
-
-
-def test_source_reading_decisions_and_native_geometry_do_not_form_runtime_cycles():
-    owners = {
-        "company_wiki.source_catalog." + name
-        for name in (
-            "narrative_decision_inventory", "narrative_evidence", "narrative_formats",
-            "narrative_pdf_candidates", "narrative_pdf_intent", "narrative_pdf_reading",
-            "narrative_reading", "narrative_selection", "narrative_selector_binding",
-        )
+        "company_wiki.narrative",
+        "company_wiki.source_catalog.narrative_evidence",
+        "company_wiki.source_catalog.narrative_formats",
+        "company_wiki.source_catalog.narrative_pdf_reading",
+        "company_wiki.source_catalog.narrative_selection",
+        "company_wiki.source_catalog.narrative_selector_binding",
     }
     assert not tuple(group for group in _BOUNDARIES.runtime_import_cycles() if owners.intersection(group))
-
-
-def test_operating_reading_owners_do_not_form_a_runtime_cycle():
-    package = "company_wiki.document_understanding.operating_states"
-    cycles = tuple(
-        group for group in _BOUNDARIES.runtime_import_cycles()
-        if any(member == package or member.startswith(package + ".") for member in group)
-    )
-    assert cycles == ()
 
 
 def test_production_runtime_imports_are_acyclic():

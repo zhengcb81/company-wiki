@@ -19,11 +19,10 @@ from company_wiki.source_contract import EvidenceSpan, ParseStatus
 from company_wiki.source_contract.source_version import SourceRefMismatchError, VerifiedContent
 
 from .narrative_contracts import SourceMetadataValue, SourceRefValue, TranscriptByteBinding
-from .narrative_evidence import parse_transcript_text
+from .narrative_evidence import parse_transcript_text, verify_replayed_pdf_spans
 from .narrative_formats import NORMALIZED_MIME_TYPES
 from .narrative_normalization import NarrativeNormalization
 from .narrative_pdf_reading import PdfReading, PdfReadingError, PdfReadingRequest
-from .narrative_replay import verify_replayed_pdf_spans
 from .narrative_selector_binding import BoundNarrativeSelector, bind_narrative_selector
 from .transcript_text_extract import (
     TRANSCRIPT_MIME_TYPES, TranscriptMaterial, extract_transcript_material,

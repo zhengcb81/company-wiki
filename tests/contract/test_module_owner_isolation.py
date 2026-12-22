@@ -47,87 +47,8 @@ sys.path.insert(0, sys.argv[1])
 
 
 # --------------------------------------------------------------------------
-# CWP-03: the neutral verified-source guard must not import catalog runtime
+# CWP-03: neutral transport layer must not import catalog runtime
 # --------------------------------------------------------------------------
-
-GUARD_PROBE = _REFUSING_IMPORTER + '''
-from company_wiki.automation import narrative_source_guard
-from company_wiki.source_contract import SourceRef, VerifiedContent
-
-assert narrative_source_guard.SourceRef is SourceRef
-assert narrative_source_guard.VerifiedContent is VerifiedContent
-assert not any(
-    name == "company_wiki.source_catalog.resolver"
-    or name == "company_wiki.source_catalog.service"
-    or name == "company_wiki.source_catalog.store"
-    or name == "company_wiki.source_catalog.source_reader"
-    for name in sys.modules
-), sorted(name for name in sys.modules if name.startswith("company_wiki.source_catalog"))
-
-ref = SourceRef(
-    document_id="ENT_00000000-0000-4000-8000-000000000001",
-    source_id="urn:company-wiki:source:sha256:" + "a" * 64,
-    content_sha256="a" * 64,
-    byte_size=4,
-    mime_type="text/plain",
-)
-opened = VerifiedContent(
-    document_id=ref.document_id,
-    source_id=ref.source_id,
-    content_sha256=ref.content_sha256,
-    data=b"body",
-    byte_size=ref.byte_size,
-    read_at="2026-11-12T00:00:00Z",
-    policy_sha256="p" * 64,
-    source_read_policy_sha256="q" * 64,
-)
-
-
-class ProtocolReader:
-    """A reader with only the two protocol members the guard may use."""
-
-    def open_version(self, requested, *, purpose,
-                     expected_read_policy_sha256=None):
-        assert requested == ref
-        assert purpose == "narrative_derivation"
-        return opened
-
-    def describe_version(self, requested):
-        assert requested == ref
-        return {
-            "document_id": ref.document_id,
-            "source_id": ref.source_id,
-            "content_sha256": ref.content_sha256,
-            "byte_size": ref.byte_size,
-            "mime_type": ref.mime_type,
-        }
-
-
-class Event:
-    source_ref = ref
-    expected_read_policy_sha256 = None
-
-
-payload = Event()
-guard = narrative_source_guard
-assert guard.validate_opened_source(ref, opened, expected_read_policy_sha256=None) is None
-assert guard.open_verified_source(ProtocolReader(), payload) is opened
-assert guard.source_ref(payload) == ref
-print("ok")
-'''
-
-
-def test_source_guard_imports_without_catalog_runtime():
-    """CWP-03: the neutral guard loads with no catalog runtime present."""
-    completed = run_probe(
-        GUARD_PROBE,
-        "company_wiki.source_catalog.resolver",
-        "company_wiki.source_catalog.service",
-        "company_wiki.source_catalog.store",
-        "company_wiki.source_catalog.source_reader",
-    )
-    assert completed.returncode == 0, completed.stderr
-    assert "ok" in completed.stdout
 
 
 def test_narrative_transport_imports_without_catalog_runtime():
@@ -218,7 +139,7 @@ def test_raw_selector_does_not_own_a_global_budget_factory():
     [
         "company_wiki.source_catalog.narrative_selection",
         "company_wiki.source_catalog.narrative_evidence",
-        "company_wiki.source_catalog.narrative_reading",
+        "company_wiki.narrative",
     ],
 )
 def test_document_reading_modules_import_without_a_budget_policy_file(module):

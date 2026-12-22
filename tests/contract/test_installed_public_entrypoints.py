@@ -197,7 +197,7 @@ def test_installed_import_resolves_inside_the_venv_without_the_checkout(installe
 
 
 def test_installed_package_data_loads_through_importlib_resources(installed):
-    """CWP-04: schemas, the reading catalog and grammar resources ship and load."""
+    """CWP-04: schemas ship and load cleanly, and narrative engine imports."""
     probe = """
 import json
 import importlib.resources
@@ -208,18 +208,10 @@ for name in ("evidence_span.v1.schema.json", "source_manifest.v1.schema.json",
     payload = json.loads(schemas.joinpath(name).read_text(encoding="utf-8"))
     assert isinstance(payload, dict) and payload, name
 
-catalog = json.loads(
-    importlib.resources.files("company_wiki.document_understanding.profiles")
-    .joinpath("reading_catalog.json").read_text(encoding="utf-8")
-)
-assert catalog, "reading catalog is empty"
+from company_wiki.narrative import select_narrative_evidence, classify_document_kind
 
-grammar = importlib.resources.files("company_wiki.document_understanding.statement_grammar")
-manifest = json.loads(grammar.joinpath("resources/manifest.json").read_text(encoding="utf-8"))
-assert manifest, "statement grammar manifest is empty"
-from company_wiki.document_understanding.statement_grammar import resource_identity
-
-assert resource_identity(), "statement grammar assets failed their digest check"
+assert callable(select_narrative_evidence)
+assert classify_document_kind("FY2025 Annual Report 10-K") == "annual_report"
 print("ok")
 """
     done = _run([str(installed["python"]), "-I", "-B", "-c", probe], cwd=installed["cwd"])

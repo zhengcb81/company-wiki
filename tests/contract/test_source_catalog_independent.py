@@ -31,15 +31,6 @@ def run_catalog_in_isolation(code: str, *args: str) -> None:
     assert result.returncode == 0, result.stderr or result.stdout
 
 
-def test_source_decision_identity_is_available_without_automation():
-    run_catalog_in_isolation("""
-from company_wiki.source_catalog.narrative_decision_inventory import decision_versions
-
-versions = decision_versions(mime_type="text/plain")
-assert len(versions["source_usability"].split("+")[-1]) == 64
-""")
-
-
 def test_catalog_selects_original_transcript_without_automation():
     run_catalog_in_isolation("""
 from hashlib import sha256

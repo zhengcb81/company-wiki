@@ -12,8 +12,12 @@ from company_wiki.wire_json import canonical_json_hash, parse_canonical_json
 from .narrative_artifact_store import (
     NarrativeArtifactNotVisibleError, NarrativeArtifactReader, NarrativeArtifactStore, NarrativeArtifactVersion,
 )
-from .narrative_contracts import NarrativeBundle, NarrativeContractError
-from .narrative_summary_protocols import ASSESSED_BUNDLE, LEGACY_BUNDLE
+from .narrative_contracts import (
+    ASSESSED_BUNDLE_SCHEMA,
+    BUNDLE_SCHEMA,
+    NarrativeBundle,
+    NarrativeContractError,
+)
 from .narrative_material_replay import replay_verified_projection
 from .narrative_official_json_view import VerifiedProjectionView
 
@@ -93,7 +97,7 @@ class NarrativeBundleReader:
         bundle = decode_stored_narrative_bundle(payload)
         source = bundle.source_ref
         if (
-            bundle.schema_version not in {LEGACY_BUNDLE.raw_schema, ASSESSED_BUNDLE.raw_schema}
+            bundle.schema_version not in {BUNDLE_SCHEMA, ASSESSED_BUNDLE_SCHEMA}
             or source.document_id != artifact.document_id
             or source.source_id != artifact.source_id
             or source.content_sha256 != artifact.source_sha256

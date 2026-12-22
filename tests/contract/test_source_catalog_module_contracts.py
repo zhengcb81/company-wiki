@@ -28,31 +28,11 @@ PUBLIC_PORTS = {
     "local_reconcile.py": {
         "prepare_local_source", "prepare_local_source_operation",
     },
-    "narrative_business_meaning.py": {
-        "BUSINESS_CLAUSE_BOUNDARY_PATTERN", "BUSINESS_OBJECT_PATTERN",
-        "BUSINESS_STRUCTURE_PATTERN", "COMPANY_ANCHOR_PATTERN",
-        "FINANCIAL_ONLY_PATTERN", "GENERIC_DEFINITION_PATTERN",
-        "business_objects", "business_qualification", "classify_operating_fact",
-        "concrete_operating_event", "describes_business", "describes_business_structure",
-        "detect_business_fact", "detect_legacy_business_fact", "is_component_structure",
-        "prepare_business_observation", "reject_finance_only_text",
-        "reject_legacy_finance_only_text",
-    },
-    "narrative_pdf_groups.py": {
-        "PdfContextGroup", "PdfGroupRules", "bounding_box",
-        "build_pdf_context_groups", "has_visual_overlap",
-    },
-    "narrative_business_groups.py": {
-        "BusinessEnrichmentResult", "BusinessGroupDiagnostic", "enrich_business_groups",
-        "evaluate_operating_fact", "extract_commercialization_milestone",
-    },
     "narrative_evidence.py": {
-        "QA_ANSWER_PATTERN", "emit_pdf_page", "emit_pdf_text_units",
-        "evidence_algorithm_sha256", "has_pdf_question", "pdf_text_blocks",
-        "record_pdf_native_view",
-    },
-    "narrative_reading_admission.py": {
-        "CONTEXT_ROLES", "is_admitted", "is_financial_only",
+        "parse_pdf", "parse_pdf_bytes", "parse_pdf_verified",
+        "parse_transcript_text", "select_narrative_evidence",
+        "verify_pdf_evidence_spans_bytes", "verify_pdf_evidence_spans_verified",
+        "verify_replayed_pdf_spans", "verify_transcript_evidence_spans",
     },
     "official_source_flow.py": {
         "OfficialSourceError", "attach_capture_http_observation",
@@ -64,24 +44,6 @@ PUBLIC_PORTS = {
     "security_listing_evidence.py": {
         "IssuerListing", "IssuerListingEvidence", "LISTING_EVIDENCE_SCHEMA_VERSION",
         "ListingEvidenceError", "build_sec_20f_listing_evidence", "encode_evidence",
-    },
-    "narrative_replay.py": {
-        "PdfReplayPlan", "plan_pdf_replay", "prepare_pdf_replay",
-        "prepare_pdf_replay_bytes", "replay_algorithm_sha256", "span_roundtrip_key",
-        "unit_roundtrip_key", "verify_replayed_pdf_spans",
-    },
-    "narrative_pdf_page_checkpoints.py": {
-        "CHECKPOINT_PROTOCOL", "MAX_CPU_THREADS", "MAX_INPUT_BYTES",
-        "MAX_MEMORY_BYTES", "MAX_OUTPUT_BYTES", "CompletedPages",
-        "decode_output", "decode_single_json", "has_runtime_inventory",
-        "implementation_sha256", "request_sha256",
-    },
-    "narrative_pdf_candidates.py": {
-        "observe_pdf_candidate", "pdf_candidate_algorithm_sha256",
-    },
-    "narrative_pdf_intent.py": {
-        "PDF_INTENT_EXECUTION_VERSION", "SourceGeometrySession",
-        "pdf_intent_algorithm_sha256", "scan_planned_pages",
     },
 }
 PUBLIC_METHOD_PORTS = {

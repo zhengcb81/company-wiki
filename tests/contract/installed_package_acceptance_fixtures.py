@@ -41,10 +41,7 @@ PUBLISH_FILES = ("pyproject.toml", "README.md", "LICENSE", "LICENSE.txt")
 #: ``reading_defaults.json`` is the compile-time input of the reading catalog
 #: compiler and ``layout_hints/README.md`` is package documentation; the
 #: runtime artifact of the first one is ``reading_catalog.json``, which ships.
-NON_RUNTIME_PACKAGE_FILES = (
-    "document_understanding/profiles/reading_defaults.json",
-    "document_understanding/layout_hints/README.md",
-)
+NON_RUNTIME_PACKAGE_FILES: tuple[str, ...] = ()
 
 #: The console scripts the repository publishes as its base command surface.
 #: The repository owns that list; this proof reads it instead of repeating it.
