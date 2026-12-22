@@ -45,7 +45,7 @@ from support.p5_e2e_harness import (
     wait_until,
     write_catalog_config,
 )
-from tools.anti_trick_gate_spec.fixtures import _win32_descendant_pids
+from support.process_fixtures import _win32_descendant_pids
 
 pytestmark = [pytest.mark.e2e]
 

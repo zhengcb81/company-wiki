@@ -40,8 +40,7 @@ def module_targets(root: Path, paths: set[str]) -> list[str]:
     selected = {p for p in files if (root / p).is_file()}
     for path in changes:
         if path.startswith((".github/", ".githooks/")) or path == ".pre-commit-config.yaml":
-            selected.update(("tests/unit/test_commit_policy.py", "tests/unit/test_pre_push_gate.py",
-                             "tests/unit/test_ci_batch.py"))
+            selected.add("tests/unit/test_ci_batch.py")
         if path.startswith("tools/feedback_loop/"):
             selected.update(("tests/contract/test_redaction_compliance.py",
                              "tests/contract/test_s6_observation_boundary.py"))
@@ -53,9 +52,6 @@ def module_targets(root: Path, paths: set[str]) -> list[str]:
             selected.add("tests/test_config_doctor.py")
         if path.startswith(("requirements", "uv.lock", "pyproject.toml")):
             selected.add("tests/unit/test_runtime_dependencies.py")
-        if path.startswith("tools/anti_trick_gate_spec/"):
-            selected.update(p.relative_to(root).as_posix()
-                            for p in (root / "tools/anti_trick_gate_spec/tests").glob("test_*.py"))
         if path.startswith("src/company_wiki/"):
             package = path.split("/")[2]
             owner_tests = root / "tests" / package

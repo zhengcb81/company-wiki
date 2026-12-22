@@ -13,15 +13,7 @@ import json
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CAPTURE_DIR = (
-    REPO_ROOT
-    / "docs"
-    / "plans"
-    / "w19-sina-statements-2026-10-25"
-    / "inputs"
-    / "research"
-    / "capture"
-)
+CAPTURE_DIR = REPO_ROOT / "tests" / "fixtures" / "sina_statements"
 
 
 def fixture_path(name: str) -> Path:

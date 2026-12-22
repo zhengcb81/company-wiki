@@ -19,8 +19,8 @@ from company_wiki.source_contract import (
     SourceManifest,
     SourceType,
 )
-from tools.anti_trick_gate_spec.compliance_rollover import assert_rollover_durability
-from tools.anti_trick_gate_spec.fixtures import (
+from support.rollover_durability import assert_rollover_durability
+from support.process_fixtures import (
     LocalLoopbackStub,
     assert_no_new_console_windows,
 )

@@ -72,9 +72,9 @@ CASE_TIMEOUT_S = 300
 SUPPORT_DIR = Path(__file__).resolve().parent
 LANE_DIR = SUPPORT_DIR.parent
 REPO_ROOT = LANE_DIR.parents[2]
-CARD_DIR = REPO_ROOT / "docs" / "plans" / "parallel-packages-2026-10-18" / "P4-CONSUMER-CONTRACT"
-FIXTURES_DIR = CARD_DIR / "fixtures"
-RECEIPT_PATH = CARD_DIR / "receipt.json"
+CARD_DIR = REPO_ROOT / "tests" / "fixtures" / "p4_consumer_contract"
+FIXTURES_DIR = CARD_DIR
+RECEIPT_PATH = LANE_DIR / ".p4_receipt.json"
 PRODUCTION_CATALOG_CONFIG = REPO_ROOT / "config" / "source_catalog.yaml"
 
 # --- observation shape (card 5.3, verbatim keys) -----------------------------

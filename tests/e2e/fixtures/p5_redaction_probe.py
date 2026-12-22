@@ -7,14 +7,16 @@ contract holds for the packaging that ships, not only for the test interpreter.
 
 from __future__ import annotations
 
+from pathlib import Path
 import json
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, ".")
 
 from company_wiki.diagnostic_redaction import redact_text
 
-from tools.anti_trick_gate_spec.compliance_redaction import evaluate_redaction_compliance
+from support.redaction_compliance import evaluate_redaction_compliance
 
 
 def main() -> int:

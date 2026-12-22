@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from company_wiki.diagnostic_redaction import redact_text
-from tools.anti_trick_gate_spec.compliance_redaction import assert_redaction_compliance
+from support.redaction_compliance import assert_redaction_compliance
 from tools.feedback_loop.diagnostics import redact_text as feedback_redact_text
 
 

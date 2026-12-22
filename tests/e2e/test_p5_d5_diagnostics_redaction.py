@@ -142,7 +142,7 @@ def test_the_frozen_credential_corpus_is_fully_redacted_in_the_shipped_package(t
 
 
 def test_environment_credentials_never_reach_stdout_or_stderr(tmp_path: Path) -> None:
-    from tools.anti_trick_gate_spec.compliance_redaction import REDACTION_VECTORS
+    from support.redaction_compliance import REDACTION_VECTORS
 
     markers = {}
     for index, vector in enumerate(REDACTION_VECTORS, start=1):

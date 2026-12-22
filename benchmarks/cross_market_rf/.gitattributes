@@ -1,2 +1,0 @@
-# Fixed corpus/checkpoint/report fingerprints bind exact bytes on every OS.
-*.json -text

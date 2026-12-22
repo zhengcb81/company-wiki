@@ -1,0 +1,49 @@
+# company-wiki 当前状态（PWF）
+
+> 最后更新：2026-12-22
+> 归档基线 Tag：`archive/pre-simplification-2026-12-22`（commit `cc59ab0d`）
+> 本文件与 `AGENTS.md`、`docs/ACTIVE_PLAN.md` 共同构成最小三文件 PWF；不再维护 `docs/plans/` 或 `.planning/` 历史堆叠目录。
+
+## 1. 当前主线：架构瘦身与去过度门禁
+
+- **审查基线（`cc59ab0d`）**：全仓 `15,827` 文件 / `254.09 MB`；生产代码 `178,960` LOC（`src/company_wiki/` `173,455` + `scripts/` `5,505`）。
+- **瘦身目标**：对外 Wire 合同 100% 兼容，生产代码精简至 `~50,000–65,000` LOC（`-64%` ~ `-72%`），消除架构环依赖与 R7 违背门禁。
+
+| Wave | 内容 | 状态 |
+|---|---|---|
+| Wave 0 | 归档 Tag + 清理历史 docs/tools/artifacts/脏根目录 + 移除 `anti_trick_gate_spec` + 建立三文件 PWF | 已完成 |
+| Wave 1 | 删除零调用死代码（~17–19K LOC）+ 打破 3 个运行时环与 35 模块 barrel 环 | 进行中 |
+| Wave 2A | 跨仓解除镜像门禁：`revenue-forecast`、`investment-dashboard` | 待执行 |
+| Wave 2B | 清理 CWP 内部过度门禁与 R7 违规门（含删除 10.75MB NLTK/Jieba 与 `statement_grammar`） | 待执行 |
+| Wave 3A | AUTO 引擎从 13 表 24.8K 简化为 2 表（`summary_ledger` + `llm_usage_log`）+ 1 锁 + 3 档直退 | 待执行 |
+| Wave 3B | 保留 PyMuPDF 字号/bbox，用 ~5–7K `narrative/` 重写 56.4K DU+narrative 链（保留 RF `citation_views`） | 待执行 |
+| Wave 4 | 存储/解析器/Facade/CLI 收敛（单规范化器、单 DDL 归口、统一 `CatalogReadClient`） | 待执行 |
+
+## 2. 不可妥协的四条底线
+
+1. **成本硬顶**：LLM 日限 `$2.00/day`，数据采集 `$0` 免费源锁定。
+2. **原件不可变与去重**：Immutable raw + SHA-256 去重与字节级验真。
+3. **零凭据泄漏**：`diagnostic_redaction.py` 与 `secret_audit.py` 保持生效，32 向量脱敏契约保留。
+4. **发行人身份硬对齐**：入库时校验发行人身份，杜绝 A/H/美股跨公司张冠李戴。
+
+## 3. 保留的跨仓 Wire 契约
+
+- **revenue-forecast (RF)**：`narrative_transport_cli`（`narrative-bundle/2.x..3.x`、`narrative-ref/1,3`、`citation_views` 的 `support`/`context` 分区、`as_of_date` PIT）、`source_reader_cli`、`source_export_v2_cli`、`financial_statements.cli`（I06）、PPTX 图片 OCR。
+- **filing-fetch (FF)**：`public_read.CatalogReadClient.query_statements`、`tools/public_catalog.py`、`source_catalog.cli` / `source_query_cli` / `local_prepare_cli` / `source_reader_cli` / `transcript_import_cli` / `financial_statements.cli`。
+- **investment-dashboard**：统一收敛至 `public_read.CatalogReadClient`。
+- **StockWiki（本地独占，本次不动）**：`company_source_index_cli`（D4-01）、`processed_document_cli` + `projection/`（D5）、`SourceExport v2`。
+- **revenue-forecast-audit / rfa（本地独占，本次不动）**：`narrative-bundle/2.x`、`narrative-ref/3`。
+
+## 4. 待在原主力机同步处理的本地仓库（`StockWiki` & `revenue-forecast-audit`）
+
+> 2026-12-22 核查确认：`StockWiki` 与 `revenue-forecast-audit`（`rfa`）在 GitHub 远端（`zhengcb81`）均无仓库，且未检出到当前机器，属于仅存在于原主力机的本地仓库。本次重构严格保留它们依赖的所有 CWP Wire 契约与入口，不破坏兼容性；待回到原主力机后按以下清单核查与收尾：
+
+1. **`StockWiki` 核查与可选清理**：
+   - 运行既有 CWP 联调测试，验证 `company_source_index_cli`、`processed_document_cli`（`projection/`）与 `SourceExport v2` 行为与 schema 完全兼容。
+   - 检查 StockWiki 中是否存在依赖已删除历史路径/门禁（如 `policy_sha256`、`proof_cli` 双向互锁、`anti_trick_gate_spec`、`docs/plans/` 路径或 `.py` 文件 SHA 探测）的适配代码；如有，按 Wave 2A 原则改为仅校验契约版本与业务字段。
+   - 检查 `investment-dashboard` 移除对 StockWiki `proof_cli` 的重复调用后，StockWiki 侧是否还有无用兼容胶水可精简。
+2. **`revenue-forecast-audit`（`rfa`）核查与可选清理**：
+   - 核查 `rfa` 对 `narrative-bundle/2.x` 与 `narrative-ref/3` 的消费代码，确认 `source_read_policy_sha256` 等旧门禁字段改为可选（如 `rfa` 有硬断言，则同步放宽为“存在时校验格式”）。
+   - 验证在简化后的 `narrative/` 与 2 表 `automation/` 输出下，`rfa` 的审计回放与引用核验全部通过。
+3. **原主力机定时任务核对**：
+   - 核对 Windows 计划任务（`config/background_summary.json`、`tools/dayu_sdk_bridge.py`、`tools/public_catalog.py`、`config/source_catalog.yaml`、`config/source_acquisition.yaml`）在 Wave 3A/4 完成后仍能正常执行且未触碰生产配置。

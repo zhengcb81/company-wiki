@@ -50,12 +50,12 @@ python -m company_wiki.source_catalog.cli --config config/source_catalog.yaml ex
 
 精选 list/lookup/search 在固定版本上验证原文 SHA 并回放 locator；搜索只建内存 BM25。未处理资料可以保持 `metadata_only`，完整检查确无业务叙述后才标记跳过，不把解析失败当成功。
 
-详细请求、读取合同与恢复步骤见[来源目录说明](docs/source-catalog.md)、[运维说明](docs/OPERATIONS.md)、[架构](docs/ARCHITECTURE.md)和[主计划](docs/plans/narrative-evidence-pilot-2026-09-26/task_plan.md)。
+详细请求、读取合同与演进计划见[来源目录说明](docs/source-catalog.md)、[运维说明](docs/OPERATIONS.md)、[架构](docs/ARCHITECTURE.md)、[当前状态](STATUS.md)和[主计划](docs/ACTIVE_PLAN.md)。
 
 ## 测试与维护
 
 commit 只做相关静态检查；push 跑一组快速行为测试，CI 跑全 Unit 与同组 smoke。完整集成、真实资料 E2E 在大的实施节点运行，测试根恢复原样；不要求 Reviewer、授权 JSON 或人工 lock。
 
-2026-10-06 旧 derived 与全量 span 清理已完成，来源库降至约 222MB，原件保留。详情见[生产清理结果](docs/plans/narrative-evidence-pilot-2026-09-26/harness_lanes/results/s5_production_storage_acceptance_2026-10-06.json)。不要求历史来源全部重跑模型。N4C 真实模型隔离试点已验收，R2 生产来源事实和电话会 TXT 已登记；R3 首个正式生产摘要与当前跨仓消费仍按主计划推进。不能把隔离 final、Replay 或工具测试当作已经完成生产运行。
+2026-10-06 旧 derived 与全量 span 清理已完成，来源库降至约 222MB，原件保留。不要求历史来源全部重跑模型；当前架构瘦身与跨仓联调状态见 [STATUS.md](STATUS.md) 与 [docs/ACTIVE_PLAN.md](docs/ACTIVE_PLAN.md)。
 
 旧 collect_news、ingest、研究 Wiki writer、全库 normalize/summarize、常驻 Worker 启动及旧 cron 包装器均不作为运行入口。旧 Source Export v1 合同供显式兼容；新消费者默认 v2。

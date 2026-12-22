@@ -34,10 +34,9 @@ from typing import Any
 EMPTY_SHA = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 FIXTURE = (
     Path(__file__).resolve().parents[3]
-    / "docs"
-    / "plans"
-    / "du4-table-2026-10-15"
+    / "tests"
     / "fixtures"
+    / "du4_table"
     / "hk-table-observation.json.gz"
 )
 HEADER_ROWS = (0, 1, 2, 3)

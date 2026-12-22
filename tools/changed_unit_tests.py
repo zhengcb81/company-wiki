@@ -280,7 +280,7 @@ def select_unit_tests(root: Path, changes: set[str] | None, *, known_only: bool 
     # Empty is now a test-free push, so it needs positive documentation scope.
     # Unknown suffixes/locations can be runtime config, prompts or shell entrypoints;
     # absence from the Python import graph does not prove that they are documents.
-    root_documents = {"README.md", "CONTRIBUTING.md", "CHANGELOG.md", "AGENTS.md"}
+    root_documents = {"README.md", "CONTRIBUTING.md", "CHANGELOG.md", "AGENTS.md", "STATUS.md"}
     documents = {name for name in changes if name in root_documents or
                  name.startswith("docs/") and Path(name).suffix in {".md", ".rst", ".adoc"}}
     relevant = changes - documents

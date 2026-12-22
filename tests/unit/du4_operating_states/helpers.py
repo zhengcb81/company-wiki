@@ -17,7 +17,7 @@ from company_wiki.document_understanding.operating_states import (
 )
 
 ROOT = Path(__file__).resolve().parents[3]
-FIXTURES = ROOT / "docs" / "plans" / "du4-state-2026-10-15" / "fixtures"
+FIXTURES = ROOT / "tests" / "fixtures" / "du4_state"
 REAL_OBSERVATION = FIXTURES / "cn-ir-observation.json"
 REAL_MANIFEST = FIXTURES / "manifest.json"
 

@@ -151,7 +151,7 @@ def test_legacy_flat_profile_still_binds_and_deeply_inherits():
 
 def test_received_ten_q_policy_binds_controls_and_legal_to_correct_parts():
     root = Path(__file__).resolve().parents[3]
-    path = root / "docs/plans/document-understanding-2026-10-13/review/deliverables/families/records/sec_10q.json"
+    path = root / "tests/fixtures/document_understanding_profiles/sec_10q.json"
     spec = json.loads(path.read_text(encoding="utf-8"))
     p = profile(spec["sections"])
     result = bind([("one", None, "PART I", ""), ("control", "one", "Item 4. Controls and Procedures", "controls"),

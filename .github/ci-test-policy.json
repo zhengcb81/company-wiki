@@ -20,15 +20,13 @@
   "platforms": {
     "linux": {
       "roots": [
-        "tests",
-        "tools/anti_trick_gate_spec/tests"
+        "tests"
       ],
       "markexpr": "not (live or real_data or requires_corpus or owner_local_checkout or deployed_pdf_runtime or coverage_artifact or retirement_protocol or windows_native)"
     },
     "windows": {
       "roots": [
-        "tests",
-        "tools/anti_trick_gate_spec/tests"
+        "tests"
       ],
       "markexpr": "not (live or real_data or requires_corpus or owner_local_checkout or deployed_pdf_runtime or coverage_artifact or retirement_protocol or posix_native)"
     }

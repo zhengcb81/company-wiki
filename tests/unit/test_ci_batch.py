@@ -28,7 +28,7 @@ def test_only_changed_module_and_its_consumers_run(tmp_path):
 
 
 def test_root_ci_and_contract_changes_select_local_checks(tmp_path):
-    assert "tests/unit/test_pre_push_gate.py" in ci_batch.module_targets(tmp_path, {".github/workflows/ci.yml"})
+    assert "tests/unit/test_ci_batch.py" in ci_batch.module_targets(tmp_path, {".github/workflows/ci.yml"})
     assert ci_batch.module_targets(tmp_path, {"integration/peer/case.json"}) == [
         "tests/unit/test_source_system_runner_scope.py"]
     assert not (Path(__file__).resolve().parents[2] / ".githooks/pre-push").exists()

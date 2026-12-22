@@ -1,2 +1,0 @@
-To https://github.com/zhengcb81/revenue-forecast.git
-   7cf337e1..08673cf8  main -> main

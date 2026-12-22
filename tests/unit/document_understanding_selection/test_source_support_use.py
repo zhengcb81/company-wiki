@@ -407,7 +407,7 @@ def saved_native_source_assessments():
     from company_wiki.source_contract import EvidenceCoordinates
     from company_wiki.source_catalog.narrative_operating_relations import SourceOperatingSession
     from company_wiki.source_catalog.narrative_support_use import source_support_use
-    path=Path(__file__).resolve().parents[3] / 'docs/plans/du11-source-closure-2026-10-18/review/pdf-c3-20261026/evidence/source-use-20261028/v3__native-support-v3__selection.json.gz'
+    path=Path(__file__).resolve().parents[3] / 'tests/fixtures/du11/v3__native-support-v3__selection.json.gz'
     snapshot = path.read_bytes()
     assert sha256(snapshot).hexdigest() == 'e22a10df47b0890a2b62794f7134fc5670e00ceeff9707e3c4b9f9a51a9079f6'
     selected = json.loads(gzip.decompress(snapshot))

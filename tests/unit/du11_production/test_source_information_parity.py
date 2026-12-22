@@ -8,9 +8,7 @@ import pytest
 from unit.du11_production.test_source_information_binding import session_for, unit_id, observed_use
 
 
-_CASES_PATH = (Path(__file__).resolve().parents[3] /
-    "docs/plans/du11-source-closure-2026-10-18/review/pdf-c3-20261026/evidence/"
-    "pause-closeout-20261028/source-specificity-design/cases.json.gz")
+_CASES_PATH = Path(__file__).resolve().parents[3] / "tests/fixtures/du11/cases.json.gz"
 _CASES = json.loads(gzip.decompress(_CASES_PATH.read_bytes()))
 
 

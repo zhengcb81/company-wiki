@@ -8,7 +8,7 @@ from pathlib import Path
 
 from company_wiki.document_understanding.layout_hints.contract import WorkBudget
 
-PWF_FIXTURES = Path(__file__).resolve().parents[3] / "docs/plans/du4-form-2026-10-15/fixtures"
+PWF_FIXTURES = Path(__file__).resolve().parents[3] / "tests/fixtures/du4_form"
 
 DEFAULT_PARENT = "urn:company-wiki:source:sha256:synthetic-parent"
 

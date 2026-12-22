@@ -9,7 +9,7 @@ import sys
 
 def test_standalone_report_uses_package_imports_and_owned_output(tmp_path):
     root=Path(__file__).resolve().parents[3]
-    original=root/'docs/plans/du4-table-2026-10-15/results/real-packet-bindings-report.json'
+    original=root/'tests/fixtures/du4_table/real-packet-bindings-report.json'
     digest=hashlib.sha256(original.read_bytes()).digest()
     output=tmp_path/'actual.json'
     completed=subprocess.run([sys.executable,'-B',str(Path(__file__).with_name('report_real_packet.py')),

@@ -73,10 +73,7 @@ from company_wiki.source_catalog.source_reader import SourceReadError, SourceRef
 from support.narrative_transport_fixture import published_fixture
 
 REPO = Path(__file__).resolve().parents[2]
-SINA_CAPTURE_DIR = (
-    REPO / "docs" / "plans" / "w19-sina-statements-2026-10-25"
-    / "inputs" / "research" / "capture"
-)
+SINA_CAPTURE_DIR = REPO / "tests" / "fixtures" / "sina_statements"
 
 ENT_US_A = "ENT_3f2a9c81-1111-4c01-9a01-000000001111"
 ENT_US_UNINDEXED = "ENT_3f2a9c81-9999-4c09-9a09-000000009999"

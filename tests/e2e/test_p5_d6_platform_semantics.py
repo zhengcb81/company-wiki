@@ -149,7 +149,7 @@ def test_two_real_processes_contending_for_one_catalogue_stay_correct(tmp_path: 
 
 
 def test_spawning_a_child_adds_no_visible_console_window(tmp_path: Path) -> None:
-    from tools.anti_trick_gate_spec.fixtures import assert_no_new_console_windows
+    from support.process_fixtures import assert_no_new_console_windows
 
     project, config, environment = _awkward_project(tmp_path)
 

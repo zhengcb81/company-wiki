@@ -93,7 +93,7 @@ StockWiki/RF 等独占研究模型与结论；company-wiki 不保存评级、目
 
 ## 持久数据与空间
 
-保留原件、source/document/location/version事实、一份 final 及必要恢复资料；不永久保存整篇 Markdown 和全量财务切片。2026-10-06旧 derived/span 已清理，来源库约222MB。实际空间与来源一致性见[生产收据](plans/narrative-evidence-pilot-2026-09-26/harness_lanes/results/s5_production_storage_acceptance_2026-10-06.json)。这不表示所有历史资料都已运行新模型。
+保留原件、source/document/location/version 事实、一份 final 及必要恢复资料；不永久保存整篇 Markdown 和全量财务切片。2026-10-06 旧 derived/span 已清理，来源库约 222MB。这不表示所有历史资料都已运行新模型。
 
 ## 自动验证
 
@@ -105,4 +105,4 @@ oracle，离线合成套件不联网，原生模式经本机 bindings 只读回�
 不用被检验实现的结果生成期待值，也不因基准不过而放宽阈值。源缺失或预算到限记
 UNAVAILABLE，不计 PASS；语义蕴含未审记 NOT_EVALUATED。
 
-Source Export v1 / IngestService v1 和 legacy Wiki 仅为明确兼容内容；历史架构可从 Git 查询，不作为新流水线施工指令。当前未完成项以[主计划](plans/narrative-evidence-pilot-2026-09-26/task_plan.md)为准。
+Source Export v1 / IngestService v1 和 legacy Wiki 仅为明确兼容内容；历史架构可从 Git Tag `archive/pre-simplification-2026-12-22` 查询。当前进度与演进计划以 [STATUS.md](../STATUS.md) 和 [ACTIVE_PLAN.md](ACTIVE_PLAN.md) 为准。
