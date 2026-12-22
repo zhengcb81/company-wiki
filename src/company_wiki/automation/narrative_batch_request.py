@@ -9,30 +9,34 @@ import math
 import re
 from typing import Any
 
+from company_wiki.document_normalization import (
+    PARSER_VERSION as NORMALIZATION_PARSER_VERSION,
+)
 from company_wiki.source_catalog.narrative_evidence import (
     NARRATIVE_PARSER_VERSION,
     NARRATIVE_SELECTOR_VERSION,
     resolve_narrative_selector_version,
 )
+from company_wiki.source_catalog.narrative_formats import NORMALIZED_MIME_TYPES
+from company_wiki.source_catalog.narrative_official_json_view import (
+    NARRATIVE_OFFICIAL_JSON_ADAPTER_VERSION,
+)
 
 from .models import canonical_json, canonical_json_hash
 from .narrative_contracts import SourceRefValue
 from .narrative_http_model import NarrativeHTTPModel
-from .narrative_model import MODEL_REQUEST_SCHEMA, NARRATIVE_PROMPT_VERSION
-from company_wiki.source_catalog.narrative_formats import NORMALIZED_MIME_TYPES
-from company_wiki.document_normalization import (
-    PARSER_VERSION as NORMALIZATION_PARSER_VERSION,
+from .narrative_model import (
+    MODEL_REQUEST_SCHEMA,
+    NARRATIVE_PROMPT_VERSION,
+    PROJECTION_MODEL_REQUEST_SCHEMA,
+    PROJECTION_NARRATIVE_PROMPT_VERSION,
 )
-from .narrative_model_extractive import EXTRACTIVE_MODEL_PROJECTION_VERSION
-from .narrative_summary_protocols import SCOPED_PROJECTIONS
-from .narrative_model import PROJECTION_MODEL_REQUEST_SCHEMA, PROJECTION_NARRATIVE_PROMPT_VERSION
-from company_wiki.source_catalog.narrative_official_json_view import NARRATIVE_OFFICIAL_JSON_ADAPTER_VERSION
 
 
 class BatchResumeError(ValueError):
     """A stable machine refusal; no provider body, physical path or secret detail."""
 
-    def __init__(self, code: str):
+    def __init__(self, code: str) -> None:
         self.code = code
         super().__init__(code)
 
@@ -72,9 +76,7 @@ def _money(value: Any) -> int:
             or micros > _MAX_INT
             or micros != micros.to_integral_value()
         ):
-            raise ValueError(
-                "max_cost_usd must be nonnegative and precise to micro-USD"
-            )
+            raise ValueError("max_cost_usd must be nonnegative and precise to micro-USD")
         return int(micros)
     except InvalidOperation as original_error:
         raise ValueError("max_cost_usd must be a finite decimal amount") from original_error
@@ -90,7 +92,7 @@ class NarrativeBatchItem:
     projection_sha256: str | None = None
 
     @classmethod
-    def from_dict(cls, value: object) -> NarrativeBatchItem:
+    def from_dict(cls, value: object) -> "NarrativeBatchItem":
         if not isinstance(value, dict):
             raise ValueError("batch item must be an object")
         if value.get("kind") == "raw" and set(value) == {"kind", "source_ref"}:
@@ -104,8 +106,7 @@ class NarrativeBatchItem:
             if (
                 not isinstance(digest, str)
                 or re.fullmatch(r"[0-9a-f]{64}", digest) is None
-                or value["projection_id"]
-                != "urn:company-wiki:source-projection:sha256:" + digest
+                or value["projection_id"] != "urn:company-wiki:source-projection:sha256:" + digest
             ):
                 raise ValueError("projection item ID/hash differ")
             return cls(
@@ -155,7 +156,7 @@ class NarrativeBatchRequest:
     reading_model_projection: str | None = None
 
     @classmethod
-    def from_dict(cls, value: object) -> NarrativeBatchRequest:
+    def from_dict(cls, value: object) -> "NarrativeBatchRequest":
         if not isinstance(value, dict) or value.get("schema_version") not in {
             BATCH_REQUEST_SCHEMA,
             PROJECTED_BATCH_REQUEST_SCHEMA,
@@ -173,34 +174,16 @@ class NarrativeBatchRequest:
             "model",
             "pricing",
         }
-        if projected and set(value) - (
-            required
-            | {
-                "schema_version",
-                "refresh",
-                "max_final_bytes",
-                "max_persistent_bytes",
-                "max_scratch_bytes",
-                "selector_version",
-                "reading_model_projection",
-            }
-        ):
-            raise ValueError("unsupported projected batch request fields")
         if not required <= value.keys():
             raise ValueError("batch request is missing required fields")
         if type(value.get("refresh", False)) is not bool:
             raise ValueError("refresh must be a boolean")
         selector = None
-        if "selector_version" in value:
+        if "selector_version" in value and value["selector_version"] is not None:
             selector = resolve_narrative_selector_version(_text(value["selector_version"], "selector_version"))
         projection = None
-        if "reading_model_projection" in value:
-
+        if "reading_model_projection" in value and value["reading_model_projection"] is not None:
             projection = _text(value["reading_model_projection"], "reading_model_projection")
-            if projection not in (SCOPED_PROJECTIONS | {EXTRACTIVE_MODEL_PROJECTION_VERSION}):
-                raise ValueError("unsupported reading_model_projection")
-            if selector != "0.9.0":
-                raise ValueError("explicit reading_model_projection requires selector_version 0.9.0")
         membership = value[membership_field]
         if not isinstance(membership, list) or not membership:
             raise ValueError("batch must contain explicit work items")
@@ -247,15 +230,11 @@ class NarrativeBatchRequest:
                 }
             )
         ):
-            raise ValueError(
-                "model options must contain supported non-secret fields only"
-            )
+            raise ValueError("model options must contain supported non-secret fields only")
         model = {**_MODEL_DEFAULTS, **model_raw}
         if type(model["allow_local_http"]) is not bool:
             raise ValueError("allow_local_http must be a boolean")
-        NarrativeHTTPModel(
-            **model
-        )  # Pure configuration validation; no key read or HTTP.
+        NarrativeHTTPModel(**model)
         pricing = value["pricing"]
         if (
             not isinstance(pricing, dict)
@@ -267,9 +246,7 @@ class NarrativeBatchRequest:
             <= pricing.keys()
         ):
             raise ValueError("explicit versioned pricing is required")
-        final_bytes = _integer(
-            value.get("max_final_bytes", 2 * 1024 * 1024), "max_final_bytes"
-        )
+        final_bytes = _integer(value.get("max_final_bytes", 2 * 1024 * 1024), "max_final_bytes")
         return cls(
             _text(value["run_id"], "run_id"),
             tuple(sources.values()),
@@ -279,20 +256,10 @@ class NarrativeBatchRequest:
             _money(value["max_cost_usd"]),
             canonical_json(model),
             _text(pricing["version"], "pricing.version"),
-            _integer(
-                pricing["input_micro_usd_per_million_tokens"],
-                "input price",
-                positive=False,
-            ),
-            _integer(
-                pricing["output_micro_usd_per_million_tokens"],
-                "output price",
-                positive=False,
-            ),
+            _integer(pricing["input_micro_usd_per_million_tokens"], "input price", positive=False),
+            _integer(pricing["output_micro_usd_per_million_tokens"], "output price", positive=False),
             final_bytes,
-            _integer(
-                value.get("max_persistent_bytes", 1024**3), "max_persistent_bytes"
-            ),
+            _integer(value.get("max_persistent_bytes", 1024**3), "max_persistent_bytes"),
             _integer(value.get("max_scratch_bytes", 2 * 1024**3), "max_scratch_bytes"),
             value.get("refresh", False),
             tuple(items.values()) if projected else (),
@@ -303,9 +270,7 @@ class NarrativeBatchRequest:
 
     @property
     def work_items(self) -> tuple[NarrativeBatchItem, ...]:
-        return self.items or tuple(
-            NarrativeBatchItem("raw", source_ref=ref) for ref in self.sources
-        )
+        return self.items or tuple(NarrativeBatchItem("raw", source_ref=ref) for ref in self.sources)
 
     @property
     def model_options(self) -> dict[str, Any]:
@@ -315,8 +280,11 @@ class NarrativeBatchRequest:
         return {
             **({"refresh": True} if self.refresh else {}),
             **({"selector_version": self.selector_version} if self.selector_version is not None else {}),
-            **({"reading_model_projection": self.reading_model_projection}
-               if self.reading_model_projection is not None else {}),
+            **(
+                {"reading_model_projection": self.reading_model_projection}
+                if self.reading_model_projection is not None
+                else {}
+            ),
             "schema_version": self.schema_version,
             "run_id": self.run_id,
             **(
@@ -325,8 +293,6 @@ class NarrativeBatchRequest:
                 else {"sources": [ref.to_dict() for ref in self.sources]}
             ),
             "profile": self.profile,
-            # Programmatic callers may pass int for this float-valued duration.
-            # Match from_dict normalization so JSON/CLI replay preserves intent.
             "max_seconds": float(self.max_seconds),
             "max_tokens": self.max_tokens,
             "max_cost_usd": format(Decimal(self.max_micro_usd) / 1_000_000, "f"),
@@ -343,12 +309,10 @@ class NarrativeBatchRequest:
 
     @property
     def request_sha256(self) -> str:
-        """Exact normalized intent, independent of installed execution versions."""
         return canonical_json_hash(self.to_dict())
 
     @property
     def execution_versions(self) -> dict[str, str]:
-        """Freeze these once on a new run; never substitute them on resume."""
         versions = {
             "adapter": NarrativeHTTPModel.adapter_id,
             "model_request_schema": MODEL_REQUEST_SCHEMA,
@@ -359,30 +323,24 @@ class NarrativeBatchRequest:
         if any(source.mime_type in NORMALIZED_MIME_TYPES for source in self.sources):
             versions["document_normalization"] = NORMALIZATION_PARSER_VERSION
         if any(item.kind == "official_json" for item in self.work_items):
-            versions.update(projection_prompt=PROJECTION_NARRATIVE_PROMPT_VERSION,
+            versions.update(
+                projection_prompt=PROJECTION_NARRATIVE_PROMPT_VERSION,
                 projection_model_request_schema=PROJECTION_MODEL_REQUEST_SCHEMA,
-                official_json_adapter=NARRATIVE_OFFICIAL_JSON_ADAPTER_VERSION)
+                official_json_adapter=NARRATIVE_OFFICIAL_JSON_ADAPTER_VERSION,
+            )
         return versions
 
     @property
     def input_hash(self) -> str:
-        if self.schema_version == PROJECTED_BATCH_REQUEST_SCHEMA:
-            return canonical_json_hash({"request": self.to_dict(), "execution_versions": self.execution_versions})
-        identity = {
-            "request": self.to_dict(),
-            "adapter": NarrativeHTTPModel.adapter_id,
-            "prompt": NARRATIVE_PROMPT_VERSION,
-            "parser": NARRATIVE_PARSER_VERSION,
-            "selector": self.execution_versions["selector"],
-        }
-        if any(source.mime_type in NORMALIZED_MIME_TYPES for source in self.sources):
-            identity["document_normalization"] = NORMALIZATION_PARSER_VERSION
-        return canonical_json_hash(identity)
+        return canonical_json_hash(
+            {"request": self.to_dict(), "execution_versions": self.execution_versions}
+        )
 
 
 __all__ = [
     "BATCH_REQUEST_SCHEMA",
-    "PROJECTED_BATCH_REQUEST_SCHEMA",
-    "NarrativeBatchRequest",
+    "BatchResumeError",
     "NarrativeBatchItem",
+    "NarrativeBatchRequest",
+    "PROJECTED_BATCH_REQUEST_SCHEMA",
 ]

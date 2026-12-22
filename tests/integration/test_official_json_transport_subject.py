@@ -16,7 +16,7 @@ import pytest
 
 from company_wiki.narrative_subject import NarrativeSubject
 from company_wiki.automation.narrative_contracts import NarrativeBundle
-from company_wiki.automation.narrative_official_json import (
+from company_wiki.source_catalog.narrative_official_json import (
     open_verified_projection,
     select_verified_projection,
 )

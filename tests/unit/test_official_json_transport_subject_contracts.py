@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from company_wiki.automation.narrative_official_json import (
+from company_wiki.source_catalog.narrative_official_json import (
     VerifiedProjectionView,
     select_verified_projection,
 )

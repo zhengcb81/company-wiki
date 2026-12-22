@@ -10,8 +10,8 @@ import pymupdf as fitz
 import pytest
 
 from company_wiki.automation.narrative_contracts import NarrativeSelectResult
-from company_wiki.automation.narrative_official_json import open_verified_projection, select_verified_projection
-from company_wiki.automation.narrative_replay import replay_verified_projection
+from company_wiki.source_catalog.narrative_official_json import open_verified_projection, select_verified_projection
+from company_wiki.source_catalog.narrative_material_replay import replay_verified_projection
 from company_wiki.source_catalog.models import CatalogConfig, RootSpec
 from company_wiki.source_catalog.narrative_evidence import (
     parse_pdf, parse_transcript_text, select_narrative_evidence,

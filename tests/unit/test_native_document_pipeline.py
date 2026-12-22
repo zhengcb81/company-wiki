@@ -11,7 +11,7 @@ from company_wiki.automation.narrative_contracts import (
     NarrativeBundle,
     NarrativeSelectResult,
 )
-from company_wiki.automation.narrative_replay import (
+from company_wiki.source_catalog.narrative_material_replay import (
     NarrativeReplayError,
     replay_narrative_evidence,
 )

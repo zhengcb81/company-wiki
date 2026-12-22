@@ -1,30 +1,18 @@
-"""Deterministic automation control-plane contracts.
+"""Lean automation layer: 2-table summary ledger, inline pipeline, and narrative transport."""
 
-AUTO-1 intentionally contains no store, scheduler, worker, handler, network, or
-LLM integration.  Those capabilities are added only by later work units.
-"""
-
-from .models import (
-    Attempt,
-    Effect,
-    EffectStatus,
-    Event,
-    HandlerOutcome,
-    HandlerResult,
-    Job,
-    JobStatus,
-    RiskClass,
-)
+from .narrative_http_model import NarrativeHTTPModel
+from .narrative_transport import NarrativeTransportReader
+from .summary_pipeline import ModelTierSpec, SummaryItemOutcome, run_summary_batch, summarize_item
+from .summary_store import DAILY_HARD_CAP_MICRO_USD, SummaryBudgetExceededError, SummaryLedger
 
 __all__ = [
-    "Attempt",
-    "Effect",
-    "EffectStatus",
-    "Event",
-    "HandlerOutcome",
-    "HandlerResult",
-    "Job",
-    "JobStatus",
-    "RiskClass",
+    "DAILY_HARD_CAP_MICRO_USD",
+    "ModelTierSpec",
+    "NarrativeHTTPModel",
+    "NarrativeTransportReader",
+    "SummaryBudgetExceededError",
+    "SummaryItemOutcome",
+    "SummaryLedger",
+    "run_summary_batch",
+    "summarize_item",
 ]
-

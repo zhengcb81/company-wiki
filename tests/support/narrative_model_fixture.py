@@ -1,4 +1,4 @@
-"""Deterministic model fixtures for narrative handler integration tests."""
+"""Deterministic model fixtures for narrative integration tests."""
 
 from __future__ import annotations
 
@@ -37,8 +37,6 @@ class ReplayNarrativeModel:
             needs_review = False
             draft_status = "draft"
         else:
-            # Real PDFs can contain evidence without a trustworthy speaker
-            # role. Keep the replay output conservative and contract-valid.
             claim_type = "uncertain"
             modality = "uncertain"
             needs_review = True
@@ -53,8 +51,6 @@ class ReplayNarrativeModel:
             "claims": [
                 {
                     "claim_id": "claim-replay-001",
-                    # This fixture bootstraps production-current generation. Long
-                    # historical drafts are constructed explicitly by read tests.
                     "text": first[1].strip()[:200].rstrip(),
                     "evidence_ids": [first[0]],
                     "claim_type": claim_type,
@@ -67,7 +63,7 @@ class ReplayNarrativeModel:
         response = NarrativeModelResponse(
             adapter_id="replay",
             model_id="fixture-v1",
-            prompt_version=NARRATIVE_PROMPT_VERSION,
+            prompt_version=request.prompt_version or NARRATIVE_PROMPT_VERSION,
             response_bytes=canonical_json({"draft": draft}).encode("utf-8"),
         )
         if self._after_generate is not None:

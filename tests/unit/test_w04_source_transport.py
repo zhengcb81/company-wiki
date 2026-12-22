@@ -22,7 +22,7 @@ from company_wiki.narrative_subject import NarrativeSubject
 from company_wiki.source_catalog.narrative_artifact_store import LocalNarrativeObjectStore, NarrativeArtifactStore
 from company_wiki.source_catalog.official_json_import import import_official_json_source
 from company_wiki.source_catalog.official_json_projection import build_projection_from_refs, persist_projection
-from company_wiki.automation.narrative_official_json import open_verified_projection, select_verified_projection
+from company_wiki.source_catalog.narrative_official_json import open_verified_projection, select_verified_projection
 from company_wiki.source_contract import EvidenceSpan
 
 

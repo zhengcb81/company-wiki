@@ -541,4 +541,6 @@ __all__ = [
     "ModelRequestTooLargeError",
     "ModelResponseTooLargeError",
     "NarrativeHTTPModel",
+    "metered_request_sha256",
+    "model_options_from_config",
 ]

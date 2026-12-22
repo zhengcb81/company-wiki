@@ -11,7 +11,7 @@ import pytest
 
 from company_wiki.automation.models import HandlerOutcome
 from company_wiki.automation.narrative_contracts import NarrativeBundle, NarrativeSelectResult
-from company_wiki.automation.narrative_replay import NarrativeReplayError, replay_narrative_evidence
+from company_wiki.source_catalog.narrative_material_replay import NarrativeReplayError, replay_narrative_evidence
 from company_wiki.document_normalization import PARSER_NAME, PARSER_VERSION, html_parser
 from company_wiki.source_contract import EvidenceSpan
 

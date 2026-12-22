@@ -8,7 +8,7 @@ import unicodedata
 
 import pytest
 
-from company_wiki.automation.narrative_official_json import (
+from company_wiki.source_catalog.narrative_official_json import (
     open_verified_projection, select_verified_projection,
 )
 from company_wiki.source_catalog.models import CatalogConfig, RootSpec

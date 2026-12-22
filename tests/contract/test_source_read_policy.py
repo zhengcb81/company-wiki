@@ -221,21 +221,18 @@ def _batch_request(ref):
     {"routes": (RouteSpec(include=("reports/**",), exclude=("secret/**",)),)},
 ))
 def test_steady_nonread_config_change_preserves_actual_open_and_batch_identity(tmp_path, request, change):
-    from company_wiki.automation.narrative_batch import build_batch_events
-
     catalog, reader, ref, _, body = _indexed_reader(tmp_path, request)
     policy_path = catalog.config.catalog_dir / "runtime_policy.json"
     policy_path.write_text(json.dumps(_steady_runtime(catalog.config)), encoding="utf-8")
     pin = reader.read_policy_sha256()
     batch = _batch_request(ref)
-    first = build_batch_events(batch, reader, now="2026-10-07T00:00:00Z")
+    first_hash = batch.input_hash
     catalog.config = replace(catalog.config, roots=(replace(
         catalog.config.roots[0], **change,
     ),))
     assert reader.open_version(ref, expected_read_policy_sha256=pin).data == body
-    second = build_batch_events(batch, reader, now="2026-10-07T00:00:00Z")
-    assert second.input_hash == first.input_hash
-    assert second.events == first.events
+    assert reader.read_policy_sha256() == pin
+    assert _batch_request(ref).input_hash == first_hash
 
 
 @pytest.mark.parametrize("change", (

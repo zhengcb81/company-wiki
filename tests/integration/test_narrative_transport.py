@@ -269,7 +269,7 @@ def test_generation_policy_is_lineage_and_current_read_policy_controls_read(tmp_
         assert current_policy != old_read_policy
         result = transport.read(_request(fixture, reference))
         assert result.receipt["source_read_policy_sha256"] == current_policy
-        assert json.loads(result.data)["expected_read_policy_sha256"] == old_policy
+        assert json.loads(result.data)["expected_read_policy_sha256"] == old_read_policy
 
 
 def test_partial_and_needs_review_quality_is_preserved_by_verified_replay(tmp_path: Path) -> None:

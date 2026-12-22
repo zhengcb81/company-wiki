@@ -6,7 +6,7 @@ from hashlib import sha256
 import pytest
 
 from company_wiki.automation.narrative_contracts import NarrativeSelectResult
-from company_wiki.automation.narrative_replay import (
+from company_wiki.source_catalog.narrative_material_replay import (
     NarrativeReplayError,
     replay_narrative_evidence,
 )

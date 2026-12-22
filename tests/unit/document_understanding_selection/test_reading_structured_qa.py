@@ -211,7 +211,7 @@ def test_two_unbound_marker_turns_on_one_parent_remain_separate():
 
 
 def test_real_official_export_adapter_keeps_two_actual_parents_and_native_fields(tmp_path):
-    from company_wiki.automation.narrative_official_json import (
+    from company_wiki.source_catalog.narrative_official_json import (
         open_verified_projection, select_verified_projection,
     )
     from support.official_json_batch_fixture import official_batch_state

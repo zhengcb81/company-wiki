@@ -15,8 +15,8 @@
 | Wave 1 | 删除零调用死代码（-15,209 LOC，65 生产文件）+ 打破全部运行时与静态环依赖 | 已完成 |
 | Wave 2A | 跨仓解除镜像门禁：`revenue-forecast`（`b6ec0387`）、`investment-dashboard`（`0f36e06`） | 已完成 |
 | Wave 2B | 清理 CWP 内部过度门禁与 R7 违规门（删 10.78MB 权重、`decision_dependencies`、`acquisition` 411L 反门禁、`py3langid` 误杀、单遍 SHA、入库期 CN USCC） | 已完成 |
-| Wave 3A | AUTO 引擎从 13 表 24.8K 简化为 2 表（`summary_ledger` + `llm_usage_log`）+ 1 锁 + 3 档直退 | 进行中 |
-| Wave 3B | 保留 PyMuPDF 字号/bbox，用 ~5–7K `narrative/` 重写 56.4K DU+narrative 链（保留 RF `citation_views`） | 待执行 |
+| Wave 3A | AUTO 引擎从 13 表 24.8K 简化为 2 表（`summary_ledger` + `llm_usage_log`）+ 1 锁 + 3 档直退（生产代码降至 142K LOC） | 已完成 |
+| Wave 3B | 保留 PyMuPDF 字号/bbox，用 ~5–7K `narrative/` 重写 52K DU+narrative 链（保留 RF `citation_views`） | 进行中 |
 | Wave 4 | 存储/解析器/Facade/CLI 收敛（单规范化器、单 DDL 归口、统一 `CatalogReadClient`） | 待执行 |
 
 ## 2. 不可妥协的四条底线
