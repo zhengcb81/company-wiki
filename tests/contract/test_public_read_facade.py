@@ -35,7 +35,6 @@ import httpx
 import pytest
 
 import company_wiki.public_read as public_read_module
-import company_wiki.source_catalog.public_canonical_browser as canonical_browser_module
 from company_wiki.public_read import (
     BY_SOURCE_REF_REQUEST_SCHEMA,
     CatalogReadClient,

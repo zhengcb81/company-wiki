@@ -20,7 +20,6 @@ from typing import Optional, Dict, Any, List
 import logging
 
 from .model_config import (
-    MODEL_CONFIG_SCHEMA,
     ModelConfigError,
     _expand_user_path as _model_expand_user_path,
     load_model_profiles as _load_typed_model_profiles,

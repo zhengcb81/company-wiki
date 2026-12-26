@@ -1,6 +1,5 @@
 """Isolated contract probe; no provider calls or production YAML writes."""
 import json
-from types import SimpleNamespace
 
 import pytest
 import yaml

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import partial
-from collections.abc import Callable
 from typing import Any, Protocol
 
 from company_wiki.document_model.narrative import DocumentStructure, NarrativeEvidencePackage

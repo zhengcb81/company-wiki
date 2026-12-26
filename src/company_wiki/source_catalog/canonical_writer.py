@@ -12,7 +12,6 @@ import os
 
 from pathlib import Path
 import re
-import shutil
 import unicodedata
 from typing import TYPE_CHECKING, Any, Mapping
 

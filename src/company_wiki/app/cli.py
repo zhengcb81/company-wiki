@@ -163,9 +163,13 @@ _NARRATIVE_DISPATCH: _Target[_NarrativeDispatch] = _Target(
 )
 
 
+class _CliRunner(Protocol):
+    def __call__(self, argv: Any = None) -> int: ...
+
+
 def _bind(
     operation: str, target: _Target[Any], *, entry: bool = False, machine_stderr: bool = False,
-) -> Callable[[Any], int]:
+) -> _CliRunner:
     decorator = runtime_feedback.entry if entry else runtime_feedback.command
     kw = {"machine_stderr": True} if machine_stderr else {}
 

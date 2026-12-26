@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +28,6 @@ from company_wiki.narrative import (
     verify_replayed_units as verify_replayed_pdf_spans,
     verify_transcript_evidence_spans,
 )
-from company_wiki.source_contract import EvidenceSpan
 
 from .transcript_versions import (
     TRANSCRIPT_PARSER_VERSION,

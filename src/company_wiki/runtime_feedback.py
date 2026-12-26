@@ -21,10 +21,8 @@ from .diagnostic_logging import append_diagnostic_routes, diagnostic_log, log_ex
 from .diagnostic_redaction import format_diagnostic_exception, redact_text
 from .file_mutex import FileMutexLockedError, os_file_mutex, win32_filesystem_path
 from .runtime_feedback_values import (
-    OWNER as _OWNER,
     encode_observation as _encoded,
     logical_observation_ref,
-    observation_stem as _stem,
     observation_token as _token,
     prepare_observation as _prepare_observation,
 )

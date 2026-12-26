@@ -63,3 +63,9 @@
 - **跨仓只读**：与 StockWiki / RF / FF / Dashboard / AUDIT 通过版本化 CLI/Wire 或只读 Facade 交换 ID/hash 引用，不共享可变数据库，不跨仓写文件。
 - **四条底线**：成本硬顶（`$2/day` + `$0` 免费采集）、原件不可变 + SHA-256、零凭据泄漏、发行人身份硬对齐。
 - **并发与隔离**：单文档处理保持清晰边界与有界预算；解析崩溃隔离（如 PyMuPDF）与模型调用隔离，不堆叠多套重叠锁或冗余任务表。
+
+## CI 卫生与推送前预检
+
+- `.github/workflows/*.yml` 中的 lint/typecheck/测试工具须锁定版本（`requirements-ci.txt` / `requirements.txt`），禁止无版本 `pip install`。
+- 删除或重命名模块、脚本、schema 或测试夹具时，必须在同一提交同步清理 `tests/` 与 `.github/workflows/*.yml` 引用。
+- `git push` 前须通过 `python scripts/ci_preflight.py`（已由本地 `.git/hooks/pre-push` 自动执行，可用 `--install-hook` 安装）。

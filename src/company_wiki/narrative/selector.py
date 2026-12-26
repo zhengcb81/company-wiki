@@ -13,7 +13,6 @@ Design principles (AGENTS.md 2026-11-02 & R7):
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 import hashlib
 import json
 import re

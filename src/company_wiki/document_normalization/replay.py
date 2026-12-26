@@ -51,9 +51,11 @@ def _parse(
         assets = {
             (a.slide_number, a.shape_path, a.media_sha256)
             for a in pure.opaque_assets
-            if a.asset_kind == "image" and a.original_bytes is not None
+            if a.asset_kind == "image"
+            and a.original_bytes is not None
+            and a.media_sha256 is not None
         }
-        selected = set()
+        selected: set[tuple[int, str, str]] = set()
         for locator in locators:
             if not isinstance(locator, str):
                 raise ReplayError("selected source locator must be text")
@@ -65,7 +67,10 @@ def _parse(
                 )
                 if match is None or match.group(4) != fingerprint:
                     raise ReplayError("selected OCR locator/config identity is invalid")
-                key = (int(match.group(1)), match.group(2), match.group(3))
+                slide_raw, path_raw, media_raw = match.group(1), match.group(2), match.group(3)
+                if slide_raw is None or path_raw is None or media_raw is None:
+                    raise ReplayError("selected OCR locator/config identity is invalid")
+                key = (int(slide_raw), path_raw, media_raw)
                 if key not in assets:
                     raise ReplayError(
                         "selected OCR media/shape differs from verified package"

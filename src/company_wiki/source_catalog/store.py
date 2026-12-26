@@ -12,15 +12,11 @@ import uuid
 
 from company_wiki.catalog_metadata import metadata_object as metadata_object, metadata_state as metadata_state
 from company_wiki.catalog_storage import (
-    ASSERTION_V2_COLUMNS,
     CATALOG_CORE_DDL as _DDL,
-    FINANCIAL_STATEMENTS_DDL,
-    SOURCE_METADATA_ASSERTIONS_DDL as source_metadata_assertions_schema,
     canonical_json as canonical_json,
     catalog_status_counts,
     CatalogDatabase,
     CatalogDatabaseSchema,
-    ensure_assertion_v2_columns,
     summarize_scan_runs,
 )
 
@@ -504,4 +500,4 @@ def _redact_message(message: str | None) -> str | None:
     return truncated
 
 
-__all__ = ["CatalogStore", "canonical_json", "read_pipeline_status"]
+__all__ = ["CatalogStore", "canonical_json"]

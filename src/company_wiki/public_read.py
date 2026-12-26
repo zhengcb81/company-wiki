@@ -39,7 +39,6 @@ from company_wiki.source_catalog.catalog_facade import SourceCatalog
 from company_wiki.source_catalog.config import CatalogConfigError, load_catalog_config
 from company_wiki.source_catalog.document_browse_projection import (
     document_version_id as build_document_version_id,
-    version_item,
 )
 from company_wiki.source_catalog.financial_statements.contracts import (
     RequestValidationError,

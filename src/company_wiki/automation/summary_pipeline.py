@@ -16,8 +16,8 @@ crash-safe pipeline:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Sequence
+from dataclasses import dataclass
 import logging
 from pathlib import Path
 import time
@@ -25,7 +25,7 @@ from typing import Any, cast
 
 from company_wiki.document_model import NarrativeLanguageError, narrative_language_family
 from company_wiki.document_normalization import html_content_type
-from company_wiki.narrative_subject import NarrativeSubject, NarrativeSubjectRef, publication_target
+from company_wiki.narrative_subject import NarrativeSubjectRef, publication_target
 from company_wiki.source_catalog.catalog_facade import SourceCatalog
 from company_wiki.source_catalog.config import load_catalog_config
 from company_wiki.source_catalog.narrative_artifact_store import (
@@ -95,7 +95,6 @@ from .narrative_model import (
     ModelTimeoutError,
     NarrativeModel,
     NarrativeModelRequest,
-    NarrativeModelResponse,
     decode_model_draft,
 )
 from .narrative_output_language import observe_summary_language

@@ -14,12 +14,13 @@ import json
 from typing import Any, NoReturn, Protocol
 
 from company_wiki.source_catalog.narrative_claims import (
+    SourceSummaryDraft,
     SummaryValidationError,
     project_summary_claim_quality,
     validate_summary_claim,
 )
 
-from .models import _to_plain, canonical_json, canonical_json_hash, require_sha256
+from .models import _to_plain, canonical_json, canonical_json_hash
 from .narrative_contracts import (
     NarrativeContractError,
     NarrativeSelectResult,
@@ -442,6 +443,7 @@ def decode_model_draft(
         "status": "draft",
         "claims": retained,
     }
+    typed_draft: SourceSummaryDraft | SubjectSummaryDraft
     if projected_subject:
         draft_dict["subject_id"] = selected.subject.item_key
         draft_dict["subject_sha256"] = selected.subject.subject_sha256

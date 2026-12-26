@@ -340,7 +340,6 @@ class _DocxBody:
             )
 
     def table(self, table):
-        self.native_turns.clear()
         index = self.tables
         self.tables += 1
         rows = table.findall(W + "tr")

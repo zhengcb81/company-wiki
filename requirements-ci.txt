@@ -1,0 +1,5 @@
+# Pinned CI static-check tooling (shared by local preflight and GitHub Actions).
+ruff==0.17.8
+mypy==2.5.0
+pyyaml>=6.0
+types-PyYAML==6.0.12.20261226

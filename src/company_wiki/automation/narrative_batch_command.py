@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 import json
 import logging
 from pathlib import Path
 import sys
-from typing import Sequence
 
 from company_wiki import runtime_feedback
 from company_wiki.cli_streams import operation_diagnostics
@@ -24,7 +24,7 @@ _logger = logging.getLogger(__name__)
 def _failure_receipt(
     request: NarrativeBatchRequest, db_path: Path, status: str, error: str
 ) -> dict:
-    budget: dict[str, int | None] = {
+    budget: Mapping[str, int | None] = {
         "tokens": 0,
         "estimated_micro_usd": 0,
         "unknown_reservations": 0,

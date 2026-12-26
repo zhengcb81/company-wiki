@@ -10,7 +10,6 @@ import json
 import logging
 from pathlib import Path
 import shutil
-import sqlite3
 from typing import Any, Protocol, TYPE_CHECKING, cast, runtime_checkable
 
 from company_wiki.source_contract.source_version import SourceReadError
@@ -24,7 +23,6 @@ from .acquisition_contracts import (
     require_acquisition_date,
     require_acquisition_text,
 )
-from .document_kinds import PERIODIC_DOCUMENT_KINDS
 from .download_budget import AcquisitionBudget, AcquisitionBudgetExceeded
 from .gap_plan import GapPlan, build_gap_plan
 from .resolver import (
@@ -36,7 +34,6 @@ from .resolver import (
 from .service import SourceCatalog
 from .local_inventory import LocalPrepareLimits
 from .local_reconcile import prepare_local_source_operation
-from .metadata_observation import observe_metadata
 from .security_identity import (
             SecurityIdentityError,
             SecurityMasterStore,
@@ -297,7 +294,6 @@ class AcquisitionCoordinator:
         # Explicit intake may reconcile existing local declarations. A proven
         # local gap is not byte absence and must not trigger another fetch.
         local = self._prepare_local(request, budget=budget, verified_reuse=verified)
-        recheck_local = False
         if local["status"] == "ready":
             if verified is None or local["operations"] or local["source_ref"] != verified.source_ref.to_dict():
                 resolution, verified = SourceResolver(self.catalog).resolve_for_acquisition(request)

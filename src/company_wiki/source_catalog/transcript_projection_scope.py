@@ -18,10 +18,14 @@ if TYPE_CHECKING:
 
 
 class _TranscriptViewLike(Protocol):
-    listing: TranscriptListing | None
-    record: Any
-    source_ref: Any
-    projection_id: str
+    @property
+    def listing(self) -> TranscriptListing | None: ...
+    @property
+    def record(self) -> Any: ...
+    @property
+    def source_ref(self) -> Any: ...
+    @property
+    def projection_id(self) -> str: ...
 
 
 _RECORD_KEY = re.compile(r"fmp-record/1:[0-9a-f]{64}")
