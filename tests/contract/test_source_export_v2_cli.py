@@ -18,8 +18,6 @@ import sys
 
 from company_wiki.source_catalog import SourceCatalog
 from company_wiki.source_catalog.config import load_catalog_config
-from company_wiki.source_catalog.policy import export_policy_2x
-from company_wiki.source_catalog.runtime_policy import build_snapshot
 from company_wiki.source_catalog.source_reader import SourceVersionReader
 from company_wiki.source_contract import (
     EvidenceCoordinates,
@@ -175,8 +173,7 @@ def _fixture(
 
 def _disable_legacy_metadata_bridge(config_path: Path) -> None:
     config = load_catalog_config(config_path)
-    policy_hash, _ = export_policy_2x(config)
-    snapshot = build_snapshot({
+    snapshot = {
         "schema_version": "1.0",
         "flags": {
             "v2_scan_shadow": True,
@@ -188,9 +185,9 @@ def _disable_legacy_metadata_bridge(config_path: Path) -> None:
         },
         "current_epoch": "epoch-1",
         "active_cohorts": ["cohort-a"],
-        "policy_hash": policy_hash,
+        "policy_hash": "0" * 64,
         "updated_at": "2026-09-27T00:00:00Z",
-    })
+    }
     policy_path = config.catalog_dir / "runtime_policy.json"
     policy_path.parent.mkdir(parents=True, exist_ok=True)
     policy_path.write_text(json.dumps(snapshot), encoding="utf-8")

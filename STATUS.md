@@ -1,6 +1,6 @@
 # company-wiki 当前状态（PWF）
 
-> 最后更新：2026-12-22
+> 最后更新：2026-12-27
 > 归档基线 Tag：`archive/pre-simplification-2026-12-22`（commit `cc59ab0d`）
 > 本文件与 `AGENTS.md`、`docs/ACTIVE_PLAN.md` 共同构成最小三文件 PWF；不再维护 `docs/plans/` 或 `.planning/` 历史堆叠目录。
 
@@ -48,10 +48,9 @@
 
 > 2026-12-22 核查确认：`StockWiki` 与 `revenue-forecast-audit`（`rfa`）在 GitHub 远端（`zhengcb81`）均无仓库，且未检出到当前机器，属于仅存在于原主力机的本地仓库。本次重构严格保留它们依赖的所有 CWP Wire 契约与入口，不破坏兼容性；待回到原主力机后按以下清单核查与收尾：
 
-1. **`StockWiki` 核查与可选清理**：
-   - 运行既有 CWP 联调测试，验证 `company_source_index_cli`、`processed_document_cli`（`projection/`）与 `SourceExport v2` 行为与 schema 完全兼容。
-   - 检查 StockWiki 中是否存在依赖已删除历史路径/门禁（如 `policy_sha256`、`proof_cli` 双向互锁、`anti_trick_gate_spec`、`docs/plans/` 路径或 `.py` 文件 SHA 探测）的适配代码；如有，按 Wave 2A 原则改为仅校验契约版本与业务字段。
-   - 检查 `investment-dashboard` 移除对 StockWiki `proof_cli` 的重复调用后，StockWiki 侧是否还有无用兼容胶水可精简。
+1. **`StockWiki` 核查与跨仓联调（✅ 已于 2026-12-27 检出本地 `C:\Projects\StockWiki` 后核验完成）**：
+   - 已运行 CWP 契约套件（`test_source_export_v2_cli` 8/8、`test_company_source_index_cli` 23/23、`test_source_export_v2` 33/33、`test_public_legacy_source_link` 18/18 非 `pymupdf`）并同步清理 `tests/contract/test_source_export_v2_cli.py` 残留的 Wave 5A 删除模块导入（`runtime_policy` / `policy`）。
+   - 已在 `StockWiki` 侧核查并实跑 CWP/IQS/Assessment/Onboarding 核心套件（318/318 非 `docx` PASS + `test_data_contract.py` PASS），确认 `StockWiki` 零残留引用已退役的 `anti_trick_gate_spec`、`extraction_quality`、`t3_workspace`、`collect-announcement` 等历史路径/门禁，`config/source_catalog.yaml` 保持零改动且 `config_doctor --structure-only` 绿灯。
 2. **`revenue-forecast-audit`（`rfa`）核查与可选清理**：
    - 核查 `rfa` 对 `narrative-bundle/2.x` 与 `narrative-ref/3` 的消费代码，确认 `source_read_policy_sha256` 等旧门禁字段改为可选（如 `rfa` 有硬断言，则同步放宽为“存在时校验格式”）。
    - 验证在简化后的 `narrative/` 与 2 表 `automation/` 输出下，`rfa` 的审计回放与引用核验全部通过。
