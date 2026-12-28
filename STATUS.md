@@ -25,10 +25,10 @@
 
 ### 跨仓验收快照（2026-12-28，离线 Hermetic）
 - **`company-wiki`**（`master`）：`compileall` PASS；`config_doctor` OK（`config/source_catalog.yaml` 零改动）；`ci_preflight`（workflow path + internal imports + `ruff` + `mypy --platform linux` + `config_doctor` + `dependency parity`）PASS；`pytest --collect-only tests integration` **0 collection errors**；Tarjan 运行时/静态环 `0`；10/10 console scripts `--help` PASS；单字母美股 ticker（如 `V` / `VISA INC.`）精确识别已支持。
-- **`revenue-forecast`**（`main` @ `f6b5d05a`）：`tests/test_company_wiki_*.py` + `tests/test_d4_narrative_consumption_port.py` **148 passed, 1 skipped, 0 failed**。
-- **`filing-fetch`**（`main` @ `edd951e`）：`integration/filing_fetch/test_source_ref_v2_cli.py` + `test_real_source_query.py` 与本仓契约回归全绿。
-- **`investment-dashboard`**（`main` @ `2bd9e4b`）：`test_narrative_read.py` + `test_cwp_stream_units.py` + `test_independent_narrative.py` **62/62 passed, 0 real failures**（`test_independent_cwp.py` 14 项仅因本机未装可选 `pymupdf`）。
-- **`earnings-transcripts`**（`605f881`）、**`StockWiki`**（`5ba0365`）、**`revenue-forecast-audit`**（`eb9739f`）：跨仓契约联调全绿，`.github/workflows/source-system.yml` 默认 peer SHA 已对齐至当前 HEAD。
+- **`revenue-forecast`**（`main` @ `b17584cd`）：`tests/test_company_wiki_*.py` + `tests/test_d4_narrative_consumption_port.py` **148 passed, 1 skipped, 0 failed**。
+- **`filing-fetch`**（`main` @ `b60ba1a`）：`integration/filing_fetch/test_source_ref_v2_cli.py` + `test_real_source_query.py` 与本仓契约回归全绿。
+- **`investment-dashboard`**（`main` @ `643f718`）：`test_narrative_read.py` + `test_cwp_stream_units.py` + `test_independent_narrative.py` **62/62 passed, 0 real failures**（`test_independent_cwp.py` 14 项仅因本机未装可选 `pymupdf`）。
+- **`earnings-transcripts`**（`730c2dc`）、**`StockWiki`**（`a453f85`）、**`revenue-forecast-audit`**（`3c42d25`）：跨仓契约联调全绿，`.github/workflows/source-system.yml` 默认 peer SHA 已对齐至当前 HEAD。
 
 ## 2. 不可妥协的四条底线
 

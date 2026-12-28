@@ -7,17 +7,17 @@ on:
         description: 'RF release commit SHA'
         required: true
         type: string
-        default: 'f6b5d05a7545ddcac3394a7fa7d380c1442a06dc'
+        default: 'b17584cd136f825672a34c286b03f3a955062a24'
       ff:
         description: 'FF release commit SHA'
         required: true
         type: string
-        default: 'edd951e16a0066c5e565d6a47c885b8665d43e5d'
+        default: 'b60ba1acf5e58d418da438d3415bf8aa49c171f8'
       et:
         description: 'ET release commit SHA'
         required: true
         type: string
-        default: '605f881cc4f21af5b5aa0c472ca5a4b7ec0492b6'
+        default: '730c2dc4f48f47675046eca43c33fed4f85e2970'
 
 permissions:
   contents: read

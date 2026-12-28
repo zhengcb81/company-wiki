@@ -67,6 +67,9 @@ tmp/
 src/company_wiki.egg-info/
 .codegraph/
 .mimocode/
+.mimosa/
+.workbuddy-ai/
+.feedback/
 
 # 运行期与临时产物（不入库）
 coverage.json
