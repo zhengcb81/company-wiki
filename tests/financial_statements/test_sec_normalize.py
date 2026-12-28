@@ -250,3 +250,291 @@ def test_amendment_form_facts_are_excluded():
     raw = _companyfacts("us-gaap", concepts)
     page = normalize_companyfacts(raw, statement_type="balance_sheet", page_number=1)
     assert page.reports == ()
+
+
+def test_10k_quarterly_footnote_rows_do_not_leak_or_corrupt_annual_periods():
+    """FG-02: 10-K filings tag 3-month quarterly tables with form='10-K', fp='FY'.
+
+    Quarterly Q1/Q2/Q3 rows must not surface as phantom annual periods, and a Q4
+    row sharing the exact FY end/filed/accn with a later array index must never
+    overwrite the full-year value or trigger a false same_day_value_conflict.
+    """
+    concepts = {
+        "RevenueFromContractWithCustomerExcludingAssessedTax": {
+            "label": "Revenue",
+            "units": {"USD": [
+                # Q1, Q2, Q3 2020 footnote rows inside FY2020 10-K
+                _fact("2020-03-31", 1786000000, start="2020-01-01",
+                      fy=2020, fp="FY", form="10-K",
+                      accn="0000064040-21-000010", filed="2021-02-09"),
+                _fact("2020-06-30", 1943000000, start="2020-04-01",
+                      fy=2020, fp="FY", form="10-K",
+                      accn="0000064040-21-000010", filed="2021-02-09"),
+                _fact("2020-09-30", 1846000000, start="2020-07-01",
+                      fy=2020, fp="FY", form="10-K",
+                      accn="0000064040-21-000010", filed="2021-02-09"),
+                # Full-year FY2020 row followed by Q4 2020 row at higher index
+                _fact("2020-12-31", 7442000000, start="2020-01-01",
+                      fy=2020, fp="FY", form="10-K",
+                      accn="0000064040-21-000010", filed="2021-02-09"),
+                _fact("2020-12-31", 1867000000, start="2020-10-01",
+                      fy=2020, fp="FY", form="10-K",
+                      accn="0000064040-21-000010", filed="2021-02-09"),
+                # Full-year FY2021 row
+                _fact("2021-12-31", 8297000000, start="2021-01-01",
+                      fy=2021, fp="FY", form="10-K",
+                      accn="0000064040-22-000012", filed="2022-02-08"),
+            ]},
+        },
+        "NetCashProvidedByUsedInOperatingActivities": {
+            "label": "Operating cash flow",
+            "units": {"USD": [
+                # 6-month, 9-month, and 2-year cumulative rows must be excluded
+                _fact("2020-06-30", 1500000000, start="2020-01-01",
+                      fy=2020, fp="FY", form="10-K",
+                      accn="0000064040-21-000010", filed="2021-02-09"),
+                _fact("2020-09-30", 2400000000, start="2020-01-01",
+                      fy=2020, fp="FY", form="10-K",
+                      accn="0000064040-21-000010", filed="2021-02-09"),
+                _fact("2021-12-31", 6800000000, start="2020-01-01",
+                      fy=2021, fp="FY", form="10-K",
+                      accn="0000064040-22-000012", filed="2022-02-08"),
+                _fact("2020-12-31", 3588000000, start="2020-01-01",
+                      fy=2020, fp="FY", form="10-K",
+                      accn="0000064040-21-000010", filed="2021-02-09"),
+            ]},
+        },
+    }
+    raw = _companyfacts("us-gaap", concepts, entity_name="S&P Global Inc.")
+
+    income = normalize_companyfacts(raw, statement_type="income_statement", page_number=1)
+    assert [r.period_end for r in income.reports] == ["2021-12-31", "2020-12-31"]
+    fy2020 = income.report_by_period("2020-12-31")
+    assert fy2020 is not None
+    assert fy2020.period_start == "2020-01-01"
+    rev = fy2020.row_by_field("RevenueFromContractWithCustomerExcludingAssessedTax")
+    assert rev is not None and rev.value_decimal == "7442000000"
+    assert not [flag for flag in fy2020.quality_flags if "conflict" in flag]
+
+    cash_flow = normalize_companyfacts(raw, statement_type="cash_flow", page_number=1)
+    assert [r.period_end for r in cash_flow.reports] == ["2020-12-31"]
+    ocf = cash_flow.reports[0].row_by_field("NetCashProvidedByUsedInOperatingActivities")
+    assert ocf is not None and ocf.value_decimal == "3588000000"
+
+
+def test_52_and_53_week_fiscal_years_are_accepted_while_invalid_semantics_are_excluded():
+    concepts = {
+        "Revenues": {
+            "label": "Revenues",
+            "units": {"USD": [
+                # 52-week fiscal year (363 days)
+                _fact("2024-09-28", 1000, start="2023-10-01", fy=2024),
+                # 53-week fiscal year (370 days)
+                _fact("2025-10-04", 1200, start="2024-09-29", fy=2025),
+                # Instant fact without start on a duration statement -> excluded
+                _fact("2026-09-30", 999, start=None, fy=2026),
+                # Malformed start date -> excluded
+                _fact("2023-09-30", 888, start="2022-99-99", fy=2023),
+            ]},
+        },
+        "Assets": {
+            "label": "Assets",
+            "units": {"USD": [
+                # Normal instant balance-sheet fact -> accepted
+                _fact("2025-10-04", 5000, start=None, fy=2025),
+                # Duration fact accidentally placed on balance sheet -> excluded
+                _fact("2024-09-28", 4000, start="2023-10-01", fy=2024),
+            ]},
+        },
+    }
+    raw = _companyfacts("us-gaap", concepts)
+
+    income = normalize_companyfacts(raw, statement_type="income_statement", page_number=1)
+    assert [r.period_end for r in income.reports] == ["2025-10-04", "2024-09-28"]
+
+    balance = normalize_companyfacts(raw, statement_type="balance_sheet", page_number=1)
+    assert [r.period_end for r in balance.reports] == ["2025-10-04"]
+
+
+def test_service_excludes_legacy_misclassified_quarterly_sec_rows_on_reuse(tmp_path):
+    """Even if an older catalog already persisted 90-day rows as period_kind='annual',
+    the service read path excludes them when report_types asks for 'annual'.
+    """
+    from contextlib import closing
+    import hashlib
+    from company_wiki.source_catalog.canonical_writer import (
+        CanonicalSourceWriter,
+        ThirdPartyDatasetOriginal,
+    )
+    from company_wiki.source_catalog.financial_statements import contracts
+    from company_wiki.source_catalog.financial_statements.normalize import (
+        NormalizedReport,
+        NormalizedRow,
+    )
+    from company_wiki.source_catalog.financial_statements.repository import (
+        FinancialStatementRepository,
+        StatementSecurity,
+        StatementSource,
+    )
+    from company_wiki.source_catalog.financial_statements.service import (
+        handle_reuse_only_request,
+    )
+    from company_wiki.source_catalog.models import CatalogConfig, RootSpec
+    from company_wiki.source_catalog.security_identity import (
+        SecurityMasterStore,
+        SecurityRecord,
+    )
+    from company_wiki.source_catalog.service import SourceCatalog
+
+    project = tmp_path / "wiki"
+    companies = project / "companies"
+    companies.mkdir(parents=True)
+    config = CatalogConfig(
+        project_root=project,
+        catalog_dir=project / ".source_catalog",
+        roots=(RootSpec("company_raw", companies, "company_raw", priority=10),),
+    )
+    with closing(SourceCatalog(config)) as catalog:
+        catalog.scan()
+        SecurityMasterStore(config.catalog_dir / "security_master").write_market(
+            "US",
+            (
+                SecurityRecord(
+                    canonical_name="S&P Global Inc.",
+                    market="US",
+                    exchange="NYSE",
+                    ticker="SPGI",
+                    security_id="SPGI",
+                    aliases=(),
+                    active=True,
+                    source_name="sec_nasdaq",
+                    source_url="https://www.sec.gov/files/company_tickers.json",
+                    source_record_id="0000064040",
+                    identifiers={"cik": "0000064040"},
+                ),
+            ),
+            retrieved_at="2026-12-01T00:00:00Z",
+            sources=("sec_nasdaq",),
+        )
+        raw = b'{"cik":64040,"entityName":"S&P Global Inc.","facts":{"us-gaap":{}}}'
+        committed = CanonicalSourceWriter(catalog).import_third_party_dataset_bytes(
+            request_id="spgi-legacy",
+            original=ThirdPartyDatasetOriginal(
+                entity="S&P Global Inc.",
+                market="US",
+                security_id="SPGI",
+                title="SEC EDGAR companyfacts 0000064040 page 1",
+                source_url="https://data.sec.gov/api/xbrl/companyfacts/CIK0000064040.json",
+                document_kind="financial_statement_dataset",
+                publisher="SEC EDGAR",
+                provider=contracts.SEC_PROVIDER_ID,
+                provider_document_id="sec_edgar_xbrl:0000064040:companyfacts:page1",
+            ),
+            data=raw,
+            content_sha256=hashlib.sha256(raw).hexdigest(),
+            mime_type="application/json",
+            retrieved_at="2026-12-28T00:00:00Z",
+            capture_receipt={},
+        )
+        repo = FinancialStatementRepository(catalog.store)
+        row = NormalizedRow(
+            row_ordinal=1,
+            provider_field="RevenueFromContractWithCustomerExcludingAssessedTax",
+            label="revenue",
+            raw_value="7442000000",
+            value_decimal="7442000000",
+            value_kind="numeric",
+            unit=None,
+            scale=None,
+            provider_precision=None,
+            json_pointer="/facts/us-gaap/Revenue/units/USD/0",
+        )
+        legacy_reports = (
+            NormalizedReport(
+                statement_type="income_statement",
+                period_end="2020-12-31",
+                period_end_compact="20201231",
+                period_kind="annual",
+                period_start="2020-01-01",
+                consolidation="consolidated",
+                currency="USD",
+                provider_rType="10-K",
+                provider_publish_date="2021-02-09",
+                provider_update_time="2021-02-09",
+                provider_is_audit=None,
+                provider_data_source="xbrl:us-gaap",
+                provider_date_description=None,
+                provider_report_date_type=None,
+                rows=(row,),
+                normalizer_version="financial-statements-normalizer-sec/1.0.0",
+            ),
+            NormalizedReport(
+                statement_type="income_statement",
+                period_end="2020-09-30",
+                period_end_compact="20200930",
+                period_kind="annual",
+                period_start="2020-07-01",
+                consolidation="consolidated",
+                currency="USD",
+                provider_rType="10-K",
+                provider_publish_date="2021-02-09",
+                provider_update_time="2021-02-09",
+                provider_is_audit=None,
+                provider_data_source="xbrl:us-gaap",
+                provider_date_description=None,
+                provider_report_date_type=None,
+                rows=(row,),
+                normalizer_version="financial-statements-normalizer-sec/1.0.0",
+            ),
+        )
+        repo.publish_reports(
+            security=StatementSecurity(
+                entity="S&P Global Inc.",
+                market="US",
+                security_id="SPGI",
+                exchange="NYSE",
+                code="SPGI",
+                identifiers={"cik": "0000064040"},
+            ),
+            source=StatementSource(
+                source_id=committed.source_id,
+                document_id=committed.source_ref.document_id,
+                content_sha256=committed.content_sha256,
+                page_number=1,
+                url="https://data.sec.gov/api/xbrl/companyfacts/CIK0000064040.json",
+                provider=contracts.SEC_PROVIDER_ID,
+            ),
+            reports=legacy_reports,
+            retrieved_at="2026-12-28T00:00:00Z",
+        )
+        repo.record_coverage_observation(
+            security_id="SPGI",
+            provider=contracts.SEC_PROVIDER_ID,
+            statement_type="income_statement",
+            advertised_report_count=None,
+            observed_periods=2,
+            first_period_end="2020-09-30",
+            last_period_end="2020-12-31",
+            terminal_reason="end_of_data",
+            fetched_from=None,
+            fetched_to=None,
+            http_requests=1,
+            response_bytes=len(raw),
+            observed_at="2026-12-28T00:00:00Z",
+        )
+
+    req = contracts.StatementsRequest.from_payload({
+        "schema_version": "financial-statements-request/1",
+        "company_query": "SPGI",
+        "market": "US",
+        "statements": ["income_statement"],
+        "report_types": ["annual"],
+        "as_of_date": "2026-12-28",
+        "intent": "reuse_only",
+    })
+    response = handle_reuse_only_request(req, config)
+    assert response["status"] == "complete"
+    stmt = response["statements"][0]
+    assert [r["period_end"] for r in stmt["reports"]] == ["2020-12-31"]
+    assert stmt["coverage"]["observed_periods"] == 1
+    assert stmt["coverage"]["first_period_end"] == "2020-12-31"

@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, asdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from ..canonical_writer import (
     CanonicalImportStatus,
@@ -57,9 +57,38 @@ from .canonical_metrics import (
     canonical_row_fields,
     infer_fy_end_month,
     report_period_annotations,
+    valid_iso_date,
 )
+from .sec_normalize import MAX_ANNUAL_SPAN_DAYS, MIN_ANNUAL_SPAN_DAYS
 
 _STATEMENT_BY_PROVIDER_SOURCE = {key: name for name, key in STATEMENT_PROVIDER_SOURCES.items()}
+
+
+def _matches_requested_report_types(
+    *,
+    statement_type: str,
+    period_kind: str | None,
+    period_start: str | None,
+    period_end: str,
+    report_types: Sequence[str],
+) -> bool:
+    """Whether a stored report's kind and duration span match ``report_types``.
+
+    Guards read-side reuse against legacy SEC rows previously persisted under
+    ``period_kind='annual'`` with a 90-day quarterly or multi-year span.
+    """
+    if period_kind not in report_types:
+        return False
+    if (
+        period_kind == "annual"
+        and statement_type != "balance_sheet"
+        and valid_iso_date(period_start)
+        and valid_iso_date(period_end)
+    ):
+        span_days = (date.fromisoformat(period_end) - date.fromisoformat(str(period_start))).days
+        if not (MIN_ANNUAL_SPAN_DAYS <= span_days <= MAX_ANNUAL_SPAN_DAYS):
+            return False
+    return True
 
 
 def _detect_statement_source(raw: bytes) -> str | None:
@@ -263,7 +292,9 @@ class FinancialStatementsService:
         period_to = request.period_end_to
         selected = self._selected_periods(
             local["period_ends"], request, period_from, period_to,
+            statement_type=statement_type,
             stored_kinds=local.get("period_kinds"),
+            stored_starts=local.get("period_starts"),
         )
         coverage = {
             "observed_periods": len(selected),
@@ -318,7 +349,9 @@ class FinancialStatementsService:
                     )
                     selected = self._selected_periods(
                         local["period_ends"], request, period_from, period_to,
+                        statement_type=statement_type,
                         stored_kinds=local.get("period_kinds"),
+                        stored_starts=local.get("period_starts"),
                     )
                     fetched_pages = len(fetched.pages)
                     status = (
@@ -372,7 +405,13 @@ class FinancialStatementsService:
         reports = [
             self._report_payload(version, request, fy_end_month=fy_end_month)
             for version in query["versions"]
-            if version["period_kind"] in request.report_types
+            if _matches_requested_report_types(
+                statement_type=statement_type,
+                period_kind=version["period_kind"],
+                period_start=version.get("period_start"),
+                period_end=version["period_end"],
+                report_types=request.report_types,
+            )
         ]
         selection_quality = "observed_order"
         if any(report["observation_order_verified"] is False for report in reports):
@@ -409,7 +448,10 @@ class FinancialStatementsService:
         request: StatementsRequest,
         period_from: str | None,
         period_to: str | None,
+        *,
+        statement_type: str = "income_statement",
         stored_kinds: dict[str, str] | None = None,
+        stored_starts: dict[str, str | None] | None = None,
     ) -> list[str]:
         selected = [
             period
@@ -417,7 +459,6 @@ class FinancialStatementsService:
             if (period_from is None or period >= period_from)
             and (period_to is None or period <= period_to)
         ]
-        kinds = set(request.report_types)
         compact_kinds: dict[str, str | None] = {}
         for period in selected:
             stored = (stored_kinds or {}).get(period)
@@ -434,7 +475,17 @@ class FinancialStatementsService:
                 )
             except normalize.NormalizeProtocolError:
                 compact_kinds[period] = None
-        return [p for p in selected if compact_kinds[p] in kinds]
+        return [
+            p
+            for p in selected
+            if _matches_requested_report_types(
+                statement_type=statement_type,
+                period_kind=compact_kinds[p],
+                period_start=(stored_starts or {}).get(p),
+                period_end=p,
+                report_types=request.report_types,
+            )
+        ]
 
     @staticmethod
     def _needs_fetch(

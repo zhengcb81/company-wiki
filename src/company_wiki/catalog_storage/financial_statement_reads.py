@@ -235,7 +235,7 @@ class _FinancialStatementSnapshot:
             scope += (as_of_date,)
         rows = self._fetchall(
             f"""
-            SELECT v.period_end, v.period_kind, v.captured_at, v.statement_version_id
+            SELECT v.period_end, v.period_kind, v.period_start, v.captured_at, v.statement_version_id
             FROM financial_statement_versions v
             WHERE v.security_id=? AND v.statement_type=?
               AND (? IS NULL OR v.provider=?)
@@ -245,14 +245,18 @@ class _FinancialStatementSnapshot:
             scope,
         )
         period_kinds: dict[str, str] = {}
+        period_starts: dict[str, str | None] = {}
         for row in rows:
             # First row per period is its latest captured version; its stored
             # kind is authoritative (issuer-specific fiscal calendars).
-            period_kinds.setdefault(row["period_end"], row["period_kind"])
+            if row["period_end"] not in period_kinds:
+                period_kinds[row["period_end"]] = row["period_kind"]
+                period_starts[row["period_end"]] = row["period_start"]
         return {
             "period_ends": sorted(period_kinds),
             "periods": len(period_kinds),
             "period_kinds": period_kinds,
+            "period_starts": period_starts,
         }
 
     def coverage_observation(

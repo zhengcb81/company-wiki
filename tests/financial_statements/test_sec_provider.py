@@ -38,8 +38,9 @@ def _companyfacts_bytes() -> bytes:
                 "fp": "FY", "form": "10-K", "filed": "2026-07-29",
             }]}},
             "Revenues": {"label": "Revenues", "units": {"USD": [{
-                "end": "2026-06-30", "val": 2000, "accn": "a", "fy": 2026,
-                "fp": "FY", "form": "10-K", "filed": "2026-07-29",
+                "start": "2025-07-01", "end": "2026-06-30", "val": 2000,
+                "accn": "a", "fy": 2026, "fp": "FY", "form": "10-K",
+                "filed": "2026-07-29",
             }]}},
         }},
     }).encode("utf-8")

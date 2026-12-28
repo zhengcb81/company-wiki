@@ -4,9 +4,14 @@ The provider document is one JSON per issuer containing every tagged fact.
 This module owns the statement read face: an ordered slot table per statement
 type, each slot resolved against the issuer's own taxonomy (us-gaap or
 ifrs-full) with a fixed preference list of concepts. Only annual-report facts
-(``form`` in {10-K, 20-F} and ``fp == "FY"``) are considered; per period the
-latest-filed entry wins, so the SourceRef names the formal report that
-actually carries the published value.
+(``form`` in {10-K, 20-F} and ``fp == "FY"``) that match the statement's
+period semantics are considered: duration statements (``income_statement``,
+``cash_flow``) require a valid ISO ``start``/``end`` span of one full fiscal
+year (300–410 days, excluding 3-month/6-month/9-month 10-K footnote tables
+and multi-year cumulative spans), while instant statements (``balance_sheet``)
+require a valid ISO ``end`` with no ``start``. Per period the latest-filed
+entry wins, so the SourceRef names the formal report that actually carries the
+published value.
 
 Every value carries a JSON Pointer back into the original document
 (``/facts/<taxonomy>/<concept>/units/<unit>/<index>``), exact decimal strings
@@ -16,9 +21,10 @@ fields — the same bytes re-normalize to the same versions, idempotently.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal, InvalidOperation
+import json
 from typing import Any
 
 from .contracts import SEC_PUBLISHER
@@ -29,13 +35,24 @@ from .normalize import (
     NormalizedRow,
 )
 
-NORMALIZER_VERSION = "financial-statements-normalizer-sec/1.0.0"
+NORMALIZER_VERSION = "financial-statements-normalizer-sec/1.1.0"
 
 SEC_STATEMENT_SOURCE = "companyfacts"
 
 #: annual forms whose facts form the formal-report read face. Amendments
 #: (10-K/A, 20-F/A) are out of scope this round and stay named by their form.
 ANNUAL_FORMS = frozenset({"10-K", "20-F"})
+
+#: Statements whose XBRL facts carry a ``start``/``end`` duration span vs.
+#: instant balance-sheet facts (no ``start``).
+_DURATION_STATEMENTS = frozenset({"income_statement", "cash_flow"})
+_INSTANT_STATEMENTS = frozenset({"balance_sheet"})
+
+#: Inclusive day-span bounds for a full annual reporting period. Covers
+#: 52/53-week retail calendars and minor fiscal-year transitions while
+#: excluding 3M/6M/9M footnote disclosures and multi-year cumulative spans.
+MIN_ANNUAL_SPAN_DAYS = 300
+MAX_ANNUAL_SPAN_DAYS = 410
 
 #: unit keys whose base is the reporting currency; per-share rows carry the
 #: only proven units (same owner convention as the Sina read face).
@@ -159,7 +176,44 @@ def _decimal_text(value: Any) -> str | None:
     return format(parsed, "f")
 
 
-def _annual_facts(entry: dict[str, Any]) -> list[tuple[str, int, dict[str, Any]]]:
+def _parse_iso_date(value: Any) -> date | None:
+    if not isinstance(value, str) or len(value) != 10:
+        return None
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.isoformat() == value else None
+
+
+def _is_annual_fact(fact: dict[str, Any], *, statement_type: str) -> bool:
+    """Whether one SEC XBRL fact belongs to a full-year annual statement period."""
+    if fact.get("form") not in ANNUAL_FORMS or fact.get("fp") != "FY":
+        return False
+    end_date = _parse_iso_date(fact.get("end"))
+    if end_date is None:
+        return False
+    start_raw = fact.get("start")
+    if statement_type in _DURATION_STATEMENTS:
+        start_date = _parse_iso_date(start_raw)
+        if start_date is None:
+            return False
+        span_days = (end_date - start_date).days
+        return MIN_ANNUAL_SPAN_DAYS <= span_days <= MAX_ANNUAL_SPAN_DAYS
+    if statement_type in _INSTANT_STATEMENTS:
+        return start_raw is None
+    if start_raw is not None:
+        start_date = _parse_iso_date(start_raw)
+        if start_date is None:
+            return False
+        span_days = (end_date - start_date).days
+        return MIN_ANNUAL_SPAN_DAYS <= span_days <= MAX_ANNUAL_SPAN_DAYS
+    return True
+
+
+def _annual_facts(
+    entry: dict[str, Any], *, statement_type: str,
+) -> list[tuple[str, int, dict[str, Any]]]:
     """(unit_key, index-in-units-array, fact) for every annual-report fact."""
     units = entry.get("units")
     if not isinstance(units, dict):
@@ -171,7 +225,7 @@ def _annual_facts(entry: dict[str, Any]) -> list[tuple[str, int, dict[str, Any]]
         for index, fact in enumerate(unit_facts):
             if not isinstance(fact, dict):
                 continue
-            if fact.get("form") in ANNUAL_FORMS and fact.get("fp") == "FY":
+            if _is_annual_fact(fact, statement_type=statement_type):
                 facts.append((unit_key, index, fact))
     return facts
 
@@ -189,7 +243,7 @@ class _SlotValue:
 
 def _select_concept_value(
     entry: dict[str, Any], taxonomy: str, concept: str, period_end: str,
-    *, slot: _Slot, preference: int,
+    *, slot: _Slot, preference: int, statement_type: str,
 ) -> tuple[_SlotValue | None, str | None]:
     """(latest-filed annual fact of one concept at ``period_end``, conflict flag).
 
@@ -202,7 +256,7 @@ def _select_concept_value(
     differing same-day value is reported as a quality flag, never dropped.
     """
     candidates: list[_SlotValue] = []
-    for unit_key, index, fact in _annual_facts(entry):
+    for unit_key, index, fact in _annual_facts(entry, statement_type=statement_type):
         if fact.get("end") == period_end:
             candidates.append(_SlotValue(
                 slot.name, taxonomy, concept, unit_key, index, fact, preference,
@@ -268,7 +322,7 @@ def normalize_companyfacts(
             if not isinstance(entry, dict):
                 continue
             concept_periods: set[str] = set()
-            for _unit_key, _index, fact in _annual_facts(entry):
+            for _unit_key, _index, fact in _annual_facts(entry, statement_type=statement_type):
                 period_end = fact.get("end")
                 if isinstance(period_end, str) and len(period_end) == 10:
                     concept_periods.add(period_end)
@@ -277,6 +331,7 @@ def normalize_companyfacts(
                 value, conflict = _select_concept_value(
                     entry, taxonomy, concept, period_end,
                     slot=slot, preference=preference,
+                    statement_type=statement_type,
                 )
                 if value is not None:
                     concept_values.setdefault(period_end, []).append((slot, value))
@@ -388,6 +443,8 @@ def has_annual_facts(raw: bytes | str, statement_type: str) -> bool:
 
 __all__ = [
     "ANNUAL_FORMS",
+    "MAX_ANNUAL_SPAN_DAYS",
+    "MIN_ANNUAL_SPAN_DAYS",
     "NORMALIZER_VERSION",
     "NormalizeProtocolError",
     "SEC_PUBLISHER",
