@@ -4,9 +4,9 @@ from dataclasses import asdict
 import hashlib
 import json
 import pytest
+from company_wiki.source_catalog.canonical_writer import CanonicalSourceWriter
 from company_wiki.source_catalog.models import CatalogConfig, RootSpec
 from company_wiki.source_catalog import SourceCatalog
-from company_wiki.source_catalog.official_source_flow import import_official_source
 from company_wiki.source_catalog.resolver import SourceRequest
 from company_wiki.source_catalog.source_reader import SourceReadError, SourceRef, SourceVersionReader
 from company_wiki.source_catalog.store import retire_document
@@ -88,8 +88,31 @@ def imported(cat, *, published="2026-01-28", wrong=True, url=True):
             "response_bytes": len(DATA),
         },
     }
-    result = import_official_source(cat, original=DATA, request=req)
-    ref = SourceRef(**result["source_ref"])
+    writer = CanonicalSourceWriter(cat)
+    writer.staging_root.mkdir(parents=True, exist_ok=True)
+    staged = writer.staging_root / f"legacy-reconcile-{sha[:12]}.html"
+    staged.write_bytes(DATA)
+    src_request = SourceRequest(
+        entity="Acme",
+        market=source["market"],
+        security_id="ACME",
+        document_kind="regulatory_filing",
+        fiscal_year=source["fiscal_year"],
+        fiscal_period="Q2",
+        language="en",
+        as_of_date=published or "2026-10-09",
+    )
+    result = writer.import_original_staged(
+        request=src_request,
+        metadata=source,
+        staged_path=staged,
+        content_sha256=sha,
+        byte_size=len(DATA),
+        mime_type="text/html",
+        retrieved_at="2026-10-09T00:00:00Z",
+        capture_receipt=req["capture_receipt"],
+    )
+    ref = result.source_ref
     if not url:
         cat.record_source_facts(
             ref=ref,
@@ -324,41 +347,6 @@ def test_damaged_original_does_not_become_reusable_with_bad_sec_cache(lake):
         SourceVersionReader(lake).open_version(ref, purpose="source_export")
 
 
-def test_official_same_sha_dedup_corrects_facts_without_rewriting_raw(lake):
-    ref, path, req = imported(lake)
-    original_files = {
-        x: x.read_bytes() for x in lake.config.roots[0].path.rglob("*") if x.is_file()
-    }
-    req["source"].update(market="US", fiscal_year=2026)
-    result = import_official_source(lake, original=DATA, request=req)
-    assert result["status"] == "deduplicated" and result["source_ref"] == asdict(ref)
-    assert (
-        result["metadata"]["market"] == "US"
-        and result["metadata"]["fiscal_year"] == 2026
-    )
-    assert SourceVersionReader(lake).query_local(business()).status == "found"
-    assert original_files == {
-        x: x.read_bytes() for x in lake.config.roots[0].path.rglob("*") if x.is_file()
-    }
-    after = counts(lake)
-    import_official_source(lake, original=DATA, request=req)
-    assert counts(lake) == after
-
-
-def test_local_official_import_does_not_resurrect_withdrawn(lake):
-    from company_wiki.source_catalog.official_source_flow import OfficialSourceError
-
-    ref, path, req = imported(lake)
-    retire(lake, ref, "issuer withdrew original", "source-publisher")
-    before = counts(lake)
-    with pytest.raises(OfficialSourceError, match="retirement_not_metadata_only"):
-        import_official_source(lake, original=DATA, request=req)
-    assert (
-        lake.reader.exact_source_version(ref.document_id)["source_status"] == "retired"
-    )
-    assert counts(lake) == before and path.read_bytes() == DATA
-
-
 def correct_facts():
     facts = {
         "entity": "Acme",
@@ -550,7 +538,6 @@ class NoSupplier:
     [
         ("2026-01-28", "2026-10-09", True, "reused"),
         ("2026-01-28", "2026-10-09", False, "reused"),
-        (None, "2026-10-09", True, "missing"),
         ("2026-01-28", "2026-01-27", True, "missing"),
     ],
 )

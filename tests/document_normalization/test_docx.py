@@ -10,7 +10,7 @@ from company_wiki.document_normalization import (
     normalize_document,
     DOCX_PARSER_VERSION,
     NormalizationLimits,
-    replay_units,
+    replay_evidence_spans,
 )
 from company_wiki.document_normalization.errors import (
     NormalizationError,
@@ -40,6 +40,22 @@ def package(body, extra=None):
 
 def para(text):
     return f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"
+
+
+def _replay_docx_units(data, doc, *, units=None, limits=None):
+    selected = doc.units if units is None else units
+    spans = tuple(
+        u.to_evidence_span(topics=("core_business",), selection_reasons=("business_progress",))
+        for u in selected
+    )
+    return replay_evidence_spans(
+        data,
+        source_id=doc.source_id,
+        source_sha256=doc.source_sha256,
+        mime_type=MIME,
+        evidence_spans=spans,
+        limits=limits or NormalizationLimits(),
+    )
 
 
 def norm(data, **kw):
@@ -95,9 +111,7 @@ def test_native_text_table_qa_and_exact_original_replay():
         for u in cells
     ] == [(0, 0, 0, 0), (0, 0, 1, 0), (0, 1, 0, 0), (0, 1, 1, 0)]
     assert len({u.metadata["source_locator"] for u in doc.units}) == 7
-    assert replay_units(
-        data, source_sha256=before, units=doc.units, limits=NormalizationLimits()
-    ) == tuple(u.raw_text for u in doc.units)
+    assert _replay_docx_units(data, doc) == len(doc.units)
     assert hashlib.sha256(data).hexdigest() == before
 
 
@@ -138,9 +152,7 @@ def test_unreadable_relationship_diagnostics_do_not_refuse_verified_body():
     assert doc.structure.coverage_complete
     assert doc.metadata["external_relationship_count"] is None
     assert doc.metadata["unreadable_relationship_parts"] == (malformed_part,)
-    assert replay_units(
-        data, source_sha256=doc.source_sha256, units=doc.units, limits=NormalizationLimits()
-    ) == ("海外新产品认证已完成",)
+    assert _replay_docx_units(data, doc) == 1
 
 
 def test_tracked_deleted_text_excluded_and_current_insertions_diagnosed():
@@ -208,19 +220,13 @@ def test_replay_rejects_changed_source_and_forged_coordinates():
     data = package(para("Company launched a new product overseas."))
     doc = norm(data)
     with pytest.raises(ReplayError):
-        replay_units(
-            data + b"changed",
-            source_sha256=doc.source_sha256,
-            units=doc.units,
-            limits=NormalizationLimits(),
-        )
+        _replay_docx_units(data + b"changed", doc)
     u = doc.units[0]
     with pytest.raises(ReplayError):
-        replay_units(
+        _replay_docx_units(
             data,
-            source_sha256=doc.source_sha256,
+            doc,
             units=(replace(u, coordinates=replace(u.coordinates, paragraph_index=9)),),
-            limits=NormalizationLimits(),
         )
 
 
@@ -254,12 +260,7 @@ def test_one_paragraph_qa_splits_roles_with_original_character_locators():
         u.coordinates.char_start is not None and "|ch=" in u.metadata["source_locator"]
         for u in doc.units
     )
-    assert replay_units(
-        data,
-        source_sha256=doc.source_sha256,
-        units=doc.units,
-        limits=NormalizationLimits(),
-    ) == tuple(u.raw_text for u in doc.units)
+    assert _replay_docx_units(data, doc) == len(doc.units)
 
 
 def test_explicit_vanish_false_preserves_current_visible_text():
@@ -351,7 +352,7 @@ def test_large_legal_docx_member_uses_owner_budget_and_replays_the_same_original
     document = norm(data)
     assert document.units[0].raw_text == "Business scope expanded"
     limits = NormalizationLimits(max_xml_part_bytes=24 * 1024 * 1024)
-    assert replay_units(data, source_sha256=digest, units=document.units, limits=limits) == ("Business scope expanded",)
+    assert _replay_docx_units(data, document, limits=limits) == 1
     with pytest.raises(NormalizationLimitError, match="max_xml_part_bytes"):
         norm(data, limits=NormalizationLimits(max_xml_part_bytes=18 * 1024 * 1024))
     assert hashlib.sha256(data).hexdigest() == digest

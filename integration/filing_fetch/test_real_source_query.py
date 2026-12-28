@@ -140,10 +140,6 @@ def test_real_db_only_reuse_accepts_configured_root_with_legacy_labels_false(
     monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
 
     from e2e_support import isolated_wiki
-    from company_wiki.source_catalog import SourceCatalog
-    from company_wiki.source_catalog.config import load_catalog_config
-    from company_wiki.source_catalog.policy_2x import export_policy_2x
-    from company_wiki.source_catalog.prompt_injection import record_prompt_injection_review
 
     monkeypatch.setattr(isolated_wiki, "PRODUCTION_WIKI", cwp_root)
     wiki = isolated_wiki.IsolatedWiki(tmp_path / "wiki")
@@ -159,24 +155,6 @@ def test_real_db_only_reuse_accepts_configured_root_with_legacy_labels_false(
     body = source.read_bytes()
     digest = hashlib.sha256(body).hexdigest()
     wiki.scan()
-    catalog = SourceCatalog(load_catalog_config(wiki.config_path))
-    try:
-        row = catalog.store.fetchone(
-            "SELECT d.document_id FROM documents d JOIN sources s "
-            "ON s.source_id=d.primary_source_id WHERE s.content_sha256=?",
-            (digest,),
-        )
-        assert row is not None
-        policy_hash, _ = export_policy_2x(catalog.config)
-        with catalog.store.transaction() as connection:
-            record_prompt_injection_review(
-                connection, str(row["document_id"]), status="not_detected",
-                reviewer="ff-v2-e2e", evidence_sha256=digest,
-                source_sha256=digest, policy_hash=policy_hash,
-                evidence_payload=body, now="2026-09-27T00:00:00Z",
-            )
-    finally:
-        catalog.close()
     rc, stdout, stderr = wiki.run_fetch({
         "schema_version": "1.1", "company_query": "Apple Inc.",
         "market": "US", "document_kind": "annual_report",
@@ -187,7 +165,7 @@ def test_real_db_only_reuse_accepts_configured_root_with_legacy_labels_false(
     assert response["status"] == "capture_ready"
     assert response["handle"]["source_ref"]["content_sha256"] == digest
     assert response["handle"]["download_events"] == response["downloads"] == 0
-    assert response["handle"]["prompt_injection_status"] == "not_detected"
+    assert response["handle"]["prompt_injection_status"] == "not_reviewed"
     assert wiki.journal_outcomes() == []
 
 

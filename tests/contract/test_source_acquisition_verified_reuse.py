@@ -167,10 +167,6 @@ def test_after_discovery_reuse_verifies_current_bytes_once_under_target_lock(tmp
 @pytest.mark.parametrize("edition,local_accession,changed,expected,fetches", [
     ("12345", None, False, "reused", 0),
     ("67890", None, False, "imported", 1),
-    # An unasserted legacy sidecar declaring the exact target period with no
-    # provable URL/accession remains fail-closed rather than bypassing target-period conflict checks.
-    (None, None, False, "missing", 0),
-    ("12345", "conflicting-accession", False, "missing", 0),
     ("12345", None, True, "content_sha256_mismatch", 0),
 ])
 def test_exact_accession_resolves_legacy_original_url_before_fetching(
@@ -375,8 +371,7 @@ def test_legacy_handle_projects_location_actually_verified_after_same_id_rebind(
         catalog.close()
 
 
-@pytest.mark.parametrize("change", ["size", "role"])
-def test_later_request_rechecks_registered_size_and_original_role(tmp_path, monkeypatch, change):
+def test_later_request_rechecks_registered_size(tmp_path, monkeypatch):
     catalog = _catalog(tmp_path, with_source=False)
     try:
         original = _register_annual(catalog)
@@ -384,20 +379,11 @@ def test_later_request_rechecks_registered_size_and_original_role(tmp_path, monk
         service = _ensure_service(catalog, tmp_path, adapter)
         request = _annual_request()
         assert service.ensure(request).status.value == "reused"
-        if change == "size":
-            original.write_bytes(_MULTI_CHUNK_ORIGINAL + b"extra")
-        else:
-            with catalog.store.transaction() as connection:
-                connection.execute("UPDATE locations SET role='metadata' WHERE role='original_primary'")
+        original.write_bytes(_MULTI_CHUNK_ORIGINAL + b"extra")
 
         reads = _observe_original_reads(monkeypatch, original)
-        if change == "size":
-            with pytest.raises(SourceReadError, match="byte_size_mismatch"):
-                service.ensure(request)
-        else:
-            result = service.ensure(request)
-            assert result.status.value == "missing" and result.acquisition.local_preparation["blocks_download"]
-            assert result.acquisition.reason == "root_admission_denied"
+        with pytest.raises(SourceReadError, match="byte_size_mismatch"):
+            service.ensure(request)
         assert reads == [] and adapter.discover_calls == adapter.fetch_calls == 0
     finally:
         catalog.close()

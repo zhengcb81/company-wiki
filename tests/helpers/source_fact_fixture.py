@@ -3,10 +3,10 @@
 import hashlib
 import json
 
+from company_wiki.source_catalog.canonical_writer import CanonicalSourceWriter
 from company_wiki.source_catalog.models import CatalogConfig, RootSpec
 from company_wiki.source_catalog import SourceCatalog
-from company_wiki.source_catalog.official_source_flow import import_official_source
-from company_wiki.source_catalog.source_reader import SourceRef
+from company_wiki.source_catalog.source_request import SourceRequest
 from company_wiki.source_catalog.security_identity import (
     SecurityMasterStore,
     SecurityRecord,
@@ -75,36 +75,51 @@ def imported(
     cat, data, *, published=None, declared_year=None, title="fixture original", document_kind="annual_report", source_url=None
 ):
     sha = hashlib.sha256(data).hexdigest()
-    request = {
-        "schema_version": "official-source-import-request/1",
-        "request_id": "fixture",
-        "source": {
-            "entity": "Acme",
-            "market": "US",
-            "security_id": "ACME",
-            "document_kind": document_kind,
-            "title": title,
-            "publisher": "Acme",
-            "source_url": source_url or "https://www.sec.gov/Archives/edgar/data/12345/000001234526000007/original.htm",
-            "published_date": published,
-            "filing_date": published,
-            "fiscal_year": declared_year,
-            "language": "en",
-        },
-        "content_sha256": sha,
-        "mime_type": "text/html",
-        "max_bytes": 4096,
-        "capture_receipt": {
-            "capture_method": "local_document",
-            "tool_name": "fixture",
-            "tool_call_id": "one",
-            "captured_at": "2026-10-09T00:00:00Z",
-            "content_sha256": sha,
-            "response_bytes": len(data),
-        },
+    writer = CanonicalSourceWriter(cat)
+    writer.staging_root.mkdir(parents=True, exist_ok=True)
+    staged = writer.staging_root / f"fixture-{sha[:12]}.html"
+    staged.write_bytes(data)
+    request = SourceRequest(
+        entity="Acme",
+        market="US",
+        security_id="ACME",
+        document_kind=document_kind,
+        fiscal_year=declared_year,
+        language="en",
+        as_of_date=published or "2026-10-09",
+    )
+    metadata = {
+        "entity": "Acme",
+        "market": "US",
+        "security_id": "ACME",
+        "document_kind": document_kind,
+        "title": title,
+        "publisher": "Acme",
+        "source_url": source_url or "https://www.sec.gov/Archives/edgar/data/12345/000001234526000007/original.htm",
+        "published_date": published,
+        "filing_date": published,
+        "fiscal_year": declared_year,
+        "language": "en",
     }
-    result = import_official_source(cat, original=data, request=request)
-    ref = SourceRef(**result["source_ref"])
+    capture_receipt = {
+        "capture_method": "local_document",
+        "tool_name": "fixture",
+        "tool_call_id": "one",
+        "captured_at": "2026-10-09T00:00:00Z",
+        "content_sha256": sha,
+        "response_bytes": len(data),
+    }
+    result = writer.import_original_staged(
+        request=request,
+        metadata=metadata,
+        staged_path=staged,
+        content_sha256=sha,
+        byte_size=len(data),
+        mime_type="text/html",
+        retrieved_at="2026-10-09T00:00:00Z",
+        capture_receipt=capture_receipt,
+    )
+    ref = result.source_ref
     loc = cat.reader.exact_source_locations(ref.document_id, ref.source_id)[0]
     return ref, cat.config.roots[0].path / loc["relative_path"]
 

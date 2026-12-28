@@ -78,18 +78,15 @@ python scripts/narrative_batch_configured.py --llm-provider mimo `
 
 每个子 Worker 持有自己的模型客户端，模型并发与解析并发分别有界。持久预算在调用前预留，已知 usage 结算，未知响应保留最坏预留。任务按 run/generation 恢复；相同 run 重启复用已提交结果，ACK 丢失不生成第二份 final。成功后保留小型 final 与恢复事实，释放临时解析内容，不永久复制全文。
 
-## 精确证据与质量读取
+## 精确证据读取
 
 ```powershell
 python -m company_wiki.automation.narrative_transport_cli --config config/source_catalog.yaml --help
-python -m company_wiki.source_catalog.cli --config config/source_catalog.yaml extraction-quality --help
 ```
 
 正式 `narrative_transport_cli` 使用已有NarrativeReadRequest从stdin读取，提供 `--operation evidence-list`、`evidence-lookup`、`evidence-search --query "海外"`。先验原件SHA并回放全部引用，再对固定NarrativeRef版本列片段、精确定位或用BM25搜索精选原文。lookup不做模糊匹配，list/search默认100、最多500，使用`--offset`分页；不建立磁盘全文索引。stdout是来源view，stderr小收据含该view SHA/size，消费者须验证。具体输入、输出、失败与示例边界见[精选检索v1](contracts/narrative-evidence-view-v1.md)。
 
-`extraction-quality` 是只读来源/解析质量接口（v2）：优先校验有界精选叙述包，迁移期间兼容未退休的旧提取记录；未请求或已退役为 `metadata_only`，策略跳过为 `skipped_no_narrative`。不返回正文、摘要、路径或投资判断，不打开旧 normalized 文件，不触发全文转换。`review_required` 只是技术诊断；实际消费仍通过正式 reader/transport 验原件SHA并回放引用。详细边界见[Extraction Quality v2](contracts/extraction-quality-v2.md)。
-
-解析后端的历史格式和逐页证据接口分别见[历史聚合 PDF 适配](contracts/pdf-extract-v3-adapter-v1.md)和[逐页 PDF 适配](contracts/pdf-page-aware-parser-v1.md)。
+逐页 PDF 证据接口见[逐页 PDF 适配](contracts/pdf-page-aware-parser-v1.md)。
 
 ## 重复、指纹与维护
 

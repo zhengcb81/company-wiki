@@ -20,7 +20,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from company_wiki.source_catalog import CatalogConfig, RootSpec, SourceCatalog  # noqa: E402
 from company_wiki.source_catalog.policy import export_policy_2x  # noqa: E402
-from company_wiki.source_catalog.runtime_policy import build_snapshot  # noqa: E402
 from company_wiki.source_catalog.resolver import SourceRequest  # noqa: E402
 from company_wiki.source_catalog.read_budget import ReadBudget  # noqa: E402
 from company_wiki.source_catalog.source_reader import (  # noqa: E402
@@ -188,9 +187,6 @@ def test_steady_policy_keeps_activated_facts_and_legacy_capture_without_canary(
                 ("steady-a", ref.source_id, ref.document_id, assertion_sha, "verified_bytes", "{}", decision,
                  "2026-10-07T00:00:00Z", "test", "2.0", visibility, "old-canary", "old-cohort",
                  "US", "ACME", 2024, "2024-12-31", "en"))
-        snapshot = build_snapshot({"schema_version": "2.0", "mode": "steady",
-            "policy_hash": export_policy_2x(catalog.config)[0], "updated_at": "2026-10-07T00:00:00Z"})
-        (catalog.config.catalog_dir / "runtime_policy.json").write_text(json.dumps(snapshot), encoding="utf-8")
         manifest = reader.describe_version(ref)
         assert manifest["title"] == "Explicit captured title"
         accepted = visibility in {"active", "legacy"} and decision == "verified" and assertion_sha == SHA
@@ -374,29 +370,12 @@ def test_resolver_source_ref_change_is_not_treated_as_a_retryable_location_race(
         catalog.close()
 
 
-def test_narrative_derivation_open_and_verify_return_bound_review_snapshot(
+def test_narrative_derivation_open_and_verify_return_default_review_snapshot(
     source_version_fixture, tmp_path,
 ):
-    from company_wiki.source_catalog.prompt_injection import (
-        record_prompt_injection_review,
-    )
-
     catalog, _, _, ids = source_version_fixture(tmp_path)
     reader = SourceVersionReader(catalog)
     ref = reader.query_ref(ids["document_id"], ids["source_id"], SHA)
-    policy_hash = export_policy_2x(catalog.config)[0]
-    with catalog.store.transaction() as connection:
-        record_prompt_injection_review(
-            connection,
-            ref.document_id,
-            status="not_detected",
-            reviewer="e4-reader-contract",
-            evidence_sha256=SHA,
-            evidence_payload=BODY,
-            now="2026-09-28T16:00:00Z",
-            source_sha256=SHA,
-            policy_hash=policy_hash,
-        )
     read_policy_sha256 = reader.read_policy_sha256()
 
     opened = reader.open_version(
@@ -412,9 +391,7 @@ def test_narrative_derivation_open_and_verify_return_bound_review_snapshot(
 
     assert opened.data == BODY
     assert opened.review is not None
-    assert opened.review.status == "not_detected"
-    assert opened.review.source_sha256 == SHA
-    assert opened.review.policy_hash == policy_hash
+    assert opened.review.status == "not_reviewed"
     assert verified.review == opened.review
     assert str(tmp_path) not in repr(asdict(opened))
     assert str(tmp_path) not in repr(asdict(verified))
@@ -810,31 +787,6 @@ def test_disputed_auxiliary_capture_is_diagnostic_for_verified_filing_read(sourc
     assert reader.metadata_diagnostics(ref)["conflicted_fields"] == ["acquisition.source_url"]
 
 
-def test_pending_remediation_is_diagnostic_and_does_not_block_verified_reuse(source_version_fixture, tmp_path):
-    catalog, _, _, ids = source_version_fixture(tmp_path)
-    reader = SourceVersionReader(catalog)
-    ref = reader.query_ref(ids["document_id"], ids["source_id"], SHA)
-    connection = sqlite3.connect(catalog.config.database_path)
-    connection.execute(
-        "INSERT INTO remediation_proposals "
-        "(proposal_id, source_id, document_id, content_sha256, proposal_json, "
-        "policy_hash, proposed_by, created_at, status) "
-        "VALUES (?, ?, ?, ?, '{}', ?, 'test', '2026-09-27T00:00:00Z', 'proposed')",
-        ("proposal-1", ids["source_id"], ids["document_id"], SHA, "0" * 64),
-    )
-    connection.commit()
-    connection.close()
-    request = SourceRequest(
-        entity="Acme", market="US", security_id="ACME",
-        document_kind="annual_report", form_type="10-K", fiscal_year=2025,
-        provider="sec", provider_document_id="doc-1",
-        as_of_date="2026-08-10", mode="exact",
-    )
-    assert reader.query_local(request).matches == (ref,)
-    for purpose in ("filing_reuse", "source_export", "narrative_derivation"):
-        assert reader.open_version(ref, purpose=purpose).data == BODY
-
-
 def test_exact_filing_read_does_not_require_period_but_period_query_does(
     source_version_fixture, tmp_path, monkeypatch
 ):
@@ -883,56 +835,6 @@ def test_current_root_admission_policy_applies_before_any_source_open(
         assert error.value.status == "blocked"
 
 
-def test_v2_runtime_snapshot_closes_legacy_metadata_bridge_for_query_and_reuse(
-    source_version_fixture, tmp_path, monkeypatch
-):
-    catalog, _, _, ids = source_version_fixture(tmp_path)
-    policy_hash = export_policy_2x(catalog.config)[0]
-    snapshot = build_snapshot({
-        "schema_version": "1.0",
-        "flags": {
-            "v2_scan_shadow": True,
-            "v2_persist_assertions": True,
-            "v2_resolve_shadow": True,
-            "v2_resolve_active": True,
-            "v2_bundle_active": False,
-            "legacy_bridge_enabled": False,
-        },
-        "current_epoch": "epoch-1",
-        "active_cohorts": ["cohort-a"],
-        "policy_hash": policy_hash,
-        "updated_at": "2026-09-27T00:00:00Z",
-    })
-    (catalog.config.catalog_dir / "runtime_policy.json").write_text(
-        json.dumps(snapshot), encoding="utf-8"
-    )
-    reader = SourceVersionReader(catalog, runtime_policy=snapshot)
-    request = SourceRequest(
-        entity="Acme", market="US", security_id="ACME",
-        document_kind="annual_report", form_type="10-K", fiscal_year=2025,
-        provider="sec", provider_document_id="doc-1",
-        as_of_date="2026-09-27", mode="exact",
-    )
-    assert reader.query_local(request).status == "not_found"
-    ref = reader.query_ref(ids["document_id"], ids["source_id"], SHA)
-    manifest = reader.describe_version(ref)
-    assert manifest["document_id"] == ref.document_id
-    assert manifest["source_id"] == ref.source_id
-    assert manifest["content_sha256"] == ref.content_sha256
-    assert manifest["byte_size"] == ref.byte_size
-    for field in (
-        "title", "source_url", "retrieved_at", "collector_name",
-        "collector_version", "canonical_entity_id", "display_name", "market",
-        "security_id", "fiscal_year", "fiscal_period", "period_end",
-        "form_type", "provider", "provider_document_id", "language",
-    ):
-        assert manifest[field] is None
-    assert reader.open_version(ref, purpose="filing_reuse").data == BODY
-    modern = SourceVersionReader(catalog)
-    assert modern.query_local(request).status == "found"
-    assert modern.describe_version(ref)["fiscal_year"] == 2025
-
-
 def test_source_export_falls_back_to_same_sha_copy_regardless_of_root_label(source_version_fixture, tmp_path):
     catalog, paths, roots, ids = source_version_fixture(tmp_path, three_roots=True)
     restricted = SourceCatalog(replace(
@@ -971,37 +873,6 @@ def test_same_sha_disputed_period_blocks_period_selection_not_raw_read(source_ve
     request = SourceRequest(entity="Acme", document_kind="annual_report", fiscal_year=2025,
                             as_of_date="2026-10-08")
     assert reader.query_local(request).matches == ()
-
-
-def test_review_store_failure_is_diagnostic_and_verified_bytes_remain_usable(
-    source_version_fixture, tmp_path, monkeypatch,
-):
-    from company_wiki.source_catalog.prompt_injection import (
-        PromptInjectionReviewError,
-    )
-    import company_wiki.source_catalog.source_reader as reader_module
-
-    catalog, paths, _, ids = source_version_fixture(tmp_path)
-    reader = SourceVersionReader(catalog)
-    ref = reader.query_ref(ids["document_id"], ids["source_id"], SHA)
-
-    def fail_review(*_args):
-        raise PromptInjectionReviewError("database is locked")
-
-    monkeypatch.setattr(reader_module, "read_prompt_injection_review", fail_review)
-    candidate = reader.describe_candidate(ref)
-    assert candidate["capture_ready"] is True
-    assert candidate["prompt_injection_status"] == "not_reviewed"
-    opened = reader.open_version(ref, purpose="filing_reuse")
-    assert opened.data == BODY
-    assert opened.review is not None
-    assert opened.review.status == "not_reviewed"
-
-    paths[0].write_bytes(b"X" * len(BODY))
-    assert reader.describe_candidate(ref)["capture_ready"] is True
-    with pytest.raises(SourceReadError) as error:
-        reader.open_version(ref, purpose="filing_reuse")
-    assert error.value.reason == "no_verified_location"
 
 
 def test_resolver_location_port_validates_source_ref_and_requires_budget(source_version_fixture, tmp_path):
@@ -1282,7 +1153,7 @@ def test_stream_version_uses_request_budget_instead_of_legacy_fixed_file_cap(
 def test_export_policy_2x_cached_and_open_described_avoids_redundant_queries(
     source_version_fixture, tmp_path, monkeypatch,
 ):
-    from company_wiki.source_catalog import policy_2x as policy_2x_mod
+    from company_wiki.source_catalog import policy as policy_mod
 
     catalog, _paths, _roots, ids = source_version_fixture(tmp_path)
     try:
@@ -1292,7 +1163,7 @@ def test_export_policy_2x_cached_and_open_described_avoids_redundant_queries(
         digest_b, payload_b = export_policy_2x(catalog.config)
         assert digest_a == digest_b
         assert len(payload_b["roots"]) == len(catalog.config.roots)
-        assert policy_2x_mod.export_policy_2x_sha256(catalog.config) == digest_a
+        assert policy_mod.export_policy_2x_sha256(catalog.config) == digest_a
 
         # 2) describe_candidate and open_described_version reuse already-fetched
         # version rows and cached policy digest without redundant DB/policy lookups.

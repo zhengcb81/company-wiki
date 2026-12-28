@@ -579,11 +579,10 @@ def test_listing_evidence_digest_rejects_changed_rows_and_bad_cache_is_nonblocki
 def test_source_catalog_imports_only_exact_verified_ref_and_is_idempotent(tmp_path_factory):
     import hashlib
 
-    from company_wiki.source_catalog.official_source_flow import import_official_source
+    from company_wiki.source_catalog.canonical_writer import CanonicalSourceWriter
     from company_wiki.source_catalog.models import CatalogConfig, RootSpec
     from company_wiki.source_catalog.security_identity import SecurityIdentityResolver
-    from company_wiki.source_catalog import SourceCatalog
-    from company_wiki.source_catalog.source_reader import SourceRef
+    from company_wiki.source_catalog import SourceCatalog, SourceRequest
 
     tmp_path = tmp_path_factory.mktemp("import")
     html = """<html><head><title>Alibaba Group Holding Limited 2025 Form 20-F</title></head><body>
@@ -622,37 +621,47 @@ def test_source_catalog_imports_only_exact_verified_ref_and_is_idempotent(tmp_pa
         "content_sha256": sha256,
         "response_bytes": len(raw),
     }
-    import_result = import_official_source(
-        catalog,
-        original=raw,
-        request={
-            "schema_version": "official-source-import-request/1",
-            "request_id": "p2-sec-20f-source-link-fixture",
-            "source": {
-                "entity": "Alibaba Group Holding Limited",
-                "market": "US",
-                "security_id": "BABA",
-                "document_kind": "annual_report",
-                "title": "Alibaba FY2025 Form 20-F fixture",
-                "publisher": "U.S. Securities and Exchange Commission",
-                "source_url": metadata["source_url"],
-                "published_date": metadata["published_date"],
-                "filing_date": metadata["published_date"],
-                "period_end": "2025-03-31",
-                "fiscal_year": 2025,
-                "fiscal_period": "FY",
-                "language": "en",
-                "provider": "official",
-                "provider_document_id": metadata["provider_document_id"],
-                "form_type": "20-F",
-            },
-            "content_sha256": sha256,
-            "mime_type": "text/html",
-            "max_bytes": len(raw) + 10,
-            "capture_receipt": capture,
+    writer = CanonicalSourceWriter(catalog)
+    writer.staging_root.mkdir(parents=True, exist_ok=True)
+    staged = writer.staging_root / "baba-20250331.htm"
+    staged.write_bytes(raw)
+    import_result = writer.import_original_staged(
+        request=SourceRequest(
+            entity="Alibaba Group Holding Limited",
+            market="US",
+            security_id="BABA",
+            document_kind="annual_report",
+            fiscal_year=2025,
+            fiscal_period="FY",
+            language="en",
+            as_of_date=metadata["published_date"],
+        ),
+        metadata={
+            "entity": "Alibaba Group Holding Limited",
+            "market": "US",
+            "security_id": "BABA",
+            "document_kind": "annual_report",
+            "title": "Alibaba FY2025 Form 20-F fixture",
+            "publisher": "U.S. Securities and Exchange Commission",
+            "source_url": metadata["source_url"],
+            "published_date": metadata["published_date"],
+            "filing_date": metadata["published_date"],
+            "period_end": "2025-03-31",
+            "fiscal_year": 2025,
+            "fiscal_period": "FY",
+            "language": "en",
+            "provider": "official",
+            "provider_document_id": metadata["provider_document_id"],
+            "form_type": "20-F",
         },
+        staged_path=staged,
+        content_sha256=sha256,
+        byte_size=len(raw),
+        mime_type="text/html",
+        retrieved_at="2026-11-09T12:00:00Z",
+        capture_receipt=capture,
     )
-    ref = SourceRef.from_dict(import_result["source_ref"])
+    ref = import_result.source_ref
 
     # Atomic source facts make the existing post-import projection usable before
     # an explicit replay. Verify it came from these bytes, not the security master.
@@ -749,43 +758,53 @@ def test_source_catalog_imports_only_exact_verified_ref_and_is_idempotent(tmp_pa
         content = f"<html><body>annual filing {security_id} {fiscal_year}</body></html>".encode()
         digest = hashlib.sha256(content).hexdigest()
         source_url = f"https://www1.hkexnews.hk/listedco/listconews/sehk/{suffix}.htm"
-        result = import_official_source(
-            catalog,
-            original=content,
-            request={
-                "schema_version": "official-source-import-request/1",
-                "request_id": f"p2-hk-{security_id}-{fiscal_year}",
-                "source": {
-                    "entity": "Alibaba Group Holding Limited",
-                    "market": "HK",
-                    "security_id": security_id,
-                    "document_kind": "annual_report",
-                    "title": f"Alibaba HK annual report {fiscal_year} {suffix}",
-                    "publisher": "Hong Kong Exchanges and Clearing Limited",
-                    "source_url": source_url,
-                    "published_date": f"{fiscal_year + 1}-05-01",
-                    "filing_date": f"{fiscal_year + 1}-05-01",
-                    "period_end": f"{fiscal_year}-03-31",
-                    "fiscal_year": fiscal_year,
-                    "fiscal_period": "FY",
-                    "language": "en",
-                    "provider": "official",
-                    "provider_document_id": suffix,
-                },
+        hk_writer = CanonicalSourceWriter(catalog)
+        hk_writer.staging_root.mkdir(parents=True, exist_ok=True)
+        hk_staged = hk_writer.staging_root / f"{suffix}.htm"
+        hk_staged.write_bytes(content)
+        result = hk_writer.import_original_staged(
+            request=SourceRequest(
+                entity="Alibaba Group Holding Limited",
+                market="HK",
+                security_id=security_id,
+                document_kind="annual_report",
+                fiscal_year=fiscal_year,
+                fiscal_period="FY",
+                language="en",
+                as_of_date=f"{fiscal_year + 1}-05-01",
+            ),
+            metadata={
+                "entity": "Alibaba Group Holding Limited",
+                "market": "HK",
+                "security_id": security_id,
+                "document_kind": "annual_report",
+                "title": f"Alibaba HK annual report {fiscal_year} {suffix}",
+                "publisher": "Hong Kong Exchanges and Clearing Limited",
+                "source_url": source_url,
+                "published_date": f"{fiscal_year + 1}-05-01",
+                "filing_date": f"{fiscal_year + 1}-05-01",
+                "period_end": f"{fiscal_year}-03-31",
+                "fiscal_year": fiscal_year,
+                "fiscal_period": "FY",
+                "language": "en",
+                "provider": "official",
+                "provider_document_id": suffix,
+            },
+            staged_path=hk_staged,
+            content_sha256=digest,
+            byte_size=len(content),
+            mime_type="text/html",
+            retrieved_at="2026-11-09T12:00:00Z",
+            capture_receipt={
+                "capture_method": "local_document",
+                "tool_name": "isolated-p2-fixture",
+                "tool_call_id": suffix,
+                "captured_at": "2026-11-09T12:00:00Z",
                 "content_sha256": digest,
-                "mime_type": "text/html",
-                "max_bytes": len(content) + 10,
-                "capture_receipt": {
-                    "capture_method": "local_document",
-                    "tool_name": "isolated-p2-fixture",
-                    "tool_call_id": suffix,
-                    "captured_at": "2026-11-09T12:00:00Z",
-                    "content_sha256": digest,
-                    "response_bytes": len(content),
-                },
+                "response_bytes": len(content),
             },
         )
-        return SourceRef.from_dict(result["source_ref"]).document_id
+        return result.source_ref.document_id
 
     baba_2025 = import_hk_filing("09988", 2025, "baba-2025")
     import_hk_filing("09626", 2025, "same-name-wrong-issuer")

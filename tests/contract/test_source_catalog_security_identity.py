@@ -1086,3 +1086,73 @@ def test_security_master_store_load_caches_by_file_stat_and_invalidates_on_write
     assert third is not first
     assert len(third.records) == 2
     assert parse_calls > first_parse_calls
+
+
+def test_identity_resolver_allows_single_letter_us_tickers_without_fuzzy_noise(tmp_path):
+    import pytest
+    from company_wiki.source_catalog import (
+        IdentityStatus,
+        SecurityIdentityError,
+        SecurityIdentityResolver,
+        SecurityMasterStore,
+    )
+
+    store = SecurityMasterStore(tmp_path / "single-letter-master")
+    store.write_market(
+        "US",
+        (
+            _record(
+                name="VISA INC.",
+                market="US",
+                exchange="NYSE",
+                ticker="V",
+                aliases=("Visa",),
+                identifiers={"cik": "0001403161"},
+                source_record_id="0001403161",
+            ),
+            _record(
+                name="FORD MOTOR CO",
+                market="US",
+                exchange="NYSE",
+                ticker="F",
+                identifiers={"cik": "0000037996"},
+                source_record_id="0000037996",
+            ),
+            _record(
+                name="Vanguard Value Corp",
+                market="US",
+                exchange="NYSE",
+                ticker="VVC",
+                source_record_id="0009999999",
+            ),
+        ),
+        retrieved_at="2026-12-28T00:00:00Z",
+        sources=("https://www.sec.gov/files/company_tickers.json",),
+    )
+    resolver = SecurityIdentityResolver(store.load(markets=("US",)))
+
+    visa = resolver.identify("V", market="US")
+    assert visa.status is IdentityStatus.RESOLVED
+    assert visa.resolved is not None
+    assert visa.resolved.canonical_name == "VISA INC."
+    assert visa.resolved.ticker == "V"
+    assert visa.resolved.match_basis == "ticker_exact"
+
+    ford = resolver.identify("F", market="US")
+    assert ford.status is IdentityStatus.RESOLVED
+    assert ford.resolved is not None
+    assert ford.resolved.canonical_name == "FORD MOTOR CO"
+
+    # Unlisted 1-letter uppercase ticker must return MISSING with zero fuzzy noise.
+    missing = resolver.identify("Q", market="US")
+    assert missing.status is IdentityStatus.MISSING
+    assert missing.candidates == ()
+
+    # Cross-market hint on an exact US 1-letter ticker still fails closed as CONFLICT.
+    conflict = resolver.identify("V", market="CN")
+    assert conflict.status is IdentityStatus.CONFLICT
+
+    # Empty, punctuation, numeric, non-ASCII single-char, and lowercase single-letter queries are rejected.
+    for invalid in ("", "   ", "?", "-", "1", "v", "中"):
+        with pytest.raises(SecurityIdentityError):
+            resolver.identify(invalid, market="US")

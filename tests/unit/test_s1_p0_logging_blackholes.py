@@ -8,46 +8,11 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from company_wiki import runtime_feedback
-from company_wiki.automation import narrative_projection
 from company_wiki.document_normalization import isolated_ocr
 from tools.feedback_loop import diagnostics, intake, local_host, native_host
-
-
-def test_narrative_projection_logs_skipped_activation_error(caplog):
-    from contextlib import nullcontext
-    from company_wiki.automation.models import RuntimeState
-
-    projector = narrative_projection.NarrativeEffectDispatcher.__new__(
-        narrative_projection.NarrativeEffectDispatcher
-    )
-    projector._allowed_job_ids = None
-    fake_artifact = SimpleNamespace(
-        effect_id="eff-s1-1",
-        status="prepared",
-        metadata_json="{}",
-        content_sha256="abc",
-    )
-    projector._artifacts = MagicMock()
-    projector._artifacts.prepared_effects.return_value = [fake_artifact]
-    projector._artifacts.operation_lock.return_value = nullcontext()
-    projector._automation = MagicMock()
-    projector._automation.read_runtime_gate.return_value = SimpleNamespace(
-        desired_state=RuntimeState.ENABLED
-    )
-    projector._automation.get_effect.side_effect = RuntimeError("db-activation-boom")
-
-    with caplog.at_level(logging.ERROR, logger="company_wiki.automation.narrative_projection"):
-        activated = projector.reconcile_prepared(activated_at="2026-11-24T00:00:00Z")
-
-    assert activated == ()
-    assert any(
-        "eff-s1-1" in rec.getMessage() and "RuntimeError: db-activation-boom" in rec.getMessage()
-        for rec in caplog.records
-    )
 
 
 def test_runtime_feedback_logs_warning_when_all_destinations_fail(tmp_path, monkeypatch, caplog):

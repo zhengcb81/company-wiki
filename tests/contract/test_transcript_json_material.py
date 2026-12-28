@@ -11,7 +11,6 @@ import pytest
 from company_wiki.source_catalog.transcript_text_extract import (
     TranscriptMaterialError,
     extract_transcript_material,
-    load_transcript_material,
 )
 
 
@@ -22,8 +21,6 @@ def test_fmp_producer_golden_replays_without_rewriting_original():
     assert material.original_sha256 == golden['provider_payload_sha256']
     assert hashlib.sha256(material.text_utf8.rstrip('\n').encode()).hexdigest() == golden['canonical_content_sha256']
     material.verify(original)
-    assert load_transcript_material(material.lineage_dict(), original=original,
-        text_utf8=material.text_utf8.encode(), expected_mime_type='application/json') == material
 
 
 @pytest.mark.parametrize('ensure_ascii', [False, True])
@@ -40,8 +37,6 @@ def test_json_escaped_newlines_quotes_unicode_and_literal_backslashes(ensure_asc
         encoded = original[span.source_byte_start:span.source_byte_end].decode('utf-8')
         assert ' '.join(json.loads('"' + encoded + '"').split()) == text_line
     material.verify(original)
-    assert load_transcript_material(material.lineage_dict(), original=original,
-        text_utf8=material.text_utf8.encode(), expected_mime_type='application/json') == material
     with pytest.raises(TranscriptMaterialError, match='original bytes changed'):
         material.verify(original + b' ')
     bad_span = replace(material.lines[0], source_byte_start=0)

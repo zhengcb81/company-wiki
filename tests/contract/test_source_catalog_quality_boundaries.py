@@ -1,7 +1,6 @@
 """Exercise lookup completeness and optional acquisition diagnostics on a real catalog."""
 
 from dataclasses import replace
-import hashlib
 import json
 from pathlib import Path
 
@@ -14,7 +13,6 @@ from company_wiki.source_catalog import (
     CanonicalSourceWriter,
     SourceAcquisitionService,
     SourceReadError,
-    SourceRef,
     SourceRequest,
     SourceResolver,
     SourceVersionReader,
@@ -22,13 +20,7 @@ from company_wiki.source_catalog import (
 from company_wiki.source_catalog.canonical_scope import HistoricalCaptureScopes, qualified_source_scope
 from company_wiki.source_catalog.local_inventory import LocalPrepareLimits, LocalReadBudget
 from company_wiki.source_catalog.local_reconcile import prepare_local_source
-from company_wiki.source_catalog.official_json_import import import_official_json_source
-from company_wiki.source_catalog.official_source_flow import (
-    import_official_source,
-    recover_official_source,
-)
 from company_wiki.source_catalog.security_identity import SecurityMasterStore, SecurityRecord
-from contract.test_official_capture_recovery import BODY, import_request, lake
 from contract.test_local_request_relevance import request as local_request
 from contract.test_source_catalog_acquisition import _catalog, _ExplodingAdapter, _FakeAdapter
 from helpers import source_fact_fixture
@@ -223,53 +215,6 @@ def test_ensure_returns_import_reuse_and_missing_despite_unwritable_observation(
             assert service.journal.path.read_bytes() == b"{invalid-json\n"
     finally:
         catalog.close()
-
-
-def _shared_json_request(original):
-    request = import_request(original)
-    del request["source"]
-    return {
-        **request, "schema_version": "official-source-import-request/2",
-        "document_kind": "investor_relations", "mime_type": "application/json",
-        "source_subject": {
-            "kind": "multi_issuer_event", "event_namespace": "journal-fixture", "event_id": "1",
-            "issuer_refs": [], "attribution_status": "partial",
-        },
-    }
-
-
-@pytest.mark.parametrize("shared_json", [False, True], ids=["official-v1", "official-v2"])
-def test_capture_completion_and_lost_response_replay_do_not_require_attempt_log(tmp_path, caplog, shared_json):
-    with lake(tmp_path) as (_, catalog):
-        journal = AcquisitionJournal(catalog.config.catalog_dir)
-        journal.path.parent.mkdir(exist_ok=True)
-        _damage_journal(journal, "directory")
-        if shared_json:
-            original = b'{"record":"A shared issuer observation"}'
-            result = import_official_json_source(catalog, original=original, request=_shared_json_request(original))
-        else:
-            original = BODY
-            result = import_official_source(catalog, original=original, request=import_request())
-        ref = SourceRef(**result["source_ref"])
-        assert ref.content_sha256 == hashlib.sha256(original).hexdigest()
-        assert result["status"] == "imported_new"
-        staging = catalog.config.catalog_dir / "staging"
-        (completed,) = staging.glob("*.result.json")
-        assert not list(staging.glob("*.capture.json"))
-        record = json.loads(completed.read_text(encoding="utf-8"))
-        assert record["journal_attempt_id"] is None
-        assert "acquisition_journal_unavailable" in caplog.text
-
-        # Old records can contain damaged auxiliary diagnostics; replay uses
-        # the canonical original and completed capture's true source fields.
-        record["journal_attempt_id"] = ["damaged diagnostic"]
-        completed.write_text(json.dumps(record), encoding="utf-8")
-        replay = recover_official_source(catalog, capture_id=record["capture_id"])
-        assert replay["source_ref"] == result["source_ref"]
-        assert replay["capture_receipt"] == result["capture_receipt"]
-        assert replay["download_events"] == 0
-        assert replay["acquisition_usage"]["response_bytes"] == 0
-        assert SourceVersionReader(catalog).open_version(ref).data == original
 
 
 @pytest.mark.parametrize("tampered", [False, True], ids=["verified-target", "tampered-target"])

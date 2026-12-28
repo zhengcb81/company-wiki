@@ -20,7 +20,6 @@ from company_wiki.source_catalog.models import (  # noqa: E402
     RouteSpec,
 )
 from company_wiki.source_catalog.policy import export_policy_2x  # noqa: E402
-from company_wiki.source_catalog.runtime_policy import build_snapshot  # noqa: E402
 from company_wiki.source_catalog.source_read_policy import (  # noqa: E402
     source_read_policy_sha256,
 )
@@ -57,110 +56,6 @@ def test_read_policy_pin_covers_effective_admission_dimensions(tmp_path, change)
         assert export_policy_2x(config)[0] == export_policy_2x(changed)[0]
 
 
-def test_read_policy_pin_covers_runtime_activation_snapshot(tmp_path):
-    config = _config(tmp_path)
-    policy_hash = export_policy_2x(config)[0]
-    snapshot = build_snapshot({
-        "schema_version": "1.0",
-        "flags": {
-            "v2_scan_shadow": True,
-            "v2_persist_assertions": True,
-            "v2_resolve_shadow": True,
-            "v2_resolve_active": True,
-            "v2_bundle_active": False,
-            "legacy_bridge_enabled": False,
-        },
-        "current_epoch": "epoch-a",
-        "active_cohorts": ["cohort-a"],
-        "policy_hash": policy_hash,
-        "updated_at": "2026-09-27T00:00:00Z",
-    })
-    assert source_read_policy_sha256(config, None) != source_read_policy_sha256(
-        config, snapshot
-    )
-    changed = build_snapshot({
-        key: value for key, value in snapshot.items()
-        if key != "snapshot_sha256"
-    } | {"current_epoch": "epoch-b"})
-    assert source_read_policy_sha256(config, snapshot) != source_read_policy_sha256(
-        config, changed
-    )
-
-
-def _runtime_snapshot(
-    config: CatalogConfig,
-    *,
-    updated_at: str = "2026-09-27T00:00:00Z",
-    current_epoch: str = "epoch-a",
-    active_cohorts: tuple[str, ...] = ("cohort-a",),
-    flag_changes: dict[str, bool] | None = None,
-) -> dict:
-    from company_wiki.source_catalog.runtime_policy import build_snapshot
-
-    flags = {
-        "v2_scan_shadow": False,
-        "v2_persist_assertions": False,
-        "v2_resolve_shadow": False,
-        "v2_resolve_active": False,
-        "v2_bundle_active": False,
-        "legacy_bridge_enabled": False,
-    }
-    flags.update(flag_changes or {})
-    return build_snapshot({
-        "schema_version": "1.0",
-        "flags": flags,
-        "current_epoch": current_epoch,
-        "active_cohorts": list(active_cohorts),
-        "policy_hash": export_policy_2x(config)[0],
-        "updated_at": updated_at,
-    })
-
-
-def test_read_policy_pin_ignores_timestamp_and_unrelated_runtime_flags(tmp_path):
-    config = _config(tmp_path)
-    baseline = _runtime_snapshot(config)
-    changed = _runtime_snapshot(
-        config,
-        updated_at="2026-09-28T00:00:00Z",
-        flag_changes={"v2_scan_shadow": True},
-    )
-
-    assert baseline["snapshot_sha256"] != changed["snapshot_sha256"]
-    assert source_read_policy_sha256(config, baseline) == source_read_policy_sha256(
-        config, changed
-    )
-
-
-@pytest.mark.parametrize(
-    "changes",
-    (
-        {"current_epoch": "epoch-b", "flag_changes": {
-            "v2_scan_shadow": True, "v2_persist_assertions": True,
-            "v2_resolve_shadow": True, "v2_resolve_active": True,
-        }},
-        {"active_cohorts": ("cohort-b",), "flag_changes": {
-            "v2_scan_shadow": True, "v2_persist_assertions": True,
-            "v2_resolve_shadow": True, "v2_resolve_active": True,
-        }},
-        {"flag_changes": {
-            "v2_scan_shadow": True,
-            "v2_persist_assertions": True,
-            "v2_resolve_shadow": True,
-            "v2_resolve_active": True,
-        }},
-        {"flag_changes": {"legacy_bridge_enabled": True}},
-    ),
-)
-def test_read_policy_pin_changes_with_effective_reader_visibility(tmp_path, changes):
-    config = _config(tmp_path)
-    baseline = _runtime_snapshot(config)
-    changed = _runtime_snapshot(config, **changes)
-
-    assert source_read_policy_sha256(config, baseline) != source_read_policy_sha256(
-        config, changed
-    )
-
-
 def _indexed_reader(tmp_path, request):
     from company_wiki.source_catalog import SourceCatalog, SourceVersionReader
 
@@ -193,25 +88,11 @@ def _indexed_reader(tmp_path, request):
 
 
 def _steady_runtime(config):
-    return build_snapshot({
+    return {
         "schema_version": "2.0", "mode": "steady",
         "policy_hash": export_policy_2x(config)[0],
         "updated_at": "2026-10-07T00:00:00Z",
-    })
-
-
-def _batch_request(ref):
-    from company_wiki.automation.narrative_batch_request import NarrativeBatchRequest
-
-    return NarrativeBatchRequest.from_dict({
-        "schema_version": "narrative-batch-request/1", "run_id": "pin-resume",
-        "sources": [asdict(ref)], "profile": "P1", "max_seconds": 30,
-        "max_tokens": 1000, "max_cost_usd": "0.01",
-        "model": {"model_id": "test-model", "endpoint": "https://example.invalid/v1",
-                  "api_key_env": "TEST_PIN_UNUSED_KEY"},
-        "pricing": {"version": "test", "input_micro_usd_per_million_tokens": 1,
-                    "output_micro_usd_per_million_tokens": 1},
-    })
+    }
 
 
 @pytest.mark.parametrize("change", (
@@ -220,19 +101,16 @@ def _batch_request(ref):
     {"adapter_id": "company_raw_v1"}, {"encoding": "gb18030"}, {"read_only": False},
     {"routes": (RouteSpec(include=("reports/**",), exclude=("secret/**",)),)},
 ))
-def test_steady_nonread_config_change_preserves_actual_open_and_batch_identity(tmp_path, request, change):
+def test_steady_nonread_config_change_preserves_actual_open_and_pin_identity(tmp_path, request, change):
     catalog, reader, ref, _, body = _indexed_reader(tmp_path, request)
     policy_path = catalog.config.catalog_dir / "runtime_policy.json"
     policy_path.write_text(json.dumps(_steady_runtime(catalog.config)), encoding="utf-8")
     pin = reader.read_policy_sha256()
-    batch = _batch_request(ref)
-    first_hash = batch.input_hash
     catalog.config = replace(catalog.config, roots=(replace(
         catalog.config.roots[0], **change,
     ),))
     assert reader.open_version(ref, expected_read_policy_sha256=pin).data == body
     assert reader.read_policy_sha256() == pin
-    assert _batch_request(ref).input_hash == first_hash
 
 
 @pytest.mark.parametrize("change", (
@@ -323,7 +201,8 @@ def test_legacy_automatic_runtime_does_not_bind_current_personal_reads(tmp_path,
 
     catalog, reader, ref, _, body = _indexed_reader(tmp_path, request)
     (catalog.config.catalog_dir / "runtime_policy.json").write_text(
-        json.dumps(_runtime_snapshot(catalog.config)), encoding="utf-8",
+        json.dumps({"schema_version": "1.0", "current_epoch": "old-a", "active_cohorts": ["old-a"]}),
+        encoding="utf-8",
     )
     reader.read_policy_sha256()
     catalog.config = replace(catalog.config, roots=(replace(

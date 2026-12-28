@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from copy import deepcopy
 
 import pytest
 
 from company_wiki.source_catalog.transcript_text_extract import (
     TranscriptMaterialError,
     extract_transcript_material,
-    load_transcript_material,
 )
 
 
@@ -36,27 +34,10 @@ def test_html_original_maps_each_english_line_to_immutable_bytes():
         material.lines[1].source_byte_start : material.lines[1].source_byte_end
     ]
     material.verify(original)
-    replay = load_transcript_material(
-        material.lineage_dict(), original=original,
-        text_utf8=material.text_utf8.encode("utf-8"), expected_mime_type="text/html",
-    )
-    assert replay == material
     compact_lineage = material.lineage_dict()
     assert "text_utf8" not in compact_lineage
     assert "lines" not in compact_lineage
     assert compact_lineage["line_count"] == len(material.lines)
-    damaged_lineage = deepcopy(material.lineage_dict())
-    damaged_lineage["line_count"] += 1
-    with pytest.raises(TranscriptMaterialError, match="deterministic extraction"):
-        load_transcript_material(
-            damaged_lineage, original=original,
-            text_utf8=material.text_utf8.encode("utf-8"), expected_mime_type="text/html",
-        )
-    with pytest.raises(TranscriptMaterialError, match="trusted source receipt"):
-        load_transcript_material(
-            compact_lineage, original=original,
-            text_utf8=material.text_utf8.encode("utf-8"), expected_mime_type="text/plain",
-        )
     with pytest.raises(TranscriptMaterialError, match="original bytes changed"):
         material.verify(original.replace(b"overseas", b"domestic"))
     with pytest.raises(TranscriptMaterialError, match="derived text bytes changed"):
@@ -93,10 +74,6 @@ def test_html_transport_replays_actual_encoded_ranges_and_entities(codec, hint):
         fragment_codec = {"utf-16": "utf-16-le", "utf-32": "utf-32-le"}.get(codec, codec)
         assert fragment.decode(fragment_codec) == text
     material.verify(body)
-    assert load_transcript_material(
-        material.lineage_dict(), original=body, text_utf8=material.text_utf8.encode("utf-8"),
-        expected_mime_type="text/html", html_transport_charset=hint,
-    ) == material
     with pytest.raises(TranscriptMaterialError):
         replace(material, lines=(replace(material.lines[0], source_byte_start=0), material.lines[1])).verify(body)
 
@@ -107,10 +84,7 @@ def test_unannotated_historical_utf8_bom_material_replays_identical_byte_ranges(
     assert material.extractor_version == "transcript-original-text/1.0.0"
     assert material.text_utf8 == "\ufeff\nCEO: Plain UTF-8\n"
     assert [(row.source_byte_start, row.source_byte_end) for row in material.lines] == [(0, 3), (6, 22)]
-    assert load_transcript_material(
-        material.lineage_dict(), original=body, text_utf8=material.text_utf8.encode(),
-        expected_mime_type="text/html",
-    ) == material
+    material.verify(body)
 
 
 def test_plain_txt_keeps_language_and_literal_entities():
@@ -119,11 +93,6 @@ def test_plain_txt_keeps_language_and_literal_entities():
     assert material.text_utf8 == "Operator: Welcome\nCEO: R&D &amp; export expansion\n"
     assert material.lines[1].source_byte_start == len(b"Operator: Welcome\r\n")
     material.verify(original)
-    replay = load_transcript_material(
-        material.lineage_dict(), original=original,
-        text_utf8=material.text_utf8.encode("utf-8"), expected_mime_type="text/plain",
-    )
-    assert replay == material
 
 
 def test_xhtml_original_is_supported_and_replayable():
@@ -135,12 +104,7 @@ def test_xhtml_original_is_supported_and_replayable():
     )
     material = extract_transcript_material(original, mime_type="application/xhtml+xml")
     assert material.text_utf8 == "CEO: We entered a new market & expanded supply.\n"
-    replay = load_transcript_material(
-        material.lineage_dict(), original=original,
-        text_utf8=material.text_utf8.encode("utf-8"),
-        expected_mime_type="application/xhtml+xml",
-    )
-    assert replay == material
+    material.verify(original)
 
 
 def test_html_literal_comparison_and_entities_replay_from_the_original():

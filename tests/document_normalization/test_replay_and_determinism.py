@@ -13,7 +13,7 @@ import pytest
 from company_wiki import document_normalization as dn
 from company_wiki.document_normalization import (
     NormalizationLimits,
-    replay_unit,
+    replay_evidence_spans,
 )
 from company_wiki.source_contract.evidence_span import EvidenceSpan, ParseStatus
 from company_wiki.source_contract.source_version import VerifiedContent
@@ -27,6 +27,21 @@ from support.document_normalization_fixtures import (
 )
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+
+
+def _replay_one(data: bytes, *, source_sha256: str, unit, mime_type: str = "text/html") -> str:
+    span = unit.to_evidence_span(topics=["business"], selection_reasons=["body"])
+    count = replay_evidence_spans(
+        data,
+        source_id=unit.source_id,
+        source_sha256=source_sha256,
+        mime_type=mime_type,
+        evidence_spans=(span,),
+        limits=NormalizationLimits(),
+    )
+    assert count == 1
+    return unit.raw_text
 
 
 def _html_bytes() -> bytes:
@@ -39,8 +54,7 @@ def _html_bytes() -> bytes:
     ).encode("utf-8")
 
 
-@pytest.mark.parametrize("as_spans", [False, True])
-def test_raw_replay_checks_whole_source_once_and_rejects_changed_bytes(monkeypatch, as_spans):
+def test_raw_replay_checks_whole_source_once_and_rejects_changed_bytes(monkeypatch):
     data = _html_bytes()
     doc = normalize_html(data.decode("utf-8"))
     source_sha = sha256_hex(data)
@@ -54,23 +68,18 @@ def test_raw_replay_checks_whole_source_once_and_rejects_changed_bytes(monkeypat
         return sha256(payload, **kwargs)
 
     def replay(original):
-        if as_spans:
-            return dn.replay_evidence_spans(
-                original, source_id=doc.source_id, source_sha256=source_sha,
-                mime_type="text/html",
-                evidence_spans=tuple(
-                    unit.to_evidence_span(topics=["business"], selection_reasons=["body"])
-                    for unit in selected
-                ),
-                limits=NormalizationLimits(),
-            )
-        return dn.replay_units(
-            original, source_sha256=source_sha, units=selected,
+        return dn.replay_evidence_spans(
+            original, source_id=doc.source_id, source_sha256=source_sha,
+            mime_type="text/html",
+            evidence_spans=tuple(
+                unit.to_evidence_span(topics=["business"], selection_reasons=["body"])
+                for unit in selected
+            ),
             limits=NormalizationLimits(),
         )
 
     monkeypatch.setattr(hashlib, "sha256", count_source_hash)
-    assert replay(data) == (len(selected) if as_spans else tuple(u.raw_text for u in selected))
+    assert replay(data) == len(selected)
     assert len(full_source_checks) == 1
     with pytest.raises(dn.ReplayError, match="source bytes do not match source_sha256"):
         replay(data.replace(b"245", b"999"))
@@ -121,26 +130,13 @@ class TestReplayVerificationHtml:
         data = _html_bytes()
         doc = normalize_html(data.decode("utf-8"))
         for unit in doc.units:
-            assert (
-                replay_unit(
-                    data,
-                    source_sha256=sha256_hex(data),
-                    unit=unit,
-                    limits=NormalizationLimits(),
-                )
-                == unit.raw_text
-            )
+            assert _replay_one(data, source_sha256=sha256_hex(data), unit=unit) == unit.raw_text
 
     def test_wrong_sha_refused(self):
         data = _html_bytes()
         doc = normalize_html(data.decode("utf-8"))
         with pytest.raises(ValueError, match="source_sha256"):
-            replay_unit(
-                data,
-                source_sha256="0" * 64,
-                unit=doc.units[0],
-                limits=NormalizationLimits(),
-            )
+            _replay_one(data, source_sha256="0" * 64, unit=doc.units[0])
 
     def test_tampered_locator_refused(self):
         data = _html_bytes()
@@ -176,12 +172,7 @@ class TestReplayVerificationHtml:
         )
         # A fully self-consistent unit whose locator points nowhere.
         with pytest.raises(ValueError):
-            replay_unit(
-                data,
-                source_sha256=sha256_hex(data),
-                unit=tampered,
-                limits=NormalizationLimits(),
-            )
+            _replay_one(data, source_sha256=sha256_hex(data), unit=tampered)
 
     def test_unknown_parser_version_refused(self):
         data = _html_bytes()
@@ -201,12 +192,7 @@ class TestReplayVerificationHtml:
             metadata=unit.metadata,
         )
         with pytest.raises(ValueError, match="parser_version"):
-            replay_unit(
-                data,
-                source_sha256=sha256_hex(data),
-                unit=stale,
-                limits=NormalizationLimits(),
-            )
+            _replay_one(data, source_sha256=sha256_hex(data), unit=stale)
 
     def test_forged_unit_text_refused_even_with_valid_id(self):
         # Same locator, honestly recomputed id, but different text: the
@@ -227,12 +213,7 @@ class TestReplayVerificationHtml:
             transform=unit.metadata["transform"],
         )
         with pytest.raises(ValueError):
-            replay_unit(
-                data,
-                source_sha256=sha256_hex(data),
-                unit=forged,
-                limits=NormalizationLimits(),
-            )
+            _replay_one(data, source_sha256=sha256_hex(data), unit=forged)
 
     def test_media_sha_cannot_replace_unit_binding(self):
         # A unit's metadata must bind its own source; pasting a valid media
@@ -256,12 +237,7 @@ class TestReplayVerificationHtml:
             metadata=forged_metadata,
         )
         with pytest.raises(ValueError):
-            replay_unit(
-                data,
-                source_sha256=sha256_hex(data),
-                unit=forged,
-                limits=NormalizationLimits(),
-            )
+            _replay_one(data, source_sha256=sha256_hex(data), unit=forged)
 
 
 class TestReplayVerificationPptx:
@@ -271,12 +247,7 @@ class TestReplayVerificationPptx:
         assert doc.units
         for unit in doc.units:
             assert (
-                replay_unit(
-                    data,
-                    source_sha256=sha256_hex(data),
-                    unit=unit,
-                    limits=NormalizationLimits(),
-                )
+                _replay_one(data, source_sha256=sha256_hex(data), unit=unit, mime_type=_PPTX_MIME)
                 == unit.raw_text
             )
 
@@ -285,12 +256,7 @@ class TestReplayVerificationPptx:
         doc = normalize_pptx(data)
         modified = data[:-1] + bytes([data[-1] ^ 0xFF])
         with pytest.raises(ValueError):
-            replay_unit(
-                modified,
-                source_sha256=sha256_hex(data),
-                unit=doc.units[0],
-                limits=NormalizationLimits(),
-            )
+            _replay_one(modified, source_sha256=sha256_hex(data), unit=doc.units[0], mime_type=_PPTX_MIME)
 
 
 class TestEvidenceSpanBridge:
@@ -318,12 +284,7 @@ class TestEvidenceSpanBridge:
         span = unit.to_evidence_span(
             topics=["overview"], selection_reasons=["first_block"]
         )
-        replayed = replay_unit(
-            data,
-            source_sha256=sha256_hex(data),
-            unit=unit,
-            limits=NormalizationLimits(),
-        )
+        replayed = _replay_one(data, source_sha256=sha256_hex(data), unit=unit)
         assert replayed == span.raw_text
         assert span.structured_value["text_sha256"] == sha256_hex(
             replayed.encode("utf-8")

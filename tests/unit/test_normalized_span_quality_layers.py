@@ -6,7 +6,7 @@ import pytest
 
 from company_wiki.document_normalization import normalize_document, NormalizationLimits
 from company_wiki.document_normalization.errors import ReplayError
-from company_wiki.document_normalization.replay import verify_parsed_evidence_spans, replay_evidence_spans, replay_unit
+from company_wiki.document_normalization.replay import verify_parsed_evidence_spans, replay_evidence_spans
 from company_wiki.source_contract import EvidenceSpan, source_id_for_sha256
 
 
@@ -37,7 +37,6 @@ def test_extra_diagnostic_warning_keeps_initial_and_original_replay(warning):
         mime_type="text/html", evidence_spans=(selected,), limits=NormalizationLimits()) == 1
     assert selected.quality_flags == (*span.quality_flags, warning)
     assert unit.quality_flags == span.quality_flags
-    assert replay_unit(data, source_sha256=sha, unit=unit, limits=NormalizationLimits()) == unit.raw_text
 
 
 def test_parser_quality_cannot_be_removed_by_downstream_selection():

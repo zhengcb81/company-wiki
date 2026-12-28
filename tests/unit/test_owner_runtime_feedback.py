@@ -450,7 +450,6 @@ def test_trace_uses_only_original_event_bound_details(tmp_path, monkeypatch, dam
 # The public Python -m locations predate packaging and remain deployed.
 _STARTUP_CLI_CASES = [
     ("source-export", "source_contract.cli", "source-export", False),
-    ("collect-announcement", "source_catalog.announcement_cli", "collect-announcement", False),
     ("source-catalog", "source_catalog.cli", "source-catalog", True),
     ("source-read", "source_catalog.source_reader_cli", "source-read", True),
     ("source-query", "source_catalog.source_query_cli", "source-query", True),
@@ -465,16 +464,12 @@ _STARTUP_CLI_CASES = [
     (None, "source_catalog.public_document_browser_cli", "document-browser", True),
     (None, "source_catalog.source_stream_cli", "source-stream", True),
     (None, "source_catalog.local_prepare_cli", "local-source-prepare", True),
-    (None, "source_catalog.official_source_cli", "official-source", True),
     (None, "source_catalog.processed_document_cli", "processed-document", True),
     (None, "source_catalog.public_legacy_source_link_cli", "legacy-source-link", True),
     (None, "source_catalog.public_legacy_source_recovery_cli", "legacy-source-recovery", True),
     (None, "source_catalog.public_source_citation_cli", "source-citation", True),
-    (None, "source_catalog.public_source_readiness_cli", "source-readiness", True),
     (None, "source_catalog.financial_statements.cli", "financial-statements", True),
-    (None, "source_catalog.t3_workspace_cli", "t3-workspace", True),
     (None, "source_catalog.incremental_cli", "scheduled-reading", True),
-    (None, "automation.cli", "automation", False),
 ]
 
 # Import metadata resolves module:callable exactly as an installed launcher.

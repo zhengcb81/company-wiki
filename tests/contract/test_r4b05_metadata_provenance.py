@@ -35,10 +35,6 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from company_wiki.source_catalog.models import RootSpec  # noqa: E402
-from company_wiki.source_catalog.prompt_injection import (  # noqa: E402
-    read_prompt_injection_review,
-    record_prompt_injection_review,
-)
 
 BODY = b"%PDF-1.4 r4b05-provenance"
 DIGEST = hashlib.sha256(BODY).hexdigest()
@@ -176,19 +172,19 @@ def _fetchall(catalog, sql: str, params: tuple = ()):
 def _receipt(catalog, document_id: str) -> None:
     con = sqlite3.connect(f"file:{catalog.config.database_path}?mode=rw", uri=True)
     try:
-        evidence_payload = "This is ordinary annual-report source text."
-        record_prompt_injection_review(
-            con,
-            document_id,
-            status="not_detected",
-            reviewer="r4b05-test",
-            evidence_sha256=hashlib.sha256(
-                evidence_payload.encode("utf-8")
-            ).hexdigest(),
-            evidence_payload=evidence_payload,
-            source_sha256=DIGEST,
-            policy_hash="b" * 64,
-            now="2026-09-12T00:00:00Z",
+        row = con.execute(
+            "SELECT metadata_json FROM documents WHERE document_id=?",
+            (document_id,),
+        ).fetchone()
+        state = json.loads(row[0] or "{}")
+        state["sibling_module_receipt"] = {
+            "status": "kept",
+            "reviewer": "r4b05-test",
+            "recorded_at": "2026-09-12T00:00:00Z",
+        }
+        con.execute(
+            "UPDATE documents SET metadata_json=? WHERE document_id=?",
+            (json.dumps(state, sort_keys=True), document_id),
         )
         con.commit()
     finally:
@@ -251,7 +247,7 @@ def test_r4b05_merge_records_provenance_without_replacing_the_column(tmp_path):
     document_id = _sole_document_id(catalog)
     _receipt(catalog, document_id)
     stored_before = _metadata(catalog, document_id)
-    assert "prompt_injection_review" in stored_before, stored_before
+    assert "sibling_module_receipt" in stored_before, stored_before
 
     # a second copy of the SAME bytes in another root, with complete identity
     _write_copy(dropbox, _sidecar(extra={"unrelated_canary": CANARY}))
@@ -259,9 +255,7 @@ def test_r4b05_merge_records_provenance_without_replacing_the_column(tmp_path):
 
     metadata = _metadata(catalog, document_id)
     # 1. the receipt written by another module is still there (B05's core fix)
-    assert "prompt_injection_review" in metadata, metadata
-    receipt = read_prompt_injection_review(catalog.reader, document_id)
-    assert receipt is not None and receipt["status"] == "not_detected", receipt
+    assert metadata.get("sibling_module_receipt", {}).get("status") == "kept", metadata
     # 2. the richer business metadata won
     assert metadata["acquisition"]["source_url"] == "https://sec.gov/x/2025", metadata
     # 3. the reserved provenance key exists, is versioned and covers fields

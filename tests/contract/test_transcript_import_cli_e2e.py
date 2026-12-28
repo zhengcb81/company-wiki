@@ -32,7 +32,7 @@ from company_wiki.source_catalog.resolver import SourceRequest
 from company_wiki.source_contract.source_version import SourceRef
 from company_wiki.source_catalog.transcript_import_command import TranscriptImportCliError
 from company_wiki.source_catalog.transcript_text_extract import (
-    TranscriptMaterialError, extract_transcript_material, load_transcript_material,
+    extract_transcript_material,
 )
 
 
@@ -257,10 +257,6 @@ def test_et_html_original_and_provider_body_are_distinct_proofs(tmp_path, claim)
         assert audit["derived_text_bytes"] == material.text_byte_size == 570
         assert response["derived_text_sha256"] == material.text_sha256
         assert material.text_sha256 != audit["provider_canonical_content_sha256"]
-        pinned = {**material.lineage_dict(), "text_sha256": audit["provider_canonical_content_sha256"]}
-        with pytest.raises(TranscriptMaterialError, match="lineage differs"):
-            load_transcript_material(pinned, original=opened.data, text_utf8=material.text_utf8.encode(),
-                                     expected_mime_type=ref.mime_type)
         assert raw.read_bytes() == original
         historical = _run(root, envelope)
         assert historical.returncode == 0 and json.loads(historical.stdout)["source_ref"] == response["source_ref"]

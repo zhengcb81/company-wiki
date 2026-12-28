@@ -26,7 +26,6 @@ from company_wiki.source_catalog.transcript_import import (
 )
 from company_wiki.source_catalog.transcript_text_extract import (
     extract_transcript_material,
-    load_transcript_material,
 )
 from company_wiki.source_catalog.resolver import SourceResolver
 
@@ -126,14 +125,8 @@ def test_import_preserves_original_and_replays_text_without_permission_receipts(
         assert original.suffix == ".html"
         assert original.read_bytes() == body
         assert imported.material.original_sha256 == hashlib.sha256(body).hexdigest()
-        replay = load_transcript_material(
-            imported.material.lineage_dict(),
-            original=original.read_bytes(),
-            text_utf8=imported.material.text_utf8.encode("utf-8"),
-            expected_mime_type="text/html",
-        )
-        assert replay == imported.material
-        assert "CEO: Overseas growth is a priority." in replay.text_utf8
+        imported.material.verify(original.read_bytes())
+        assert "CEO: Overseas growth is a priority." in imported.material.text_utf8
         assert imported.provider_payload_sha256 == hashlib.sha256(body).hexdigest()
 
         provenance = json.loads(

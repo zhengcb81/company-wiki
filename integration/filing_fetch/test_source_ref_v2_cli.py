@@ -162,60 +162,6 @@ def _wiki_cli(
 
 
 
-def _record_clean_review(config_path: Path, environment: dict[str, str]) -> None:
-    source_dir = environment["PYTHONPATH"]
-    if source_dir not in sys.path:
-        sys.path.insert(0, source_dir)
-    from company_wiki.source_catalog import SourceCatalog
-    from company_wiki.source_catalog.config import load_catalog_config
-    from company_wiki.source_catalog.policy_2x import export_policy_2x
-    from company_wiki.source_catalog.prompt_injection import record_prompt_injection_review
-
-    catalog = SourceCatalog(load_catalog_config(config_path))
-    try:
-        row = catalog.reader.fetchone(
-            "SELECT document_id FROM documents d JOIN sources s "
-            "ON s.source_id=d.primary_source_id "
-            "WHERE d.source_status='active' AND s.content_sha256=? LIMIT 1",
-            (SHA,),
-        )
-        assert row is not None
-        policy_hash, _ = export_policy_2x(catalog.config)
-        with catalog.store.transaction() as connection:
-            record_prompt_injection_review(
-                connection, str(row["document_id"]), status="not_detected",
-                reviewer="ff-source-ref-v2-e2e", evidence_sha256=SHA,
-                evidence_payload=BODY, source_sha256=SHA,
-                policy_hash=policy_hash, now="2026-09-27T00:00:00Z",
-            )
-    finally:
-        catalog.close()
-
-
-def _activate_policy(wiki: Path, policy_hash: str) -> None:
-    payload = {
-        "schema_version": "1.0",
-        "policy_hash": policy_hash,
-        "current_epoch": "reader-e2e-1",
-        "active_cohorts": [],
-        "flags": {
-            "v2_scan_shadow": False,
-            "v2_persist_assertions": False,
-            "v2_resolve_shadow": False,
-            "v2_resolve_active": False,
-            "v2_bundle_active": False,
-            "legacy_bridge_enabled": True,
-        },
-        "updated_at": "2026-09-27T00:00:00Z",
-    }
-    payload["snapshot_sha256"] = hashlib.sha256(
-        json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
-    ).hexdigest()
-    (wiki / ".source_catalog" / "runtime_policy.json").write_text(
-        json.dumps(payload), encoding="utf-8"
-    )
-
-
 def _fetch(
     launcher: Path,
     environment: dict[str, str],
@@ -262,9 +208,6 @@ def test_same_sha_duplicate_returns_pathless_candidate_without_reading_pdf(tmp_p
     wiki, config, launcher, primary = _setup_wiki(tmp_path)
     duplicate = wiki / "future_lake" / "2025.pdf"
     _wiki_cli(wiki, config, environment, "scan")
-    policy = _wiki_cli(wiki, config, environment, "policy-export")
-    _activate_policy(wiki, policy["policy_hash"])
-    _record_clean_review(config, environment)
     original_mtimes = (primary.stat().st_mtime_ns, duplicate.stat().st_mtime_ns)
     journal = wiki / ".source_catalog" / "acquisition_attempts.jsonl"
     journal_before = journal.read_bytes() if journal.exists() else b""
@@ -307,9 +250,6 @@ def test_schema_2_0_defaults_to_v2_and_never_uses_legacy_handle_validation(
     environment = _environment()
     wiki, config, launcher, primary = _setup_wiki(tmp_path)
     _wiki_cli(wiki, config, environment, "scan")
-    policy = _wiki_cli(wiki, config, environment, "policy-export")
-    _activate_policy(wiki, policy["policy_hash"])
-    _record_clean_review(config, environment)
     request = {
         "schema_version": "2.0",
         "company_query": "AAPL",
@@ -349,9 +289,6 @@ def test_schema_1_1_keeps_legacy_path_handle_in_its_explicit_route(
     environment = _environment()
     wiki, config, launcher, primary = _setup_wiki(tmp_path)
     _wiki_cli(wiki, config, environment, "scan")
-    policy = _wiki_cli(wiki, config, environment, "policy-export")
-    _activate_policy(wiki, policy["policy_hash"])
-    _record_clean_review(config, environment)
 
     response = _fetch(
         launcher, environment, source_ref_v2=False,

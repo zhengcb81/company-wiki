@@ -10,7 +10,6 @@ from company_wiki.source_catalog.narrative_evidence import (
     parse_pdf,
     parse_pdf_bytes,
     select_narrative_evidence,
-    verify_pdf_evidence_spans,
     verify_pdf_evidence_spans_bytes,
 )
 from company_wiki.source_contract import source_id_for_sha256
@@ -55,19 +54,14 @@ def test_pdf_bytes_parse_and_replay_equal_path_facades(tmp_path: Path) -> None:
         existing_kind="annual_report",
     )
     assert selected.evidence_spans
-    expected = verify_pdf_evidence_spans(
-        path,
-        source_id=source_id,
-        source_sha256=source_sha256,
-        evidence_spans=selected.evidence_spans,
-    )
-    actual = verify_pdf_evidence_spans_bytes(
+    verified, failed = verify_pdf_evidence_spans_bytes(
         data,
         source_id=source_id,
         source_sha256=source_sha256,
         evidence_spans=selected.evidence_spans,
     )
-    assert actual == expected
+    assert verified
+    assert failed == ()
 
 
 def test_pdf_bytes_facades_reject_hash_drift_without_writing_temp_files(

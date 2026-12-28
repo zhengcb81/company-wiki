@@ -60,7 +60,7 @@ def _artifacts(root: Path) -> dict[str, bytes]:
 
 
 @pytest.mark.parametrize("layout", ("healthy", "fallback", "unavailable"))
-def test_t3_preserves_failure_and_original_identity(tmp_path, layout):
+def test_local_prepare_preserves_failure_and_original_identity(tmp_path, layout):
     env = _environment(tmp_path)
     if layout != "healthy":
         primary = tmp_path / "occupied-primary"
@@ -71,15 +71,22 @@ def test_t3_preserves_failure_and_original_identity(tmp_path, layout):
         if layout == "fallback":
             env["RESEARCH_FEEDBACK_DIR"] = str(tmp_path / "fallback" / "observations")
     proc = _run(
-        tmp_path, env, "-m", "company_wiki.source_catalog.t3_workspace_cli",
-        "--workspace-root", str(tmp_path / "not-opened"),
+        tmp_path, env, "-m", "company_wiki.source_catalog.local_prepare_cli",
+        "--config", str(tmp_path / "not-opened.yaml"), "--request", "-",
         stdin=b'{"schema_version":"synthetic-invalid"}',
     )
-    assert proc.returncode == 2
+    assert proc.returncode == 1
     assert json.loads(proc.stdout) == {
-        "schema_version": "cwp-t3-workspace/1", "status": "failed", "error_code": "invalid_request",
+        "schema_version": "local-source-prepare/1",
+        "status": "blocked",
+        "reason": "invalid_local_prepare_request",
+        "source_ref": None,
+        "blocks_download": True,
+        "operations": [],
+        "diagnostics": [],
+        "download_events": 0,
     }
-    assert not (tmp_path / "not-opened").exists()
+    assert not (tmp_path / "not-opened.yaml").exists()
     if layout == "unavailable":
         notice, = proc.stderr.decode("utf-8").splitlines()
         assert "diagnostic" in notice.lower()
@@ -93,18 +100,18 @@ def test_t3_preserves_failure_and_original_identity(tmp_path, layout):
     assert _artifacts(tmp_path) == before
     assert trace["status"] == "available" and trace["run_id"] == _RUN and trace["attempt_id"] == _ATTEMPT
     assert trace["events"][0]["status"] == "started"
-    assert trace["events"][-1]["status"] == "failed" and trace["events"][-1]["exit_code"] == 2
+    assert trace["events"][-1]["status"] == "failed" and trace["events"][-1]["exit_code"] == 1
     assert all(len(event["implementation_sha256"]) == 64 for event in trace["events"])
-    assert {event["operation"] for event in trace["events"]} == {"t3-workspace"}
+    assert {event["operation"] for event in trace["events"]} == {"local-source-prepare"}
     failure, = (event for event in trace["events"] if event["step"] == "failure")
-    handler = _SRC / "company_wiki/source_catalog/t3_workspace_command.py"
+    handler = _SRC / "company_wiki/app/cli.py"
     assert failure["implementation_sha256"] == sha256(handler.read_bytes()).hexdigest()
     original, = trace["diagnostics"]
-    assert (original["step_id"], original["reason"]) == ("t3-workspace", "invalid_request")
+    assert (original["step_id"], original["reason"]) == ("local-source-prepare", "invalid_local_prepare_request")
     cause, = original["exceptions"]
-    assert cause["type"] == "WorkspaceError"
+    assert cause["type"] == "ValueError"
     filename, function, line = cause["locations"][-1]
-    assert (filename, function) == (handler.name, "_workspace_response")
+    assert (filename, function) == ("local_prepare_command.py", "execute")
     assert line > 0
 
 
@@ -210,9 +217,9 @@ def test_concurrent_library_invocations_do_not_duplicate_logger_outputs(tmp_path
 def test_automation_usage_error_is_observed_before_dispatch(tmp_path):
     env = _environment(tmp_path)
     opaque = "ghp_UsageFixtureOriginal000000"
-    outcome = _run(tmp_path, env, "-m", "company_wiki.automation.cli", opaque)
+    outcome = _run(tmp_path, env, "-m", "company_wiki.automation.narrative_batch_cli", "--unknown", opaque)
     assert (outcome.returncode, outcome.stdout) == (2, b"")
-    assert b"invalid choice" in outcome.stderr and opaque.encode() not in outcome.stderr
+    assert b"usage:" in outcome.stderr and opaque.encode() not in outcome.stderr
     trace = _cold_read(tmp_path, env)
     reason, = trace["diagnostics"]
     assert reason["reason"] == "invalid_arguments"
@@ -238,24 +245,23 @@ def test_feedback_recovery_failure_has_owner_trace_without_recursive_issue(tmp_p
     assert not list(tmp_path.rglob("feedback-*.jsonl"))
 
 
-def test_bound_t3_cause_preserves_owner_class_for_f4(tmp_path):
+def test_bound_transcript_import_cause_preserves_owner_class_for_f4(tmp_path):
     from tools.feedback_loop.observations import decode_observation
     from tools.feedback_loop.triage_diagnostic import native_diagnostic_facts
 
     env = _environment(tmp_path)
     outcome = _run(
-        tmp_path, env, "-m", "company_wiki.source_catalog.t3_workspace_cli",
-        "--workspace-root", str(tmp_path / "not-opened"), stdin=b"{}",
+        tmp_path, env, "-m", "company_wiki.source_catalog.transcript_import_cli",
+        "--wiki-root", str(tmp_path / "not-opened"), stdin=b"{",
     )
     assert outcome.returncode == 2
     row_path, = tmp_path.rglob("feedback-*.jsonl")
     row = decode_observation(row_path.read_bytes())
     observed = native_diagnostic_facts(row, "company-wiki", [row_path.parent])
     assert observed["status"] == "available"
-    exc_fact, = observed["exceptions"]
-    assert exc_fact["type"] == "WorkspaceError"
-    assert exc_fact["module"] == "company_wiki.source_catalog.t3_workspace"
-    assert exc_fact["locations"][-1][:2] == ["t3_workspace_command.py", "_workspace_response"]
+    exc_fact = observed["exceptions"][0]
+    assert exc_fact["type"] == "TranscriptImportCliError"
+    assert exc_fact["module"] == "company_wiki.source_catalog.transcript_import_command"
 
 
 @pytest.mark.windows_native
@@ -283,7 +289,7 @@ def test_rotation_keeps_previous_log_when_reader_holds_active_file(tmp_path):
 @pytest.mark.parametrize(("module", "arguments"), (
     ("company_wiki.runtime_trace", ("--run-id", "original", "--unknown={opaque}")),
     ("company_wiki.source_catalog.incremental_cli", ("--llm-provider", "{opaque}")),
-    ("company_wiki.source_catalog.t3_workspace_cli", ("--workspace-root", "--help")),
+    ("company_wiki.source_catalog.local_prepare_cli", ("--config", "--unknown={opaque}")),
 ))
 def test_all_outer_startup_parsers_redact_and_retain_original_usage_failure(tmp_path, module, arguments):
     env = _environment(tmp_path)
@@ -352,8 +358,8 @@ def test_cold_absence_and_real_help_do_not_create_state(tmp_path):
     env = _environment(tmp_path)
     trace = _cold_read(tmp_path, env)
     assert trace["status"] == "not_found"
-    outcome = _run(tmp_path, env, "-m", "company_wiki.source_catalog.t3_workspace_cli", "--help")
-    assert outcome.returncode == 0 and b"--workspace-root" in outcome.stdout and outcome.stderr == b""
+    outcome = _run(tmp_path, env, "-m", "company_wiki.source_catalog.local_prepare_cli", "--help")
+    assert outcome.returncode == 0 and b"--request" in outcome.stdout and outcome.stderr == b""
     assert not _artifacts(tmp_path)
 
 
@@ -415,19 +421,6 @@ def test_uncaught_catalog_startup_uses_machine_channel_and_actual_native_cause(t
 
 
 
-@pytest.mark.parametrize(("data", "mime", "reason", "cause_name"), (
-    (b"%PDF-1.4\nbroken original body", "application/pdf", "invalid_pdf", "NativePdfError"),
-    (b"\xff", "text/html", "invalid_html_encoding", "UnicodeDecodeError"),
-))
-def test_original_document_refusal_preserves_causal_type_and_public_reason(data, mime, reason, cause_name):
-    from company_wiki.source_catalog.official_source_flow import OfficialSourceError, _validate_bytes
-
-    with pytest.raises(OfficialSourceError, match=f"^{reason}$") as rejected:
-        _validate_bytes(data, mime)
-    assert type(rejected.value.__cause__).__name__ == cause_name
-
-
-
 def test_owner_notifies_log_loss_even_if_original_observation_is_durable(tmp_path):
     env = _environment(tmp_path)
     outbox = tmp_path / "observations"
@@ -437,15 +430,15 @@ def test_owner_notifies_log_loss_even_if_original_observation_is_durable(tmp_pat
     _block(owner_state / "logs")
     _block(tmp_path / "logs")
     outcome = _run(
-        tmp_path, env, "-m", "company_wiki.source_catalog.t3_workspace_cli",
-        "--workspace-root", str(tmp_path / "never-opened"), stdin=b"{}",
+        tmp_path, env, "-m", "company_wiki.source_catalog.local_prepare_cli",
+        "--config", str(tmp_path / "never-opened.yaml"), "--request", "-", stdin=b"{}",
     )
-    assert outcome.returncode == 2 and json.loads(outcome.stdout)["error_code"] == "invalid_request"
+    assert outcome.returncode == 1 and json.loads(outcome.stdout)["reason"] == "invalid_local_prepare_request"
     single_notice, = outcome.stderr.splitlines()
     assert b"diagnostic" in single_notice and str(tmp_path).encode() not in single_notice
     ready, = outbox.glob("*.ready")
     assert json.loads(ready.with_suffix(".jsonl").read_bytes())["run_id"] == _RUN
-    assert not (tmp_path / "never-opened").exists()
+    assert not (tmp_path / "never-opened.yaml").exists()
 
 
 def test_corrupt_optional_manifest_keeps_per_document_outcome_and_local_cause(tmp_path):

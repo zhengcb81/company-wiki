@@ -27,10 +27,10 @@
 - **验收**：受影响单测/契约测试 + `tools/run_source_system_tests.py` 通过。
 
 ### Wave 2A：跨仓解除镜像门禁（`revenue-forecast` & `investment-dashboard`）
-- **`C:\Projects\revenue-forecast`**：
+- **`C:\Users\郑曾波\Projects\revenue-forecast`**：
   - `scripts/rf_forecast/sources/company_wiki_narrative_contracts.py`：`source_read_policy_sha256` / `expected_read_policy_sha256` 改为可选（存在时校验 64 位 hex，缺失时不阻断）。
   - `scripts/rf_forecast/catalog/report_catalog_research_identity.py`：移除对 CWP 3 个 `.py` 源码文件（`local_reconcile.py`、`source_query_cli.py`、`source_reader_cli.py`）的 AST/SHA-256/inode 探测，改为基于包版本/契约版本的稳定标识。
-- **`C:\Projects\investment-dashboard`**：
+- **`C:\Users\郑曾波\Projects\investment-dashboard`**：
   - `backend/dashboard/adapters/cwp.py`：统一收敛至 `public_read.CatalogReadClient`，移除调 StockWiki `proof_cli` 生成 `verified_issuer_proof` 再让 CWP 重跑 PyMuPDF 的双重核验，以及 5 条冗余 CLI fallback。
 - **验收**：RF 与 Dashboard 各自测试套件全绿，分别独立提交。
 
@@ -54,12 +54,12 @@
 
 ### Wave 5A & 5B：二次深审清理、去 R7 过度门禁与活跃核心去重（已完成）
 - **Wave 5A-1（跨仓联动）**：
-  - `C:\Projects\investment-dashboard`（`78d260c`）：`backend/dashboard/adapters/narrative.py` 放宽 `source_read_policy_sha256` 为可选。
-  - `C:\Projects\filing-fetch`（`86f25e4`）：与 CWP 双仓同步退役 `t3_workspace` & `ff-t3-receipt`（`-1,248` LOC，更新 `ratchet_baseline.json`）。
+  - `C:\Users\郑曾波\Projects\investment-dashboard`（`78d260c` → 当前 `2bd9e4b`）：`backend/dashboard/adapters/narrative.py` 放宽 `source_read_policy_sha256` 为可选。
+  - `C:\Users\郑曾波\Projects\filing-fetch`（`86f25e4` → 当前 `edd951e`）：与 CWP 双仓同步退役 `t3_workspace` & `ff-t3-receipt`（`-1,248` LOC，更新 `ratchet_baseline.json`）。
 - **Wave 5A-2（`0b26f52c` — 死子系统与退役入口清理）**：删除 52 个零调用生产文件、`config/resource_budget.yaml` 及 32 个过时测试（含 `extraction_quality`、`collect-announcement`、`t3_workspace`、旧 `narrative_batch_engine` 与旧 `policy` 链；`-26,033` 行）。
 - **Wave 5A-3（`be29b9c8` — R7 过度门禁与 6 个阻塞 Bug 修复）**：移除 OCR 二次字表重加载与过紧表示截断门，修复 `public_canonical_browser` CN USCC 走持久化 `SecurityMasterStore` 索引及 `acquisition_journal` 幂等结果修复等 6 处阻塞问题。
 - **Wave 5B（`a2d538cf` — 活跃核心去重与冗余 I/O 消除）**：删除死模块 `catalog_storage/catalog_quality_reads.py`；消除 `normalizer.py` 二次全盘校验及 SEC/HK/Sina 财报二次 JSON 解析（`prevalidated_reports`）；统一 4 个 transcript 模块复用 `wire_json`、两套浏览器共享 `document_browse_projection` token/filter 工具、`store`/`reader` 共享 `catalog_status_counts`/`summarize_scan_runs`、`security_identity` 复用缓存 `_load_with_link_ids()` 并消除 `register_issuer_link_evidence` 二次扫盘、`scanner._merge_document_row` 去重与 `runtime_config`/`narrative_contracts`/`app/cli` 精简（24 文件净减 `-557` LOC）。
-- **最终结果**：生产代码降至 **`79,524` LOC**（`303` 文件 `78,715` LOC + `scripts/` `809` LOC，较基线 `178,960` 净减 **`-99,436` LOC / `-55.6%`**），全仓追踪 `1,264` 文件（`-92.0%`）/ `16.14 MB`（`-93.6%`），Tarjan 环依赖 **`0`**，10/10 console scripts `--help` 通过，四仓离线验收全绿。
+- **最终结果（2026-12-28 清理后）**：生产代码 **`79,834` LOC**（`src/company_wiki/` `303` 文件 `78,758` LOC + `scripts/` `6` 文件 `1,076` LOC，较基线 `178,960` 净减 **`-99,126` LOC / `-55.4%`**），全仓追踪 `1,192` 文件（`-92.5%`）/ `16.39 MB`（`-93.5%`），Tarjan 环依赖 **`0`**，`pytest --collect-only` 零错误，10/10 console scripts `--help` 通过，跨仓离线验收全绿。
 - **可选后续（不阻断当前使用）**：如需进一步拆分 `source_catalog/` 内大型领域文件（`resolver.py` / `service.py` / `scanner.py` / `security_identity.py`），可在原主力机完成 `StockWiki` & `rfa` 联调后按单模块增量进行。
 
 ## 原主力机收尾核验（已于 2026-12-28 全部关闭）

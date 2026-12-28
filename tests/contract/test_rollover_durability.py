@@ -2,16 +2,27 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
+from typing import Any
 
 import pytest
 
-from company_wiki.diagnostic_logging import RotatingJsonlWriter
+from company_wiki.diagnostic_logging import (
+    DEFAULT_MAX_BYTES,
+    DEFAULT_MUTEX_TIMEOUT_SECONDS,
+    _warn_once,
+    _write_payload_to_path,
+    append_diagnostic,
+)
+from company_wiki.diagnostic_redaction import redact_text
+from company_wiki.file_mutex import win32_filesystem_path
 from company_wiki.source_contract import (
     EvidenceCoordinates,
     EvidenceSpan,
@@ -20,18 +31,73 @@ from company_wiki.source_contract import (
     SourceType,
 )
 from support.rollover_durability import assert_rollover_durability
-from support.process_fixtures import (
-    LocalLoopbackStub,
-    assert_no_new_console_windows,
-)
+from support.process_fixtures import assert_no_new_console_windows
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _WINDOWLESS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
+
+def _redact_json_value(value: Any) -> Any:
+    if isinstance(value, str):
+        return redact_text(value)
+    if isinstance(value, Mapping):
+        return {str(k): _redact_json_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_json_value(item) for item in value]
+    if isinstance(value, tuple):
+        return [_redact_json_value(item) for item in value]
+    return value
+
+
+class _DiagnosticJsonlWriter:
+    """Thin JSONL adapter over diagnostic_logging._write_payload_to_path for R01..R05."""
+
+    def __init__(
+        self,
+        path: Path,
+        *,
+        max_bytes: int = DEFAULT_MAX_BYTES,
+        backup_count: int = 10,
+        mutex_timeout_seconds: float = DEFAULT_MUTEX_TIMEOUT_SECONDS,
+    ) -> None:
+        self.path = win32_filesystem_path(Path(path))
+        self.max_bytes = max_bytes
+        self.backup_count = backup_count
+        self.mutex_timeout_seconds = max(float(mutex_timeout_seconds), 2.0)
+        self._lock = threading.Lock()
+        self._warned: set[tuple[str, str]] = set()
+
+    def _warn_error(self, stage: str, exc: BaseException) -> None:
+        error_name = type(exc).__name__
+        _warn_once(
+            self._warned,
+            self._lock,
+            (stage, error_name),
+            f"company-wiki local diagnostic could not be written ({stage}: {error_name})",
+        )
+
+    def write(self, record: Mapping[str, Any]) -> bool:
+        sanitized = _redact_json_value(record)
+        payload = (json.dumps(sanitized, ensure_ascii=True, sort_keys=True) + "\n").encode("utf-8")
+        ok, exc = _write_payload_to_path(
+            self.path,
+            payload,
+            max_bytes=self.max_bytes,
+            backup_count=self.backup_count,
+            mutex_timeout_seconds=self.mutex_timeout_seconds,
+            on_permanent_rollover_error=lambda err: self._warn_error("rollover", err),
+        )
+        if ok:
+            return True
+        if exc is not None:
+            self._warn_error("write", exc)
+        return False
+
+
 _R04_WORKER_SNIPPET = """
-import os, sys
+import json, os, sys
 from pathlib import Path
-from company_wiki.diagnostic_logging import RotatingJsonlWriter
+from company_wiki.diagnostic_logging import _write_payload_to_path
 
 log_path = Path(sys.argv[1])
 events = int(sys.argv[2])
@@ -39,20 +105,23 @@ max_bytes = int(sys.argv[3])
 backup_count = int(sys.argv[4])
 worker_idx = int(sys.argv[5])
 
-writer = RotatingJsonlWriter(
-    log_path,
-    max_bytes=max_bytes,
-    backup_count=backup_count,
-    mutex_timeout_seconds=10.0,
-)
 pid = os.getpid()
 for seq in range(events):
-    ok = writer.write({
-        "pid": pid,
-        "worker": worker_idx,
-        "seq": seq,
-        "pad": "p" * 160,
-    })
+    payload = (
+        json.dumps(
+            {"pid": pid, "worker": worker_idx, "seq": seq, "pad": "p" * 160},
+            ensure_ascii=True,
+            sort_keys=True,
+        )
+        + "\\n"
+    ).encode("utf-8")
+    ok, _exc = _write_payload_to_path(
+        log_path,
+        payload,
+        max_bytes=max_bytes,
+        backup_count=backup_count,
+        mutex_timeout_seconds=10.0,
+    )
     if not ok:
         sys.stderr.write(f"write failed worker={worker_idx} seq={seq}\\n")
         raise SystemExit(2)
@@ -128,7 +197,7 @@ def test_rollover_durability_r01_to_r05(tmp_path: Path):
     missing_path = tmp_path / "does_not_exist_manifests.jsonl"
 
     def _writer_factory(log_path: Path, max_bytes: int):
-        writer = RotatingJsonlWriter(
+        writer = _DiagnosticJsonlWriter(
             log_path,
             max_bytes=max_bytes,
             backup_count=32,
@@ -137,8 +206,9 @@ def test_rollover_durability_r01_to_r05(tmp_path: Path):
         return writer.write
 
     def _worker_cmd_factory(worker_idx: int, log_dir: Path, events_per_worker: int):
+        worker_py = getattr(sys, "_base_executable", None) or sys.executable
         cmd = [
-            sys.executable,
+            worker_py,
             "-B",
             "-c",
             _R04_WORKER_SNIPPET,
@@ -213,126 +283,92 @@ def test_rollover_durability_r01_to_r05(tmp_path: Path):
     assert len(observed_bundles) == 1
 
 
-def _prepare_official_cli_lake(root: Path) -> Path:
-    (root / "companies").mkdir(parents=True, exist_ok=True)
-    cfg = root / "config" / "catalog.json"
-    cfg.parent.mkdir(parents=True, exist_ok=True)
-    cfg.write_text(
-        json.dumps(
-            {
-                "schema_version": "1.0",
-                "catalog_dir": "catalog",
-                "roots": [{"root_id": "company_raw", "path": "companies", "kind": "company_raw"}],
-            }
-        ),
-        encoding="utf-8",
-    )
-    return cfg
+def test_append_diagnostic_rotates_and_redacts_secrets(tmp_path: Path) -> None:
+    """Public append_diagnostic rotates across backups and redacts embedded credentials."""
+    log_path = tmp_path / "diag.log"
+    secret = "sk-" + "SynthRolloverSecret9876543210"
+    for idx in range(12):
+        ok = append_diagnostic(
+            log_path,
+            f"event={idx} api_key={secret} payload={'x' * 200}",
+            max_bytes=512,
+            backup_count=3,
+        )
+        assert ok is True
+    archived = sorted(p.name for p in tmp_path.glob("diag.log.*") if not p.name.endswith(".lock"))
+    assert archived, "append_diagnostic should produce rotated backup files"
+    for candidate in (log_path, *(tmp_path / name for name in archived)):
+        raw = candidate.read_bytes()
+        assert secret.encode("utf-8") not in raw
 
 
-def _capture_request_payload(url: str) -> dict[str, object]:
-    return {
-        "schema_version": "official-source-capture-request/1",
-        "request_id": "b04-loopback-capture",
-        "source": {
-            "entity": "Loopback Corp",
-            "market": "HK",
-            "security_id": "01234",
-            "document_kind": "investor_relations",
-            "title": "Loopback Capture Check",
-            "publisher": "Issuer",
-            "source_url": url,
-            "published_date": "2026-09-30",
-            "language": "en",
-            "provider_document_id": "b04-loopback-doc-1",
-        },
-        "mime_type": "text/html",
-        "max_bytes": 1048576,
-        "max_seconds": 10,
-        "max_cost_usd": "0",
-    }
-
-
-@pytest.mark.parametrize("fault_mode", [None, "drop_after_headers", "truncated_content_length"])
-def test_b04_real_official_source_cli_with_local_loopback_stub(tmp_path: Path, fault_mode: str | None):
-    """B-04(a): Real CWP official_source_cli subprocess against LocalLoopbackStub + zero console windows."""
-    html_body = b"<html><body><p>Issuer annual revenue disclosure via loopback stub.</p></body></html>"
-    cfg = _prepare_official_cli_lake(tmp_path / "lake")
+@pytest.mark.parametrize("inject_failure", [False, True])
+def test_b04_real_cli_subprocess_windowless_and_redacts_secrets(
+    tmp_path: Path, inject_failure: bool
+) -> None:
+    """B-04: Real active CWP CLI subprocess launches with zero console windows and zero secret leaks."""
+    lake_root, manifests_path, spans_path = _write_valid_source_export_inputs(tmp_path / "lake")
     state_root = tmp_path / "state"
     state_root.mkdir()
-    secret_pass = "synthLoopbackSecret987654"
+    secret_pass = "sk-" + "SynthSubprocessSecret9876543210"
 
-    with LocalLoopbackStub(
-        fault_mode=fault_mode,
-        response_body=html_body,
-        status_code=200,
-        content_type="text/html; charset=utf-8",
-    ) as stub:
-        url = (
-            f"{stub.base_url}/disclosure.html?api_key={secret_pass}"
-            if fault_mode is not None
-            else f"{stub.base_url}/disclosure.html"
+    target_manifests = (
+        tmp_path / f"{secret_pass}.jsonl" if inject_failure else manifests_path
+    )
+    env = _child_env(
+        {
+            "LOCALAPPDATA": str(state_root),
+            "XDG_STATE_HOME": str(state_root),
+            "RESEARCH_FEEDBACK_DIR": str(state_root / "observations"),
+        }
+    )
+
+    def _run_cli() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                sys.executable,
+                "-X",
+                "utf8",
+                "-B",
+                "-m",
+                "company_wiki.source_contract.cli",
+                "export",
+                "--root",
+                str(lake_root),
+                "--manifests",
+                str(target_manifests),
+                "--spans",
+                str(spans_path),
+            ],
+            cwd=str(REPO_ROOT),
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            creationflags=_WINDOWLESS,
         )
-        req_path = tmp_path / "capture_request.json"
-        req_path.write_text(json.dumps(_capture_request_payload(url)), encoding="utf-8")
 
-        env = _child_env(
-            {
-                "LOCALAPPDATA": str(state_root),
-                "XDG_STATE_HOME": str(state_root),
-                "RESEARCH_FEEDBACK_DIR": str(state_root / "observations"),
-            }
-        )
-        # Allow loopback HTTP explicitly (no external network is contacted).
-        env.pop("COMPANY_WIKI_NETWORK", None)
+    window_report = assert_no_new_console_windows(_run_cli)
+    assert window_report["new_visible_windows"] == 0
+    if sys.platform == "win32":
+        assert window_report["checked"] is True
+    proc = window_report["result"]
+    assert isinstance(proc, subprocess.CompletedProcess)
 
-        def _run_cli() -> subprocess.CompletedProcess[str]:
-            return subprocess.run(
-                [
-                    sys.executable,
-                    "-X",
-                    "utf8",
-                    "-B",
-                    "-m",
-                    "company_wiki.source_catalog.official_source_cli",
-                    "--operation",
-                    "capture",
-                    "--config",
-                    str(cfg),
-                    "--request",
-                    str(req_path),
-                ],
-                cwd=str(tmp_path / "lake"),
-                env=env,
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=30,
-                creationflags=_WINDOWLESS,
-            )
-
-        window_report = assert_no_new_console_windows(_run_cli)
-        assert window_report["new_visible_windows"] == 0
-        if sys.platform == "win32":
-            assert window_report["checked"] is True
-        proc = window_report["result"]
-        assert isinstance(proc, subprocess.CompletedProcess)
-        assert stub.request_count >= 1
-
-        if fault_mode is None:
-            assert proc.returncode == 0, proc.stderr
-            receipt = json.loads(proc.stdout)
-            assert receipt["source_ref"]["content_sha256"] == hashlib.sha256(html_body).hexdigest()
-            assert str(tmp_path) not in proc.stdout
-        else:
-            assert proc.returncode != 0
-            assert proc.stdout == ""
-            err_payload = json.loads(proc.stderr)
-            assert err_payload["status"] == "failed"
-            assert secret_pass not in proc.stderr
-            # Verify no diagnostic artifact on disk leaked the credential
-            for artifact in state_root.rglob("*"):
-                if artifact.is_file():
-                    assert secret_pass.encode("utf-8") not in artifact.read_bytes()
+    if not inject_failure:
+        assert proc.returncode == 0, proc.stderr
+        bundle = json.loads(proc.stdout)
+        assert bundle["manifests"][0]["content_sha256"] == hashlib.sha256(
+            b"Revenue grew 12 percent year over year."
+        ).hexdigest()
+        assert str(tmp_path) not in proc.stdout
+    else:
+        assert proc.returncode == 2
+        assert proc.stdout == ""
+        assert secret_pass not in proc.stderr
+        for artifact in state_root.rglob("*"):
+            if artifact.is_file():
+                assert secret_pass.encode("utf-8") not in artifact.read_bytes()

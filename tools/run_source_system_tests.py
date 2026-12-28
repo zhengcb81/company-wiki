@@ -41,8 +41,6 @@ CURRENT_TESTS = (
 )
 
 D4_FINAL_TESTS = (
-    "tests/unit/test_document_layer_isolation.py",
-    "tests/unit/test_document_model_identity.py",
     "integration/stockwiki/test_d4_company_source_index.py",
     "integration/revenue_forecast/test_d4_rf_consumption.py",
     "integration/revenue_forecast/test_source_ref_v2_three_repo_e2e.py",
@@ -50,8 +48,6 @@ D4_FINAL_TESTS = (
     "integration/revenue_forecast_audit/test_current_public_bundle_import.py",
 )
 D4_MIN_CASES_BY_FILE = {
-    "tests/unit/test_document_layer_isolation.py": 3,
-    "tests/unit/test_document_model_identity.py": 18,
     "integration/stockwiki/test_d4_company_source_index.py": 1,
     "integration/revenue_forecast/test_d4_rf_consumption.py": 1,
     "integration/revenue_forecast/test_source_ref_v2_three_repo_e2e.py": 1,

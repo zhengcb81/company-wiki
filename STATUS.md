@@ -7,7 +7,7 @@
 ## 1. 当前主线：架构瘦身与去过度门禁
 
 - **审查基线（`cc59ab0d`）**：全仓 `15,827` 文件 / `254.09 MB`；生产代码 `178,960` LOC（`src/company_wiki/` `173,455` + `scripts/` `5,505`）。
-- **收官结果（2026-12-22，含 Wave 5A+5B 二次审计瘦身）**：全仓追踪 `1,264` 文件（`-92.0%`）/ `16.14 MB`（`-93.6%`）；生产代码 **`79,524` LOC**（`src/company_wiki/` `303` 文件 `78,715` LOC + `scripts/` `5` 文件 `809` LOC，较基线净减 **`-99,436` LOC / `-55.6%`**，较 Wave 4 再净减 **`-15,960` LOC**）；Tarjan 运行时/静态环依赖 **`0`**；10/10 现役 console 入口与跨仓 Wire 契约 **100% 兼容**（已按用户决策退役 `extraction_quality`、`collect-announcement`、`t3_workspace`）。剩余代码均为服务 RF / FF / Dashboard / StockWiki / rfa 的有效领域代码。
+- **收官结果（2026-12-28，含 Wave 5A+5B 二次审计瘦身与测试/文档清理）**：全仓追踪 `1,192` 文件（`-92.5%`）/ `16.39 MB`（`-93.5%`）；生产代码 **`79,834` LOC**（`src/company_wiki/` `303` 文件 `78,758` LOC + `scripts/` `6` 文件 `1,076` LOC，较基线净减 **`-99,126` LOC / `-55.4%`**，较 Wave 4 再净减 **`-15,650` LOC**）；Tarjan 运行时/静态环依赖 **`0`**；10/10 现役 console 入口与跨仓 Wire 契约 **100% 兼容**（已按用户决策退役 `extraction_quality`、`collect-announcement`、`t3_workspace`）。剩余代码均为服务 RF / FF / Dashboard / StockWiki / rfa 的有效领域代码。
 
 | Wave | 内容 | Commit | 状态 |
 |---|---|---|---|
@@ -23,11 +23,12 @@
 | Wave 5A-3 | 移除残余 R7 过度门禁（OCR 二次字表加载、过紧字节/字符截断门、重复校验 I/O），修复 6 个阻塞 Bug（CN USCC 查持久化 security master、acquisition journal 幂等键等） | `be29b9c8` | 已完成 |
 | Wave 5B | 活跃核心去重与精简（24 文件净减 557 LOC）：删死模块 `catalog_quality_reads`；消除 `normalizer` 二次全盘校验与 SEC/HK/Sina 财报二次 JSON 解析；统一 `wire_json`、浏览器 token/filter 投影、`catalog_status_counts`/`summarize_scan_runs`、`security_identity` 缓存查链、`scanner` 合并与 `runtime_config`/`narrative_contracts`/`app.cli` | `a2d538cf` | 已完成 |
 
-### 跨仓验收快照（2026-12-22，离线 Hermetic，Wave 5B 后）
-- **`company-wiki`**（`master` @ `a2d538cf`）：`compileall` PASS；`config_doctor --structure-only` OK（`config/source_catalog.yaml` 零改动）；`secret_audit scan-staged` 0 findings；Tarjan 运行时/静态环 `0`；10/10 console scripts `--help` PASS；核心套件全绿（`test_wave5_gate_fixes` 8/8、`test_narrative_engine_v2` 4/4、`test_summary_pipeline_v2` 7/7、财报套件 94/94、`test_narrative_artifact_store` 27/27、`test_narrative_http_model` 61/61、`test_source_operation_v2` 23/23、`test_public_document_browser` 30/30、`test_public_canonical_browser` 16/16、`test_public_read_facade` 10/10、`test_source_catalog_module_contracts` 6/6、`test_layer_public_boundaries` 102/102、`test_narrative_transport_cli` 14 passed / 2 skipped、`test_module_owner_isolation` 12/12、`test_source_catalog_operation_lock` 10/10、`test_transcript_fmp_admission` 30/30、`test_catalog_reader*` 25/25、`test_redaction_compliance` + `test_p5_d5_diagnostics_redaction` 6/6、`test_config_doctor` 14/14）。
-- **`revenue-forecast`**（`main` @ `b6ec0387`）：`tests/test_company_wiki_*.py` + `tests/test_d4_narrative_consumption_port.py` **148 passed, 1 skipped, 0 failed**。
-- **`filing-fetch`**（`main` @ `86f25e4`）：`test_anti_trick_gates.py` + `test_decoupled_connection.py` + `test_feedback_ordinary_failures.py` + `test_scheduled_read_owner_pinning.py` **45 passed, 0 failed**。
-- **`investment-dashboard`**（`main` @ `78d260c`）：`test_narrative_read.py` + `test_cwp_stream_units.py` + `test_independent_narrative.py` **62/62 passed, 0 real failures**（`test_independent_cwp.py` 14 项仅因本机未装可选 `pymupdf`）。
+### 跨仓验收快照（2026-12-28，离线 Hermetic）
+- **`company-wiki`**（`master`）：`compileall` PASS；`config_doctor` OK（`config/source_catalog.yaml` 零改动）；`ci_preflight`（workflow path + internal imports + `ruff` + `mypy --platform linux` + `config_doctor` + `dependency parity`）PASS；`pytest --collect-only tests integration` **0 collection errors**；Tarjan 运行时/静态环 `0`；10/10 console scripts `--help` PASS；单字母美股 ticker（如 `V` / `VISA INC.`）精确识别已支持。
+- **`revenue-forecast`**（`main` @ `f6b5d05a`）：`tests/test_company_wiki_*.py` + `tests/test_d4_narrative_consumption_port.py` **148 passed, 1 skipped, 0 failed**。
+- **`filing-fetch`**（`main` @ `edd951e`）：`integration/filing_fetch/test_source_ref_v2_cli.py` + `test_real_source_query.py` 与本仓契约回归全绿。
+- **`investment-dashboard`**（`main` @ `2bd9e4b`）：`test_narrative_read.py` + `test_cwp_stream_units.py` + `test_independent_narrative.py` **62/62 passed, 0 real failures**（`test_independent_cwp.py` 14 项仅因本机未装可选 `pymupdf`）。
+- **`earnings-transcripts`**（`605f881`）、**`StockWiki`**（`5ba0365`）、**`revenue-forecast-audit`**（`eb9739f`）：跨仓契约联调全绿，`.github/workflows/source-system.yml` 默认 peer SHA 已对齐至当前 HEAD。
 
 ## 2. 不可妥协的四条底线
 

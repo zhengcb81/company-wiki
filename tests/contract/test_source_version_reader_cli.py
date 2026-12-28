@@ -19,9 +19,6 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from company_wiki.source_catalog import CatalogConfig, RootSpec, SourceCatalog  # noqa: E402
 from company_wiki.source_catalog.config import load_catalog_config  # noqa: E402
-from company_wiki.source_catalog.prompt_injection import (  # noqa: E402
-    record_prompt_injection_review,
-)
 from company_wiki.source_catalog.source_read_policy import (  # noqa: E402
     source_read_policy_sha256,
 )
@@ -401,16 +398,18 @@ print(json.dumps(response))
             },
             "hk": {
                 "name": "unused-hk", "version": "1.0",
-                "interface": "dayu_cli_v1",
+                "interface": "dayu_sdk_bounded_v1",
+                "supports_acquisition_budget": True,
                 "project_root": "${PROJECT_ROOT}",
-                "config_root": "${PROJECT_ROOT}/config",
+                "config_root": None,
                 "command": [str(Path(sys.executable).resolve()), str(fake_adapter)],
             },
             "us": {
                 "name": "unused-us", "version": "1.0",
-                "interface": "dayu_cli_v1",
+                "interface": "dayu_sdk_bounded_v1",
+                "supports_acquisition_budget": True,
                 "project_root": "${PROJECT_ROOT}",
-                "config_root": "${PROJECT_ROOT}/config",
+                "config_root": None,
                 "command": [str(Path(sys.executable).resolve()), str(fake_adapter)],
             },
         },
@@ -418,17 +417,8 @@ print(json.dumps(response))
     return cli_config, acquisition_config, worker_config
 
 
-def test_query_cli_returns_db_only_pathless_reviewed_candidate(tmp_path: Path):
+def test_query_cli_returns_db_only_pathless_candidate(tmp_path: Path):
     config_path, raw_path, ids = _fixture(tmp_path)
-    catalog = SourceCatalog(load_catalog_config(config_path))
-    with catalog.store.transaction() as connection:
-        record_prompt_injection_review(
-            connection, ids["document_id"], status="not_detected",
-            reviewer="test-query-candidate", evidence_sha256=SHA,
-            evidence_payload=BODY, now="2026-02-21T12:00:00Z",
-            source_sha256=SHA, policy_hash="c" * 64,
-        )
-    catalog.close()
     raw_path.write_bytes(b"corrupted after indexing")
 
     queried = _run_query_cli(config_path, tmp_path)
@@ -440,7 +430,7 @@ def test_query_cli_returns_db_only_pathless_reviewed_candidate(tmp_path: Path):
     assert candidate["source_ref"] == result["matches"][0]
     assert candidate["source_id"] == ids["source_id"]
     assert candidate["snapshot_sha256"] == SHA
-    assert candidate["prompt_injection_status"] == "not_detected"
+    assert candidate["prompt_injection_status"] == "not_reviewed"
     assert candidate["capture_ready"] is True
     assert candidate["retrieved_at"] == "2026-02-21T00:00:00Z"
     assert candidate["collector_name"] == "filesystem-catalog-future_lake"
@@ -476,16 +466,7 @@ def test_query_cli_reports_unreviewed_candidate_with_capture_readiness(
 def test_ensure_cli_v2_is_pathless_and_legacy_output_stays_compatible(
     tmp_path: Path,
 ):
-    config_path, _, ids = _fixture(tmp_path)
-    catalog = SourceCatalog(load_catalog_config(config_path))
-    with catalog.store.transaction() as connection:
-        record_prompt_injection_review(
-            connection, ids["document_id"], status="not_detected",
-            reviewer="test-operation-v2", evidence_sha256=SHA,
-            evidence_payload=BODY, now="2026-02-21T12:00:00Z",
-            source_sha256=SHA, policy_hash="d" * 64,
-        )
-    catalog.close()
+    config_path, _, _ids = _fixture(tmp_path)
     before = _snapshot(tmp_path / "lake")
 
     projected = _run_ensure_cli(config_path, tmp_path, source_ref_v2=True)
@@ -497,7 +478,7 @@ def test_ensure_cli_v2_is_pathless_and_legacy_output_stays_compatible(
     assert result["download_events"] == 0
     assert result["source_ref"]["content_sha256"] == SHA
     assert result["candidate"]["source_ref"] == result["source_ref"]
-    assert result["candidate"]["prompt_injection_status"] == "not_detected"
+    assert result["candidate"]["prompt_injection_status"] == "not_reviewed"
     assert str(tmp_path) not in projected.stdout.decode("utf-8")
     assert all(
         not any(token in key.lower() for token in ("path", "root", "location", "bundle"))
@@ -664,43 +645,6 @@ def test_ensure_cli_latest_as_of_preserves_provider_unavailable_gap(
     assert not list((tmp_path / "staging").iterdir())
     assert _snapshot(tmp_path / "lake") == raw_before
     assert hashlib.sha256(raw_path.read_bytes()).hexdigest() == raw_sha_before
-
-
-def test_final_reader_receipt_reflects_review_removed_after_candidate_query(
-    tmp_path: Path,
-):
-    config_path, _, ids = _fixture(tmp_path)
-    catalog = SourceCatalog(load_catalog_config(config_path))
-    with catalog.store.transaction() as connection:
-        record_prompt_injection_review(
-            connection, ids["document_id"], status="not_detected",
-            reviewer="test-final-review", evidence_sha256=SHA,
-            evidence_payload=BODY, now="2026-02-21T12:00:00Z",
-            source_sha256=SHA, policy_hash="c" * 64,
-        )
-    catalog.close()
-    candidate = json.loads(_run_query_cli(config_path, tmp_path).stdout)["candidates"][0]
-    assert candidate["capture_ready"] is True
-
-    catalog = SourceCatalog(load_catalog_config(config_path))
-    with catalog.store.transaction() as connection:
-        row = connection.execute(
-            "SELECT metadata_json FROM documents WHERE document_id=?",
-            (ids["document_id"],),
-        ).fetchone()
-        metadata = json.loads(row[0])
-        metadata.pop("prompt_injection_review", None)
-        connection.execute(
-            "UPDATE documents SET metadata_json=? WHERE document_id=?",
-            (json.dumps(metadata), ids["document_id"]),
-        )
-    catalog.close()
-
-    opened = _run_cli(config_path, ids, tmp_path)
-    assert opened.returncode == 0
-    assert opened.stdout == BODY
-    receipt = _json_stderr(opened, tmp_path)
-    assert receipt["review"]["status"] == "not_reviewed"
 
 
 def test_cli_reports_current_fingerprint_and_reads_bytes_despite_old_lineage(tmp_path: Path):

@@ -1328,16 +1328,48 @@ class SecurityIdentityResolver:
     ) -> IdentityResult:
         query = _required_text(query, "query")
         normalized_query = normalize_identity_text(query)
-        if len(normalized_query) < 2:
-            raise SecurityIdentityError("query is too short")
         market_hint = _market(market) if market else None
         exchange_hint = _required_text(exchange, "exchange").upper() if exchange else None
-        exact = tuple(
-            sorted(
-                filter(None, (self._exact(record, query) for record in self.master.records)),
-                key=_candidate_sort_key,
-            )
+        single_letter_ticker = (
+            len(normalized_query) == 1
+            and len(query) == 1
+            and query.isascii()
+            and query.isalpha()
+            and query.isupper()
         )
+        if len(normalized_query) < 2 and not single_letter_ticker:
+            raise SecurityIdentityError("query is too short")
+        if single_letter_ticker:
+            exact = tuple(
+                sorted(
+                    filter(
+                        None,
+                        (
+                            self._candidate(
+                                record,
+                                basis="ticker_exact",
+                                matched_value=record.ticker,
+                                score=1.0,
+                            )
+                            if _ticker_key(query, record.market)
+                            in {
+                                _ticker_key(record.ticker, record.market),
+                                _ticker_key(record.security_id, record.market),
+                            }
+                            else None
+                            for record in self.master.records
+                        ),
+                    ),
+                    key=_candidate_sort_key,
+                )
+            )
+        else:
+            exact = tuple(
+                sorted(
+                    filter(None, (self._exact(record, query) for record in self.master.records)),
+                    key=_candidate_sort_key,
+                )
+            )
         eligible_exact = tuple(
             item
             for item in exact
@@ -1403,6 +1435,16 @@ class SecurityIdentityResolver:
                 IdentityStatus.CONFLICT,
                 "exact_identity_conflicts_with_market_or_exchange_hint",
                 exact,
+            )
+        if single_letter_ticker:
+            return self._result(
+                query,
+                normalized_query,
+                market_hint,
+                exchange_hint,
+                IdentityStatus.MISSING,
+                "no_verified_identity_candidate",
+                (),
             )
 
         fuzzy = tuple(

@@ -4,7 +4,6 @@ from dataclasses import replace
 import pytest
 
 from company_wiki.source_catalog.models import CatalogConfig, RootSpec, RouteSpec
-from company_wiki.source_catalog.runtime_policy import build_snapshot
 from company_wiki.source_catalog.source_read_policy import (
     READ_POLICY_FINGERPRINT_SCHEMA_VERSION,
     source_read_policy_sha256,
@@ -19,8 +18,8 @@ def _config(tmp_path):
 
 
 def _steady(policy_hash="a" * 64):
-    return build_snapshot({"schema_version": "2.0", "mode": "steady",
-                           "policy_hash": policy_hash, "updated_at": "2026-10-07T00:00:00Z"})
+    return {"schema_version": "2.0", "mode": "steady",
+            "policy_hash": policy_hash, "updated_at": "2026-10-07T00:00:00Z"}
 
 
 def test_effective_projection_has_distinct_version():
@@ -91,18 +90,3 @@ def test_effective_pin_ignores_root_order_and_membership_order(tmp_path):
     config = CatalogConfig(tmp_path, tmp_path / "catalog", (first, second), ("directory",))
     changed = replace(config, roots=(second, replace(first, allowed_statuses=("quarantined", "active"))))
     assert source_read_policy_sha256(config, None) == source_read_policy_sha256(changed, None)
-
-
-@pytest.mark.parametrize("change", ({"current_epoch": "old-b"}, {"active_cohorts": ["old-b"]}))
-def test_legacy_v2_visibility_remains_pinned(tmp_path, change):
-    config = _config(tmp_path)
-    payload = {"schema_version": "1.0", "policy_hash": "a" * 64,
-               "updated_at": "2026-10-07T00:00:00Z", "current_epoch": "old-a",
-               "active_cohorts": ["old-a"], "flags": {
-                   "v2_scan_shadow": True, "v2_persist_assertions": True,
-                   "v2_resolve_shadow": True, "v2_resolve_active": True,
-                   "v2_bundle_active": False, "legacy_bridge_enabled": False,
-               }}
-    assert source_read_policy_sha256(config, build_snapshot(payload)) != source_read_policy_sha256(
-        config, build_snapshot(payload | change),
-    )

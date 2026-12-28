@@ -1,28 +1,15 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import replace
-from pathlib import Path
 from typing import Any
 
 import pytest
 
 from company_wiki.source_catalog.narrative_retrieval import (
     NARRATIVE_EVIDENCE_BUNDLE_SCHEMA_VERSION,
-    NARRATIVE_REPLAY_CONTRACT_SCHEMA_VERSION,
-    NarrativeEvidenceResolveError,
-    NarrativeEvidenceResolver,
     NarrativeEvidenceSearch,
     NarrativeEvidenceSearchError,
 )
-from company_wiki.source_catalog.narrative_evidence import (
-    NARRATIVE_SELECTOR_NAME,
-    NARRATIVE_SELECTOR_VERSION,
-    parse_transcript_text,
-    select_narrative_evidence,
-)
-from company_wiki.source_contract import source_id_for_sha256
-from company_wiki.source_catalog.narrative_formats import parser_component
 
 
 def _record(
@@ -68,57 +55,6 @@ def _search(*records: dict[str, Any]) -> NarrativeEvidenceSearch:
             "sources": list(records),
         }
     )
-
-
-def _transcript_bundle(tmp_path: Path) -> tuple[dict[str, Any], Path]:
-    raw_text = (
-        "Editorial summary: demand is rising.\n\n"
-        "Full Conference Call Transcript\n"
-        "CEO: We launched a new product and expanded overseas capacity.\n\n"
-        "Questions & Answers\n"
-        "Analyst: Is the new product ready for commercial launch?\n\n"
-        "CEO: It is too early to speculate on launch, though customer validation continues.\n"
-    )
-    raw_path = tmp_path / "transcript.txt"
-    raw_path.write_bytes(raw_text.encode("utf-8"))
-    source_sha256 = hashlib.sha256(raw_path.read_bytes()).hexdigest()
-    source_id = source_id_for_sha256(source_sha256)
-    parsed = parse_transcript_text(
-        raw_text,
-        source_id=source_id,
-        source_sha256=source_sha256,
-        language="en",
-    )
-    package = select_narrative_evidence(
-        parsed,
-        title="Example earnings call transcript.txt",
-        existing_kind="investor_call_transcript",
-    )
-    parser_name, parser_version = parser_component("text/plain", "transcript")
-    record = {
-        "sample_id": "T-UNIT",
-        "title": "Example earnings call transcript.txt",
-        "selection_status": package.status,
-        "coverage_complete": package.coverage_complete,
-        "replay_contract": {
-            "schema_version": NARRATIVE_REPLAY_CONTRACT_SCHEMA_VERSION,
-            "source_format": "transcript_txt",
-            "language": "en",
-            "existing_kind": "investor_call_transcript",
-            "parser_name": parser_name,
-            "parser_version": parser_version,
-            "parser_options": {},
-            "selector_name": NARRATIVE_SELECTOR_NAME,
-            "selector_version": NARRATIVE_SELECTOR_VERSION,
-            "max_selected": package.selection_limit,
-        },
-        "summary_input": package.summary_input(),
-    }
-    bundle = {
-        "schema_version": NARRATIVE_EVIDENCE_BUNDLE_SCHEMA_VERSION,
-        "sources": [record],
-    }
-    return bundle, raw_path
 
 
 def test_two_character_chinese_query_returns_source_anchors_and_partial_status() -> None:
@@ -211,78 +147,3 @@ def test_empty_query_and_result_limit_are_handled_explicitly() -> None:
     assert len(search.search("海外", limit=1)) == 1
     with pytest.raises(ValueError, match="positive integer"):
         search.search("海外", limit=0)
-
-
-def test_resolver_replays_selected_transcript_group_from_hashed_raw(tmp_path: Path) -> None:
-    bundle, raw_path = _transcript_bundle(tmp_path)
-    search = NarrativeEvidenceSearch(bundle)
-    hits = search.search("expanded overseas")
-    assert hits
-    resolver = NarrativeEvidenceResolver(
-        bundle,
-        raw_paths_by_source_id={hits[0].source_id: raw_path},
-    )
-
-    resolved = resolver.resolve(hits[0])
-
-    assert resolved.source_id == hits[0].source_id
-    assert resolved.source_sha256 == hits[0].source_sha256
-    assert resolved.evidence_ids == hits[0].evidence_ids
-    assert resolved.locators == hits[0].locators
-    assert resolved.raw_text_sha256 == hashlib.sha256(
-        resolved.raw_text.encode("utf-8")
-    ).hexdigest()
-    assert "expanded overseas" in resolved.raw_text
-    assert resolved.selection_status in {"selected", "partial", "needs_review"}
-
-
-def test_resolver_fails_closed_when_raw_source_hash_changes(tmp_path: Path) -> None:
-    bundle, raw_path = _transcript_bundle(tmp_path)
-    hit = NarrativeEvidenceSearch(bundle).search("expanded overseas")[0]
-    resolver = NarrativeEvidenceResolver(
-        bundle,
-        raw_paths_by_source_id={hit.source_id: raw_path},
-    )
-    raw_path.write_text("replacement content", encoding="utf-8")
-
-    with pytest.raises(NarrativeEvidenceResolveError, match="SHA-256"):
-        resolver.resolve(hit)
-
-
-def test_resolver_rejects_a_hit_with_forged_locator(tmp_path: Path) -> None:
-    bundle, raw_path = _transcript_bundle(tmp_path)
-    hit = NarrativeEvidenceSearch(bundle).search("expanded overseas")[0]
-    resolver = NarrativeEvidenceResolver(
-        bundle,
-        raw_paths_by_source_id={hit.source_id: raw_path},
-    )
-
-    with pytest.raises(NarrativeEvidenceResolveError, match="exact package group"):
-        resolver.resolve(replace(hit, locators=("loc:v1/page:999/paragraph:1",)))
-
-
-def test_resolver_rejects_package_text_tampering(tmp_path: Path) -> None:
-    bundle, raw_path = _transcript_bundle(tmp_path)
-    row = bundle["sources"][0]["summary_input"]["evidence"][0]
-    row["raw_text"] = "A forged claim about a completed launch."
-    hit = NarrativeEvidenceSearch(bundle).search("forged claim")[0]
-    resolver = NarrativeEvidenceResolver(
-        bundle,
-        raw_paths_by_source_id={hit.source_id: raw_path},
-    )
-
-    with pytest.raises(NarrativeEvidenceResolveError, match="package evidence text hash"):
-        resolver.resolve(hit)
-
-
-def test_resolver_rejects_unknown_selector_contract(tmp_path: Path) -> None:
-    bundle, raw_path = _transcript_bundle(tmp_path)
-    bundle["sources"][0]["replay_contract"]["selector_version"] = "9.9.9"
-    hit = NarrativeEvidenceSearch(bundle).search("expanded overseas")[0]
-    resolver = NarrativeEvidenceResolver(
-        bundle,
-        raw_paths_by_source_id={hit.source_id: raw_path},
-    )
-
-    with pytest.raises(NarrativeEvidenceResolveError, match="selector version"):
-        resolver.resolve(hit)

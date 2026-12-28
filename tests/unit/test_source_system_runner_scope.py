@@ -26,7 +26,7 @@ from tools.run_source_system_tests import (
 def test_d4_final_keeps_its_mandatory_suite() -> None:
     assert select_tests(None, d4_final=True) == list(D4_FINAL_TESTS)
     with pytest.raises(ValueError, match="cannot replace the mandatory"):
-        select_tests(["tests/unit/test_document_layer_isolation.py"], d4_final=True)
+        select_tests(["integration/stockwiki/test_d4_company_source_index.py"], d4_final=True)
 
 
 def test_d5_ff_route_keeps_its_mandatory_boundary_suite() -> None:
@@ -146,7 +146,7 @@ def test_d5_external_cases_restore_consumer_coverage_from_required_files() -> No
 def test_audit_root_alone_does_not_claim_audit_coverage() -> None:
     roots = {"revenue-forecast-audit": Path("audit")}
     consumers, coverage, excluded = consumer_scope(
-        ["tests/unit/test_document_layer_isolation.py"], roots
+        ["tests/unit/test_summary_pipeline_v2.py"], roots
     )
     assert "audit" not in consumers
     assert "audit" not in coverage
