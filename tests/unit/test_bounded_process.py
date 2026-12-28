@@ -35,3 +35,17 @@ def test_nested_process_ownership_succeeds_without_neighbor_import(tmp_path):
                              cwd=tmp_path, env=env, timeout_seconds=10)
     assert result.returncode == 0
     assert result.stdout.strip() == "nested result"
+
+
+def test_run_json_process_tolerates_non_utf8_stderr_bytes(tmp_path):
+    code = "import sys; sys.stderr.buffer.write(b'\\xd2\\xe7 warning\\n'); sys.stdout.buffer.write(b'{\"ok\":true}')"
+    result = run_json_process(
+        [sys.executable, "-B", "-c", code],
+        input="",
+        cwd=tmp_path,
+        env=dict(os.environ),
+        timeout_seconds=10,
+    )
+    assert result.returncode == 0
+    assert result.stdout == '{"ok":true}'
+    assert "warning" in result.stderr

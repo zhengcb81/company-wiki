@@ -221,7 +221,9 @@ def _select_pdf_subprocess(
     existing_py = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = src_path + (os.pathsep + existing_py if existing_py else "")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    command = [sys.executable, "-B", "-m", "company_wiki.automation.parse_worker"]
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    command = [sys.executable, "-B", "-X", "utf8", "-m", "company_wiki.automation.parse_worker"]
     try:
         completed = run_json_process(
             command,
@@ -308,6 +310,18 @@ def parse_and_select_source(
     )
 
 
+def _write_json_stdout(payload: dict[str, Any]) -> None:
+    """Emit UTF-8 JSON bytes regardless of Windows/locale stdout text encoding."""
+    text = json.dumps(payload, ensure_ascii=False)
+    buffer = getattr(sys.stdout, "buffer", None)
+    if buffer is not None:
+        buffer.write(text.encode("utf-8"))
+        buffer.flush()
+    else:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+
+
 def _child_main() -> int:
     try:
         raw = sys.stdin.buffer.read().decode("utf-8", errors="strict")
@@ -355,25 +369,18 @@ def _child_main() -> int:
         finally:
             catalog.close()
 
-        sys.stdout.write(json.dumps({"status": "ok", "select_result": selected.to_dict()}, ensure_ascii=False))
-        sys.stdout.flush()
+        _write_json_stdout({"status": "ok", "select_result": selected.to_dict()})
         return 0
     except NarrativeMaterialError as exc:
-        sys.stdout.write(json.dumps({"status": "error", "error_code": exc.code, "detail": exc.detail}, ensure_ascii=False))
-        sys.stdout.flush()
+        _write_json_stdout({"status": "error", "error_code": exc.code, "detail": exc.detail})
         return 2
     except TimeoutError as exc:
-        sys.stdout.write(json.dumps({"status": "error", "error_code": "PDF_PARSE_TIMEOUT", "detail": str(exc)}, ensure_ascii=False))
-        sys.stdout.flush()
+        _write_json_stdout({"status": "error", "error_code": "PDF_PARSE_TIMEOUT", "detail": str(exc)})
         return 2
     except Exception as exc:  # noqa: BLE001
-        sys.stdout.write(
-            json.dumps(
-                {"status": "error", "error_code": "PARSER_INCOMPLETE", "detail": f"{type(exc).__name__}: {exc}"},
-                ensure_ascii=False,
-            )
+        _write_json_stdout(
+            {"status": "error", "error_code": "PARSER_INCOMPLETE", "detail": f"{type(exc).__name__}: {exc}"}
         )
-        sys.stdout.flush()
         return 2
 
 

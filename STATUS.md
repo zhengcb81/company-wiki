@@ -1,6 +1,6 @@
 # company-wiki 当前状态（PWF）
 
-> 最后更新：2026-12-27
+> 最后更新：2026-12-28
 > 归档基线 Tag：`archive/pre-simplification-2026-12-22`（commit `cc59ab0d`）
 > 本文件与 `AGENTS.md`、`docs/ACTIVE_PLAN.md` 共同构成最小三文件 PWF；不再维护 `docs/plans/` 或 `.planning/` 历史堆叠目录。
 
@@ -44,15 +44,18 @@
 - **StockWiki（本地独占，本次不动）**：`company_source_index_cli`（D4-01）、`processed_document_cli` + `projection/`（D5）、`SourceExport v2`、`public_legacy_source_link*`、`public_legacy_source_recovery*`、`public_source_citation*`、`official_json_projection*`。
 - **revenue-forecast-audit / rfa（本地独占，本次不动）**：`narrative-bundle/2.x`、`narrative-ref/3`（`NarrativeBundle.to_dict()` 保留 `prompt_review` 与 `expected_read_policy_sha256` wire 默认值兼容）。
 
-## 4. 待在原主力机同步处理的本地仓库（`StockWiki` & `revenue-forecast-audit`）
+## 4. 原主力机收尾与全链核验（✅ 2026-12-28 全部关闭）
 
-> 2026-12-22 核查确认：`StockWiki` 与 `revenue-forecast-audit`（`rfa`）在 GitHub 远端（`zhengcb81`）均无仓库，且未检出到当前机器，属于仅存在于原主力机的本地仓库。本次重构严格保留它们依赖的所有 CWP Wire 契约与入口，不破坏兼容性；待回到原主力机后按以下清单核查与收尾：
+> 2026-12-27 至 2026-12-28 在原主力机完成全部 3 项收尾核查、跨仓联调与生产缺陷根因修复：
 
-1. **`StockWiki` 核查与跨仓联调（✅ 已于 2026-12-27 检出本地 `C:\Projects\StockWiki` 后核验完成）**：
+1. **`StockWiki` 核查与跨仓联调（✅ 2026-12-27 核验 + 2026-12-28 瘦身同步）**：
    - 已运行 CWP 契约套件（`test_source_export_v2_cli` 8/8、`test_company_source_index_cli` 23/23、`test_source_export_v2` 33/33、`test_public_legacy_source_link` 18/18 非 `pymupdf`）并同步清理 `tests/contract/test_source_export_v2_cli.py` 残留的 Wave 5A 删除模块导入（`runtime_policy` / `policy`）。
-   - 已在 `StockWiki` 侧核查并实跑 CWP/IQS/Assessment/Onboarding 核心套件（318/318 非 `docx` PASS + `test_data_contract.py` PASS），确认 `StockWiki` 零残留引用已退役的 `anti_trick_gate_spec`、`extraction_quality`、`t3_workspace`、`collect-announcement` 等历史路径/门禁，`config/source_catalog.yaml` 保持零改动且 `config_doctor --structure-only` 绿灯。
-2. **`revenue-forecast-audit`（`rfa`）核查与可选清理**：
-   - 核查 `rfa` 对 `narrative-bundle/2.x` 与 `narrative-ref/3` 的消费代码，确认 `source_read_policy_sha256` 等旧门禁字段改为可选（如 `rfa` 有硬断言，则同步放宽为“存在时校验格式”）。
-   - 验证在简化后的 `narrative/` 与 2 表 `automation/` 输出下，`rfa` 的审计回放与引用核验全部通过。
-3. **原主力机定时任务核对**：
-   - 核对 Windows 计划任务（`config/background_summary.json`、`tools/dayu_sdk_bridge.py`、`tools/public_catalog.py`、`config/source_catalog.yaml`、`config/source_acquisition.yaml`）在 Wave 3A/4 完成后仍能正常执行且未触碰生产配置。
+   - 已在 `StockWiki` 侧完成架构瘦身（`StockWiki@5ba0365`，0 环依赖，Linux/Windows GitHub CI 全绿），零残留引用已退役的 `anti_trick_gate_spec`、`extraction_quality`、`t3_workspace`、`collect-announcement` 等历史路径/门禁，`config/source_catalog.yaml` 保持零改动且 `config_doctor` 绿灯。
+2. **`revenue-forecast-audit`（`rfa`）核查与跨仓联调（✅ 2026-12-28 核验通过）**：
+   - 核查 `revenue-forecast-audit@eb9739f` 生产代码：`skills/`、`tools/`、`scripts/` 对已退役的 `source_read_policy_sha256`、`expected_read_policy_sha256`、`extraction_quality`、`t3_workspace` 零代码引用，且 Wave D3 已放宽 `narrative-bundle/2.*` 与 `3.*` 兼容。
+   - `rfa` 自身质量门全绿：`ruff check` PASS、`mypy --python-version 3.12`（185 源文件）PASS、全量离线 `pytest -m "not live"` **1,122 passed, 303 subtests passed, 0 failed, 0 skipped**。
+   - 修复本仓 `integration/revenue_forecast_audit/test_current_public_bundle_import.py` 在 Wave 5A 后的陈旧导入（改用 `source_catalog.narrative_official_json` 与 `catalog.scan()`），实跑 `v2` 原文与 `v3` 投影跨仓集成测试 **2/2 PASS**；并实测将 Wave 5B 新生成的中文年报 PDF `narrative-bundle/2.0`（64 spans / 18 claims）经 `NarrativeTransportReader` 送入 `rfa` `summary_review_import.import_bundle()`，返回 `map_generated=True`、`diagnostics=[]`。
+3. **原主力机定时任务核对与 PDF 解析编码根因修复（✅ 2026-12-28 修复并验证上线）**：
+   - 核对全部 4 个计划任务（`CompanyWiki-BackgroundSummary-Worker`、`CompanyWiki-F4-Recover-*`、`FilingFetch-ScheduledRefresh-Pilot`、`InvestQuickScan-Background-Worker`）、`tools/public_catalog.py`（6/6 CLI 子模块 `--help` rc=0）、`tools/dayu_sdk_bridge.py`（rc=0）及 `config/source_catalog.yaml`（`config_doctor.py` exit 0，零改动）。
+   - 现场捕获并从根因修复 `CompanyWiki-BackgroundSummary-Worker` 在 Windows 中文代码页（`cp936`）下的批量失败：`parse_worker.py` 子进程缺少 `-X utf8` / `PYTHONUTF8=1` 且使用文本模式 `sys.stdout.write(..., ensure_ascii=False)`，导致中文 PDF 子进程输出 GBK 字节被 `run_json_process` 严格 UTF-8 解码误报 `PDF_PARSE_CRASHED`，或触发 GBK `UnicodeEncodeError` 误报 `PARSER_INCOMPLETE`。
+   - 已修复 `src/company_wiki/automation/parse_worker.py`（强制 `-X utf8` + `PYTHONUTF8=1` + `PYTHONIOENCODING=utf-8` + 二进制 UTF-8 `_write_json_stdout`）及 `src/company_wiki/_bounded_process.py`（诊断 `stderr` 采用 `errors="replace"`，协议 `stdout` 维持严格 UTF-8），补齐 3 项回归测试，并清理 `.source_catalog/automation.sqlite3` 中由该编码缺陷产生的 2,216 条误标失败记录。实测后台 worker 立即恢复连续无错汇总中文年报 PDF（`cooled_down_count=0`，`0` 失败，`$0.00` 套餐额度运行）。

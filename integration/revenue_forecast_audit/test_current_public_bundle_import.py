@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 from company_wiki.automation.narrative_contracts import NarrativeBundle
-from company_wiki.automation.narrative_official_json import (
+from company_wiki.source_catalog.narrative_official_json import (
     open_verified_projection,
     select_verified_projection,
 )
@@ -29,7 +29,6 @@ from company_wiki.source_catalog.narrative_artifact_store import (
     NarrativeArtifactDraft,
     NarrativeArtifactStore,
 )
-from company_wiki.source_catalog.official_json_import import import_official_json_source
 from company_wiki.source_catalog.official_json_projection import (
     build_projection_from_refs,
     persist_projection,
@@ -152,35 +151,27 @@ def _published_projection(parent: Path):
     refs = []
     originals = []
     try:
+        ir_dir = root / "companies" / "Fixture" / "raw" / "investor_relations"
+        ir_dir.mkdir(parents=True)
+        digests = []
         for page in (1, 2):
             body = _page(page)
             digest = _digest(body)
-            request = {
-                "schema_version": "official-source-import-request/2",
-                "request_id": f"d4-audit-page-{page}",
-                "max_bytes": 1_048_576,
-                "content_sha256": digest,
-                "mime_type": "application/json",
-                "document_kind": "investor_relations",
-                "source_subject": {
-                    "kind": "multi_issuer_event",
-                    "event_namespace": "fixture",
-                    "event_id": "901",
-                    "issuer_refs": [],
-                    "attribution_status": "partial",
-                },
-                "capture_receipt": {
-                    "capture_method": "local_document",
-                    "tool_name": "d4-root-fixture",
-                    "tool_call_id": f"page-{page}",
-                    "captured_at": T0,
-                    "response_bytes": len(body),
-                    "content_sha256": digest,
-                },
-            }
-            imported = import_official_json_source(catalog, original=body, request=request)
-            refs.append(imported["source_ref"])
+            (ir_dir / f"page-{page}.json").write_bytes(body)
+            digests.append(digest)
             originals.append(body)
+        catalog.scan()
+        source_reader = SourceVersionReader(catalog)
+        for digest in digests:
+            row = catalog.reader.fetchone(
+                """SELECT d.document_id, d.primary_source_id AS source_id
+                     FROM documents d JOIN sources s ON s.source_id=d.primary_source_id
+                    WHERE d.source_status='active' AND s.content_sha256=?""",
+                (digest,),
+            )
+            assert row is not None
+            sref = source_reader.query_ref(row["document_id"], row["source_id"], digest)
+            refs.append(sref.to_dict())
         projection = build_projection_from_refs(
             catalog,
             refs=refs,

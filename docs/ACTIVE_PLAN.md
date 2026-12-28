@@ -62,8 +62,9 @@
 - **最终结果**：生产代码降至 **`79,524` LOC**（`303` 文件 `78,715` LOC + `scripts/` `809` LOC，较基线 `178,960` 净减 **`-99,436` LOC / `-55.6%`**），全仓追踪 `1,264` 文件（`-92.0%`）/ `16.14 MB`（`-93.6%`），Tarjan 环依赖 **`0`**，10/10 console scripts `--help` 通过，四仓离线验收全绿。
 - **可选后续（不阻断当前使用）**：如需进一步拆分 `source_catalog/` 内大型领域文件（`resolver.py` / `service.py` / `scanner.py` / `security_identity.py`），可在原主力机完成 `StockWiki` & `rfa` 联调后按单模块增量进行。
 
-## 延后项（仅存在于原主力机的本地仓库）
+## 原主力机收尾核验（已于 2026-12-28 全部关闭）
 
-以下两仓库无 GitHub 远端且不在本机，本次重构**禁止破坏其依赖契约**，回到原主力机后按 `STATUS.md` 第 4 节完成联调与清理：
-- **`StockWiki`**：依赖 `company_source_index_cli`（D4-01）、`processed_document_cli` / `projection/`（D5）、`SourceExport v2`、`public_legacy_source_link*`、`public_legacy_source_recovery*`、`public_source_citation*`、`official_json_projection*`。
-- **`revenue-forecast-audit`（`rfa`）**：依赖 `narrative-bundle/2.x`、`narrative-ref/3`（已保留 `NarrativeBundle.to_dict()` 的 `prompt_review` 与 `expected_read_policy_sha256` wire 默认值）。
+原延后清单中的两仓联调与定时任务核验已全部完成并关闭（详见 `STATUS.md` 第 4 节）：
+- **`StockWiki`**：跨仓契约核验通过且已完成本仓架构瘦身（`StockWiki@5ba0365`，0 环依赖，CI 全绿）。
+- **`revenue-forecast-audit`（`rfa`）**：`ruff` + `mypy` + 全量离线 `pytest`（1,122 passed / 303 subtests）全绿，跨仓 `test_current_public_bundle_import.py`（v2 + v3）2/2 通过，真实中文年报 PDF `narrative-bundle/2.0` 回放导入零诊断通过。
+- **定时任务与后台摘要 worker**：全部 4 个 Windows 计划任务与 `public_catalog.py` / `dayu_sdk_bridge.py` / `config_doctor.py` 核验通过，并根因修复了 `parse_worker.py` 在 Windows `cp936` 代码页下的 UTF-8 子进程输出编码缺陷。

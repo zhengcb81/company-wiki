@@ -438,6 +438,6 @@ def run_json_process(command, *, input, cwd, env, timeout_seconds):
         int(code) if isinstance(code, int) else 0,
         stdout=(stdout.decode("utf-8", errors="strict") if isinstance(stdout, (bytes, bytearray))
                 else str(stdout)),
-        stderr=(stderr.decode("utf-8", errors="strict") if isinstance(stderr, (bytes, bytearray))
+        stderr=(stderr.decode("utf-8", errors="replace") if isinstance(stderr, (bytes, bytearray))
                 else str(stderr)),
     )

@@ -554,3 +554,72 @@ def test_cooled_down_subjects_handles_terminal_and_transient() -> None:
     assert "doc-hard" in cooled
     assert "doc-recent-trans" in cooled
     assert "doc-old-trans" not in cooled
+
+
+def test_parse_worker_emits_strict_utf8_even_under_gbk_text_stdout(monkeypatch) -> None:
+    """Regression: Windows cp936 stdout must never emit GBK bytes or raise UnicodeEncodeError."""
+    import io
+    from company_wiki.automation import parse_worker
+
+    raw_buf = io.BytesIO()
+    gbk_stdout = io.TextIOWrapper(raw_buf, encoding="gbk", errors="strict")
+    monkeypatch.setattr(parse_worker.sys, "stdout", gbk_stdout)
+
+    payload = {"status": "ok", "title": "溢多利 2019年年度报告", "latin_ext": "TÜV 认证"}
+    parse_worker._write_json_stdout(payload)
+
+    decoded = json.loads(raw_buf.getvalue().decode("utf-8", errors="strict"))
+    assert decoded == payload
+
+
+def test_select_pdf_subprocess_sets_utf8_flags_and_env(monkeypatch, tmp_path: Path) -> None:
+    """Regression: PDF parse subprocess must pass -X utf8 and PYTHONUTF8=1 on Windows."""
+    import subprocess
+    from company_wiki.automation import parse_worker
+    from company_wiki.automation.narrative_contracts import SourceMetadataValue
+
+    captured: dict[str, object] = {}
+
+    def fake_run_json_process(command, *, input, cwd, env, timeout_seconds):
+        captured["command"] = list(command)
+        captured["env"] = dict(env)
+        return subprocess.CompletedProcess(
+            command,
+            2,
+            stdout=json.dumps({"status": "error", "error_code": "PARSER_INCOMPLETE", "detail": "stub"}),
+            stderr="",
+        )
+
+    monkeypatch.setattr(parse_worker, "run_json_process", fake_run_json_process)
+    ref = SourceRefValue(
+        schema_version="2.0",
+        document_id="urn:company-wiki:document:sha256:" + "a" * 64,
+        source_id="urn:company-wiki:source:sha256:" + "a" * 64,
+        content_sha256="a" * 64,
+        byte_size=1234,
+        mime_type="application/pdf",
+    )
+    meta = SourceMetadataValue.from_dict(
+        {
+            "source_class": "filing",
+            "title": "溢多利 2019年年度报告",
+            "document_kind": "annual_report",
+            "language": "zh",
+        }
+    )
+    with pytest.raises(parse_worker.ParseWorkerError):
+        parse_worker._select_pdf_subprocess(
+            catalog_config_path=tmp_path / "source_catalog.yaml",
+            project_root=tmp_path,
+            source_ref=ref,
+            expected_read_policy_sha256="b" * 64,
+            source_metadata=meta,
+            selector_version=None,
+            timeout_seconds=30.0,
+        )
+
+    cmd = captured["command"]
+    env = captured["env"]
+    assert isinstance(cmd, list) and "-X" in cmd and "utf8" in cmd
+    assert isinstance(env, dict) and env.get("PYTHONUTF8") == "1"
+    assert env.get("PYTHONIOENCODING") == "utf-8"
