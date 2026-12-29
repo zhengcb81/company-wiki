@@ -270,7 +270,7 @@ class SourceVersionReader:
         if not isinstance(request, SourceRequest):
             raise TypeError("request must be SourceRequest")
         resolver = self.__resolver_for_request()
-        found: list[tuple[str, str, SourceRef]] = []
+        found: list[tuple[str, str, SourceRef, str, str, bool]] = []
         possible_period_matches: list[SourceRef] = []
         found_scopes: list[dict] = []
         excluded: list[dict[str, object]] = []
@@ -348,7 +348,9 @@ class SourceVersionReader:
                 possible_period_matches.append(ref)
                 continue
             published = str(document["published_date"] or "")
-            found.append((published, provider_document_id or "", ref))
+            retrieved = str(document.get("retrieved_at") or metadata.get("retrieved_at") or "")
+            has_url = bool(metadata.get("source_url") or metadata.get("https_url"))
+            found.append((published, provider_document_id or "", ref, provider or "", retrieved, has_url))
             scope = qualified_source_scope(self.__catalog, ref, document)
             scope_verified = scope.authority == "source-facts"
             scope_entry = dict(scope.facts)
@@ -372,10 +374,27 @@ class SourceVersionReader:
                 return make_query_result("ambiguous", tuple(item[2] for item in found), "latest_period_or_revision_unknown")
             return make_query_result("found", (found[selected][2],), "latest_as_of")
         if len(found) > 1:
-            return make_query_result(
-                "ambiguous", tuple(item[2] for item in found),
-                "multiple_local_matches",
-            )
+            # FG-22: If multiple local copies represent the exact same provider filing
+            # (identical non-empty provider + provider_document_id, e.g. re-downloaded
+            # with a few bytes difference), or if dated canonical copies narrow the set
+            # to one filing, pick the newest intact copy deterministically instead of
+            # deadlocking downstream consumers with ambiguous: multiple_local_matches.
+            def _rank(entry: tuple[str, str, SourceRef, str, str, bool]) -> tuple[bool, str, bool, str, int, str]:
+                pub, _pid, ref_obj, _prov, ret, url_ok = entry
+                return (bool(pub), pub, url_ok, ret, ref_obj.byte_size, ref_obj.source_id)
+
+            dated = [item for item in found if item[0]]
+            pool = dated if dated else found
+            provider_keys = {(item[3], item[1]) for item in pool if item[3] and item[1]}
+            if len(pool) == 1:
+                found = pool
+            elif len(provider_keys) == 1 and all(item[3] and item[1] for item in pool):
+                found = [max(pool, key=_rank)]
+            else:
+                return make_query_result(
+                    "ambiguous", tuple(item[2] for item in found),
+                    "multiple_local_matches",
+                )
         if not found[0][0] and include_unknown_publication:
             return make_query_result(
                 "unknown_publication", (found[0][2],), "publication_date_unknown"

@@ -1834,6 +1834,31 @@ class SourceResolver:
         debug_trace = tuple(trace)
         result = partial(self._result, request, debug_trace=debug_trace,
                          excluded_candidates=tuple(excluded))
+        def _pick_unique_same_filing(handles: list[SourceHandle]) -> SourceHandle | None:
+            dated = [h for h in handles if h.published_date]
+            pool = dated if dated else handles
+            if len(pool) == 1:
+                return pool[0]
+            provider_keys = {
+                (h.provider, h.provider_document_id)
+                for h in pool
+                if h.provider and h.provider_document_id
+            }
+            if len(provider_keys) == 1 and all(h.provider and h.provider_document_id for h in pool):
+                return max(
+                    pool,
+                    key=lambda h: (
+                        bool(h.capture_ready),
+                        bool(h.published_date),
+                        h.published_date or "",
+                        bool(h.https_url),
+                        h.retrieved_at or "",
+                        int(h.byte_size or 0),
+                        h.source_id or "",
+                    ),
+                )
+            return None
+
         if len(exact) == 1:
             return result(
                 ResolutionStatus.REUSED_EXACT,
@@ -1849,6 +1874,13 @@ class SourceResolver:
                         "latest_existing_source_matches_provider_identity",
                         (latest,),
                     )
+            deduped = _pick_unique_same_filing(exact)
+            if deduped is not None:
+                return result(
+                    ResolutionStatus.REUSED_EXACT,
+                    "one_existing_source_matches_provider_identity",
+                    (deduped,),
+                )
             return result(
                 ResolutionStatus.AMBIGUOUS,
                 "multiple_existing_sources_match_provider_identity",
@@ -1869,6 +1901,13 @@ class SourceResolver:
                         "latest_existing_source_satisfies_semantic_request",
                         (latest,),
                     )
+            deduped = _pick_unique_same_filing(semantic)
+            if deduped is not None:
+                return result(
+                    ResolutionStatus.REUSED_EQUIVALENT,
+                    "one_existing_source_satisfies_semantic_request",
+                    (deduped,),
+                )
             return result(
                 ResolutionStatus.AMBIGUOUS,
                 "multiple_existing_sources_match_semantic_request",

@@ -266,8 +266,12 @@ def test_old_period_not_shadowed_by_cap(tmp_path):
             as_of_date="2026-07-18",
         )
     )
-    assert result.status is ResolutionStatus.AMBIGUOUS, (
-        f"expected AMBIGUOUS (docs visible), got {result.status}: "
+    assert result.status in {
+        ResolutionStatus.REUSED_EXACT,
+        ResolutionStatus.REUSED_EQUIVALENT,
+        ResolutionStatus.AMBIGUOUS,
+    }, (
+        f"expected visible FY2019 docs (reused/ambiguous), got {result.status}: "
         f"{result.debug_trace[:4]}"
     )
     assert result.download_required is False
