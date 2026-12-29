@@ -32,7 +32,7 @@ from company_wiki.narrative_artifact_contract import (
 )
 from company_wiki.narrative_subject import NarrativeSubject
 
-from .lock import CatalogOperationLock
+from .lock import CatalogOperationLock, DEFAULT_LOCK_WAIT_SECONDS
 from .models import CATALOG_SCHEMA_VERSION, CATALOG_UPGRADEABLE_SCHEMA_VERSIONS
 from .store import CatalogStore
 from company_wiki.catalog_storage import (
@@ -244,9 +244,18 @@ class NarrativeArtifactStore:
         return NarrativeArtifactReader(database_path, objects)
 
     @contextmanager
-    def operation_lock(self, *, operation: str) -> Iterator[None]:
+    def operation_lock(
+        self,
+        *,
+        operation: str,
+        wait_timeout_seconds: float | None = DEFAULT_LOCK_WAIT_SECONDS,
+    ) -> Iterator[None]:
         """Use the catalog's publication/control lock without exposing storage."""
-        with CatalogOperationLock(self._catalog.database_path.parent, operation=operation):
+        with CatalogOperationLock(
+            self._catalog.database_path.parent,
+            operation=operation,
+            wait_timeout_seconds=wait_timeout_seconds,
+        ):
             yield
 
     def prepare(self, draft: NarrativeArtifactDraft, payload: bytes) -> NarrativeArtifactVersion:

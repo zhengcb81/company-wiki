@@ -1156,3 +1156,102 @@ def test_identity_resolver_allows_single_letter_us_tickers_without_fuzzy_noise(t
     for invalid in ("", "   ", "?", "-", "1", "v", "中"):
         with pytest.raises(SecurityIdentityError):
             resolver.identify(invalid, market="US")
+
+
+def test_fg15_issuer_identity_tokens_accepts_exchange_suffixed_and_prefixed_tickers(tmp_path):
+    from company_wiki.source_catalog import SecurityMasterStore
+    from company_wiki.source_catalog.security_code import canonical_security_code
+
+    store = SecurityMasterStore(tmp_path / "fg15-master")
+    store.write_market(
+        "CN",
+        (
+            _record(
+                name="福耀玻璃",
+                market="CN",
+                exchange="SSE",
+                ticker="600660",
+                aliases=("福耀玻璃工业集团股份有限公司",),
+            ),
+            _record(
+                name="美的集团",
+                market="CN",
+                exchange="SZSE",
+                ticker="000333",
+                aliases=("美的",),
+            ),
+            _record(
+                name="诺思兰德",
+                market="CN",
+                exchange="BSE",
+                ticker="430047",
+                aliases=("北京诺思兰德生物技术股份有限公司",),
+            ),
+        ),
+        retrieved_at="2026-12-29T00:00:00Z",
+        sources=("https://official.example/cn",),
+    )
+    store.write_market(
+        "HK",
+        (
+            _record(
+                name="福耀玻璃",
+                market="HK",
+                exchange="HKEX",
+                ticker="03606",
+                aliases=("FUYAO GLASS",),
+            ),
+            _record(
+                name="腾讯控股",
+                market="HK",
+                exchange="HKEX",
+                ticker="00700",
+                aliases=("Tencent",),
+            ),
+        ),
+        retrieved_at="2026-12-29T00:00:00Z",
+        sources=("https://official.example/hk",),
+    )
+
+    # Market-qualified ticker variants without explicit security_id.
+    for query in ("03606.HK", "3606.HK", "3606-hk"):
+        tokens = store.issuer_identity_tokens(query, market="HK")
+        assert {"03606", "福耀玻璃", "fuyaoglass"}.issubset(tokens)
+        assert "600660" not in tokens
+
+    for query, expected_code, expected_name in (
+        ("600660.SH", "600660", "福耀玻璃"),
+        ("SH600660", "600660", "福耀玻璃"),
+        ("000333.SZ", "000333", "美的集团"),
+        ("SZ000333", "000333", "美的集团"),
+        ("430047.BJ", "430047", "诺思兰德"),
+        ("BJ430047", "430047", "诺思兰德"),
+    ):
+        tokens = store.issuer_identity_tokens(query, market="CN")
+        assert {expected_code, expected_name}.issubset(tokens)
+
+    # Market-unscoped explicit exchange-qualified tickers resolve cleanly.
+    for query, expected_code in (
+        ("03606.HK", "03606"),
+        ("3606.HK", "03606"),
+        ("600660.SH", "600660"),
+        ("000333.SZ", "000333"),
+        ("430047.BJ", "430047"),
+    ):
+        tokens = store.issuer_identity_tokens(query)
+        assert expected_code in tokens
+
+    # Bare unpadded HK code without market does not widen without explicit exchange suffix.
+    assert store.issuer_identity_tokens("3606") == ("3606",)
+
+    # Explicit code conflict with security_id fails closed.
+    assert store.issuer_identity_tokens("03606.HK", market="HK", security_id="00700") == ()
+    assert store.issuer_identity_tokens("3606.HK", market="HK", security_id="00700") == ()
+    assert store.issuer_identity_tokens("600660.SH", market="CN", security_id="000333") == ()
+
+    # Matching security_id succeeds.
+    assert "03606" in store.issuer_identity_tokens("03606.HK", market="HK", security_id="03606")
+
+    # Strict canonical_security_code contract stays untouched.
+    assert canonical_security_code("03606.HK", "HK") == "03606.HK"
+    assert canonical_security_code("600660.SH", "CN") == "600660.SH"

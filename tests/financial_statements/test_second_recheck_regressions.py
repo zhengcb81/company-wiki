@@ -326,11 +326,12 @@ class TestReplayOwnershipAndShape:
 class TestContinuationContract:
     """W19-R12: continuation semantics."""
 
-    def test_continuation_not_for_reuse_only(self):
+    def test_continuation_allowed_for_reuse_only(self):
         payload = _request_payload(intent="reuse_only", acquisition_limits=None)
         payload["continuation"] = "fsv-abc:5"
-        with pytest.raises(contracts.RequestValidationError):
-            contracts.StatementsRequest.from_payload(payload)
+        parsed = contracts.StatementsRequest.from_payload(payload)
+        assert parsed.intent == "reuse_only"
+        assert parsed.continuation == "fsv-abc:5"
 
     def test_manual_continuation_does_not_blank_other_statements(self, statements_catalog):
         # Seed all three statements through the multi-statement fixture chain.

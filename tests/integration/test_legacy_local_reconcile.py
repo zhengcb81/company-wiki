@@ -438,6 +438,8 @@ def test_concurrent_prepare_never_exposes_inflight_and_retry_reuses(lake, monkey
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
     from company_wiki.source_catalog import assertion_service
+    from company_wiki.source_catalog.local_inventory import LocalPrepareLimits
+    from company_wiki.source_catalog.local_reconcile import prepare_local_source
 
     ref, _, _ = imported(lake)
     retire(lake, ref)
@@ -455,7 +457,9 @@ def test_concurrent_prepare_never_exposes_inflight_and_retry_reuses(lake, monkey
         first = pool.submit(prepare, lake)
         assert entered.wait(5)
         try:
-            second = prepare(lake)
+            second = prepare_local_source(
+                lake, business(), limits=LocalPrepareLimits(timeout_seconds=0.3)
+            )
             assert second["status"] == "unavailable" and second["blocks_download"]
             assert "local_reconcile_busy" in json.dumps(second)
             assert (

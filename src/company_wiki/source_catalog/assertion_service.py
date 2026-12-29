@@ -48,7 +48,11 @@ from .filing_scope_qualification import (
     source_issuer_identity as source_issuer_identity,
     source_scope_qualification as source_scope_qualification,
 )
-from .lock import CatalogOperationLock
+from .lock import (
+    CatalogOperationLock,
+    DEFAULT_LOCK_WAIT_SECONDS,
+    local_lock_wait_seconds,
+)
 from .source_reader import SourceVersionReader
 from .local_inventory import (LocalPrepareLimits, LocalReadBudget,
                                   metadata_retirement, observe_document, verify_registered_original)
@@ -72,6 +76,7 @@ def record_source_facts(catalog: Any, *, ref: Any, facts: dict[str, Any],
         catalog.config.catalog_dir,
         operation="source_facts",
         scope_key=f"source:{ref.source_id}",
+        wait_timeout_seconds=DEFAULT_LOCK_WAIT_SECONDS,
     ):
         reader = SourceVersionReader(catalog)
         reader.verify_version(ref, purpose="source_export")
@@ -116,6 +121,7 @@ def restore_document_facts(catalog, *, ref, facts=None, evidence=None, retiremen
         catalog.config.catalog_dir,
         operation="local_source_reconcile",
         scope_key=f"source:{ref.source_id}",
+        wait_timeout_seconds=local_lock_wait_seconds(budget),
     ):
         budget.check()
         observed = observe_document(catalog, ref.document_id, budget=budget)

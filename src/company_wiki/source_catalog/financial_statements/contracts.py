@@ -37,6 +37,9 @@ MARKET_PROVIDER_IDS = {
 }
 
 REPORT_TYPES = ("annual", "semi_annual", "q1", "q3")
+REPORT_TYPE_ALIASES: dict[str, tuple[str, ...]] = {
+    "quarterly": ("q1", "q3"),
+}
 INTENTS = ("reuse_only", "fetch_if_missing", "refresh")
 KNOWLEDGE_MODES = ("current_snapshot", "point_in_time")
 
@@ -114,6 +117,26 @@ class AcquisitionLimits:
         return cls(max_bytes=max_bytes, timeout_seconds=float(timeout), max_cost_usd=str(cost))
 
 
+def _normalize_report_types(values: Any) -> tuple[str, ...]:
+    if isinstance(values, (str, bytes)) or not isinstance(values, (list, tuple)):
+        raise RequestValidationError("report_types must be a non-empty list")
+    raw = tuple(values)
+    if not raw:
+        raise RequestValidationError("report_types must not be empty")
+    known = set(REPORT_TYPES) | set(REPORT_TYPE_ALIASES)
+    unknown = [value for value in raw if value not in known]
+    if unknown:
+        raise RequestValidationError(f"unsupported report_types: {unknown}")
+    if len(set(raw)) != len(raw):
+        raise RequestValidationError("report_types must not repeat values")
+    expanded: list[str] = []
+    for value in raw:
+        for canonical in REPORT_TYPE_ALIASES.get(value, (value,)):
+            if canonical not in expanded:
+                expanded.append(canonical)
+    return tuple(expanded)
+
+
 @dataclass(frozen=True)
 class StatementsRequest:
     company_query: str
@@ -125,7 +148,7 @@ class StatementsRequest:
     all_history: bool = False
     knowledge_mode: str = "current_snapshot"
     as_of_date: str | None = None
-    intent: str = "fetch_if_missing"
+    intent: str = "reuse_only"
     acquisition_limits: AcquisitionLimits | None = None
     fields: tuple[str, ...] | None = None
     continuation: str | None = None
@@ -136,16 +159,15 @@ class StatementsRequest:
             raise RequestValidationError(
                 f"market must be one of {list(SUPPORTED_MARKETS)}: {self.market!r}"
             )
-        for name in ("statements", "report_types"):
-            values = getattr(self, name)
-            known = STATEMENT_TYPES if name == "statements" else REPORT_TYPES
-            if not values:
-                raise RequestValidationError(f"{name} must not be empty")
-            unknown = [value for value in values if value not in known]
-            if unknown:
-                raise RequestValidationError(f"unsupported {name}: {unknown}")
-            if len(set(values)) != len(values):
-                raise RequestValidationError(f"{name} must not repeat values")
+        if not self.statements:
+            raise RequestValidationError("statements must not be empty")
+        unknown_statements = [value for value in self.statements if value not in STATEMENT_TYPES]
+        if unknown_statements:
+            raise RequestValidationError(f"unsupported statements: {unknown_statements}")
+        if len(set(self.statements)) != len(self.statements):
+            raise RequestValidationError("statements must not repeat values")
+        normalized_report_types = _normalize_report_types(self.report_types)
+        object.__setattr__(self, "report_types", normalized_report_types)
         if self.all_history and self.period_end_from:
             raise RequestValidationError(
                 "all_history and period_end_from are mutually exclusive"
@@ -190,7 +212,7 @@ class StatementsRequest:
                 f"market must be one of {list(SUPPORTED_MARKETS)}: {market!r}"
             )
         statements = tuple(payload.get("statements", STATEMENT_TYPES))
-        report_types = tuple(payload.get("report_types", REPORT_TYPES))
+        report_types = _normalize_report_types(payload.get("report_types", REPORT_TYPES))
         period_from = payload.get("period_end_from")
         if period_from is not None:
             _date(period_from, "period_end_from")
@@ -204,7 +226,7 @@ class StatementsRequest:
             raise RequestValidationError("all_history must be a boolean")
         as_of = payload.get("as_of_date")
         _date(as_of, "as_of_date")
-        intent = payload.get("intent", "fetch_if_missing")
+        intent = payload.get("intent", "reuse_only")
         knowledge_mode = payload.get("knowledge_mode", "current_snapshot")
         limits_payload = payload.get("acquisition_limits")
         limits = (
@@ -274,6 +296,7 @@ __all__ = [
     "INTENTS",
     "KNOWLEDGE_MODES",
     "MARKET_PROVIDER_IDS",
+    "REPORT_TYPE_ALIASES",
     "REPORT_TYPES",
     "RequestValidationError",
     "RESPONSE_STATUSES",

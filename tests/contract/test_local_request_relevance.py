@@ -82,12 +82,23 @@ def test_genuine_target_gap_never_becomes_byte_absence(tmp_path, mutation):
         if mutation == "bad_sha":
             path.write_bytes(data + b"changed")
         result = prepare_local_source(cat, request())
-        assert result["blocks_download"] and result["status"] in {
-            "blocked",
-            "unavailable",
-        }
         assert result["download_events"] == 0
-        assert result["reason"] != "no_matching_local_period"
+        assert result["source_ref"] is None
+        if mutation == "bad_date":
+            # Unparseable period-end metadata is non-blocking noise (R7): never
+            # manufactures a match and preserves fiscal_period_unresolved diagnostic.
+            assert result["status"] == "not_found" and not result["blocks_download"], result
+            assert any(
+                d.get("reason") == "local_candidate_scope_unresolved"
+                and d.get("failure_reason") == "fiscal_period_unresolved"
+                for d in result["diagnostics"]
+            ), result
+        else:
+            assert result["blocks_download"] and result["status"] in {
+                "blocked",
+                "unavailable",
+            }
+            assert result["reason"] != "no_matching_local_period"
     finally:
         close(cat)
 

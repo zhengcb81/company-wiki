@@ -340,6 +340,7 @@ class FinancialStatementsService:
                         security=security, statement_type=statement_type,
                         fetched=fetched, retrieved_at=retrieved_at,
                         fetch_from=period_from, fetch_to=period_to,
+                        budget=budget,
                     )
                     local = self.repository.local_coverage(
                         security_id=security.security_id,
@@ -555,6 +556,7 @@ class FinancialStatementsService:
         archived_observation: bool = False,
         provider: str = SINA_PROVIDER_ID,
         publisher: str = SINA_PUBLISHER,
+        budget: AcquisitionBudget | None = None,
     ):
         """Commit an observed page once, then publish its normalized reports."""
         if self.writer is None:
@@ -613,6 +615,7 @@ class FinancialStatementsService:
                 "replayed": archived_observation or url is None,
                 **({"observed_at": retrieved_at} if archived_observation else {}),
             },
+            budget=budget,
         )
         if reports is None:
             raise normalize.NormalizeProtocolError("original saved; statement normalization failed")
@@ -706,6 +709,7 @@ class FinancialStatementsService:
         retrieved_at: str,
         fetch_from: str | None,
         fetch_to: str | None,
+        budget: AcquisitionBudget | None = None,
     ) -> None:
         published_new: list[str] = []
         for page in fetched.pages:
@@ -722,6 +726,7 @@ class FinancialStatementsService:
                 prevalidated_reports=page.prevalidated_reports,
                 provider=fetched.provider,
                 publisher=fetched.publisher,
+                budget=budget,
             )
             if result is not None and result.status is CanonicalImportStatus.IMPORTED_NEW:
                 published_new.append(result.source_id)

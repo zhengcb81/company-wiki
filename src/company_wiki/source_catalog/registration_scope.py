@@ -8,7 +8,7 @@ from .models import CatalogConfig, ScanReport
 from .source_group_scope import SourceRegistrationScope
 from .scanner import scan_catalog
 from .store import CatalogStore
-from .lock import CatalogOperationLock
+from .lock import CatalogOperationLock, local_lock_wait_seconds
 
 
 def register_catalog_sources(config: CatalogConfig, store: CatalogStore,
@@ -45,6 +45,9 @@ def register_groups(catalog: Any, root_id: str, relative_paths: set[str], *,
     top_dirs = {p.replace("\\", "/").split("/", 1)[0] for p in relative_paths if p}
     scope_key = f"register:{root_id}:{next(iter(top_dirs))}" if len(top_dirs) == 1 else None
     with CatalogOperationLock(
-        catalog.config.catalog_dir, operation="source_registration", scope_key=scope_key
+        catalog.config.catalog_dir,
+        operation="source_registration",
+        scope_key=scope_key,
+        wait_timeout_seconds=local_lock_wait_seconds(budget),
     ):
         return register_catalog_sources(catalog.config, catalog.store, scope, budget=budget)

@@ -59,6 +59,12 @@ from .qualification import qualify_source
 
 SCHEMA = "local-source-prepare/1"
 
+_NOISE_REASONS = frozenset({
+    "local_metadata_incomplete",
+    "local_document_kind_unresolved",
+    "fiscal_period_unresolved",
+})
+
 
 @dataclass
 class _PreparationProgress:
@@ -99,7 +105,7 @@ class _PreparationProgress:
         hit a representation quota would be silent evidence loss (R7).
         """
         # Never project exception text, unrecognised reason values or storage metadata.
-        failure_reason = (reason if reason == "local_document_kind_unresolved"
+        failure_reason = (reason if reason in _NOISE_REASONS
                           else "local_fact_validation_failed")
         diagnostic: dict[str, Any] = {
             "reason": "unresolved_source_reference_invalid",
@@ -482,6 +488,35 @@ def _cn_cover_scope(original, identity, budget, *, allow_other_kinds=False):
             match = re.fullmatch(r"(20\d{2})年?(半年度|年度|第一季度|第二季度|第三季度|第四季度)报告(?:[（(](?:修订|更正|更新).*?[）)])?", title)
             if match is not None:
                 break
+        if match is None and allow_other_kinds:
+            summary_match = None
+            for _, title in titles:
+                summary_match = re.fullmatch(
+                    r"(20\d{2})年?(半年度|年度|第一季度|第二季度|第三季度|第四季度)报告摘要(?:[（(].*?[）)])?",
+                    title,
+                )
+                if summary_match is not None:
+                    break
+            if summary_match is not None:
+                facts = {
+                    "entity": identity.canonical_name,
+                    "market": identity.market,
+                    "security_id": identity.security_id,
+                    "document_kind": "regulatory_filing",
+                    "fiscal_year": None,
+                    "fiscal_period": None,
+                    "title": f"{identity.canonical_name} {summary_match[0]}",
+                }
+                evidence = {
+                    key: {
+                        "value": value,
+                        "locator": f"pdf:page:{number}:periodic-summary-cover",
+                        "content_sha256": original.ref.content_sha256,
+                        "extraction_method": "cn-periodic-summary-cover/1",
+                    }
+                    for key, value in facts.items()
+                }
+                return facts, evidence
         if match is None:
             continue
         label = match[2]
@@ -665,6 +700,57 @@ def _facts_with_availability(catalog, original, identity, request, budget, **opt
     return facts, evidence
 
 
+def _verified_scope_skip_reason(scope, request: SourceRequest, *, ref: SourceRef) -> str | None:
+    """Return a non-blocking skip reason for already-verified non-target originals."""
+    if sec_original(ref, request.market, request.document_kind):
+        # US SEC HTML/XML originals carry intrinsic DEI/XML proof that may
+        # repair a mislabeled market declaration; never skip them on market mismatch.
+        return None
+    if (
+        scope.authority in {
+            "source-facts",
+            "historical-canonical-request",
+            "historical-third-party-dataset",
+        }
+        and request.market is not None
+        and scope.facts.get("market") is not None
+        and str(scope.facts["market"]).strip().upper() != request.market.strip().upper()
+    ):
+        return "other_market_source_facts"
+    if (
+        scope.authority == "source-facts"
+        and scope.facts.get("document_kind") == "regulatory_filing"
+        and scope.facts.get("fiscal_year") is None
+        and request.fiscal_year is not None
+    ):
+        same_listing = (
+            (
+                request.market is None
+                or scope.facts.get("market") is None
+                or str(scope.facts["market"]).strip().upper() == request.market.strip().upper()
+            )
+            and (
+                request.security_id is None
+                or scope.facts.get("security_id") is None
+                or str(scope.facts["security_id"]).strip().casefold()
+                == request.security_id.strip().casefold()
+            )
+        )
+        published_date = scope.facts.get("published_date")
+        if same_listing and isinstance(published_date, str):
+            try:
+                parsed_date = date.fromisoformat(published_date)
+            except ValueError:
+                parsed_date = None
+            if (
+                parsed_date is not None
+                and parsed_date.isoformat() == published_date
+                and parsed_date.year < request.fiscal_year
+            ):
+                return "published_before_requested_fiscal_year"
+    return None
+
+
 def _discover_source_groups(catalog, identity, budget, request, *, identity_cache_dir=None,
                             historical=None, _progress=None):
     """Finite issuer-layout metadata enumeration, separate from raw verification."""
@@ -700,11 +786,6 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
         return (path.is_dir() if directory else path.is_file()) and inside_configured_roots(
             Path(os.path.realpath(path)), (root,))
 
-    _noise_reasons = frozenset({
-        "local_metadata_incomplete",
-        "local_document_kind_unresolved",
-        "fiscal_period_unresolved",
-    })
     _scan_limit_reasons = frozenset({
         "local_candidate_limit",
         "local_prepare_deadline",
@@ -714,7 +795,7 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
     })
 
     def _first_serious_unresolved() -> tuple[str, str] | None:
-        return next((item for item in unresolved_originals if item[1] not in _noise_reasons), None)
+        return next((item for item in unresolved_originals if item[1] not in _NOISE_REASONS), None)
 
     try:
         for root in catalog.config.roots:
@@ -768,6 +849,12 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
                     {"document_kind": row["document_kind"], "metadata": metadata},
                     historical=historical,
                 )
+                skip_reason = _verified_scope_skip_reason(scope, request, ref=ref)
+                if skip_reason is not None:
+                    diag = {"document_id": ref.document_id, "reason": skip_reason}
+                    if diag not in progress.diagnostics:
+                        progress.diagnostics.append(diag)
+                    continue
                 relation = scope_relatedness(scope, request)
                 if relation is ScopeRelation.NOT_RELEVANT:
                     continue
@@ -806,12 +893,17 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
                                 raise SourceReadError(serious[0], serious[1]) from exc
                         raise
                     if not isinstance(exc, SourceReadError) or exc.reason != "local_original_missing":
-                        progress.record_unresolved(ref, getattr(exc, "reason", "local_fact_validation_failed"))
+                        reason = getattr(
+                            exc, "reason", getattr(exc, "error_code", "local_fact_validation_failed")
+                        )
+                        progress.record_unresolved(ref, reason)
                         unresolved_originals.append((
                             getattr(exc, "status", "unavailable" if isinstance(exc, CatalogOperationLockedError) else "blocked"),
-                            getattr(exc, "reason", getattr(exc, "error_code", "local_fact_validation_failed")),
+                            reason,
                         ))
-                if (request.mode != "latest_as_of" and not discovery_gaps and not unresolved_originals
+                        if reason in _NOISE_REASONS:
+                            excluded.add(ref.document_id)
+                if (request.mode != "latest_as_of" and not discovery_gaps and not _first_serious_unresolved()
                         and SourceVersionReader(catalog).query_local(request).status == "found"):
                     return True
     except SourceReadError as exc:
@@ -820,13 +912,12 @@ def _discover_source_groups(catalog, identity, budget, request, *, identity_cach
             if serious is not None:
                 raise SourceReadError(serious[0], serious[1]) from exc
         raise
-    if unresolved_originals:
-        # A specific candidate failed owner verification, including a registered
-        # generic-kind original whose scope could not be proved. Prefer any
-        # serious failure (issuer conflict, integrity, retirement) over benign
-        # metadata noise so a genuine conflict is never masked.
-        status, reason = _first_serious_unresolved() or unresolved_originals[0]
-        raise SourceReadError(status, reason)
+    serious = _first_serious_unresolved()
+    if serious is not None:
+        # Only genuine safety/integrity/issuer conflicts block preparation.
+        # Unrecognized metadata noise stays in progress.diagnostics as
+        # non-blocking evidence without vetoing valid matches or downloads (R7).
+        raise SourceReadError(serious[0], serious[1])
     if discovery_gaps:
         # Missing group-level hints do not veto separately verified exact bytes.
         # Finish visible candidates first so a real conflicting match survives.
@@ -976,6 +1067,12 @@ def _prepare_local_source(
                 progress.not_relevant_documents.add(ref.document_id)
                 continue
         qualified = qualified_source_scope(catalog,ref,candidate,historical=historical)
+        skip_reason = _verified_scope_skip_reason(qualified, request, ref=ref)
+        if skip_reason is not None:
+            diag = {"document_id": ref.document_id, "reason": skip_reason}
+            if diag not in diagnostics:
+                diagnostics.append(diag)
+            continue
         relation = scope_relatedness(qualified,request)
         if relation is ScopeRelation.NOT_RELEVANT:
             # An alias/listing-only exclusion never donates an issuer identity.
@@ -1103,21 +1200,26 @@ def _prepare_local_source(
                 "local_source_group_limit", "local_discovery_entry_limit",
             }:
                 raise
+            reason = getattr(
+                exc,
+                "reason",
+                (
+                    "local_reconcile_busy"
+                    if isinstance(exc, CatalogOperationLockedError)
+                    else getattr(
+                        exc, "error_code", "local_fact_validation_failed"
+                    )
+                ),
+            )
+            if reason in _NOISE_REASONS:
+                progress.record_unresolved(ref, reason)
+                progress.not_relevant_documents.add(ref.document_id)
+                continue
             targeted = True
             diagnostics.append(
                 {
                     "document_id": ref.document_id,
-                    "reason": getattr(
-                        exc,
-                        "reason",
-                        (
-                            "local_reconcile_busy"
-                            if isinstance(exc, CatalogOperationLockedError)
-                            else getattr(
-                                exc, "error_code", "local_fact_validation_failed"
-                            )
-                        ),
-                    ),
+                    "reason": reason,
                     "status": getattr(
                         exc,
                         "status",

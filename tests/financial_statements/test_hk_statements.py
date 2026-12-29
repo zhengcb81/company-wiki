@@ -480,3 +480,89 @@ class TestRepositoryScope:
                 security_id=CODE, statement_type="income_statement",
                 provider=EASTMONEY_PROVIDER_ID)
             assert coverage["period_kinds"]["2025-03-31"] == "annual"
+
+
+def test_fg18_eastmoney_in_filter_uses_double_quotes_for_multi_report_types(tmp_path):
+    """FG-18: East Money ANTLR v4 rejects single-quoted in (...); double quotes succeed."""
+    from company_wiki.source_catalog.bounded_http import BudgetedHTTPTransport
+    from company_wiki.source_catalog.download_budget import AcquisitionBudget
+
+    observed_filters: list[str] = []
+
+    def strict_factory(budget):
+        def handler(request: httpx.Request) -> httpx.Response:
+            params = dict(request.url.params)
+            flt = params.get("filter", "")
+            observed_filters.append(flt)
+            if " in (" in flt and "'" in flt:
+                refusal = {
+                    "version": "test",
+                    "result": None,
+                    "success": False,
+                    "message": "InputMismatchException: single quotes rejected in DATE_TYPE_CODE in (...)",
+                    "code": 9501,
+                }
+                return httpx.Response(
+                    200, content=json.dumps(refusal, ensure_ascii=False).encode("utf-8"),
+                )
+            key = (params.get("reportName", ""), int(params.get("pageNumber", "1")))
+            payload = _responses().get(key, {})
+            return httpx.Response(
+                200, content=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            )
+
+        return httpx.Client(
+            transport=BudgetedHTTPTransport(httpx.MockTransport(handler), budget)
+        )
+
+    provider = EastMoneyHKStatementsProvider(http_client_factory=strict_factory)
+    two_kind = provider.fetch_statement(
+        exchange="HKEX",
+        code=CODE,
+        statement_type="income_statement",
+        report_types=("annual", "semi_annual"),
+        budget=AcquisitionBudget.from_limits(
+            max_response_bytes=10_000_000, max_seconds=60, max_cost_usd="0.00",
+        ),
+    )
+    assert two_kind.terminal_reason == "end_of_data"
+    assert two_kind.error_code is None
+    assert any('(DATE_TYPE_CODE in ("001","002"))' in flt for flt in observed_filters)
+
+    three_kind = provider.fetch_statement(
+        exchange="HKEX",
+        code=CODE,
+        statement_type="income_statement",
+        report_types=("annual", "q1", "q3"),
+        budget=AcquisitionBudget.from_limits(
+            max_response_bytes=10_000_000, max_seconds=60, max_cost_usd="0.00",
+        ),
+    )
+    assert three_kind.terminal_reason == "end_of_data"
+    assert three_kind.error_code is None
+    assert any('(DATE_TYPE_CODE in ("001","003","004"))' in flt for flt in observed_filters)
+
+    # Full service flow with ["annual", "semi_annual"] and ["annual", "semi_annual", "quarterly"].
+    suite = TestService()
+    project = suite._wiki_root(tmp_path)
+    with closing(SourceCatalog(CatalogConfig(
+        project_root=project,
+        catalog_dir=project / ".source_catalog",
+        roots=(RootSpec("company_raw", project / "companies", "company_raw", priority=10),),
+    ))) as catalog:
+        service = FinancialStatementsService(
+            catalog=catalog,
+            writer=CanonicalSourceWriter(catalog),
+            provider=None,
+            providers={"HK": EastMoneyHKStatementsProvider(http_client_factory=strict_factory)},
+        )
+        for report_types in (["annual", "semi_annual"], ["annual", "semi_annual", "quarterly"]):
+            req = contracts.StatementsRequest.from_payload({
+                **REQUEST,
+                "statements": ["income_statement"],
+                "report_types": report_types,
+                "intent": "refresh",
+            })
+            resp = service.handle_request(req)
+            assert resp["status"] == "complete", (report_types, resp)
+            assert resp["statements"][0]["reports"]

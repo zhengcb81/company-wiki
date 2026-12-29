@@ -160,7 +160,7 @@ def test_cn_raw_cover_repairs_wrong_registered_labels_instead_of_declaring_absen
 
 
 
-def test_unknown_generic_registered_original_is_not_proof_of_absent_h1(tmp_path):
+def test_unknown_generic_registered_original_never_matches_and_records_non_blocking_diagnostic(tmp_path):
     from company_wiki.source_catalog.local_reconcile import prepare_local_source
     catalog, raw = cn_lake(tmp_path)
     try:
@@ -171,9 +171,15 @@ def test_unknown_generic_registered_original_is_not_proof_of_absent_h1(tmp_path)
         path.write_bytes(original.data)
         for _retry in range(3):
             result = prepare_local_source(catalog, cn_request())
-            assert result["status"] != "ready", result
-            assert result["blocks_download"] is True, result
+            assert result["status"] == "not_found", result
+            assert result["blocks_download"] is False, result
+            assert result["source_ref"] is None, result
             assert result["download_events"] == 0
+            assert any(
+                d.get("reason") == "local_candidate_scope_unresolved"
+                and d.get("failure_reason") == "local_metadata_incomplete"
+                for d in result["diagnostics"]
+            ), result
             assert path.read_bytes() == original.data
             assert catalog.reader.fetchone("SELECT COUNT(*) FROM documents")[0] == 1
     finally:

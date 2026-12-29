@@ -869,15 +869,23 @@ def test_query_statements_enforces_strict_reuse_only(tmp_path: Path) -> None:
     before = _snapshot_files(project)
     client = CatalogReadClient(config_path)
 
-    # 1) Omitted intent (defaults to fetch_if_missing) is refused both with and without limits.
-    with pytest.raises(CatalogReadError) as omitted_no_limits:
-        client.query_statements(base_request)
-    assert omitted_no_limits.value.status == "blocked"
+    # 1) Omitted intent safely defaults to reuse_only (zero HTTP, zero writes).
+    omitted_no_limits = client.query_statements(base_request)
+    assert omitted_no_limits["status"] == "complete"
+    assert omitted_no_limits["request"]["intent"] == "reuse_only"
+    assert omitted_no_limits["usage"]["http_requests"] == 0
+    assert omitted_no_limits["statements"][0]["reports"]
+    assert _snapshot_files(project) == before
 
-    with pytest.raises(CatalogReadError) as omitted_with_limits:
-        client.query_statements({**base_request, "acquisition_limits": valid_limits})
-    assert omitted_with_limits.value.status == "blocked"
-    assert omitted_with_limits.value.reason == "read_only_request_required"
+    omitted_with_limits = client.query_statements({
+        **base_request,
+        "acquisition_limits": valid_limits,
+    })
+    assert omitted_with_limits["status"] == "complete"
+    assert omitted_with_limits["request"]["intent"] == "reuse_only"
+    assert omitted_with_limits["usage"]["http_requests"] == 0
+    assert omitted_with_limits["statements"][0]["reports"]
+    assert _snapshot_files(project) == before
 
     # 2) fetch_if_missing and refresh are strictly refused.
     for forbidden_intent in ("fetch_if_missing", "refresh"):

@@ -95,7 +95,7 @@ def test_latest_bounded_retries_advance_beyond_twenty_old_originals(tmp_path):
         cat.close()
 
 
-def test_latest_existing_proved_source_does_not_hide_new_unknown_original(tmp_path):
+def test_latest_existing_proved_source_is_not_vetoed_by_stray_unknown_original(tmp_path):
     cat, root = cn_lake(tmp_path)
     try:
         folder = root / NAME
@@ -103,10 +103,18 @@ def test_latest_existing_proved_source_does_not_hide_new_unknown_original(tmp_pa
         original = original_with_text(NAME + "\n2024\u5e74\u534a\u5e74\u5ea6\u62a5\u544a\n\u8bc1\u5238\u4ee3\u7801\uff1a600999")
         (folder / "2024.pdf").write_bytes(original.data)
         assert prepare_local_source(cat, replace(cn_request(), fiscal_year=2024))["status"] == "ready"
-        (folder / "unknown.pdf").write_bytes(original_with_text(NAME + "\nUnresolved content").data)
+        unknown = original_with_text(NAME + "\nUnresolved content")
+        (folder / "unknown.pdf").write_bytes(unknown.data)
         result = prepare_local_source(cat, replace(cn_request(), fiscal_year=None, fiscal_period=None, mode="latest_as_of"))
-        assert result["status"] != "ready", result
-        assert result["blocks_download"] is True
+        assert result["status"] == "ready", result
+        assert result["blocks_download"] is False
+        assert result["source_ref"]["content_sha256"] == original.ref.content_sha256
+        assert any(
+            d.get("reason") == "local_candidate_scope_unresolved"
+            and d.get("failure_reason") == "local_metadata_incomplete"
+            and d.get("source_ref", {}).get("content_sha256") == unknown.ref.content_sha256
+            for d in result["diagnostics"]
+        ), result
     finally:
         cat.close()
 

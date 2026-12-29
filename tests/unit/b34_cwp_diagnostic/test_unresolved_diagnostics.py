@@ -34,9 +34,8 @@ def test_actual_unresolved_local_original_retains_exact_logical_ref(tmp_path, mo
         result = subject.prepare_local_source(catalog, cn_request())
         assert set(result) == {"schema_version", "status", "reason", "source_ref",
                                "blocks_download", "operations", "diagnostics", "download_events"}
-        assert result["status"] == "blocked"
-        assert result["reason"] == "local_document_kind_unresolved"
-        assert result["blocks_download"] is True and result["download_events"] == 0
+        assert result["status"] == "not_found"
+        assert result["blocks_download"] is False and result["download_events"] == 0
         assert result["source_ref"] is None
         candidates = [x for x in result["diagnostics"] if x["reason"] == "local_candidate_scope_unresolved"]
         assert len(candidates) == 1, result
@@ -45,7 +44,7 @@ def test_actual_unresolved_local_original_retains_exact_logical_ref(tmp_path, mo
         assert ref == asdict(SourceRef("urn:company-wiki:document:sha256:" + digest,
                                       "urn:company-wiki:source:sha256:" + digest,
                                       digest, len(original.data), "application/pdf"))
-        assert candidates[0]["failure_reason"] == result["reason"]
+        assert candidates[0]["failure_reason"] == "local_document_kind_unresolved"
         assert str(tmp_path) not in json.dumps(candidates)
         assert path.read_bytes() == original.data
         # The synthetic raw PDF is registered then proved; compare the unchanged

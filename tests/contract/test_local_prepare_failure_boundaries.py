@@ -30,18 +30,26 @@ def test_discovered_unrelated_original_ignores_its_unusable_date(tmp_path, optio
     html(end="June 30, 2026", transform="unknown:date-format"),
     b"<html><body>Unknown filing period and identity.</body></html>",
 ])
-def test_discovered_target_or_unknown_never_becomes_absence(tmp_path, body):
+def test_discovered_unresolved_noise_never_matches_and_preserves_diagnostic(tmp_path, body):
+    import hashlib
+
     cat = lake(tmp_path)
     try:
         base = cat.config.roots[0].path / "Acme"
         base.mkdir()
-        path = base / "2022-old.htm"  # Wrong label must not exclude actual2026.
+        path = base / "2022-old.htm"  # Wrong label must not manufacture a match.
         path.write_bytes(body)
         for _retry in range(2):
             result = prepare_local_source(cat, request())
-            assert result["status"] in {"blocked", "unavailable"}, result
-            assert result["blocks_download"] and result["source_ref"] is None
+            assert result["status"] == "not_found", result
+            assert not result["blocks_download"] and result["source_ref"] is None
             assert result["download_events"] == 0
+            assert any(
+                d.get("reason") == "local_candidate_scope_unresolved"
+                and d.get("failure_reason") == "fiscal_period_unresolved"
+                and d.get("source_ref", {}).get("content_sha256") == hashlib.sha256(body).hexdigest()
+                for d in result["diagnostics"]
+            ), result
         assert path.read_bytes() == body
     finally:
         close(cat)
@@ -82,9 +90,10 @@ def test_wrong_declared_old_year_does_not_exclude_actual_requested_original(tmp_
 
 
 def test_real_discovery_completed_write_survives_later_unknown_failure(tmp_path, monkeypatch):
-    """A successful native write survives the next original's scope refusal."""
+    """A verified match survives a sibling file's unresolved scope noise (R7)."""
     from dataclasses import replace
     from datetime import datetime, timezone
+    import hashlib
     cat = lake(tmp_path)
     try:
         folder = cat.config.roots[0].path / "Acme"
@@ -109,12 +118,19 @@ def test_real_discovery_completed_write_survives_later_unknown_failure(tmp_path,
                             fiscal_period=None, form_type=None,
                             as_of_date=datetime.now(timezone.utc).date().isoformat())
         result = prepare_local_source(cat, requested)
-        assert result["status"] in {"blocked", "unavailable"} and result["blocks_download"], result
+        assert result["status"] == "ready" and not result["blocks_download"], result
+        assert result["source_ref"]["content_sha256"] == hashlib.sha256(originals["a-good.htm"]).hexdigest()
         completed = [row for row in observed if row["status"] in {"recorded", "restored"}]
         assert completed and cat.reader.fetchone("SELECT COUNT(*) FROM source_metadata_assertions")[0] >= 1
         assert all(row in result["operations"] for row in completed), result
-        assert len([row for row in result["operations"] if row.get("operation") == "local_read_budget"]) == 1
-        assert result["download_events"] == 0 and result["source_ref"] is None
+        assert any(
+            d.get("reason") == "local_candidate_scope_unresolved"
+            and d.get("failure_reason") == "fiscal_period_unresolved"
+            and d.get("source_ref", {}).get("content_sha256")
+            == hashlib.sha256(originals["z-unknown.htm"]).hexdigest()
+            for d in result["diagnostics"]
+        ), result
+        assert result["download_events"] == 0
         for name, data in originals.items():
             assert (folder / name).read_bytes() == data
     finally:

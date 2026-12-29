@@ -7,8 +7,10 @@ import ctypes
 from ctypes import wintypes
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
+import threading
 import time
 from typing import Iterator, Any, cast
 import uuid
@@ -17,6 +19,19 @@ from company_wiki.file_mutex import (
     FileMutexLockedError, os_file_mutex, win32_filesystem_path,
 )
 from .download_budget import AcquisitionBudget
+
+DEFAULT_LOCK_WAIT_SECONDS = 15.0
+_LOCK_BACKOFF_SCHEDULE = (0.05, 0.1, 0.25)
+
+
+def local_lock_wait_seconds(
+    budget: Any, *, default: float = DEFAULT_LOCK_WAIT_SECONDS,
+) -> float:
+    """Bound local-read lock wait by any LocalReadBudget deadline."""
+    deadline = getattr(budget, "deadline", None)
+    if isinstance(deadline, (int, float)) and not isinstance(deadline, bool):
+        return max(0.0, min(default, float(deadline) - time.monotonic()))
+    return default
 
 
 class CatalogOperationLockedError(RuntimeError):
@@ -292,23 +307,47 @@ class CatalogOperationLock(AbstractContextManager["CatalogOperationLock"]):
         operation: str,
         budget: AcquisitionBudget | None = None,
         scope_key: str | None = None,
+        wait_timeout_seconds: float | None = None,
     ):
         if budget is not None and not isinstance(budget, AcquisitionBudget):
             raise TypeError("budget must be AcquisitionBudget")
+        if wait_timeout_seconds is not None:
+            if (
+                isinstance(wait_timeout_seconds, bool)
+                or not isinstance(wait_timeout_seconds, (int, float))
+                or not math.isfinite(wait_timeout_seconds)
+                or wait_timeout_seconds < 0
+            ):
+                raise ValueError(
+                    "wait_timeout_seconds must be a finite non-negative number"
+                )
+            wait_timeout_seconds = float(wait_timeout_seconds)
         self.catalog_dir = catalog_dir
         self.scope_key = scope_key.strip() if isinstance(scope_key, str) and scope_key.strip() else None
         self.path = _lock_path(catalog_dir, self.scope_key)
         self.global_path = _lock_path(catalog_dir, None)
         self.operation = operation
         self.budget = budget
+        self.wait_timeout_seconds = wait_timeout_seconds
         self.token = uuid.uuid4().hex
         self._owned = False
+        self._last_conflict_owner: dict[str, object] | None = None
+
+    def _is_self_contention(self) -> bool:
+        owner = self._last_conflict_owner
+        if owner is None or owner.get("pid") != os.getpid():
+            return False
+        owner_thread = owner.get("thread_id")
+        if isinstance(owner_thread, int) and not isinstance(owner_thread, bool):
+            return owner_thread == threading.get_ident()
+        return threading.active_count() <= 1
 
     def __enter__(self) -> "CatalogOperationLock":
         self.path.parent.mkdir(parents=True, exist_ok=True)
         identity = _process_identity(os.getpid())
         payload = {
             "pid": os.getpid(),
+            "thread_id": threading.get_ident(),
             "operation": self.operation,
             "token": self.token,
         }
@@ -318,16 +357,39 @@ class CatalogOperationLock(AbstractContextManager["CatalogOperationLock"]):
             payload["process_creation_time"] = identity["creation_time"]
         if identity.get("executable"):
             payload["executable"] = identity["executable"]
+        wait_deadline = (
+            time.monotonic() + self.wait_timeout_seconds
+            if self.wait_timeout_seconds is not None and self.wait_timeout_seconds > 0
+            else None
+        )
+        retry_index = 0
         while True:
             if self.budget is not None:
                 self.budget.ensure_open()
             try:
-                return self._acquire_once(payload)
+                return self._acquire_once(payload, wait_deadline=wait_deadline)
             except CatalogOperationLockedError:
-                if self.budget is None:
+                if self._is_self_contention():
                     raise
-                self.budget.ensure_open()
-                time.sleep(min(0.05, self.budget.remaining_seconds))
+                if self.budget is None and wait_deadline is None:
+                    raise
+                if self.budget is not None:
+                    self.budget.ensure_open()
+                remaining_candidates: list[float] = []
+                if self.budget is not None:
+                    remaining_candidates.append(self.budget.remaining_seconds)
+                if wait_deadline is not None:
+                    remaining_candidates.append(max(0.0, wait_deadline - time.monotonic()))
+                remaining = min(remaining_candidates)
+                if remaining <= 0:
+                    if self.budget is not None and self.budget.remaining_seconds <= 0:
+                        self.budget.ensure_open()
+                    raise
+                delay = _LOCK_BACKOFF_SCHEDULE[
+                    min(retry_index, len(_LOCK_BACKOFF_SCHEDULE) - 1)
+                ]
+                retry_index += 1
+                time.sleep(min(delay, remaining))
 
     def _check_global_lock_clear(self) -> None:
         if self.scope_key is None or not self.global_path.exists():
@@ -338,13 +400,23 @@ class CatalogOperationLock(AbstractContextManager["CatalogOperationLock"]):
             existing = {}
         owner = _owner_status(self.global_path, existing)
         if owner["state"] == "live":
+            self._last_conflict_owner = {
+                **owner,
+                "thread_id": existing.get("thread_id") if isinstance(existing, dict) else None,
+            }
             raise CatalogOperationLockedError(
                 f"catalog operation already running: pid={owner['pid']}"
             )
 
-    def _acquire_once(self, payload):
+    def _acquire_once(self, payload, *, wait_deadline: float | None = None):
+        self._last_conflict_owner = None
         self._check_global_lock_clear()
-        timeout = 10.0 if self.budget is None else self.budget.remaining_seconds
+        timeout_candidates = [10.0]
+        if self.budget is not None:
+            timeout_candidates.append(self.budget.remaining_seconds)
+        if wait_deadline is not None:
+            timeout_candidates.append(wait_deadline - time.monotonic())
+        timeout = max(0.001, min(timeout_candidates))
         with acquisition_mutex(self.path, timeout_seconds=timeout):
             for attempt in range(3):
                 try:
@@ -364,6 +436,10 @@ class CatalogOperationLock(AbstractContextManager["CatalogOperationLock"]):
                         existing = {}
                     owner = _owner_status(self.path, existing)
                     if owner["state"] == "live":
+                        self._last_conflict_owner = {
+                            **owner,
+                            "thread_id": existing.get("thread_id") if isinstance(existing, dict) else None,
+                        }
                         raise CatalogOperationLockedError(
                             f"catalog operation already running: pid={owner['pid']}"
                         ) from original_error
@@ -401,6 +477,8 @@ class CatalogOperationLock(AbstractContextManager["CatalogOperationLock"]):
 __all__ = [
     "CatalogOperationLock",
     "CatalogOperationLockedError",
+    "DEFAULT_LOCK_WAIT_SECONDS",
     "acquisition_mutex",
+    "local_lock_wait_seconds",
     "operation_lock_status",
 ]

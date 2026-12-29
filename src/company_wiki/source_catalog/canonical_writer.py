@@ -32,7 +32,7 @@ from .assertion_writes import (
 )
 from .document_kinds import SOURCE_FACT_KINDS
 from .download_budget import AcquisitionBudget
-from .lock import CatalogOperationLock
+from .lock import CatalogOperationLock, DEFAULT_LOCK_WAIT_SECONDS
 from .models import CatalogOwner
 from .source_request import SourceRequest
 from .registration_scope import SourceRegistrationScope, register_catalog_sources
@@ -426,6 +426,7 @@ class CanonicalSourceWriter:
             operation="canonical_import",
             budget=budget,
             scope_key=scope_key,
+            wait_timeout_seconds=DEFAULT_LOCK_WAIT_SECONDS if budget is None else None,
         ):
             if budget is not None:
                 budget.ensure_open()
@@ -568,7 +569,8 @@ class CanonicalSourceWriter:
 
     def import_third_party_dataset_bytes(self, *, request_id: str,
             original: ThirdPartyDatasetOriginal, data: bytes, content_sha256: str,
-            mime_type: str, retrieved_at: str, capture_receipt: Mapping[str, Any]) -> CanonicalImportResult:
+            mime_type: str, retrieved_at: str, capture_receipt: Mapping[str, Any],
+            budget: AcquisitionBudget | None = None) -> CanonicalImportResult:
         import tempfile
         self.staging_root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="dataset-", dir=self.staging_root) as folder:
@@ -576,13 +578,15 @@ class CanonicalSourceWriter:
             staged.write_bytes(data)
             return self.import_third_party_dataset_staged(request_id=request_id, original=original,
                 staged_path=staged, content_sha256=content_sha256, byte_size=len(data),
-                mime_type=mime_type, retrieved_at=retrieved_at, capture_receipt=capture_receipt)
+                mime_type=mime_type, retrieved_at=retrieved_at, capture_receipt=capture_receipt,
+                budget=budget)
 
     def import_third_party_dataset_staged(
         self, *, request_id: str, original: ThirdPartyDatasetOriginal,
         staged_path: Path, content_sha256: str, byte_size: int, mime_type: str,
         retrieved_at: str, capture_receipt: Mapping[str, Any],
         cleanup_staged: bool = True,
+        budget: AcquisitionBudget | None = None,
     ) -> CanonicalImportResult:
         """Commit verified third-party dataset bytes through the one storage path.
 
@@ -615,7 +619,7 @@ class CanonicalSourceWriter:
         return self._commit_staged(
             intent, original, receipt, staged,
             provenance_extensions={"third_party_capture": dict(capture_receipt)},
-            reactivate_retired=False, cleanup_staged=cleanup_staged,
+            budget=budget, reactivate_retired=False, cleanup_staged=cleanup_staged,
         )
 
     def import_shared_original_staged(

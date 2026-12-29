@@ -155,10 +155,6 @@ def test_us_10k_mislabeled_as_quarterly_report_is_rejected_and_corrected(tmp_pat
     [
         ("wrong-cik-8k.htm", _nonperiodic_html("8-K", cik="99999"), "primary_issuer_conflict"),
         ("wrong-cik-13g.xml", _schedule_13g_xml(cik="0000099999"), "primary_issuer_conflict"),
-        ("broken-10q.htm", _nonperiodic_html("10-Q", cik="12345"), "fiscal_period_unresolved"),
-        ("bad-xml.xml", b"<notEdgar><foo>bar</foo></notEdgar>", "fiscal_period_unresolved"),
-        ("malformed.xml", b"<edgarSubmission><broken", "fiscal_period_unresolved"),
-        ("xml-10k.xml", _schedule_13g_xml(submission="10-K"), "fiscal_period_unresolved"),
     ],
 )
 def test_adversarial_sec_html_and_xml_fail_closed(tmp_path, filename, payload, expected_reason):
@@ -174,6 +170,40 @@ def test_adversarial_sec_html_and_xml_fail_closed(tmp_path, filename, payload, e
             d.get("reason") == expected_reason for d in result["diagnostics"]
         ), result
         assert result["download_events"] == 0
+    finally:
+        close(cat)
+
+
+@pytest.mark.parametrize(
+    "filename,payload,expected_reason",
+    [
+        ("broken-10q.htm", _nonperiodic_html("10-Q", cik="12345"), "fiscal_period_unresolved"),
+        ("bad-xml.xml", b"<notEdgar><foo>bar</foo></notEdgar>", "fiscal_period_unresolved"),
+        ("malformed.xml", b"<edgarSubmission><broken", "fiscal_period_unresolved"),
+        ("xml-10k.xml", _schedule_13g_xml(submission="10-K"), "fiscal_period_unresolved"),
+    ],
+)
+def test_unresolvable_sec_html_and_xml_are_non_blocking_diagnostics(
+    tmp_path, filename, payload, expected_reason,
+):
+    """R7: unresolvable metadata noise never manufactures a match or blocks download."""
+    cat = lake(tmp_path)
+    try:
+        folder = cat.config.roots[0].path / "Acme"
+        folder.mkdir()
+        (folder / filename).write_bytes(payload)
+
+        result = prepare_local_source(cat, _us_quarterly_request())
+        assert result["status"] == "not_found" and not result["blocks_download"], result
+        assert result["source_ref"] is None
+        assert result["download_events"] == 0
+        unresolved = [
+            d for d in result["diagnostics"]
+            if d.get("reason") == "local_candidate_scope_unresolved"
+        ]
+        assert len(unresolved) == 1, result
+        assert unresolved[0]["failure_reason"] == expected_reason, result
+        assert unresolved[0]["source_ref"]["content_sha256"] == hashlib.sha256(payload).hexdigest()
     finally:
         close(cat)
 
@@ -306,13 +336,23 @@ def test_historical_dataset_in_financial_statement_versions_is_non_relevant_neve
         )
         assert scope_relatedness(hist_scope, dataset_req) is ScopeRelation.UNKNOWN
 
-        # And a random unverified JSON NOT in financial_statement_versions still fails closed.
+        # And a random unverified JSON NOT in financial_statement_versions never
+        # matches and records a non-blocking diagnostic instead of blocking download (R7).
         rogue = cat.config.roots[0].path / "Acme" / "raw" / "unknown.json"
         rogue.parent.mkdir(parents=True, exist_ok=True)
-        rogue.write_bytes(b'{"unverified": true}')
-        blocked = prepare_local_source(cat, _us_quarterly_request())
-        assert blocked["status"] == "blocked" and blocked["blocks_download"], blocked
-        assert blocked["reason"] == "local_metadata_incomplete"
+        rogue_bytes = b'{"unverified": true}'
+        rogue.write_bytes(rogue_bytes)
+        observed = prepare_local_source(cat, _us_quarterly_request())
+        assert observed["status"] == "not_found" and not observed["blocks_download"], observed
+        assert observed["source_ref"] is None
+        assert observed["download_events"] == 0
+        unresolved = [
+            d for d in observed["diagnostics"]
+            if d.get("reason") == "local_candidate_scope_unresolved"
+        ]
+        assert len(unresolved) == 1, observed
+        assert unresolved[0]["failure_reason"] == "local_metadata_incomplete"
+        assert unresolved[0]["source_ref"]["content_sha256"] == hashlib.sha256(rogue_bytes).hexdigest()
     finally:
         close(cat)
 
@@ -374,8 +414,8 @@ def test_us_non_sec_document_kinds_do_not_crash_without_form_type(tmp_path, kind
 
 @pytest.mark.parametrize("variant", ["Form 10-K", "10K", "10-K405", "10-KSB", "Annual Report"])
 @pytest.mark.parametrize("kind,period", [("annual_report", "FY"), ("quarterly_report", "Q1")])
-def test_garbled_periodic_form_label_stays_blocked_not_irrelevant(tmp_path, variant, kind, period):
-    """P1-2: a periodic-looking DocumentType without fiscal DEI must never become 'not periodic'."""
+def test_garbled_periodic_form_label_is_not_matched_and_records_diagnostic(tmp_path, variant, kind, period):
+    """P1-2 + R7: a periodic-looking DocumentType without fiscal DEI never matches or fabricates verified facts."""
     cat = lake(tmp_path)
     try:
         folder = cat.config.roots[0].path / "Acme"
@@ -389,8 +429,15 @@ def test_garbled_periodic_form_label_stays_blocked_not_irrelevant(tmp_path, vari
         (folder / "garbled.htm").write_bytes(body)
         request = _us_quarterly_request(document_kind=kind, fiscal_year=2026, fiscal_period=period)
         result = prepare_local_source(cat, request)
-        assert result["status"] in {"blocked", "unavailable"} and result["blocks_download"], result
+        assert result["status"] == "not_found" and not result["blocks_download"], result
+        assert result["source_ref"] is None
         assert result["download_events"] == 0
+        assert cat.reader.fetchone("SELECT COUNT(*) FROM source_metadata_assertions")[0] == 0
+        unresolved = [
+            d for d in result["diagnostics"]
+            if d.get("reason") == "local_candidate_scope_unresolved"
+        ]
+        assert len(unresolved) == 1 and unresolved[0]["failure_reason"] == "fiscal_period_unresolved", result
     finally:
         close(cat)
 
@@ -423,3 +470,222 @@ def test_sec_xml_identity_accepts_genuine_submissions():
     ):
         scope = extract_sec_xml_submission_identity(payload)
         assert (scope["cik"], scope["form_type"]) == ("12345", form)
+
+
+def _cn_pdf(cover_text: str) -> bytes:
+    import pymupdf
+
+    document = pymupdf.open()
+    try:
+        page = document.new_page()
+        page.insert_textbox((36, 36, 560, 400), cover_text, fontsize=11, fontname="china-s")
+        return document.tobytes()
+    finally:
+        document.close()
+
+
+def _record_verified_pdf(
+    cat,
+    *,
+    relative: str,
+    data: bytes,
+    facts: dict[str, object],
+):
+    target = cat.config.roots[0].path / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    cat.register_sources(root_id="company_raw", relative_paths={relative})
+    sha = hashlib.sha256(data).hexdigest()
+    from company_wiki.source_catalog.source_reader import SourceRef
+
+    ref = SourceRef(
+        document_id="urn:company-wiki:document:sha256:" + sha,
+        source_id="urn:company-wiki:source:sha256:" + sha,
+        content_sha256=sha,
+        byte_size=len(data),
+        mime_type="application/pdf",
+        schema_version="2.0",
+    )
+    cat.record_source_facts(ref=ref, facts=facts, evidence=evidence(ref, facts))
+    return ref
+
+
+def test_fg16_dual_listed_ah_directory_with_cn_summary_does_not_block_missing_hk_or_cn(tmp_path):
+    """FG-16: verified CN/HK files and CN summary covers in one A+H folder never block missing periods."""
+    cat = lake(tmp_path)
+    try:
+        master = SecurityMasterStore(cat.config.catalog_dir / "security_master")
+        master.write_market(
+            "CN",
+            (
+                SecurityRecord(
+                    "福耀玻璃", "CN", "SSE", "600660", "600660",
+                    ("福耀玻璃工业集团股份有限公司",), True, "cninfo",
+                    "https://www.cninfo.com.cn/", "600660", {},
+                ),
+            ),
+            retrieved_at="2026-10-09T00:00:00Z",
+            sources=("cninfo",),
+        )
+        master.write_market(
+            "HK",
+            (
+                SecurityRecord(
+                    "福耀玻璃", "HK", "HKEX", "03606", "03606",
+                    ("FUYAO GLASS",), True, "hkex",
+                    "https://www1.hkexnews.hk/", "03606", {},
+                ),
+            ),
+            retrieved_at="2026-10-09T00:00:00Z",
+            sources=("hkex",),
+        )
+
+        cn_annual_bytes = _cn_pdf("证券代码：600660\n福耀玻璃工业集团股份有限公司2025年年度报告")
+        cn_annual_ref = _record_verified_pdf(
+            cat,
+            relative="福耀玻璃/raw/annual/2025_cn_annual.pdf",
+            data=cn_annual_bytes,
+            facts={
+                "entity": "福耀玻璃",
+                "market": "CN",
+                "security_id": "600660",
+                "document_kind": "annual_report",
+                "fiscal_year": 2025,
+                "fiscal_period": "FY",
+                "published_date": "2026-03-18",
+                "title": "福耀玻璃 2025年年度报告",
+            },
+        )
+        _record_verified_pdf(
+            cat,
+            relative="福耀玻璃/raw/other/2015_cn_annual_summary.pdf",
+            data=_cn_pdf("证券代码：600660\n福耀玻璃工业集团股份有限公司2015年年度报告摘要"),
+            facts={
+                "entity": "福耀玻璃",
+                "market": "CN",
+                "security_id": "600660",
+                "document_kind": "regulatory_filing",
+                "fiscal_year": None,
+                "fiscal_period": None,
+                "published_date": "2016-03-20",
+                "title": "福耀玻璃 2015年年度报告摘要",
+            },
+        )
+        hk_annual_bytes = _cn_pdf("Stock Code: 03606\nFuyao Glass Industry Group Co., Ltd. 2025 Annual Report")
+        hk_annual_ref = _record_verified_pdf(
+            cat,
+            relative="福耀玻璃/raw/annual/2025_hk_annual.pdf",
+            data=hk_annual_bytes,
+            facts={
+                "entity": "福耀玻璃",
+                "market": "HK",
+                "security_id": "03606",
+                "document_kind": "annual_report",
+                "fiscal_year": 2025,
+                "fiscal_period": "FY",
+                "published_date": "2026-03-18",
+                "title": "福耀玻璃 2025 Annual Report",
+            },
+        )
+
+        # Missing HK 2026 H1 and Q3 must cleanly return not_found (never blocked by CN files).
+        for kind, period in (("semi_annual_report", "H1"), ("quarterly_report", "Q3")):
+            hk_missing = prepare_local_source(
+                cat,
+                SourceRequest(
+                    entity="福耀玻璃",
+                    market="HK",
+                    security_id="03606",
+                    document_kind=kind,
+                    fiscal_year=2026,
+                    fiscal_period=period,
+                    as_of_date=_TODAY,
+                    mode="exact",
+                ),
+            )
+            assert hk_missing["status"] == "not_found" and not hk_missing["blocks_download"], hk_missing
+            assert any(
+                diag.get("reason") == "other_market_source_facts"
+                for diag in hk_missing["diagnostics"]
+            ), hk_missing
+
+        # Missing CN 2026 annual_report and generic regulatory_filing must cleanly return not_found
+        # (never blocked by HK verified annual or 2015 CN annual summary).
+        for kind, period in (("annual_report", "FY"), ("regulatory_filing", None)):
+            cn_missing = prepare_local_source(
+                cat,
+                SourceRequest(
+                    entity="福耀玻璃",
+                    market="CN",
+                    security_id="600660",
+                    document_kind=kind,
+                    fiscal_year=2026,
+                    fiscal_period=period,
+                    as_of_date=_TODAY,
+                    mode="exact",
+                ),
+            )
+            assert cn_missing["status"] == "not_found" and not cn_missing["blocks_download"], cn_missing
+
+        # Adding an unverified CN periodic summary PDF in raw/other/ is proved via _cn_cover_scope
+        # as document_kind="regulatory_filing", fiscal_year=None and does not block CN missing period.
+        unverified_summary = (
+            cat.config.roots[0].path / "福耀玻璃" / "raw" / "other" / "2014_cn_summary.pdf"
+        )
+        unverified_summary.write_bytes(
+            _cn_pdf("证券代码：600660\n福耀玻璃工业集团股份有限公司2014年年度报告摘要（修订版）")
+        )
+        cn_h1_missing = prepare_local_source(
+            cat,
+            SourceRequest(
+                entity="福耀玻璃",
+                market="CN",
+                security_id="600660",
+                document_kind="semi_annual_report",
+                fiscal_year=2026,
+                fiscal_period="H1",
+                as_of_date=_TODAY,
+                mode="exact",
+            ),
+        )
+        assert cn_h1_missing["status"] == "not_found" and not cn_h1_missing["blocks_download"], cn_h1_missing
+        summary_sha = hashlib.sha256(unverified_summary.read_bytes()).hexdigest()
+        summary_row = cat.reader.exact_source_version(
+            "urn:company-wiki:document:sha256:" + summary_sha
+        )
+        assert summary_row is not None and summary_row["document_kind"] == "regulatory_filing"
+
+        # Existing verified HK and CN annual reports still resolve cleanly to ready.
+        hk_found = prepare_local_source(
+            cat,
+            SourceRequest(
+                entity="福耀玻璃",
+                market="HK",
+                security_id="03606",
+                document_kind="annual_report",
+                fiscal_year=2025,
+                fiscal_period="FY",
+                as_of_date=_TODAY,
+                mode="exact",
+            ),
+        )
+        assert hk_found["status"] == "ready"
+        assert hk_found["source_ref"]["content_sha256"] == hk_annual_ref.content_sha256
+
+        cn_found = prepare_local_source(
+            cat,
+            SourceRequest(
+                entity="福耀玻璃",
+                market="CN",
+                security_id="600660",
+                document_kind="annual_report",
+                fiscal_year=2025,
+                fiscal_period="FY",
+                as_of_date=_TODAY,
+                mode="exact",
+            ),
+        )
+        assert cn_found["status"] == "ready"
+        assert cn_found["source_ref"]["content_sha256"] == cn_annual_ref.content_sha256
+    finally:
+        close(cat)

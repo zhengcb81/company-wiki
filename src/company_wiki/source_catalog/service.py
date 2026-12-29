@@ -59,7 +59,7 @@ from .catalog_query_contract import (
     CatalogEntityRecord,
     CatalogQueryUnavailable,
 )
-from .lock import CatalogOperationLock
+from .lock import CatalogOperationLock, DEFAULT_LOCK_WAIT_SECONDS
 from .narrative_artifact_store import (
     LocalNarrativeObjectStore,
     NarrativeArtifactReader,
@@ -1372,9 +1372,18 @@ class SourceCatalog(CatalogOwner):
         return LocalNarrativeObjectStore(self.config.catalog_dir, write_policy=write_policy)
 
     @contextmanager
-    def operation_lock(self, *, operation: str) -> Iterator[None]:
+    def operation_lock(
+        self,
+        *,
+        operation: str,
+        wait_timeout_seconds: float | None = DEFAULT_LOCK_WAIT_SECONDS,
+    ) -> Iterator[None]:
         """Use the same catalog lock as source registration and publication."""
-        with CatalogOperationLock(self.config.catalog_dir, operation=operation):
+        with CatalogOperationLock(
+            self.config.catalog_dir,
+            operation=operation,
+            wait_timeout_seconds=wait_timeout_seconds,
+        ):
             yield
 
     def narrative_database_sizes(self) -> tuple[int, int, int]:
@@ -1411,6 +1420,7 @@ class SourceCatalog(CatalogOwner):
         root_ids: set[str] | None = None,
         progress: Callable[..., None] | None = None,
         v2_scan_shadow: bool | None = None,
+        wait_timeout_seconds: float | None = DEFAULT_LOCK_WAIT_SECONDS,
     ) -> ScanReport:
         if v2_scan_shadow is None:
             # Root.adapter_id selects its configured adapter in the scanner.
@@ -1426,7 +1436,11 @@ class SourceCatalog(CatalogOwner):
                 progress=progress,
                 v2_scan_shadow=v2_scan_shadow,
             )
-        with CatalogOperationLock(self.config.catalog_dir, operation="scan"):
+        with CatalogOperationLock(
+            self.config.catalog_dir,
+            operation="scan",
+            wait_timeout_seconds=wait_timeout_seconds,
+        ):
             return scan_catalog(
                 self.config,
                 self.store,
@@ -1468,7 +1482,9 @@ class SourceCatalog(CatalogOwner):
         parser_result_max_bytes: int = 268_435_456,
     ) -> ProcessingReport:
         with CatalogOperationLock(
-            self.config.catalog_dir, operation="backfill_text_fingerprints"
+            self.config.catalog_dir,
+            operation="backfill_text_fingerprints",
+            wait_timeout_seconds=DEFAULT_LOCK_WAIT_SECONDS,
         ):
             return backfill_text_fingerprints(
                 self.config,

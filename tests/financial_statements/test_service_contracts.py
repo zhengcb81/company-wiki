@@ -117,6 +117,51 @@ class TestRequestContract:
         assert "acquisition_limits" in echoed
         assert echoed["schema_version"] == contracts.STATEMENTS_REQUEST_SCHEMA_VERSION
 
+    def test_fg17_quarterly_report_type_alias_expands_and_deduplicates(self):
+        expanded = contracts.StatementsRequest.from_payload(
+            _request_payload(report_types=["annual", "semi_annual", "quarterly"])
+        )
+        assert expanded.report_types == ("annual", "semi_annual", "q1", "q3")
+
+        overlap = contracts.StatementsRequest.from_payload(
+            _request_payload(report_types=["quarterly", "q1"])
+        )
+        assert overlap.report_types == ("q1", "q3")
+
+        direct = contracts.StatementsRequest(
+            company_query="中微公司",
+            report_types=("annual", "quarterly"),
+            as_of_date="2026-10-25",
+        )
+        assert direct.report_types == ("annual", "q1", "q3")
+
+        for dup in (["annual", "annual"], ["quarterly", "quarterly"]):
+            with pytest.raises(contracts.RequestValidationError, match="repeat"):
+                contracts.StatementsRequest.from_payload(_request_payload(report_types=dup))
+
+        with pytest.raises(
+            contracts.RequestValidationError,
+            match=r"unsupported report_types: \['bogus'\]",
+        ):
+            contracts.StatementsRequest.from_payload(
+                _request_payload(report_types=["annual", "bogus"])
+            )
+
+    def test_fg17_omitted_intent_defaults_to_reuse_only_without_limits(self):
+        payload = _request_payload()
+        payload.pop("intent")
+        payload.pop("acquisition_limits")
+        parsed = contracts.StatementsRequest.from_payload(payload)
+        assert parsed.intent == "reuse_only"
+        assert parsed.acquisition_limits is None
+
+        direct = contracts.StatementsRequest(
+            company_query="中微公司",
+            as_of_date="2026-10-25",
+        )
+        assert direct.intent == "reuse_only"
+        assert direct.acquisition_limits is None
+
 
 # ---------------------------------------------------------------------------
 # service orchestration against frozen fixtures

@@ -279,7 +279,7 @@ class EastMoneyHKStatementsProvider:
                 if len(wanted_codes) == 1:
                     date_type_filter = f'(DATE_TYPE_CODE="{wanted_codes[0]}")'
                 else:
-                    listed = ",".join(f"'{item}'" for item in wanted_codes)
+                    listed = ",".join(f'"{item}"' for item in wanted_codes)
                     date_type_filter = f"(DATE_TYPE_CODE in ({listed}))"
             page_number = 1
             while page_number <= max_pages:

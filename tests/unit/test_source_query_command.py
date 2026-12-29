@@ -322,3 +322,139 @@ def test_invalid_request_redacts_secrets_in_detail(tmp_path: Path):
     assert payload["reason"] == "invalid_request"
     assert payload["invalid_fields"] == ["--mode"]
     assert payload["detail"]
+
+
+def test_fg15_cli_query_resolves_exchange_suffixed_hk_and_cn_tickers(tmp_path: Path):
+    from company_wiki.source_catalog.security_identity import (
+        SecurityMasterStore,
+        SecurityRecord,
+    )
+
+    raw_root = tmp_path / "lake"
+    raw_root.mkdir()
+    seeded: dict[str, str] = {}
+    docs = [
+        ("fuyao-hk-2025.pdf", b"%PDF-1.4\nFY-HK-2025\n", "福耀玻璃", "HK", "03606", "hkex-2025"),
+        ("fuyao-cn-2025.pdf", b"%PDF-1.4\nFY-CN-2025\n", "福耀玻璃", "CN", "600660", "cn-2025"),
+        ("midea-cn-2025.pdf", b"%PDF-1.4\nMD-CN-2025\n", "美的集团", "CN", "000333", "md-2025"),
+        ("nsld-cn-2025.pdf", b"%PDF-1.4\nNS-CN-2025\n", "诺思兰德", "CN", "430047", "ns-2025"),
+    ]
+    for name, body, display_name, market, sec_id, provider_doc_id in docs:
+        sha = hashlib.sha256(body).hexdigest()
+        seeded[sec_id] = sha
+        (raw_root / name).write_bytes(body)
+        (raw_root / f"{name}.source.json").write_text(
+            json.dumps({
+                "schema_version": "1.0",
+                "canonical_entity_id": f"ent-{sec_id}",
+                "display_name": display_name,
+                "market": market,
+                "security_id": sec_id,
+                "document_kind": "annual_report",
+                "fiscal_year": 2025,
+                "period_end": "2025-12-31",
+                "filing_date": "2026-03-20",
+                "provider": "official",
+                "provider_document_id": provider_doc_id,
+                "source_url": f"https://official.example/{market.lower()}/{provider_doc_id}",
+                "content_sha256": sha,
+                "retrieved_at": "2026-12-20T00:00:00Z",
+                "collector_name": "official",
+                "collector_version": "1.0",
+            }, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    catalog_dir = tmp_path / ".source_catalog"
+    root = RootSpec(
+        "future_lake",
+        raw_root,
+        "directory",
+        priority=10,
+        adapter_id="sidecar_filing_v1",
+        read_only=True,
+        reusable_for_filing=True,
+    )
+    config = CatalogConfig(
+        project_root=tmp_path,
+        catalog_dir=catalog_dir,
+        roots=(root,),
+        reusable_root_kinds=("directory",),
+    )
+    with closing(SourceCatalog(config)) as catalog:
+        catalog.scan()
+
+    master = SecurityMasterStore(catalog_dir / "security_master")
+    master.write_market(
+        "HK",
+        (
+            SecurityRecord(
+                "福耀玻璃", "HK", "HKEX", "03606", "03606", ("FUYAO GLASS",),
+                True, "hkex", "https://official.example/hk", "03606", {},
+            ),
+        ),
+        retrieved_at="2026-12-20T00:00:00Z",
+        sources=("https://official.example/hk",),
+    )
+    master.write_market(
+        "CN",
+        (
+            SecurityRecord(
+                "福耀玻璃", "CN", "SSE", "600660", "600660", (),
+                True, "cninfo", "https://official.example/cn", "600660", {},
+            ),
+            SecurityRecord(
+                "美的集团", "CN", "SZSE", "000333", "000333", (),
+                True, "cninfo", "https://official.example/cn", "000333", {},
+            ),
+            SecurityRecord(
+                "诺思兰德", "CN", "BSE", "430047", "430047", (),
+                True, "cninfo", "https://official.example/cn", "430047", {},
+            ),
+        ),
+        retrieved_at="2026-12-20T00:00:00Z",
+        sources=("https://official.example/cn",),
+    )
+
+    config_path = tmp_path / "source_catalog.yaml"
+    config_path.write_text(
+        json.dumps({
+            "schema_version": "1.0",
+            "catalog_dir": str(catalog_dir),
+            "roots": [{
+                "root_id": "future_lake",
+                "path": str(raw_root),
+                "kind": "directory",
+                "priority": 10,
+                "adapter_id": "sidecar_filing_v1",
+                "read_only": True,
+                "reusable_for_filing": True,
+            }],
+            "reusable_root_kinds": ["directory"],
+        }),
+        encoding="utf-8",
+    )
+
+    for query, market, expected_sec in (
+        ("03606.HK", "HK", "03606"),
+        ("3606.HK", "HK", "03606"),
+        ("600660.SH", "CN", "600660"),
+        ("000333.SZ", "CN", "000333"),
+        ("430047.BJ", "CN", "430047"),
+        ("000333.SZ", None, "000333"),
+        ("430047.BJ", None, "430047"),
+    ):
+        cmd = [
+            "--config", str(config_path),
+            "--query", query,
+            "--document-kind", "annual_report",
+            "--fiscal-year", "2025",
+            "--as-of-date", "2026-12-28",
+        ]
+        if market is not None:
+            cmd.extend(["--market", market])
+        proc = _run_query_cli(cmd, cwd=tmp_path)
+        assert proc.returncode == 0, proc.stderr.decode("utf-8", errors="replace")
+        payload = json.loads(proc.stdout.decode("utf-8"))
+        assert payload["status"] == "found", (query, market, payload)
+        assert payload["matches"][0]["content_sha256"] == seeded[expected_sec]

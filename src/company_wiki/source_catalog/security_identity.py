@@ -229,6 +229,24 @@ def _hk_simplified(value: str) -> str:
     return str(_hk_t2s_converter().convert(value)).strip()
 
 
+_EXPLICIT_HK_TICKER_RE = re.compile(r"^([0-9]{1,5})[.:\-]?HK$")
+_EXPLICIT_CN_TICKER_RE = re.compile(
+    r"^(?:(?:SH|SZ|BJ)[.:\-]?([0-9]{6})|([0-9]{6})[.:\-]?(?:SH|SZ|BJ))$"
+)
+
+
+def _explicit_market_ticker_key(value: str) -> tuple[str, str] | None:
+    """Parse explicit exchange-qualified CN/HK tickers without widening bare codes."""
+    text = unicodedata.normalize("NFKC", value).strip().upper()
+    hk_match = _EXPLICIT_HK_TICKER_RE.fullmatch(text)
+    if hk_match is not None:
+        return ("HK", hk_match.group(1).zfill(5))
+    cn_match = _EXPLICIT_CN_TICKER_RE.fullmatch(text)
+    if cn_match is not None:
+        return ("CN", cn_match.group(1) or cn_match.group(2))
+    return None
+
+
 def _ticker_key(value: str, market: str) -> str:
     text = unicodedata.normalize("NFKC", value).strip().upper()
     if market == "CN":
@@ -881,11 +899,21 @@ class SecurityMasterStore:
             if issuer and security_issuer and issuer != security_issuer:
                 return ()
             entity_code_issuer = security_issuers.get(_ticker_key(entity, target_market), "")
-            if not issuer and security_issuer and (
-                security_issuer in token_owners.get(wanted, ())
-                or entity_code_issuer == security_issuer
+            if not issuer and security_issuer:
+                if entity_code_issuer and entity_code_issuer != security_issuer:
+                    return ()
+                if (
+                    security_issuer in token_owners.get(wanted, ())
+                    or entity_code_issuer == security_issuer
+                ):
+                    issuer = security_issuer
+            elif (
+                not issuer
+                and not security_issuer
+                and entity_code_issuer
+                and wanted not in token_owners
             ):
-                issuer = security_issuer
+                issuer = entity_code_issuer
             if not issuer and wanted not in token_owners:
                 projected = self._linked_market_tokens(
                     wanted, target_market=target_market,
@@ -902,20 +930,27 @@ class SecurityMasterStore:
             if matched_unambiguous_alias:
                 scoped.add(wanted)
             return tuple(sorted(scoped))
+        explicit_market_code = _explicit_market_ticker_key(entity)
         matches: set[str] = set()
         indexes = []
-        for market in SECURITY_MARKETS:
-            path = self.path_for(market)
+        for market_name in SECURITY_MARKETS:
+            path = self.path_for(market_name)
             try:
                 stat = path.stat()
                 generation = stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
-                token_issuers, issuer_tokens, _token_owners, _security_issuers = _issuer_aliases(
-                    path, generation, market,
+                token_issuers, issuer_tokens, _token_owners, security_issuers = _issuer_aliases(
+                    path, generation, market_name,
                 )
             except OSError:
                 continue
             if wanted in token_issuers:
                 matches.add(token_issuers[wanted])
+            elif (
+                explicit_market_code is not None
+                and explicit_market_code[0] == market_name
+                and (code_issuer := security_issuers.get(explicit_market_code[1], ""))
+            ):
+                matches.add(code_issuer)
             indexes.append((token_issuers, issuer_tokens))
         tokens = {wanted}
         if len(matches) == 1 and (issuer := next(iter(matches))):
