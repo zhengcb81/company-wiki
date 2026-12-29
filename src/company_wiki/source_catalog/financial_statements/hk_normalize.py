@@ -23,7 +23,6 @@ import json
 from typing import Any
 
 from .normalize import (
-    NORMALIZER_VERSION,
     NormalizeProtocolError,
     NormalizedPage,
     NormalizedReport,
@@ -32,6 +31,7 @@ from .normalize import (
     iso_period,
 )
 
+NORMALIZER_VERSION = "financial-statements-normalizer-hk/1.1.0"
 PAGE_SCHEMA_VERSION = "financial-statements-eastmoney-hk-page/1"
 
 #: provider REPORT_TYPE -> statement period kind
@@ -42,11 +42,14 @@ REPORT_TYPE_KINDS = {
     "三季报": "q3",
 }
 
-#: provider CURRENCY text -> ISO 4217 code (the endpoint has no currency code
-#: column; the mapped code is the report's presentation currency)
+#: provider CURRENCY text -> ISO 4217 code for the issuer's original filing currency.
+#: FG-33: East Money HK ``RPT_HKF10_FN_*_PC`` always converts ``AMOUNT`` (including
+#: per-share EPS) into CNY using period-end FX rates, while ``report_meta.currency``
+#: carries the issuer's original presentation currency (e.g. 美元 / 港元 / 人民币).
 CURRENCY_CODES = {
     "人民币": "CNY",
     "港币": "HKD",
+    "港元": "HKD",
     "美元": "USD",
     "欧元": "EUR",
     "英镑": "GBP",
@@ -55,8 +58,13 @@ CURRENCY_CODES = {
     "澳门元": "MOP",
 }
 
-#: per-share fields carry a proven unit derived from the report currency
-PER_SHARE_FIELDS = frozenset({"004027002", "004027003"})
+#: per-share fields across general (004), bank (001), insurer (002), financial/exchange (003)
+PER_SHARE_FIELDS = frozenset({
+    "001027002", "001027003",
+    "002027002", "002027003",
+    "003027002", "003027003",
+    "004027002", "004027003",
+})
 
 
 def _text(value: Any) -> str | None:
@@ -135,9 +143,19 @@ def normalize_hk_page(
                 f"unsupported provider report type {period_meta.get('report_type')!r}"
             )
         currency_text = period_meta.get("currency")
-        currency = CURRENCY_CODES.get(currency_text) if isinstance(currency_text, str) else None
+        original_currency = (
+            CURRENCY_CODES.get(currency_text) if isinstance(currency_text, str) else None
+        )
+        # FG-33: East Money ``RPT_HKF10_FN_*_PC`` ALWAYS delivers AMOUNT values
+        # converted into CNY (verified against 00005.HK USD, 09987.HK USD,
+        # 00002.HK HKD, and 00388.HK HKD at exact PBOC period-end FX rates).
+        # Never mislabel CNY amounts as USD/HKD; always stamp currency="CNY"
+        # and flag the issuer's original reporting currency when converted.
+        currency = "CNY"
         flags: list[str] = []
-        if currency_text and currency is None:
+        if original_currency is not None and original_currency != "CNY":
+            flags.append(f"provider_converted_to_cny_from:{original_currency}")
+        elif currency_text and original_currency is None:
             flags.append(f"unmapped_provider_currency:{currency_text}")
         rows: list[NormalizedRow] = []
         for ordinal, (index, row) in enumerate(grouped[period_compact], start=1):
@@ -188,6 +206,7 @@ def normalize_hk_page(
             rows=tuple(rows),
             report_hash="",
             quality_flags=tuple(flags),
+            normalizer_version=NORMALIZER_VERSION,
         ))
         for flag in flags:
             if flag.startswith("unmapped_provider_currency"):

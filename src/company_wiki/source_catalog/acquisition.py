@@ -30,6 +30,7 @@ from .resolver import (
     ResolutionStatus,
     SourceRequest,
     SourceResolver,
+    is_english_companion_title,
 )
 from .service import SourceCatalog
 from .local_inventory import LocalPrepareLimits
@@ -357,6 +358,15 @@ class AcquisitionCoordinator:
                 status=AcquisitionStatus.MISSING, resolution=resolution,
                 adapter_name=adapter.name, reason="adapter_discovery_returned_no_candidate",
             ))
+        if len(candidates) > 1 and request.market == "CN" and not request.language:
+            # FG-27: Prefer statutory Chinese filing over English companion (英文版) on CNINFO.
+            primary_cn = tuple(
+                c for c in candidates
+                if not is_english_companion_title(c.title)
+                and not (c.language or "").lower().startswith("en")
+            )
+            if primary_cn:
+                candidates = primary_cn
         if len(candidates) != 1:
             return AcquisitionDecision(AcquisitionResult(
                 schema_version=ACQUISITION_SCHEMA_VERSION,

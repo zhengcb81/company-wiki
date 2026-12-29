@@ -20,6 +20,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -228,12 +229,36 @@ def main(argv: list[str] | None = None) -> int:
     identity = {"name": args.adapter_name, "version": args.adapter_version}
     budget = None
 
-    def checkpoint(usage):
+    last_checkpoint_bytes: int | None = None
+    last_checkpoint_exchanges: int = -1
+    last_checkpoint_monotonic: float = 0.0
+    _CHECKPOINT_BYTE_STEP = 256 * 1024
+    _CHECKPOINT_INTERVAL_SECONDS = 0.5
+
+    def checkpoint(usage, *, force: bool = False):
+        nonlocal last_checkpoint_bytes, last_checkpoint_exchanges, last_checkpoint_monotonic
+        cur_bytes = int(usage.get("response_bytes", 0)) if isinstance(usage, dict) else 0
+        cur_exchanges = budget.http_exchanges_used if budget else 0
+        now = time.monotonic()
+        # FG-29: Throttle per-chunk progress checkpoints so large filings (e.g. 30-100MB
+        # 20-Fs) never flood stderr past the 1 MiB transport cap while still preserving
+        # sub-second / 256 KiB progress recovery on timeout.
+        if (
+            not force
+            and last_checkpoint_bytes is not None
+            and cur_exchanges == last_checkpoint_exchanges
+            and (cur_bytes - last_checkpoint_bytes) < _CHECKPOINT_BYTE_STEP
+            and (now - last_checkpoint_monotonic) < _CHECKPOINT_INTERVAL_SECONDS
+        ):
+            return
+        last_checkpoint_bytes = cur_bytes
+        last_checkpoint_exchanges = cur_exchanges
+        last_checkpoint_monotonic = now
         print(json.dumps({"schema_version": "1.0", "status": "progress", "adapter": identity,
                           "acquisition_usage": usage,
                           "acquisition_cost_observed": budget.cost_reported if budget else False,
                           "http_wire_bytes": budget.wire_response_bytes_used if budget else 0,
-                          "http_exchanges": budget.http_exchanges_used if budget else 0,
+                          "http_exchanges": cur_exchanges,
                           "http_observation": budget.last_http_observation if budget else None}, sort_keys=True), file=sys.stderr, flush=True)
 
     try:

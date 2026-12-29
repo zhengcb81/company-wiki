@@ -26,7 +26,12 @@ from .source_read_policy import exact_source_read_policy_sha256, source_read_pol
 from .reader import CatalogReaderUnavailable
 from .metadata_observation import observe_metadata
 from company_wiki.source_catalog.read_budget import ReadBudget
-from .resolver import SourceRequest, SourceResolver
+from .resolver import (
+    SourceRequest,
+    SourceResolver,
+    effective_filing_language,
+    is_english_companion_title,
+)
 from .catalog_read_port import CatalogReadAccess
 from .identity_candidates import iter_identity_filing_candidates
 from .location_read_contract import FilingReuseObservation as FilingReuseObservation
@@ -270,7 +275,7 @@ class SourceVersionReader:
         if not isinstance(request, SourceRequest):
             raise TypeError("request must be SourceRequest")
         resolver = self.__resolver_for_request()
-        found: list[tuple[str, str, SourceRef, str, str, bool]] = []
+        found: list[tuple[str, str, SourceRef, str, str, bool, bool]] = []
         possible_period_matches: list[SourceRef] = []
         found_scopes: list[dict] = []
         excluded: list[dict[str, object]] = []
@@ -314,8 +319,16 @@ class SourceVersionReader:
                 metadata.get("fiscal_period") != request.fiscal_period
             ):
                 continue
-            if request.language and metadata.get("language") != request.language:
-                continue
+            eff_language = effective_filing_language(
+                metadata.get("language"), document.get("title"), request.market,
+            )
+            if request.language:
+                lang_ok = eff_language == request.language or (
+                    eff_language is not None
+                    and eff_language.partition("-")[0].lower() == request.language.partition("-")[0].lower()
+                )
+                if not lang_ok:
+                    continue
             provider, provider_document_id, identities = resolver.provider_identity(metadata)
             if request.provider and (
                 provider != request.provider
@@ -350,7 +363,10 @@ class SourceVersionReader:
             published = str(document["published_date"] or "")
             retrieved = str(document.get("retrieved_at") or metadata.get("retrieved_at") or "")
             has_url = bool(metadata.get("source_url") or metadata.get("https_url"))
-            found.append((published, provider_document_id or "", ref, provider or "", retrieved, has_url))
+            is_en_companion = is_english_companion_title(document.get("title")) or (
+                (eff_language or "").lower().startswith("en")
+            )
+            found.append((published, provider_document_id or "", ref, provider or "", retrieved, has_url, is_en_companion))
             scope = qualified_source_scope(self.__catalog, ref, document)
             scope_verified = scope.authority == "source-facts"
             scope_entry = dict(scope.facts)
@@ -374,17 +390,20 @@ class SourceVersionReader:
                 return make_query_result("ambiguous", tuple(item[2] for item in found), "latest_period_or_revision_unknown")
             return make_query_result("found", (found[selected][2],), "latest_as_of")
         if len(found) > 1:
-            # FG-22: If multiple local copies represent the exact same provider filing
-            # (identical non-empty provider + provider_document_id, e.g. re-downloaded
-            # with a few bytes difference), or if dated canonical copies narrow the set
-            # to one filing, pick the newest intact copy deterministically instead of
-            # deadlocking downstream consumers with ambiguous: multiple_local_matches.
-            def _rank(entry: tuple[str, str, SourceRef, str, str, bool]) -> tuple[bool, str, bool, str, int, str]:
-                pub, _pid, ref_obj, _prov, ret, url_ok = entry
+            # FG-22 / FG-27: If multiple local copies represent the exact same provider filing
+            # (identical non-empty provider + provider_document_id), or if dated canonical copies
+            # / primary statutory CN copies (vs English companion 英文版) narrow the set to one
+            # filing, pick deterministically instead of deadlocking with multiple_local_matches.
+            def _rank(entry: tuple[str, str, SourceRef, str, str, bool, bool]) -> tuple[bool, str, bool, str, int, str]:
+                pub, _pid, ref_obj, _prov, ret, url_ok, _en = entry
                 return (bool(pub), pub, url_ok, ret, ref_obj.byte_size, ref_obj.source_id)
 
             dated = [item for item in found if item[0]]
             pool = dated if dated else found
+            if request.market == "CN" and not request.language and len(pool) > 1:
+                primary_cn = [item for item in pool if not item[6]]
+                if primary_cn:
+                    pool = primary_cn
             provider_keys = {(item[3], item[1]) for item in pool if item[3] and item[1]}
             if len(pool) == 1:
                 found = pool

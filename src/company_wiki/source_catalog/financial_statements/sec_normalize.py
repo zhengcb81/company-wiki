@@ -35,7 +35,7 @@ from .normalize import (
     NormalizedRow,
 )
 
-NORMALIZER_VERSION = "financial-statements-normalizer-sec/1.1.0"
+NORMALIZER_VERSION = "financial-statements-normalizer-sec/1.2.0"
 
 SEC_STATEMENT_SOURCE = "companyfacts"
 
@@ -77,8 +77,10 @@ SLOTS: dict[str, tuple[_Slot, ...]] = {
     "income_statement": (
         _Slot("revenue",
               ("RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues",
-               "RevenueFromContractWithCustomerIncludingAssessedTax"),
-              ("Revenue", "RevenueFromContractsWithCustomers")),
+               "RevenueFromContractWithCustomerIncludingAssessedTax",
+               "RevenuesNetOfInterestExpense"),
+              ("Revenue", "RevenueFromContractsWithCustomers",
+               "RevenueAndOperatingIncome")),
         _Slot("cost_of_revenue",
               ("CostOfRevenue", "CostOfGoodsAndServicesSold"),
               ("CostOfSales",)),

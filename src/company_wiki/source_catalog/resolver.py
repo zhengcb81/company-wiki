@@ -144,6 +144,32 @@ def _candidate_publication_status(qualification: SourceQualification) -> str:
     return "known"
 
 
+def is_english_companion_title(title: str | None) -> bool:
+    """Return True when a CN/HK disclosure title explicitly marks an English companion version."""
+    if not title:
+        return False
+    lowered = title.lower()
+    return (
+        "英文版" in title
+        or "英文摘要" in title
+        or "english version" in lowered
+        or "english edition" in lowered
+    )
+
+
+def effective_filing_language(
+    language: str | None,
+    title: str | None,
+    market: str | None,
+) -> str | None:
+    """Correct mislabeled CNINFO English companion filings tagged as zh-CN."""
+    clean = str(language or "").strip() or None
+    if market == "CN" and is_english_companion_title(title):
+        if clean is None or clean.lower().startswith("zh"):
+            return "en"
+    return clean
+
+
 class ResolutionStatus(str, Enum):
     """Resolution outcome for query-before-download reuse.
 
@@ -1647,7 +1673,9 @@ class SourceResolver:
             )
             form_type = str(metadata.get("form_type") or "").strip() or None
             fiscal_period = str(metadata.get("fiscal_period") or "").strip() or None
-            language = str(metadata.get("language") or "").strip() or None
+            language = effective_filing_language(
+                metadata.get("language"), document.get("title"), request.market,
+            )
             if url_identity:
                 # A missing field in an old sidecar does not invalidate a
                 # confirmed asset. Explicit contradictory facts still do.
@@ -1667,8 +1695,8 @@ class SourceResolver:
                 trace.append(f"{document['title']}: fiscal_period_mismatch")
                 continue
             language_matches = language == request.language or (
-                url_identity and language is not None and request.language is not None
-                and language.partition("-")[0] == request.language.partition("-")[0]
+                language is not None and request.language is not None
+                and language.partition("-")[0].lower() == request.language.partition("-")[0].lower()
             )
             if request.language and not language_matches:
                 trace.append(f"{document['title']}: language_mismatch")
@@ -1837,6 +1865,17 @@ class SourceResolver:
         def _pick_unique_same_filing(handles: list[SourceHandle]) -> SourceHandle | None:
             dated = [h for h in handles if h.published_date]
             pool = dated if dated else handles
+            if request.market == "CN" and not request.language and len(pool) > 1:
+                # FG-27: CNINFO issuers often publish both the statutory Chinese
+                # filing and an English companion (英文版). Unless the caller
+                # explicitly requests English, prefer the statutory Chinese copy.
+                primary_cn = [
+                    h for h in pool
+                    if not is_english_companion_title(h.title)
+                    and not (h.language or "").lower().startswith("en")
+                ]
+                if primary_cn:
+                    pool = primary_cn
             if len(pool) == 1:
                 return pool[0]
             provider_keys = {
