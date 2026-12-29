@@ -249,12 +249,15 @@ def discover_hk(
             "sdk_company_profile": {"provider": profile.provider, "company_id": profile.company_id,
                                     "company_name": profile.company_name, "ticker": profile.ticker},
         }
-        if _matches(request, value):
-            try:
-                value["fiscal_year_basis"] = hk_title_year(candidate.title, candidate.fiscal_year)
-            except FiscalMetadataError as exc:
+        try:
+            fy_basis = hk_title_year(candidate.title, candidate.fiscal_year)
+        except FiscalMetadataError as exc:
+            if _matches(request, value):
                 unresolved.append(exc)
-                continue
+            continue
+        value["fiscal_year"] = fy_basis["year"]
+        value["fiscal_year_basis"] = fy_basis
+        if _matches(request, value):
             values.append(value)
     if not values and unresolved:
         raise unresolved[0]

@@ -66,10 +66,32 @@ def sec_period(report_date: str | None, fiscal_year_end: str | None, form: str) 
     return matches[0]
 
 
+_HK_CROSS_YEAR_RE = re.compile(
+    r"(?<!\d)(?<!\d[-/])(?P<y1>(?:19|20|21)\d{2})\s*年?\s*"
+    r"(?:/|-|–|—|~|至|到|\bto\b)\s*"
+    r"(?P<y2>(?:19|20|21)\d{2}|\d{2})(?!\d)(?![-/]\d)",
+    re.IGNORECASE,
+)
+
+
 def hk_title_year(title: str, sdk_year: int) -> dict[str, Any]:
     text = unicodedata.normalize("NFKC", title)
     text = text.translate(str.maketrans("零〇一二三四五六七八九", "00123456789"))
     years = {int(value) for value in re.findall(r"(?<!\d)(?:19|20|21)\d{2}(?!\d)", text)}
+    spans = list(_HK_CROSS_YEAR_RE.finditer(text))
+    if len(spans) == 1:
+        y1 = int(spans[0].group("y1"))
+        y2_raw = spans[0].group("y2")
+        y2 = int(y2_raw) if len(y2_raw) == 4 else (y1 + 1 if int(y2_raw) == (y1 + 1) % 100 else -1)
+        if y2 == y1 + 1 and years.issubset({y1, y2}) and sdk_year in {y1, y2}:
+            return {
+                "kind": "explicit_cross_year_title",
+                "title": title,
+                "year": y2,
+                "span_start_year": y1,
+                "span_end_year": y2,
+                "sdk_year": sdk_year,
+            }
     if years != {sdk_year}:
         raise FiscalMetadataError("HK title does not prove one matching fiscal year")
     return {"kind": "explicit_title_year", "title": title, "year": sdk_year}

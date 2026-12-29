@@ -224,6 +224,50 @@ def test_hk_irrelevant_unresolved_candidate_does_not_block_requested_report():
     assert values[0]["fiscal_year"] == 2025
 
 
+def test_hk_cross_year_annual_report_maps_to_ending_fiscal_year():
+    """FG-39: HK 03-31 FY annual reports titled '2025/2026' map to ending FY2026."""
+    from company_wiki.source_catalog.dayu_sdk_bridge import discover_hk
+
+    class CrossYearHK(FakeHK):
+        def list_report_candidates(self, query, profile):
+            return (
+                HKCandidate(
+                    source_id="HK-DOC-2026",
+                    title="二零二五年至二零二六年年度報告",
+                    filing_date="2026-07-23",
+                    fiscal_year=2025,
+                ),
+                HKCandidate(
+                    source_id="HK-DOC-2025",
+                    title="二零二四年至二零二五年年度報告",
+                    filing_date="2025-07-24",
+                    fiscal_year=2024,
+                ),
+            )
+
+    req_2026 = SourceRequest(
+        entity="津上机床中国", market="HK", security_id="0700.HK",
+        document_kind="annual_report", fiscal_year=2026,
+        as_of_date="2026-12-29", allow_download=True,
+    )
+    vals_2026 = discover_hk(req_2026, CrossYearHK(), query_type=SimpleNamespace)
+    assert len(vals_2026) == 1
+    assert vals_2026[0]["fiscal_year"] == 2026
+    assert vals_2026[0]["provider_document_id"] == "HK-DOC-2026"
+    assert vals_2026[0]["fiscal_year_basis"]["kind"] == "explicit_cross_year_title"
+    assert vals_2026[0]["fiscal_year_basis"]["sdk_year"] == 2025
+
+    req_2025 = SourceRequest(
+        entity="津上机床中国", market="HK", security_id="0700.HK",
+        document_kind="annual_report", fiscal_year=2025,
+        as_of_date="2026-12-29", allow_download=True,
+    )
+    vals_2025 = discover_hk(req_2025, CrossYearHK(), query_type=SimpleNamespace)
+    assert len(vals_2025) == 1
+    assert vals_2025[0]["fiscal_year"] == 2025
+    assert vals_2025[0]["provider_document_id"] == "HK-DOC-2025"
+
+
 def test_hk_english_is_not_claimed_when_sdk_filters_english_announcements():
     from company_wiki.source_catalog.dayu_sdk_bridge import discover_hk, DayuBridgeError
     request = SourceRequest(entity="Consumer", market="HK", security_id="0700.HK", language="en",

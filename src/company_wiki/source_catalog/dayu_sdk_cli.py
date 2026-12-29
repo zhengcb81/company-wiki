@@ -33,7 +33,7 @@ from .bounded_http import (
     BudgetedAsyncHTTPTransport, BudgetedHTTPTransport, ProviderBudgetStop,
     bounded_sleep, usage_receipt,
 )
-from .dayu_fiscal_metadata import verify_sec_primary
+from .dayu_fiscal_metadata import hk_title_year, verify_sec_primary
 from .dayu_sdk_bridge import DayuBridgeError, discover_hk, discover_sec
 from .download_budget import AcquisitionBudget
 from .source_request import SourceRequest
@@ -196,10 +196,16 @@ def _hk_operation(action, payload, budget, scratch, staging, identity, checkpoin
             )
         candidate, raw = _candidate(payload, "HK")
         sdk_candidate = CnReportCandidate(**raw["sdk_report_candidate"])
+        raw_basis = raw.get("fiscal_year_basis")
+        fy_basis = raw_basis if isinstance(raw_basis, dict) else {}
+        expected_sdk_year = fy_basis.get("sdk_year", candidate.fiscal_year)
         if (sdk_candidate.source_url != candidate.source_url
             or sdk_candidate.source_id != candidate.provider_document_id
-            or sdk_candidate.fiscal_year != candidate.fiscal_year
-            or sdk_candidate.fiscal_period != candidate.fiscal_period):
+            or not isinstance(expected_sdk_year, int)
+            or isinstance(expected_sdk_year, bool)
+            or sdk_candidate.fiscal_year != expected_sdk_year
+            or sdk_candidate.fiscal_period != candidate.fiscal_period
+            or hk_title_year(candidate.title, expected_sdk_year)["year"] != candidate.fiscal_year):
             raise DayuBridgeError("invalid_candidate", "HK SDK record differs from selected target")
         asset = downloader.download_report_pdf(sdk_candidate)
         path = asset.pdf_path.resolve(strict=True)

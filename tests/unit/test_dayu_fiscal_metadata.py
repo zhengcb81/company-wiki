@@ -39,9 +39,33 @@ def test_hk_title_year_proves_sdk_label(title, year):
     assert hk_title_year(title, year)["year"] == year
 
 
+@pytest.mark.parametrize("title,sdk_year,expected_year", [
+    ("2024/2025年報", 2024, 2025),
+    ("2024/2025年報", 2025, 2025),
+    ("2024至2025年報", 2025, 2025),
+    ("二零二五年至二零二六年年度報告", 2025, 2026),
+    ("2025/26 Annual Report", 2025, 2026),
+    ("二零二五／二六年報", 2025, 2026),
+    ("2025-2026年度報告", 2026, 2026),
+    ("1999/00 Annual Report", 1999, 2000),
+])
+def test_hk_cross_year_title_resolves_canonical_ending_fiscal_year(title, sdk_year, expected_year):
+    from company_wiki.source_catalog.dayu_fiscal_metadata import hk_title_year
+    basis = hk_title_year(title, sdk_year)
+    assert basis["kind"] == "explicit_cross_year_title"
+    assert basis["year"] == expected_year
+    assert basis["sdk_year"] == sdk_year
+
+
 @pytest.mark.parametrize("title,year", [
-    ("年度報告", 2026), ("2024年年度報告", 2025),
-    ("2024/2025年報", 2024), ("2024至2025年報", 2025),
+    ("年度報告", 2026),
+    ("2024年年度報告", 2025),
+    ("2023至2025年報", 2025),
+    ("2024/2026年報", 2026),
+    ("2024/2025年報", 2023),
+    ("2024/2025年報", 2026),
+    ("2024年及2025年年度報告", 2025),
+    ("2011-12-31年度報告", 2012),
 ])
 def test_hk_missing_ambiguous_or_mismatched_year_is_not_filing_year_fallback(title, year):
     from company_wiki.source_catalog.dayu_fiscal_metadata import hk_title_year, FiscalMetadataError
