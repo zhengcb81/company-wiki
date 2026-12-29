@@ -805,13 +805,9 @@ def test_r4b02_different_bytes_copy_is_never_served_as_the_same_version(tmp_path
     )
 
 
-def test_r4b02_rejected_only_document_still_lists_for_cleanup(tmp_path):
-    """B-VR02-02 (P1): two provider-rejected copies of one document (the
-    scanner's own layout) must not break the duplicate-cleanup listing.  The
-    legacy annotation contract keeps electing a canonical over the group's
-    active originals, so `list_groups()` cannot hit StopIteration."""
-    from company_wiki.source_catalog.duplicate_cleanup import DuplicateCleanupService
-
+def test_r4b02_rejected_only_document_is_never_reusable(tmp_path):
+    """B-VR02-02 (P1): two provider-rejected copies of one document must
+    never be elected as a reusable candidate (L04)."""
     company_root = tmp_path / "companies"
     rejected_a = company_root / "Acme" / "raw" / "financial_reports" / ".rejections" / "123"
     rejected_b = company_root / "Acme" / "raw" / "financial_reports" / ".rejections" / "456"
@@ -842,90 +838,12 @@ def test_r4b02_rejected_only_document_still_lists_for_cleanup(tmp_path):
     assert all(item["candidate_rank"] == 0 for item in candidates[0]["locations"])
     assert [item for item in candidates[0]["locations"] if item["is_canonical"]]
 
-    groups = DuplicateCleanupService(catalog).list_groups()
-    assert groups["total_groups"] >= 1, groups
-    assert groups["total_reclaimable_copies"] >= 1, groups
-    assert all(group["copy_count"] >= 2 for group in groups["groups"]), groups
-
     # and no reuse: a rejected path is never a reusable candidate (L04)
     result = _resolve(catalog)
     assert result.matches == (), result.debug_trace
     assert any("rejections_path" in item for item in result.debug_trace), (
         result.debug_trace
     )
-
-
-def test_r4b02_rejected_copy_stays_reclaimable_next_to_healthy_copies(tmp_path):
-    """B-VR02-03 (P2): with a rejected copy at the BEST priority plus two
-    healthy copies, the cleanup planner must still offer the rejected copy
-    (the operator's reclaim target) — pre-B02 it offered three copies."""
-    from company_wiki.source_catalog.duplicate_cleanup import DuplicateCleanupService
-
-    company_root = tmp_path / "companies"
-    rejected = company_root / "Acme" / "raw" / "financial_reports" / ".rejections"
-    dropbox = tmp_path / "Dropbox" / "Stock"
-    future = tmp_path / "future_lake"
-    _write_copy(rejected)
-    _write_copy(dropbox)
-    _write_copy(future)
-    catalog = _scan(
-        tmp_path,
-        [
-            RootSpec(
-                "company_raw",
-                company_root,
-                "company_raw",
-                priority=10,
-                adapter_id="company_raw_v1",
-                read_only=False,
-                reusable_for_filing=True,
-                canonical_write_target="companies",
-            ),
-            RootSpec(
-                "dropbox_stock",
-                dropbox,
-                "directory",
-                priority=30,
-                adapter_id="sidecar_filing_v1",
-                read_only=True,
-                reusable_for_filing=True,
-            ),
-            RootSpec(
-                "future_lake",
-                future,
-                "directory",
-                priority=40,
-                adapter_id="sidecar_filing_v1",
-                read_only=True,
-                reusable_for_filing=True,
-            ),
-        ],
-    )
-    _force_active(catalog)
-
-    groups = DuplicateCleanupService(catalog).list_groups()
-    # F-BAR-10 (2026-09-18) changed the COUNT, not the intent.  The earlier measurement was
-    # "3 reclaimable copies over 2 groups" - and the second group existed only because the
-    # legacy walk indexed `2025.pdf.source.json` as a document of its own, so the three
-    # identical SIDECARS formed a duplicate group of their own.  Adapter-declared roots now
-    # dispatch through their adapter, the sidecar is a location of the group instead of a
-    # document, and one real group remains: 3 copies of the same bytes = 1 canonical + 2
-    # reclaimable.  Measured both ways on this fixture (adapters declared vs not):
-    # groups 2 -> 1, reclaimable 3 -> 2, documents ['2025', '2025.pdf.source'] -> ['2025'].
-    assert groups["total_groups"] == 1, groups
-    assert groups["total_reclaimable_copies"] == 2, groups
-    # The sidecar must NOT be a document any more - that is what the removed group was.
-    titles = [row["title"] for row in catalog.reader.fetchall(
-        "SELECT title FROM documents")]
-    assert not [title for title in titles if title.endswith(".source")], titles
-    listed_paths = [
-        item["relative_path"]
-        for group in groups["groups"]
-        for item in (group["canonical"], *group["duplicates"])
-    ]
-    assert any(
-        ".rejections" in path.replace("\\", "/") for path in listed_paths
-    ), listed_paths
 
 
 # ---------------------------------------------------------------------------

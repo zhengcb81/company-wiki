@@ -33,8 +33,6 @@ def _catalog(tmp_path: Path):
 
 
 def _policy_file(catalog, policy_hash: str) -> None:
-    from company_wiki.source_catalog.runtime_policy import snapshot_hash
-
     policy = {
         "schema_version": "1.0",
         "policy_hash": policy_hash,
@@ -45,7 +43,9 @@ def _policy_file(catalog, policy_hash: str) -> None:
         "active_cohorts": ["cohort-1"],
         "updated_at": "2026-08-11T00:00:00Z",
     }
-    policy["snapshot_sha256"] = snapshot_hash(policy)
+    policy["snapshot_sha256"] = hashlib.sha256(
+        json.dumps(policy, sort_keys=True).encode("utf-8")
+    ).hexdigest()
     catalog.config.catalog_dir.mkdir(parents=True, exist_ok=True)
     (catalog.config.catalog_dir / "runtime_policy.json").write_text(
         json.dumps(policy, ensure_ascii=False), encoding="utf-8")

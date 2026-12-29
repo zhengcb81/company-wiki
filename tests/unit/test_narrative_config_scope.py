@@ -111,12 +111,12 @@ def test_explicit_independent_provider_does_not_rebuild_full_config(isolated_con
     assert scopes == [True]
 
 
-def test_full_configuration_still_checks_search_and_legacy_path(isolated_config, monkeypatch):
+def test_full_configuration_still_checks_legacy_path(isolated_config, monkeypatch):
     path, _, _ = isolated_config
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
     with pytest.raises(ValueError) as error:
         Config.load(path)
-    assert "TAVILY_API_KEY" in str(error.value) and "Wiki" in str(error.value)
+    assert "Wiki" in str(error.value)
 
 
 @pytest.mark.parametrize("test_environment", [False, True])

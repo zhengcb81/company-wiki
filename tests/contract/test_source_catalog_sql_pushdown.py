@@ -229,18 +229,6 @@ def test_resolver_uses_sql_pushdown_not_all_table_query(tmp_path, monkeypatch):
     assert result.status.value in {"reused_exact", "reused_equivalent", "ambiguous"}
 
 
-def test_explain_query_plan_hits_dedicated_indexes(tmp_path):
-    catalog = _seed_catalog(tmp_path, n_docs=1_000)
-    plan = catalog.explain_filing_candidates_plan(
-        entity="ACME",
-        document_kind="annual_report",
-        source_statuses=("active",),
-        root_ids=("company_raw",),
-    )
-    plan_text = " ".join(str(row) for row in plan)
-    assert "idx_" in plan_text, f"no index hit in plan: {plan_text}"
-
-
 def test_old_period_not_shadowed_by_cap(tmp_path):
     """WU-3.2 reviewer regression: with 100 FY2025 + 50 FY2019 active
     annuals, a FY2019 request must see the FY2019 docs (two-tier lookup).

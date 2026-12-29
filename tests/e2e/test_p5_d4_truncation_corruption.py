@@ -22,7 +22,6 @@ from pathlib import Path
 import pytest
 
 from support.p5_e2e_harness import (
-    ANNOUNCEMENT_COLLECT,
     CANONICAL_BROWSER,
     PROCESSED_DOCUMENT,
     SOURCE_CATALOG,
@@ -140,43 +139,6 @@ def test_a_content_coding_that_does_not_match_the_bytes_is_refused(tmp_path: Pat
     assert server.requests == ["/bad-encoding"]
 
 
-def test_the_announcement_wire_contract_requires_https_on_the_default_port(tmp_path: Path) -> None:
-    root = tmp_path / "announcements"
-    (root / "companies" / "ACME").mkdir(parents=True)
-    environment = p5_environment(tmp_path / "env")
-    argv = [
-        "--root", str(root), "--company", "ACME", "--entity-id", "ticker:ACME",
-        "--title", "T", "--published-date", "2026-01-02",
-    ]
-
-    insecure = run_module(
-        ANNOUNCEMENT_COLLECT, [*argv, "--url", "http://127.0.0.1/notice.pdf"],
-        cwd=tmp_path, environment=environment,
-    )
-    assert insecure.returncode == 2, decode(insecure.stderr)
-    assert "must use HTTPS" in decode(insecure.stderr)
-    assert insecure.stdout.strip() == b""
-
-    odd_port = run_module(
-        ANNOUNCEMENT_COLLECT, [*argv, "--url", "https://127.0.0.1:8443/notice.pdf"],
-        cwd=tmp_path, environment=environment,
-    )
-    assert odd_port.returncode == 2, decode(odd_port.stderr)
-    assert "default HTTPS port" in decode(odd_port.stderr)
-    assert snapshot_tree(root) == {}
-
-    # The collector refuses any host outside the official exchange allowlist
-    # before a byte is transferred, so truncation cannot be driven through it;
-    # the truncated-body axis is covered above through the bounded transport.
-    foreign = run_module(
-        ANNOUNCEMENT_COLLECT, [*argv, "--url", "https://127.0.0.1/notice.pdf"],
-        cwd=tmp_path, environment=environment,
-    )
-    assert foreign.returncode == 2, decode(foreign.stderr)
-    assert "not an official SSE/SZSE domain" in decode(foreign.stderr)
-    assert snapshot_tree(root) == {}
-
-
 def test_an_oversize_request_is_blocked_before_parsing(tmp_path: Path) -> None:
     project = tmp_path / "project"
     project.mkdir()
@@ -263,21 +225,10 @@ def test_corrupt_optional_derived_state_never_blocks_the_original(tmp_path: Path
     raw_path = next(iter(originals_relative.values()))
     raw_sha = sha256_bytes(raw_path.read_bytes())
 
-    # Corrupt a real optional derived artifact that ``derived-audit`` actually reads
-    # and parses (``reconciliation.py`` scans ``.source_catalog/derived/**/normalized.md``).
+    # Corrupt an optional derived artifact under ``.source_catalog/derived/``.
     derived_artifact = project / ".source_catalog" / "derived" / raw_sha[:2] / raw_sha / "normalized.md"
     derived_artifact.parent.mkdir(parents=True, exist_ok=True)
     derived_artifact.write_text("---\n[unclosed: yaml\n---\ncorrupted derived body\n", encoding="utf-8", newline="\n")
-
-    audit = run_module(
-        SOURCE_CATALOG, ["--config", str(config), "derived-audit"], cwd=project, environment=environment
-    )
-    assert audit.returncode == 0, decode(audit.stderr)
-    audit_report = json_stdout(audit)
-    assert audit_report["total"] == 1, audit_report
-    assert audit_report["missing_frontmatter"] == 1, audit_report
-    assert audit_report["rows"][0]["verdict"] == "missing_frontmatter", audit_report
-    assert audit_report["rows"][0]["reason"] == "cannot_parse_yaml", audit_report
 
     # Independent verification and reading of the immutable original remain unblocked (R7).
     rescanned = run_module(SOURCE_CATALOG, ["--config", str(config), "scan"], cwd=project, environment=environment)

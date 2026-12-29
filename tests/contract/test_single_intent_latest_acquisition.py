@@ -437,12 +437,6 @@ def test_close_gap_cli_uses_one_intent_and_optional_scope_file(
 
     project = tmp_path / "project"
     config = _write_configs(project)
-    from company_wiki.source_catalog.runtime_policy import build_snapshot
-    policy_dir = project / ".source_catalog"
-    policy_dir.mkdir(exist_ok=True)
-    (policy_dir / "runtime_policy.json").write_text(json.dumps(build_snapshot({
-        "schema_version": "2.0", "mode": "steady", "policy_hash": "a" * 64,
-        "updated_at": "2026-10-07T00:00:00Z"})), encoding="utf-8")
     acquisition_config = project / "config/source_acquisition.yaml"
     acquisition_config.write_text("{}", encoding="utf-8")
     adapter = BoundedAdapter()

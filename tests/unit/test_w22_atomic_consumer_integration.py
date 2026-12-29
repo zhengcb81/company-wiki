@@ -85,24 +85,3 @@ def test_persist_projection_target_valid_while_legacy_stage_would_break(
     payload = json.loads(destination.read_text(encoding="utf-8"))
     assert payload["projection_id"] == projection_id
     assert payload["projection_sha256"] == projection.projection_sha256
-
-
-def test_source_catalog_atomic_write_survives_legacy_boundary(tmp_path):
-    # The other production entry (SourceCatalog index/CSV writer) on the same
-    # boundary: destination valid at 247 characters, the legacy staging shape
-    # for it would cross the limit by exactly one character, and the bounded
-    # 20-character stage name fits with one character to spare.
-    padding = NATIVE_LIMIT - LEGACY_STAGE_OVERHEAD - (
-        len(str(tmp_path)) + 1 + len("index.md"))
-    if padding < 1:
-        pytest.skip("host pytest temp too deep to fit the legacy boundary")
-    from company_wiki.source_catalog.service import SourceCatalog
-
-    parent = tmp_path / ("c" * padding)
-    parent.mkdir()
-    destination = parent / "index.md"
-    assert len(str(destination)) <= NATIVE_LIMIT
-    assert len(str(destination)) + LEGACY_STAGE_OVERHEAD > NATIVE_LIMIT
-    SourceCatalog._atomic_write(destination, "# sealed index\n")
-    assert destination.read_text(encoding="utf-8") == "# sealed index\n"
-    assert list(parent.iterdir()) == [destination]

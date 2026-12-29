@@ -136,8 +136,8 @@ staging_root: \"${PROJECT_ROOT}/.source_catalog/staging\"
 timeout_seconds: 30
 adapters:
   cn: {name: cn-adapter, version: 1.0.0, interface: json_command_v1, project_root: \"${PROJECT_ROOT}/cn\", config_root: null, command: [\"${PYTHON_EXECUTABLE}\", \"-m\", \"cn.cli\"]}
-  hk: {name: hk-adapter, version: 1.0.0, interface: dayu_cli_v1, project_root: \"${PROJECT_ROOT}/hk\", config_root: \"${PROJECT_ROOT}/hk\", command: [\"${PYTHON_EXECUTABLE}\", \"-m\", \"dayu.cli\"]}
-  us: {name: us-adapter, version: 1.0.0, interface: dayu_cli_v1, project_root: \"${PROJECT_ROOT}/us\", config_root: \"${PROJECT_ROOT}/us\", command: [\"${PYTHON_EXECUTABLE}\", \"-m\", \"dayu.cli\"]}
+  hk: {name: hk-adapter, version: 1.0.0, interface: dayu_sdk_bounded_v1, supports_acquisition_budget: true, project_root: \"${PROJECT_ROOT}/hk\", config_root: null, command: [\"${PYTHON_EXECUTABLE}\", \"-m\", \"dayu.cli\"]}
+  us: {name: us-adapter, version: 1.0.0, interface: dayu_sdk_bounded_v1, supports_acquisition_budget: true, project_root: \"${PROJECT_ROOT}/us\", config_root: null, command: [\"${PYTHON_EXECUTABLE}\", \"-m\", \"dayu.cli\"]}
 """,
         encoding="utf-8",
     )
@@ -160,8 +160,10 @@ adapters:
     assert registry.cn.supports_acquisition_budget is False
     assert registry.hk.name == "hk-adapter"
     assert registry.us.name == "us-adapter"
-    assert registry.hk.__class__.__name__ == "DayuCliDownloadAdapter"
-    assert registry.us.__class__.__name__ == "DayuCliDownloadAdapter"
+    assert registry.hk.supports_acquisition_budget is True
+    assert registry.us.supports_acquisition_budget is True
+    assert registry.hk.__class__.__name__ == "JsonCommandAdapter"
+    assert registry.us.__class__.__name__ == "JsonCommandAdapter"
     assert config.staging_root == project / ".source_catalog" / "staging"
     assert args.allow_download is False
     assert registry.cn.scratch_parent == config.staging_root

@@ -50,16 +50,10 @@ def _ensure_args(config: Path, *extra: str) -> list[str]:
 
 @pytest.mark.parametrize("legacy_flag", [(), ("--allow-acquisition-while-paused",)])
 def test_explicit_ensure_download_does_not_consult_legacy_worker_state(
-    tmp_path, capsys, monkeypatch, legacy_flag
+    tmp_path, capsys, legacy_flag
 ):
     config = _write_configs(tmp_path / "project")
-    controller_calls: list[dict] = []
-
-    def unexpected_worker_controller(**kwargs):
-        controller_calls.append(kwargs)
-        return object()
-
-    monkeypatch.setattr(cli, "WorkerController", unexpected_worker_controller)
+    assert not hasattr(cli, "WorkerController")
 
     code = cli.main(_ensure_args(config, *legacy_flag))
     err = capsys.readouterr().err
@@ -69,11 +63,11 @@ def test_explicit_ensure_download_does_not_consult_legacy_worker_state(
     assert code == 1
     assert json.loads(err)["error_type"] == "fatal"
     assert "source acquisition is paused" not in err
-    assert controller_calls == []
 
 
-def test_close_gap_does_not_consult_legacy_worker_state(tmp_path, capsys, monkeypatch):
+def test_close_gap_does_not_consult_legacy_worker_state(tmp_path, capsys):
     config = _write_configs(tmp_path / "project")
+    assert not hasattr(cli, "WorkerController")
     binding = tmp_path / "binding.json"
     binding.write_text(
         json.dumps(
@@ -90,13 +84,6 @@ def test_close_gap_does_not_consult_legacy_worker_state(tmp_path, capsys, monkey
         ),
         encoding="utf-8",
     )
-    controller_calls: list[dict] = []
-
-    def unexpected_worker_controller(**kwargs):
-        controller_calls.append(kwargs)
-        return object()
-
-    monkeypatch.setattr(cli, "WorkerController", unexpected_worker_controller)
 
     code = cli.main(
         [
@@ -118,4 +105,3 @@ def test_close_gap_does_not_consult_legacy_worker_state(tmp_path, capsys, monkey
     assert code == 1
     assert json.loads(err)["error_type"] == "fatal"
     assert "source acquisition is paused" not in err
-    assert controller_calls == []

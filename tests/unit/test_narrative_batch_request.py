@@ -4,7 +4,12 @@ from copy import deepcopy
 
 import pytest
 
+from company_wiki.automation.models import canonical_json_hash
 from company_wiki.source_contract import source_id_for_sha256
+
+
+def _fingerprint(req) -> str:
+    return canonical_json_hash(req.to_dict())
 
 
 def _request():
@@ -31,7 +36,7 @@ def test_exact_sources_are_folded_and_money_is_integer_micro_usd():
     actual = _parse(raw)
     assert len(actual.sources) == 1
     assert actual.max_micro_usd == 100000
-    assert actual.input_hash == expected.input_hash
+    assert _fingerprint(actual) == _fingerprint(expected)
     assert actual.model_options["max_output_tokens"] == 2400
 
 
@@ -50,17 +55,17 @@ def test_zero_cost_allows_a_run_that_can_skip_but_will_not_fund_a_paid_attempt()
 
 
 def test_changes_of_prompt_model_pricing_or_limits_do_not_reuse_a_run_hash():
-    original = _parse(_request()).input_hash
+    original = _fingerprint(_parse(_request()))
     for field, value in [("max_tokens", 10), ("profile", "P4")]:
         raw = _request()
         raw[field] = value
-        assert _parse(raw).input_hash != original
+        assert _fingerprint(_parse(raw)) != original
     raw = _request()
     raw["model"]["model_id"] = "different-model"
-    assert _parse(raw).input_hash != original
+    assert _fingerprint(_parse(raw)) != original
     raw = _request()
     raw["pricing"]["version"] = "different-rates"
-    assert _parse(raw).input_hash != original
+    assert _fingerprint(_parse(raw)) != original
 
 
 def test_secret_values_are_never_accepted_as_runtime_options():
@@ -83,7 +88,7 @@ def test_conflicting_ref_for_the_same_document_is_refused():
 def test_normalized_request_can_be_serialized_and_resumed_without_hash_drift():
     request = _parse(_request())
     resumed = _parse(request.to_dict())
-    assert resumed.input_hash == request.input_hash
+    assert _fingerprint(resumed) == _fingerprint(request)
     assert resumed.max_micro_usd == request.max_micro_usd
 
 
@@ -98,6 +103,5 @@ def test_programmatic_finite_duration_roundtrip_preserves_normalized_intent(sche
         raw["items"] = [{"kind": "raw", "source_ref": ref} for ref in raw.pop("sources")]
     request = replace(_parse(raw), max_seconds=seconds)
     resumed = _parse(json.loads(json.dumps(request.to_dict())))
-    assert resumed.request_sha256 == request.request_sha256
-    assert resumed.input_hash == request.input_hash
-    assert _parse({**request.to_dict(), "max_seconds": seconds + 1}).request_sha256 != request.request_sha256
+    assert _fingerprint(resumed) == _fingerprint(request)
+    assert _fingerprint(_parse({**request.to_dict(), "max_seconds": seconds + 1})) != _fingerprint(request)

@@ -252,7 +252,7 @@ def detect_heading_level(
         stripped.endswith(".") and len(stripped) > 65
     ):
         return 0
-    if unit_kind in {"heading", "section_heading", "slide_title"}:
+    if unit_kind in {"heading", "section_heading", "slide_title", "docx_heading", "html_heading"}:
         if _LEVEL1_HEADING_RE.match(stripped):
             return 1
         if _LEVEL2_HEADING_RE.match(stripped):
@@ -316,16 +316,20 @@ def build_section_tree(units: Sequence[NarrativeUnit]) -> tuple[SectionAssignmen
             assignments.append(SectionAssignment(level, path, role))
             continue
 
-        font_size = meta.get("max_font_size")
-        body_size = meta.get("body_font_size")
-        is_bold = bool(meta.get("is_bold", False))
-        level = detect_heading_level(
-            unit.raw_text,
-            font_size=float(font_size) if isinstance(font_size, (int, float)) else None,
-            body_font_size=float(body_size) if isinstance(body_size, (int, float)) else None,
-            is_bold=is_bold,
-            unit_kind=unit.unit_kind,
-        )
+        explicit_level = meta.get("heading_level")
+        if isinstance(explicit_level, int) and not isinstance(explicit_level, bool) and explicit_level >= 1:
+            level = explicit_level
+        else:
+            font_size = meta.get("max_font_size")
+            body_size = meta.get("body_font_size")
+            is_bold = bool(meta.get("is_bold", False))
+            level = detect_heading_level(
+                unit.raw_text,
+                font_size=float(font_size) if isinstance(font_size, (int, float)) else None,
+                body_font_size=float(body_size) if isinstance(body_size, (int, float)) else None,
+                is_bold=is_bold,
+                unit_kind=unit.unit_kind,
+            )
         if level > 0:
             heading_text = " ".join(unit.raw_text.strip().split())
             while stack and stack[-1][0] >= level:

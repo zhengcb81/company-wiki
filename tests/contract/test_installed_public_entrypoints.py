@@ -112,7 +112,7 @@ def installed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     # Reuse installed CI dependencies without processing host .pth files,
     # which can inject an editable checkout and make the wheel test vacuous.
     detected = _run(
-        [str(python), "-I", "-c",
+        [str(python), "-I", "-X", "utf8", "-c",
          "import sys, sysconfig; print(sysconfig.get_path('purelib')); print(sys.prefix)"],
         cwd=empty_cwd,
     )
@@ -186,11 +186,21 @@ def test_installed_import_resolves_inside_the_venv_without_the_checkout(installe
     assert installed_module.is_relative_to(installed["venv"].resolve()), installed_module
     assert "site-packages" in installed_module.parts
     # The Windows short-path fixture may put our disposable wheel venv and
-    # blank cwd below this checkout. Neither directory can serve checkout code.
+    # blank cwd below this checkout, and running under a repo-local .venv
+    # exposes its third-party site-packages via fixture_dependencies.pth.
+    # None of those directories can serve checkout source code.
     scratch = installed["venv"].parent.resolve()
+    host_deps = {
+        Path(sysconfig.get_path(name)).resolve() for name in ("purelib", "platlib")
+    }
     import_paths = tuple(Path(entry).resolve() for entry in lines[1:] if entry)
-    leaked = tuple(path for path in import_paths
-                   if path.is_relative_to(ROOT) and not path.is_relative_to(scratch))
+    leaked = tuple(
+        path
+        for path in import_paths
+        if path.is_relative_to(ROOT)
+        and not path.is_relative_to(scratch)
+        and path not in host_deps
+    )
     assert not leaked, leaked
 
 

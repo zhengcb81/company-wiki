@@ -147,18 +147,22 @@ def test_ocr_follows_relationship_and_content_type_after_picture_part_rename(fol
     assert line.metadata["source_locator"] == original_line.metadata["source_locator"]
     assert line.unit_id != original_line.unit_id  # The original package changed.
     replayer = FakeOCR()
-    assert dn.replay_unit(
-        data, source_sha256=sha256_hex(data), unit=line,
+    assert dn.replay_evidence_spans(
+        data, source_id=line.source_id, source_sha256=sha256_hex(data),
+        mime_type=MIME,
+        evidence_spans=(line.to_evidence_span(topics=[], selection_reasons=[]),),
         limits=dn.NormalizationLimits(), ocr=replayer, ocr_limits=dn.OCRLimits(max_images=1),
-    ) == original_line.raw_text
+    ) == 1
     assert replayer.calls == 1
 
     native = next(unit for unit in parsed.units if unit.unit_kind == "pptx_paragraph")
     native_only = FakeOCR()
-    assert dn.replay_unit(
-        data, source_sha256=sha256_hex(data), unit=native,
+    assert dn.replay_evidence_spans(
+        data, source_id=native.source_id, source_sha256=sha256_hex(data),
+        mime_type=MIME,
+        evidence_spans=(native.to_evidence_span(topics=[], selection_reasons=[]),),
         limits=dn.NormalizationLimits(), ocr=native_only,
-    ) == native.raw_text
+    ) == 1
     assert native_only.calls == 0
     with pytest.raises(dn.NormalizationLimitError, match="max_media_bytes"):
         normalize(data, ocr=FakeOCR(), limits=dn.NormalizationLimits(max_media_bytes=media_size - 1))
@@ -204,10 +208,12 @@ def test_nonrendered_picture_is_not_an_unread_slide_material(visibility):
     )
     historical = enrich_pptx(previous_input, ocr=FakeOCR(), limits=dn.NormalizationLimits())
     selected = next(unit for unit in historical.units if unit.unit_kind == "pptx_image_ocr_line")
-    assert dn.replay_unit(
-        data, source_sha256=sha256_hex(data), unit=selected,
+    assert dn.replay_evidence_spans(
+        data, source_id=selected.source_id, source_sha256=sha256_hex(data),
+        mime_type=MIME,
+        evidence_spans=(selected.to_evidence_span(topics=[], selection_reasons=[]),),
         limits=dn.NormalizationLimits(), ocr=FakeOCR(),
-    ) == selected.raw_text
+    ) == 1
 
 
 def test_selective_ocr_keeps_an_unattempted_occurrence_visible_on_an_attempted_page():
@@ -245,24 +251,28 @@ def test_legacy_pptx_replays_old_id_while_html_identity_is_unchanged():
     assert unit.parser_version == "1.0.0"
     assert unit.metadata["source_locator"].startswith("cwp-pptx-shape/1|")
     assert (
-        dn.replay_unit(
+        dn.replay_evidence_spans(
             data,
+            source_id=unit.source_id,
             source_sha256=sha256_hex(data),
-            unit=unit,
+            mime_type=MIME,
+            evidence_spans=(unit.to_evidence_span(topics=[], selection_reasons=[]),),
             limits=dn.NormalizationLimits(),
         )
-        == unit.raw_text
+        == 1
     )
     current_global_adapter = FakeOCR()
     assert (
-        dn.replay_unit(
+        dn.replay_evidence_spans(
             data,
+            source_id=unit.source_id,
             source_sha256=sha256_hex(data),
-            unit=unit,
+            mime_type=MIME,
+            evidence_spans=(unit.to_evidence_span(topics=[], selection_reasons=[]),),
             limits=dn.NormalizationLimits(),
             ocr=current_global_adapter,
         )
-        == unit.raw_text
+        == 1
     )
     assert current_global_adapter.calls == 0
     html = html_page("<p>We launched a new product</p>").encode()
@@ -299,13 +309,15 @@ def test_multi_span_replay_uses_one_normalization_and_rejects_tampered_metadata(
     doc = normalize(data, ocr=FakeOCR())
     selected = [u for u in doc.units if u.unit_kind == "pptx_image_ocr_line"]
     adapter = FakeOCR()
-    assert dn.replay_units(
+    assert dn.replay_evidence_spans(
         data,
+        source_id=selected[0].source_id,
         source_sha256=sha256_hex(data),
-        units=selected,
+        mime_type=MIME,
+        evidence_spans=tuple(u.to_evidence_span(topics=[], selection_reasons=[]) for u in selected),
         limits=dn.NormalizationLimits(),
         ocr=adapter,
-    ) == tuple(u.raw_text for u in selected)
+    ) == len(selected)
     assert adapter.calls == 1
     span = selected[0].to_evidence_span(
         topics=["business_progress"], selection_reasons=["body"]
@@ -329,10 +341,12 @@ def test_multi_span_replay_uses_one_normalization_and_rejects_tampered_metadata(
     ):
         bad = replace(selected[0], metadata={**selected[0].metadata, key: value})
         with pytest.raises(ValueError):
-            dn.replay_units(
+            dn.replay_evidence_spans(
                 data,
+                source_id=source_id_for(data),
                 source_sha256=sha256_hex(data),
-                units=(bad,),
+                mime_type=MIME,
+                evidence_spans=(bad.to_evidence_span(topics=[], selection_reasons=[]),),
                 limits=dn.NormalizationLimits(),
                 ocr=FakeOCR(),
             )

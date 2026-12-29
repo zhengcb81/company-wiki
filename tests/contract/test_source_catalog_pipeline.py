@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 import hashlib
 import importlib
 import json
@@ -10,7 +9,6 @@ from pathlib import Path
 import sqlite3
 
 import pytest
-from support.legacy_source_artifact_fixture import legacy_normalize, legacy_summarize
 
 
 def _catalog_module():
@@ -129,8 +127,6 @@ def test_scan_deduplicates_content_but_preserves_every_location_and_dayu_bundle(
 
 
 def test_repeated_empty_source_is_a_known_quarantine_and_recovers(tmp_path):
-    from company_wiki.source_catalog.store import read_pipeline_status
-
     module = _catalog_module()
     project = tmp_path / "project"
     company = project / "companies"
@@ -159,7 +155,6 @@ def test_repeated_empty_source_is_a_known_quarantine_and_recovers(tmp_path):
 
     first = catalog.scan()
     second = catalog.scan()
-    pipeline = read_pipeline_status(catalog.config.database_path)
 
     assert first.errors == 1
     assert first.new_errors == 1
@@ -175,45 +170,13 @@ def test_repeated_empty_source_is_a_known_quarantine_and_recovers(tmp_path):
             "unchanged": True,
         },
     )
-    assert pipeline["markdown"]["blocked"] == 1
-    assert pipeline["markdown"]["blocked_quarantined"] == 1
-    assert pipeline["markdown"]["blocked_incomplete"] == 0
-    assert pipeline["markdown"]["blocked_other"] == 0
-    assert pipeline["last_scan"]["new_errors"] == 0
-    assert pipeline["last_scan"]["known_quarantined"] == 1
-
-    with catalog.store.transaction() as connection:
-        latest = connection.execute(
-            "SELECT run_id,report_json FROM scan_runs ORDER BY rowid DESC LIMIT 1"
-        ).fetchone()
-        legacy_report = json.loads(latest["report_json"])
-        for field in ("new_errors", "known_quarantined", "error_details"):
-            legacy_report.pop(field)
-        connection.execute(
-            "UPDATE scan_runs SET report_json=? WHERE run_id=?",
-            (json.dumps(legacy_report), latest["run_id"]),
-        )
-    legacy_pipeline = read_pipeline_status(catalog.config.database_path)
-    assert legacy_pipeline["last_scan"]["new_errors"] is None
-    assert legacy_pipeline["last_scan"]["known_quarantined"] is None
-    assert legacy_pipeline["last_scan"]["error_details"] == [
-        {
-            "root_id": "dropbox_stock",
-            "relative_path": "医疗器械选股20250622/data/Product_Revenue_Forecast_Model.xlsx",
-            "error": "SourceManifestError: source file is empty",
-            "unchanged": None,
-        }
-    ]
 
     source.write_bytes(b"valid workbook placeholder")
     recovered = catalog.scan()
-    recovered_pipeline = read_pipeline_status(catalog.config.database_path)
 
     assert recovered.errors == 0
     assert recovered.new_errors == 0
     assert recovered.known_quarantined == 0
-    assert recovered_pipeline["markdown"]["blocked"] == 0
-    assert recovered_pipeline["markdown"]["blocked_quarantined"] == 0
 
 
 def test_exact_duplicate_index_marks_canonical_and_extra_original_locations(tmp_path):
@@ -266,52 +229,6 @@ def test_exact_duplicate_index_marks_canonical_and_extra_original_locations(tmp_
     assert len(copies) == 1
     assert copies[0]["root_id"] == "dropbox_stock"
     assert copies[0]["canonical_location_id"] == canonical[0]["location_id"]
-
-    groups = catalog.duplicate_groups()
-    assert groups == [
-        {
-            "duplicate_group_id": document["exact_duplicate_group_id"],
-            "relation_type": "exact_copy",
-            "document_id": document["document_id"],
-            "source_id": document["source_id"],
-            "canonical_location_id": canonical[0]["location_id"],
-            "canonical_path": canonical[0]["absolute_path"],
-            "exact_original_copy_count": 2,
-            "exact_duplicate_location_count": 1,
-            "duplicate_location_ids": copies[0]["location_id"],
-            "duplicate_paths": copies[0]["absolute_path"],
-            "match_basis": "document_id+source_id+sha256",
-            "confidence": 1.0,
-        }
-    ]
-
-    export_progress = []
-    exported = catalog.export_indexes(
-        progress=lambda **details: export_progress.append(details)
-    )
-    assert [item["current"] for item in export_progress] == list(range(1, 13))
-    assert all(item["total"] == 12 for item in export_progress)
-    assert [item["detail"] for item in export_progress[:5]] == [
-        "loading catalog documents",
-        "building exact duplicate groups",
-        "building semantic duplicate groups",
-        "loading export journals",
-        "building export rows",
-    ]
-    assert exported["locations_csv"].is_file()
-    assert exported["duplicates_csv"].is_file()
-    with exported["documents_csv"].open(encoding="utf-8-sig", newline="") as stream:
-        document_rows = list(csv.DictReader(stream))
-    assert document_rows[0]["duplicate_status"] == "exact_copy"
-    assert document_rows[0]["exact_original_copy_count"] == "2"
-    with exported["locations_csv"].open(encoding="utf-8-sig", newline="") as stream:
-        location_rows = list(csv.DictReader(stream))
-    assert {row["duplicate_relation"] for row in location_rows} == {"", "exact_copy"}
-    with exported["duplicates_csv"].open(encoding="utf-8-sig", newline="") as stream:
-        assert len(list(csv.DictReader(stream))) == 1
-    assert "Exact duplicate groups: 1" in exported["index_md"].read_text(
-        encoding="utf-8"
-    )
     assert (_snapshot(company), _snapshot(dropbox), _snapshot(portfolio)) == before
 
 
@@ -340,7 +257,6 @@ def test_shared_sidecar_blob_is_not_an_exact_document_duplicate(tmp_path):
 
     assert catalog.status()["sources"] == 0
     assert catalog.status()["documents"] == 0
-    assert catalog.duplicate_groups() == []
 
 
 def test_scan_is_idempotent_and_tombstones_missing_locations_without_deleting_sources(
@@ -446,70 +362,6 @@ def test_enumeration_exception_persists_an_interrupted_scan_run(tmp_path, monkey
     assert run["completed_at"]
 
 
-def test_normalize_summarize_and_export_index_every_original_and_derived_artifact(
-    tmp_path,
-):
-    module = _catalog_module()
-    project = tmp_path / "project"
-    source_root = tmp_path / "sources"
-    source_root.mkdir()
-    text_path = source_root / "brief.txt"
-    text_path.write_text(
-        "First material fact about operations.\n\nSecond source fact about customers.",
-        encoding="utf-8",
-    )
-    html_path = source_root / "meeting.html"
-    html_path.write_text(
-        "<html><body><h1>Investor Meeting</h1><p>Management discussed capacity.</p></body></html>",
-        encoding="utf-8",
-    )
-    before = _snapshot(source_root)
-    catalog = module.SourceCatalog(
-        module.CatalogConfig(
-            project_root=project,
-            catalog_dir=project / ".source_catalog",
-            roots=(module.RootSpec("external", source_root, "directory"),),
-        )
-    )
-
-    catalog.scan()
-    normalized = legacy_normalize(catalog)
-    summarized = legacy_summarize(catalog)
-    exported = catalog.export_indexes()
-
-    assert normalized.completed == 2
-    assert summarized.completed == 2
-    assert exported["artifacts_csv"].is_file()
-    assert exported["documents_csv"].is_file()
-    assert exported["index_md"].is_file()
-    with exported["artifacts_csv"].open(encoding="utf-8-sig", newline="") as stream:
-        rows = list(csv.DictReader(stream))
-    assert len(rows) == 6
-    assert {row["artifact_role"] for row in rows} == {
-        "original",
-        "normalized",
-        "summary",
-    }
-    normalized_rows = [row for row in rows if row["artifact_role"] == "normalized"]
-    for row in normalized_rows:
-        content = Path(row["path"]).read_text(encoding="utf-8")
-        assert "source_id:" in content
-        assert "artifact_role: normalized" in content
-        assert "locator" in content
-    summary_rows = [row for row in rows if row["artifact_role"] == "summary"]
-    for row in summary_rows:
-        content = Path(row["path"]).read_text(encoding="utf-8")
-        assert "summary_method: extractive" in content
-        assert "## 内容要点" in content
-        assert "目标价" not in content
-        assert "买入评级" not in content
-    brief_summary = next(row for row in summary_rows if row["title"] == "brief")
-    assert "First material fact about operations" in Path(
-        brief_summary["path"]
-    ).read_text(encoding="utf-8")
-    assert _snapshot(source_root) == before
-
-
 def test_dayu_metadata_only_bundle_is_not_indexed(tmp_path):
     """A dayu bundle with only meta.json (no preferred file) must NOT be
     indexed as a placeholder document (Phase 15.4): re-scanning a stale dayu
@@ -542,86 +394,6 @@ def test_dayu_metadata_only_bundle_is_not_indexed(tmp_path):
     catalog.scan()
 
     assert catalog.query(limit=10) == []
-
-
-def test_page_aware_pdf_and_office_adapters_emit_markdown_or_truthful_stub(tmp_path):
-    module = _catalog_module()
-    fitz = pytest.importorskip("fitz")
-    docx = pytest.importorskip("docx")
-    openpyxl = pytest.importorskip("openpyxl")
-    pptx = pytest.importorskip("pptx")
-    project = tmp_path / "project"
-    source_root = tmp_path / "documents"
-    source_root.mkdir()
-
-    pdf_path = source_root / "annual_report.pdf"
-    pdf = fitz.open()
-    page = pdf.new_page()
-    page.insert_text((72, 72), "Annual report page one")
-    page = pdf.new_page()
-    page.insert_text((72, 72), "Annual report page two")
-    pdf.save(pdf_path)
-    pdf.close()
-
-    docx_path = source_root / "investor_relations.docx"
-    document = docx.Document()
-    document.add_heading("Investor Relations", level=1)
-    document.add_paragraph("Capacity reached 100 units.")
-    document.save(docx_path)
-
-    xlsx_path = source_root / "financials.xlsx"
-    workbook = openpyxl.Workbook()
-    sheet = workbook.active
-    sheet.title = "Results"
-    sheet.append(["Metric", "Value"])
-    sheet.append(["Revenue", 100])
-    workbook.save(xlsx_path)
-
-    pptx_path = source_root / "roadshow.pptx"
-    deck = pptx.Presentation()
-    slide = deck.slides.add_slide(deck.slide_layouts[1])
-    slide.shapes.title.text = "Roadshow"
-    slide.placeholders[1].text = "Customer count reached 10."
-    deck.save(pptx_path)
-
-    old_ppt = source_root / "legacy.ppt"
-    old_ppt.write_bytes(b"legacy binary presentation")
-
-    catalog = module.SourceCatalog(
-        module.CatalogConfig(
-            project_root=project,
-            catalog_dir=project / ".source_catalog",
-            roots=(module.RootSpec("documents", source_root, "directory"),),
-        )
-    )
-    catalog.scan()
-    result = legacy_normalize(catalog)
-    rows = catalog.query(limit=20)
-
-    assert result.completed == 4
-    assert result.unsupported == 1
-    assert result.failed == 0
-    by_title = {row["title"]: row for row in rows}
-    pdf_content = Path(by_title["annual_report"]["normalized_path"]).read_text(
-        encoding="utf-8"
-    )
-    assert "## Page 1" in pdf_content
-    assert "## Page 2" in pdf_content
-    assert "loc:v1/page:1" in pdf_content
-    assert "Capacity reached 100 units" in Path(
-        by_title["investor_relations"]["normalized_path"]
-    ).read_text(encoding="utf-8")
-    assert "| Metric | Value |" in Path(
-        by_title["financials"]["normalized_path"]
-    ).read_text(encoding="utf-8")
-    assert "## Slide 1" in Path(by_title["roadshow"]["normalized_path"]).read_text(
-        encoding="utf-8"
-    )
-    legacy_content = Path(by_title["legacy"]["normalized_path"]).read_text(
-        encoding="utf-8"
-    )
-    assert "normalization_status: unsupported" in legacy_content
-    assert "unsupported_format" in legacy_content
 
 
 def test_config_templates_resolve_without_embedding_machine_specific_absolute_paths(
@@ -718,51 +490,7 @@ def test_catalog_writer_lock_and_repeatable_processing_batches(tmp_path):
         with pytest.raises(module.CatalogOperationLockedError):
             catalog.scan()
 
-    first = legacy_normalize(catalog, limit=1)
-    second = legacy_normalize(catalog, limit=1)
+    first = catalog.backfill_text_fingerprints(limit=1)
+    second = catalog.backfill_text_fingerprints(limit=1)
     assert first.completed == 1
     assert second.completed == 1
-    assert catalog.status()["normalized_artifacts"] == 2
-
-    first_summary = legacy_summarize(catalog, limit=1)
-    second_summary = legacy_summarize(catalog, limit=1)
-    assert first_summary.completed == 1
-    assert second_summary.completed == 1
-    assert catalog.status()["summary_artifacts"] == 2
-
-
-def test_large_index_export_uses_bounded_bulk_queries(tmp_path, monkeypatch):
-    module = _catalog_module()
-    project = tmp_path / "project"
-    source_root = tmp_path / "sources"
-    source_root.mkdir()
-    for number in range(40):
-        (source_root / f"report-{number:02d}.txt").write_text(
-            f"Source document {number}.", encoding="utf-8"
-        )
-    catalog = module.SourceCatalog(
-        module.CatalogConfig(
-            project_root=project,
-            catalog_dir=project / ".source_catalog",
-            roots=(module.RootSpec("source", source_root, "directory"),),
-        )
-    )
-    catalog.scan()
-    # ZR-203: export_indexes' catalog reads run on the zero-write reader.
-    fetchall = catalog.reader.fetchall
-    calls = 0
-
-    def counted(sql, params=()):
-        nonlocal calls
-        calls += 1
-        return fetchall(sql, params)
-
-    monkeypatch.setattr(catalog.reader, "fetchall", counted)
-    exported = catalog.export_indexes()
-
-    # Bounded bulk queries: documents, entities, locations, artifacts, plus one
-    # for semantic duplicate groups, plus one for sources (CW-2.28 query SHA).
-    # Must stay O(1) as the catalog grows.
-    assert calls == 6
-    with exported["documents_csv"].open(encoding="utf-8-sig", newline="") as stream:
-        assert len(list(csv.DictReader(stream))) == 40

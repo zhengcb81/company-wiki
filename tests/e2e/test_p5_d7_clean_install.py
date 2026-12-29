@@ -120,7 +120,7 @@ def installed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     )
     assert seeded.returncode == 0, seeded.stderr
     detected = _run(
-        [str(python), "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], empty_cwd
+        [str(python), "-I", "-X", "utf8", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], empty_cwd
     )
     assert detected.returncode == 0, detected.stderr
     packages = Path(detected.stdout.strip())

@@ -21,14 +21,8 @@ sys.path.insert(0, str(SRC))
 DELETED_MODULES = (
     "company_wiki.source_catalog.entity_resolver",
     "company_wiki.source_catalog.reuse_latest_policy",
-)
-
-# Attributes deleted from surviving modules.
-# (evaluate_candidate is KEPT: Phase 14 R3/R5 admission policy, sealed
-#  FC-502 contract tests call it; production wiring is a release-wave item.)
-DELETED_ATTRIBUTES = (
-    ("company_wiki.source_catalog.normalized_meta", "validate_normalized_filing"),
-    ("company_wiki.source_catalog.flags", "atomic_rollback"),
+    "company_wiki.source_catalog.normalized_meta",
+    "company_wiki.source_catalog.flags",
 )
 
 # Files deleted wholesale.
@@ -47,12 +41,6 @@ def test_deleted_modules_are_unimportable() -> None:
         except ModuleNotFoundError:
             continue
         raise AssertionError(f"deleted module {name} is importable again")
-
-
-def test_deleted_attributes_are_absent() -> None:
-    for module_name, attr in DELETED_ATTRIBUTES:
-        module = importlib.import_module(module_name)
-        assert not hasattr(module, attr), f"{module_name}.{attr} resurrected"
 
 
 def test_deleted_files_are_gone() -> None:

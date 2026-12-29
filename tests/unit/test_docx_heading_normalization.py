@@ -148,8 +148,12 @@ def test_inherited_style_and_direct_outline_take_real_precedence(properties, kin
     if '<w:outlineLvl w:val="9"/>' in properties:
         assert unit.metadata["outline_level"] == 9
         assert unit.metadata["paragraph_style_id"] == "Custom"
-    assert dn.replay_unit(package(paragraph("Identical wording", properties)),
-        source_sha256=doc.source_sha256, unit=unit, limits=dn.NormalizationLimits()) == unit.raw_text
+    assert dn.replay_evidence_spans(
+        package(paragraph("Identical wording", properties)),
+        source_id=unit.source_id, source_sha256=doc.source_sha256, mime_type=MIME,
+        evidence_spans=(unit.to_evidence_span(topics=[], selection_reasons=[]),),
+        limits=dn.NormalizationLimits(),
+    ) == 1
 
 
 def test_style_name_and_heading_wording_do_not_guess_structure():
@@ -211,8 +215,11 @@ def test_explicit_legacy_is_exact_field_metadata_identity_and_replay_freeze():
     assert set(old.units[1].metadata) == {
         "normalization_schema", "format", "source_sha256", "source_locator", "transform",
     }
-    assert dn.replay_units(data, source_sha256=old.source_sha256, units=old.units,
-        limits=dn.NormalizationLimits()) == tuple(unit.raw_text for unit in old.units)
+    assert dn.replay_evidence_spans(
+        data, source_id=old.source_id, source_sha256=old.source_sha256, mime_type=MIME,
+        evidence_spans=tuple(unit.to_evidence_span(topics=[], selection_reasons=[]) for unit in old.units),
+        limits=dn.NormalizationLimits(),
+    ) == len(old.units)
 
 
 def test_default_and_saved_old_pins_have_separate_generation_and_replay_identity():
@@ -254,19 +261,20 @@ def test_parser_capabilities_remain_specific_to_their_format(format_name, versio
         NarrativeNormalization().identity(mime, parser_version=version)
 
 
-def test_real_heading_stops_native_business_group_context():
-    from company_wiki.source_catalog.narrative_evidence import select_narrative_evidence
+def test_real_heading_starts_new_section_in_layout_tree():
+    from company_wiki.narrative.layout import build_section_tree
+
     doc = normalize(package(paragraph(CONTEXT)
         + paragraph(HEADING, '<w:pStyle w:val="Heading1"/>') + paragraph(QUALIFIER)))
-    structure = NarrativeNormalization.language_structure(doc, "en")
-    selected = select_narrative_evidence(structure, title="Company communication",
-        existing_kind="investor_relations", selector_version="0.7.1")
-    assert {span.raw_text for span in selected.evidence_spans} == {QUALIFIER}
+    assignments = build_section_tree(doc.units)
+    assert assignments[0].section_path == ()
+    assert assignments[1].heading_level == 1
+    assert assignments[1].section_path == (HEADING,)
+    assert assignments[2].section_path == (HEADING,)
+
     control = normalize(package(paragraph(CONTEXT) + paragraph(QUALIFIER)))
-    selected_control = select_narrative_evidence(
-        NarrativeNormalization.language_structure(control, "en"),
-        title="Company communication", existing_kind="investor_relations", selector_version="0.7.1")
-    assert {span.raw_text for span in selected_control.evidence_spans} == {CONTEXT, QUALIFIER}
+    control_assignments = build_section_tree(control.units)
+    assert all(item.section_path == () for item in control_assignments)
 
 
 @pytest.mark.parametrize("host_system", [0, 3])
@@ -285,5 +293,8 @@ def test_legacy_fixture_bytes_are_independent_of_zip_host_default(monkeypatch, h
         assert {info.create_system for info in archive.infolist()} == {0}
     old = normalize(data, parser_version="1.0.0")
     assert fingerprint(document_record(old)) == LEGACY_FINGERPRINT
-    assert dn.replay_units(data, source_sha256=old.source_sha256, units=old.units,
-        limits=dn.NormalizationLimits()) == tuple(unit.raw_text for unit in old.units)
+    assert dn.replay_evidence_spans(
+        data, source_id=old.source_id, source_sha256=old.source_sha256, mime_type=MIME,
+        evidence_spans=tuple(unit.to_evidence_span(topics=[], selection_reasons=[]) for unit in old.units),
+        limits=dn.NormalizationLimits(),
+    ) == len(old.units)

@@ -173,7 +173,10 @@ def test_business_summary_opens_selected_original_support(tmp_path):
         automatic = _success(_cli(fixture.config_path, request, "business-summary"), request,
                              "business-summary", len(bundle["evidence_spans"]))
         assert automatic["items"]
-        assert all(item["task_key"] and item["support"] for item in automatic["items"])
+        assert all(
+            item["support"] and (item.get("task_key") or item.get("claim_id"))
+            for item in automatic["items"]
+        )
         absent = _cli(fixture.config_path, request, "business-summary", "--claim-id", "absent")
         assert absent.returncode == 2
         assert absent.stdout == b""
@@ -259,7 +262,13 @@ def test_query_keeps_source_replay_and_exact_version_refusals(tmp_path, fault, r
             request["narrative_ref"]["artifact_version_id"] = "unknown-version"
         elif fault == "identity":
             request["expected_source"]["canonical_entity_id"] = "another-entity"
-        options = ["--locator", "loc:v1/page:999/paragraph:999"] if fault == "unknown_locator" else []
+        options = (
+            ["--locator", "loc:v1/page:999/paragraph:999"]
+            if fault == "unknown_locator"
+            else ["--verify-replay"]
+            if fault == "raw_bytes"
+            else []
+        )
         operation = "evidence-lookup" if fault == "unknown_locator" else "evidence-list"
         try:
             result = _cli(fixture.config_path, request, operation, *options)

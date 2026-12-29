@@ -61,7 +61,7 @@ def test_complete_native_pdf_port_preserves_empty_pages_and_rejects_partial_resu
         assert exc_info.value.reason == reason
 
 
-@pytest.mark.parametrize("module", ["local_reconcile", "official_source_flow", "narrative_language", "cn_primary_issuer"])
+@pytest.mark.parametrize("module", ["local_reconcile", "narrative_language", "cn_primary_issuer"])
 def test_source_intake_does_not_import_pdf_backend(module):
     repo = Path(__file__).resolve().parents[2]
     path = repo / "src" / "company_wiki" / "source_catalog" / f"{module}.py"

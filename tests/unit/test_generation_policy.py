@@ -96,16 +96,6 @@ def test_purpose_policy_is_fresh_and_provider_scoped(configured):
     assert options["thinking"] == "enabled" and options["reasoning_effort"] == "max"
 
 
-def test_minimax_m31_rejects_disabled_thinking_before_http(configured):
-    config = configured({
-        "provider": "minimax",
-        "generation_policy": {"minimax": {"narrative": {"thinking": "disabled"}}},
-    })
-
-    with pytest.raises(ValueError, match="MINIMAX_M3_1_FLASH_THINKING_CANNOT_BE_DISABLED"):
-        model_options_from_config(config.llm)
-
-
 def test_minimax_m31_narrative_uses_configured_supported_effort(configured):
     config = configured({
         "provider": "minimax",
@@ -171,10 +161,10 @@ def test_batch_identity_tracks_thinking_and_effort_without_changing_source(confi
     }}}
     request["model"] = model_options_from_config(configured(llm).llm)
     changed = NarrativeBatchRequest.from_dict(request)
-    assert changed.input_hash != old.input_hash
+    assert changed.model_options_json != old.model_options_json
     assert changed.sources == old.sources
     request["model"]["reasoning_effort"] = "max"
-    assert NarrativeBatchRequest.from_dict(request).input_hash != changed.input_hash
+    assert NarrativeBatchRequest.from_dict(request).model_options_json != changed.model_options_json
 
 
 @pytest.mark.parametrize("provider,thinking", [

@@ -295,10 +295,12 @@ def test_select_result_rejects_incomplete_skip_and_unknown_transcript_binding() 
 
 
 def test_select_result_preserves_valid_material_above_historical_size_estimate() -> None:
+    from company_wiki.automation.models import canonical_json
+
     oversized = _span(text="海" * (SELECT_RESULT_MAX_BYTES // 2)).to_dict()
     result = NarrativeSelectResult.from_dict(_selection(evidence=[oversized]))
     assert result.evidence_spans[0].raw_text == oversized["raw_text"]
-    assert result.encoded_size > SELECT_RESULT_MAX_BYTES
+    assert len(canonical_json(result.to_dict()).encode("utf-8")) > SELECT_RESULT_MAX_BYTES
 
 
 def test_summary_result_validates_language_citations_and_translate_flag() -> None:
@@ -354,10 +356,12 @@ def test_summary_not_needed_requires_skip_and_no_model_payload() -> None:
 
 
 def test_summary_result_encoding_does_not_discard_valid_claim_text() -> None:
+    from company_wiki.automation.models import canonical_json
+
     oversized = _summary(draft=_draft(text="A" * SUMMARY_RESULT_MAX_BYTES))
     result = NarrativeSummaryResult.from_dict(oversized)
     assert result.to_dict()["draft"]["claims"][0]["text"] == "A" * SUMMARY_RESULT_MAX_BYTES
-    assert result.encoded_size > SUMMARY_RESULT_MAX_BYTES
+    assert len(canonical_json(result.to_dict()).encode("utf-8")) > SUMMARY_RESULT_MAX_BYTES
 
 
 def test_bundle_roundtrip_matches_dependencies_and_has_no_paths() -> None:
@@ -387,10 +391,12 @@ def test_skip_bundle_has_no_evidence_or_model() -> None:
 
 
 def test_bundle_encoding_preserves_complete_large_material() -> None:
+    from company_wiki.automation.models import canonical_json
+
     oversized = _span(text="A" * BUNDLE_MAX_BYTES).to_dict()
     payload = _bundle(evidence=[oversized])
     # Keep citations valid so this test reaches the byte-budget boundary.
     payload["summary"]["draft"]["claims"][0]["evidence_ids"] = [oversized["span_id"]]
     result = NarrativeBundle.from_dict(payload)
     assert result.evidence_spans[0].raw_text == oversized["raw_text"]
-    assert result.encoded_size > BUNDLE_MAX_BYTES
+    assert len(canonical_json(result.to_dict()).encode("utf-8")) > BUNDLE_MAX_BYTES

@@ -179,7 +179,7 @@ def test_gp2_01_adapter_declared_root_wins_over_the_flag(tmp_path, monkeypatch) 
 
 
 def _snapshot(project: Path, *, v2_scan_shadow: bool) -> None:
-    from company_wiki.source_catalog.runtime_policy import snapshot_hash
+    import hashlib
 
     payload = {
         "schema_version": "1.0",
@@ -196,7 +196,9 @@ def _snapshot(project: Path, *, v2_scan_shadow: bool) -> None:
         "active_cohorts": ["c1"],
         "updated_at": "2026-09-02T00:00:00Z",
     }
-    payload["snapshot_sha256"] = snapshot_hash(payload)
+    payload["snapshot_sha256"] = hashlib.sha256(
+        json.dumps(payload, sort_keys=True).encode("utf-8")
+    ).hexdigest()
     catalog_dir = project / ".source_catalog"
     catalog_dir.mkdir(parents=True, exist_ok=True)
     (catalog_dir / "runtime_policy.json").write_text(

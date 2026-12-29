@@ -317,6 +317,11 @@ def select_narrative_evidence(
     chosen_reasons: dict[int, tuple[str, ...]] = {}
     used_bytes = 0
     qa_parent_by_uid = {u.unit_id: i for i, u in enumerate(units)}
+    qa_questions_by_group: dict[str, list[int]] = {}
+    for i, u in enumerate(units):
+        gid = u.metadata.get("qa_group_id")
+        if isinstance(gid, str) and gid and u.source_role in {"analyst", "investor_question"}:
+            qa_questions_by_group.setdefault(gid, []).append(i)
     omitted = 0
 
     for _neg_score, idx, reasons in scored:
@@ -335,6 +340,11 @@ def select_narrative_evidence(
             q_idx = qa_parent_by_uid[qa_parent]
             if q_idx not in chosen_indices and q_idx not in needed:
                 needed.append(q_idx)
+        qa_group = units[idx].metadata.get("qa_group_id")
+        if isinstance(qa_group, str) and qa_group:
+            for q_idx in qa_questions_by_group.get(qa_group, ()):
+                if q_idx not in chosen_indices and q_idx not in needed:
+                    needed.append(q_idx)
 
         added_bytes = sum(len(units[i].raw_text.encode("utf-8")) for i in needed)
         if len(chosen_indices) + len(needed) > effective_max_spans or (

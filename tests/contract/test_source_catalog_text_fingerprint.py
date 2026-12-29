@@ -9,7 +9,6 @@ from company_wiki.source_catalog.normalizer import (
     backfill_text_fingerprints,
     compute_text_fingerprint,
 )
-from support.legacy_source_artifact_fixture import legacy_normalize
 
 
 def test_fingerprint_is_stable_and_whitespace_insensitive():
@@ -55,7 +54,7 @@ def _catalog_with(tmp_path: Path, files: dict[str, str]):
         )
     )
     catalog.scan()
-    legacy_normalize(catalog)
+    catalog.backfill_text_fingerprints()
     return catalog
 
 
@@ -96,6 +95,7 @@ def test_backfill_restores_null_fingerprints_idempotently(tmp_path):
     # Simulate a pre-migration catalog: fingerprints not yet computed.
     with catalog.store.transaction() as connection:
         connection.execute("UPDATE documents SET text_fingerprint=NULL")
+        connection.execute("DELETE FROM document_fingerprint_state")
 
     report = backfill_text_fingerprints(catalog.config, catalog.store)
     assert report.completed == 1

@@ -64,7 +64,6 @@ def test_fc502_dropbox_candidate_flows_full_chain(tmp_path):
     from company_wiki.source_catalog.adapter_dispatch import (
         scan_root_via_adapter,
     )
-    from company_wiki.source_catalog.admission import evaluate_candidate
 
     root = _dropbox_root(tmp_path)
     body = b"%PDF-1.4 moutai"
@@ -80,17 +79,10 @@ def test_fc502_dropbox_candidate_flows_full_chain(tmp_path):
     # in group_metadata (normalized is the adapter-layer field)
     assert primary.group_metadata.get("normalization_status") == "capture_ready"
     assert primary.group_metadata.get("provider") == "example-filing"
-    # admission accepts the filing candidate
-    decision = evaluate_candidate(
-        primary.group_metadata,
-        policy_allows_filing=True,
-        profile_allows_filing=True,
-        content_hash_matches=(
-            primary.group_metadata.get("content_sha256")
-            == hashlib.sha256(body).hexdigest()
-        ),
+    assert (
+        primary.group_metadata.get("content_sha256")
+        == hashlib.sha256(body).hexdigest()
     )
-    assert decision.admitted
 
 
 def test_fc502_adapter_never_borrows_legacy_containers(tmp_path):
@@ -122,12 +114,10 @@ def test_fc502_adapter_never_borrows_legacy_containers(tmp_path):
 
 def test_fc502_research_doc_indexable_but_not_filing(tmp_path):
     """A research PDF without a sidecar may be indexed (role
-    original_primary with empty normalized) but admission must reject it
-    as a filing."""
+    original_primary with empty normalized) without filing evidence."""
     from company_wiki.source_catalog.adapter_dispatch import (
         scan_root_via_adapter,
     )
-    from company_wiki.source_catalog.admission import evaluate_candidate
 
     root = _dropbox_root(tmp_path)
     (root.path / "某券商_行业研究.pdf").write_bytes(b"%PDF-1.4 research")
@@ -135,14 +125,6 @@ def test_fc502_research_doc_indexable_but_not_filing(tmp_path):
     research = next(c for c in candidates
                     if c.relative_path.endswith("研究.pdf"))
     assert research.group_metadata == {}  # no filing evidence
-    # admission rejects the empty-evidence candidate as a filing
-    decision = evaluate_candidate(
-        research.group_metadata,
-        policy_allows_filing=True,
-        profile_allows_filing=True,
-        content_hash_matches=True,
-    )
-    assert not decision.admitted
 
 
 # --- rescan never rewrites real sidecars or modifies bytes/mtime ------------

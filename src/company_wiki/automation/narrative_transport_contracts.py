@@ -28,8 +28,6 @@ NARRATIVE_COMPACT_REF_SCHEMA = "narrative-ref/3"
 NARRATIVE_COMPACT_REFERENCE_REQUEST_SCHEMA = "narrative-reference-request/3"
 NARRATIVE_COMPACT_READ_REQUEST_SCHEMA = "narrative-read-request/3"
 NARRATIVE_COMPACT_READ_RECEIPT_SCHEMA = "narrative-read-receipt/3"
-MAX_REQUEST_BYTES = 16 * 1024
-MAX_RECEIPT_BYTES = 16 * 1024
 EXPECTED_SOURCE_FIELDS = frozenset(
     {
         "canonical_entity_id",

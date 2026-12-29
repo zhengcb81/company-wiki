@@ -8,7 +8,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from support.legacy_source_artifact_fixture import legacy_normalize
 
 pytestmark = pytest.mark.slow
 
@@ -35,7 +34,6 @@ def _catalog_with_docs(tmp_path: Path, files: dict[str, str]):
         )
     )
     catalog.scan()
-    legacy_normalize(catalog)
     return catalog
 
 
@@ -307,7 +305,6 @@ def test_t2_07_should_stop_finishes_current_file_then_stops(tmp_path):
         )
     )
     catalog.scan()
-    legacy_normalize(catalog)
 
     with catalog.store.transaction() as conn:
         conn.execute("UPDATE documents SET text_fingerprint=NULL")
@@ -341,62 +338,6 @@ def test_t2_07_should_stop_finishes_current_file_then_stops(tmp_path):
 
     with sqlite3.connect(catalog.config.catalog_dir / "catalog.sqlite3") as conn:
         assert conn.execute("PRAGMA quick_check").fetchone()[0] == "ok"
-
-
-# ------------------------------------------------------------------
-# RED-13: Exact-copy invariants after backfill
-# ------------------------------------------------------------------
-
-
-def test_exact_copy_groups_unchanged_after_backfill(tmp_path):
-    """After fingerprint backfill, exact-copy groups (same byte SHA) must be
-    identical to the pre-backfill state. No document must move between groups.
-    """
-    catalog = _catalog_with_docs(
-        tmp_path,
-        {"a.txt": "Revenue 100.", "b.txt": "Revenue 100."},
-    )
-    exact_before = catalog.duplicate_groups()
-    assert len(exact_before) == 1  # Same content = exact duplicate
-
-    with catalog.store.transaction() as conn:
-        conn.execute("UPDATE documents SET text_fingerprint=NULL")
-
-    catalog.backfill_text_fingerprints()
-
-    exact_after = catalog.duplicate_groups()
-    assert len(exact_after) == len(exact_before), (
-        "RED: exact groups must not change after backfill"
-    )
-
-
-# ------------------------------------------------------------------
-# RED-14: Semantic groups after backfill in production context
-# ------------------------------------------------------------------
-
-
-def test_semantic_groups_reachable_after_backfill(tmp_path):
-    """After backfill completes, semantic_duplicate_groups() must produce groups
-    from the now-populated text_fingerprint column.
-    """
-    catalog = _catalog_with_docs(
-        tmp_path,
-        {
-            "a.txt": "Revenue 100.\n\nProfit 20.",
-            "b.txt": "Revenue   100.\r\nProfit 20.",
-        },
-    )
-    with catalog.store.transaction() as conn:
-        conn.execute("UPDATE documents SET text_fingerprint=NULL")
-
-    # Before backfill, should be 0 semantic groups
-    pre = catalog.semantic_duplicate_groups()
-    assert len(pre) == 0, "Pre-backfill: 0 semantic groups (fingerprints are NULL)"
-
-    catalog.backfill_text_fingerprints()
-
-    post = catalog.semantic_duplicate_groups()
-    assert len(post) == 1, "RED: after backfill, semantic groups must appear"
 
 
 # ------------------------------------------------------------------

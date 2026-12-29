@@ -37,7 +37,7 @@ def test_batch_cli_and_api_accept_same_complete_local_request(tmp_path, monkeypa
     path = tmp_path / "request.json"
     path.write_bytes(json.dumps(wire).encode() + b" " * (270 * 1024))
     calls = []
-    monkeypatch.setattr(narrative_batch_cli, "run_batch", lambda actual, **kwargs: calls.append(actual) or {"status": "completed"})
+    monkeypatch.setattr(narrative_batch_cli, "run_summary_batch", lambda actual, **kwargs: calls.append(actual) or {"status": "completed"})
     assert narrative_batch_cli.main(["--project-root", str(tmp_path), "--catalog-config", str(tmp_path / "unused.yaml"),
         "--automation-db", str(tmp_path / "unused.db"), "--work-dir", str(tmp_path / "unused"), "--request", str(path)]) == 0
     assert calls == [request]

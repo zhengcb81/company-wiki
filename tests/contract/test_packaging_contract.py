@@ -41,7 +41,7 @@ def test_pytest_has_one_configuration_source():
 def test_every_console_script_target_exists_in_the_source_tree():
     """A published entry point may not point at a module that is not there."""
     scripts = load_pyproject()["project"]["scripts"]
-    assert len(scripts) == 11, sorted(scripts)
+    assert len(scripts) == 10, sorted(scripts)
     for name, target in scripts.items():
         module, _, attribute = target.partition(":")
         assert attribute, (name, target)

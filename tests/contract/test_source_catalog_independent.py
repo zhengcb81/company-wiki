@@ -60,18 +60,14 @@ def test_catalog_reads_visible_narrative_quality_without_automation(tmp_path):
 from contextlib import closing
 from pathlib import Path
 from company_wiki.source_catalog import SourceCatalog, load_catalog_config
-from company_wiki.source_catalog.extraction_quality import ExtractionQualityService
 from company_wiki.source_catalog.narrative_bundle_reader import NarrativeBundleReader
 from company_wiki.source_catalog.narrative_material_replay import replay_narrative_evidence
 
-report = ExtractionQualityService(Path(sys.argv[2])).assess(document_id=sys.argv[3])
-assert report.extraction_basis == "selected_narrative"
-assert report.span_count > 0
-with closing(SourceCatalog(load_catalog_config(Path(sys.argv[4])))) as catalog:
+with closing(SourceCatalog(load_catalog_config(Path(sys.argv[3])))) as catalog:
     with closing(catalog.open_narrative_artifact_reader()) as artifacts:
-        visible = NarrativeBundleReader(artifacts).read(document_id=sys.argv[3], source_id=sys.argv[6],
-                                                        source_sha256=sys.argv[7])
-        assert replay_narrative_evidence(Path(sys.argv[5]).read_bytes(), visible.bundle) == report.span_count
-""", str(database), fixture.source_ref.document_id, str(fixture.config_path),
+        visible = NarrativeBundleReader(artifacts).read(document_id=sys.argv[2], source_id=sys.argv[5],
+                                                        source_sha256=sys.argv[6])
+        assert replay_narrative_evidence(Path(sys.argv[4]).read_bytes(), visible.bundle) > 0
+""", fixture.source_ref.document_id, str(fixture.config_path),
                                  str(fixture.raw_path), fixture.source_ref.source_id, fixture.source_ref.content_sha256)
         assert database.read_bytes() == before

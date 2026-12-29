@@ -367,7 +367,7 @@ def test_local_reconcile_uses_public_reader_verification_port():
     )
 
 
-def test_company_index_and_duplicate_cleanup_use_owner_ports():
+def test_company_index_uses_owner_ports():
     company_index = _read_tree("source_catalog/company_source_index.py")
     assert any(
         isinstance(node, ast.Attribute) and node.attr == "source_copy_availability"
@@ -387,22 +387,6 @@ def test_company_index_and_duplicate_cleanup_use_owner_ports():
         for node in ast.walk(company_index)
     ), "CompanySourceIndex must use Catalog's typed ports"
 
-    duplicate_cleanup = _read_tree("source_catalog/duplicate_cleanup.py")
-    assert any(
-        isinstance(node, ast.Attribute)
-        and node.attr == "duplicate_cleanup_location_records"
-        for node in ast.walk(duplicate_cleanup)
-    )
-    assert not any(
-        isinstance(node, ast.Attribute)
-        and isinstance(node.value, ast.Attribute)
-        and isinstance(node.value.value, ast.Name)
-        and node.value.value.id == "self"
-        and node.value.attr == "catalog"
-        and node.attr in {"reader", "config"}
-        for node in ast.walk(duplicate_cleanup)
-    ), "duplicate inventory must not query SQLite or inspect CatalogConfig"
-
     service = _read_tree("source_catalog/service.py")
     catalog = next(
         node for node in service.body
@@ -416,7 +400,6 @@ def test_company_index_and_duplicate_cleanup_use_owner_ports():
         "annotate_locations",
         "source_copy_availability",
         "document_candidates",
-        "duplicate_cleanup_location_records",
     } <= public_methods
 
 

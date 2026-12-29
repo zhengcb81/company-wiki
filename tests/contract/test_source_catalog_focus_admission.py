@@ -10,7 +10,6 @@ from company_wiki.source_catalog.admission import (
     evaluate_admission,
     processing_priority,
 )
-from support.legacy_source_artifact_fixture import legacy_normalize, legacy_summarize, legacy_summarize_with_llm
 
 
 def _decision(
@@ -229,27 +228,6 @@ def test_directory_scanner_pairs_sidecars_and_admits_all_valid_documents_root_ag
     assert by_path["其他/投资笔记.txt.source.json"]["role"] == "metadata"
 
 
-def test_normalize_limit_dispatches_prospectus_before_broker_research(tmp_path: Path):
-    catalog, focus = _directory_catalog(tmp_path)
-    (focus / "中信证券-Acme-公司深度报告.txt").write_text(
-        "broker research body", encoding="utf-8"
-    )
-    (focus / "Acme招股说明书.txt").write_text(
-        "prospectus body", encoding="utf-8"
-    )
-    catalog.scan()
-
-    report = legacy_normalize(catalog, limit=1)
-
-    assert report.completed == 1
-    row = catalog.store.fetchone(
-        """SELECT d.document_kind FROM artifacts a
-        JOIN documents d ON d.document_id=a.document_id
-        WHERE a.artifact_role='normalized'"""
-    )
-    assert row is not None and row["document_kind"] == "prospectus"
-
-
 def test_fingerprint_batch_uses_the_same_requested_priority_order(tmp_path: Path):
     catalog, focus = _directory_catalog(tmp_path)
     for name in (
@@ -283,62 +261,3 @@ def test_fingerprint_batch_uses_the_same_requested_priority_order(tmp_path: Path
         "broker_research",
         "quarterly_report",
     ]
-
-
-def test_both_summary_queues_dispatch_prospectus_first(tmp_path: Path):
-    catalog, focus = _directory_catalog(tmp_path)
-    (focus / "中信证券-Acme-公司深度报告.txt").write_text(
-        "broker source with enough factual content for a deterministic summary.",
-        encoding="utf-8",
-    )
-    (focus / "Acme招股说明书.txt").write_text(
-        "prospectus source with enough factual content for a deterministic summary.",
-        encoding="utf-8",
-    )
-    catalog.scan()
-    legacy_normalize(catalog)
-
-    report = legacy_summarize(catalog, limit=1)
-    assert report.completed + report.partial == 1
-    extractive = catalog.store.fetchone(
-        """SELECT d.document_kind FROM artifacts a
-        JOIN documents d ON d.document_id=a.document_id
-        WHERE a.artifact_role='summary'
-        AND a.generator_name='source_catalog_extractive_summary'"""
-    )
-    assert extractive is not None and extractive["document_kind"] == "prospectus"
-
-    prompts: list[str] = []
-
-    class _Response:
-        success = True
-        provider = "test"
-        model = "test-model"
-        usage: dict[str, int] = {}
-        content = json.dumps(
-            {
-                "overview": "招股资料概述",
-                "key_facts": ["这是可核对的招股资料事实。"],
-                "topics": ["招股资料"],
-                "limitations": [],
-            },
-            ensure_ascii=False,
-        )
-
-    class _Client:
-        provider = "test"
-        model = "test-model"
-
-        def generate(self, prompt: str, **_kwargs):
-            prompts.append(prompt)
-            return _Response()
-
-    llm_report = legacy_summarize_with_llm(catalog,
-        limit=1,
-        llm_client_factory=_Client,
-        max_input_chars=10_000,
-        max_output_tokens=500,
-    )
-    assert llm_report.completed == 1
-    assert len(prompts) == 1
-    assert "文档类型：prospectus" in prompts[0]

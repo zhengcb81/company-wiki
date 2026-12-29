@@ -183,10 +183,8 @@ READ_ENTRYPOINTS = {
         "status",
         "query",
         "query_filing_candidates",
-        "explain_filing_candidates_plan",
         "query_source_bundle",
         "bundle_for_resolution",
-        "semantic_duplicate_groups",
     },
     # Pending remediation proposals are diagnostics after the review-gate
     # simplification; only the resolver read entrypoint remains here.

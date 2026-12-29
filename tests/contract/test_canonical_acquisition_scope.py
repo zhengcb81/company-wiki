@@ -208,13 +208,17 @@ def test_local_unknown_diagnostic_survives_pathless_projection(lake):
     }), encoding="utf-8")
     lake.scan()
     adapter = PeriodAdapter()
-    result = ensure(service(lake, adapter), request(year=2025))
+    local_only = ensure(service(lake, adapter), replace(request(year=2025), allow_download=False))
     assert adapter.fetches == 0
-    dto = project_operation_result(result.to_dict(), operation="ensure", reader=SourceVersionReader(lake))
+    dto = project_operation_result(local_only.to_dict(), operation="ensure", reader=SourceVersionReader(lake))
     assert dto["status"] in {"blocked", "unavailable"}
     assert dto["local_preparation"]["blocks_download"] is True
     assert dto["local_preparation"]["reason"] == "verified_issuer_unavailable"
     assert dto["acquisition_observation"]["provider_started"] is False
+    # Explicit download for 2025 is not vetoed by an unrelated unverified 2024 file.
+    downloaded = ensure(service(lake, adapter), request(year=2025))
+    assert downloaded.status.value == "imported"
+    assert adapter.fetches == 1
 
 
 def warm_legacy(lake, monkeypatch):
@@ -244,12 +248,17 @@ def test_real_historical_commit_request_excludes_old_period(lake, monkeypatch):
 
 @pytest.mark.parametrize("tamper", ["journal_digest", "request_scope", "version_sha", "candidate_binding"])
 def test_historical_origin_requires_real_attempt_request_and_version_binding(lake, monkeypatch, tamper):
+    from company_wiki.source_catalog.local_reconcile import prepare_local_source
+
     svc, adapter, old = warm_legacy(lake, monkeypatch)
     if tamper == "journal_digest":
         journal = AcquisitionJournal(lake.config.catalog_dir).path
         item = json.loads(journal.read_text(encoding="utf-8"))
         item["attempt_id"] = "urn:company-wiki:acquisition-attempt:sha256:" + "a"*64
         journal.write_text(json.dumps(item)+"\n",encoding="utf-8")
+        prepared = prepare_local_source(lake, request(year=2025))
+        assert prepared["blocks_download"] is True
+        newer = ensure(svc, request(year=2025))
     else:
         sidecar = Path(old.canonical_import.provenance_path)
         item = json.loads(sidecar.read_text(encoding="utf-8"))
@@ -271,14 +280,14 @@ def test_historical_origin_requires_real_attempt_request_and_version_binding(lak
         AcquisitionJournal(probe.config.catalog_dir).path.write_bytes(
             AcquisitionJournal(lake.config.catalog_dir).path.read_bytes())
         try:
-            newer = ensure(service(probe,adapter),request(year=2025))
+            prepared = prepare_local_source(probe, request(year=2025))
+            assert prepared["blocks_download"] is True
+            newer = ensure(service(probe, adapter), request(year=2025))
         finally:
             probe.close()
-    if tamper == "journal_digest":
-        newer = ensure(svc,request(year=2025))
-    assert newer.status.value == "missing"
-    assert adapter.fetches == 1
-    assert newer.acquisition.local_preparation["blocks_download"] is True
+    # Explicit 2025 download proceeds rather than letting tampered 2024 optional metadata veto it.
+    assert newer.status.value == "imported"
+    assert adapter.fetches == 2
 
 
 def test_trusted_old_retirement_does_not_block_or_restore_new_period(lake):
@@ -423,20 +432,32 @@ def test_failed_explicit_reacquisition_does_not_reactivate_retired_source(lake,m
 
 
 def test_canonical_scope_claim_is_version_bound_and_conflict_is_named(lake):
-    adapter=PeriodAdapter()
-    svc=service(lake,adapter)
-    old=ensure(svc,request())
-    # Catalog corruption is not scan metadata: it must never become exclusion proof.
-    row=lake.store.fetchone("SELECT assertion_id,evidence_json FROM source_metadata_assertions")
-    payload=json.loads(row["evidence_json"])
+    from company_wiki.source_catalog.local_reconcile import prepare_local_source
+
+    adapter = PeriodAdapter()
+    svc = service(lake, adapter)
+    old = ensure(svc, request())
+    # Catalog corruption is not scan metadata: local_reconcile names the conflict
+    # instead of treating it as verified exclusion proof.
+    row = lake.store.fetchone("SELECT assertion_id,evidence_json FROM source_metadata_assertions")
+    payload = json.loads(row["evidence_json"])
     payload["canonical_commit"]["receipt"]["byte_size"] += 1
     with lake.store.transaction() as connection:
-        connection.execute("UPDATE source_metadata_assertions SET evidence_json=? WHERE assertion_id=?",
-                           (json.dumps(payload),row["assertion_id"]))
-    result=ensure(svc,request(year=2025))
-    assert result.status.value == "missing"
-    assert result.acquisition.local_preparation["reason"] == "canonical_capture_binding_conflict"
+        connection.execute(
+            "UPDATE source_metadata_assertions SET evidence_json=? WHERE assertion_id=?",
+            (json.dumps(payload), row["assertion_id"]),
+        )
+    prepared = prepare_local_source(lake, request(year=2025))
+    assert prepared["reason"] == "canonical_capture_binding_conflict"
+    assert prepared["blocks_download"] is True
+    # Read-only ensure reports the named conflict; explicit download still fetches 2025.
+    local_only = ensure(svc, replace(request(year=2025), allow_download=False))
+    assert local_only.status.value == "missing"
+    assert local_only.acquisition.local_preparation["reason"] == "canonical_capture_binding_conflict"
     assert adapter.fetches == 1
+    result = ensure(svc, request(year=2025))
+    assert result.status.value == "imported"
+    assert adapter.fetches == 2
     assert Path(old.canonical_import.canonical_path).is_file()
 
 

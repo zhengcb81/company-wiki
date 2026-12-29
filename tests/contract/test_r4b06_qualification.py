@@ -439,30 +439,6 @@ def test_r4b06_a_malformed_shared_column_degrades_quality(tmp_path):
     assert candidates and candidates[0]["metadata_status"] == "blocked", candidates
 
 
-def test_r4b06_the_prompt_injection_reader_tolerates_malformed_shapes():
-    """B-VR05M-03: this reader runs BEFORE the conflict check, so anything it raises
-    escapes the envelope.  It caught only JSONDecodeError; deep nesting (RecursionError,
-    a RuntimeError) and a non-object payload must answer "not reviewed" instead."""
-    from company_wiki.source_catalog.prompt_injection import read_prompt_injection_review
-
-    class _Store:
-        def __init__(self, payload: object):
-            self._payload = payload
-
-        def fetchone(self, sql, params=()):  # noqa: ANN001
-            # the reader indexes the row by position (`row[0]`), like sqlite3.Row would
-            return (self._payload,)
-
-    for label, payload in (
-        ("deeply nested JSON", "[" * 5000),
-        ("invalid JSON", "{not json"),
-        ("payload is a list", "[]"),
-        ("payload is None", None),
-        ("payload is bytes", b"\xff\xfe"),
-    ):
-        assert read_prompt_injection_review(_Store(payload), "doc-1") is None, label
-
-
 def test_r4b06_non_utf8_metadata_degrades_quality(tmp_path):
     """B-VR05M-03 (P1): the shared column can hold bytes that are not valid UTF-8, and
     the envelope calls the prompt-injection reader BEFORE the conflict check.  That

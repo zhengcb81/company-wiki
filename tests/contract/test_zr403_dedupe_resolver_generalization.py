@@ -347,7 +347,7 @@ def test_c3_resolve_and_queries_leave_database_bytes_unchanged(tmp_path):
     from company_wiki.source_catalog.service import SourceCatalog as Service
 
     service = Service(catalog.config)
-    service.semantic_duplicate_groups()  # annotated read; no write path
+    service.query(limit=20)  # annotated read; no write path
     after = hashlib.sha256(Path(catalog.config.database_path).read_bytes()).hexdigest()
     assert before == after
 

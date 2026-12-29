@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from company_wiki.source_catalog.catalog_size_report import catalog_size_report
-from support.legacy_source_artifact_fixture import legacy_normalize
 
 
 ANNUAL = """\
@@ -56,10 +55,31 @@ def test_size_report_fields_are_consistent(tmp_path):
 
 def test_size_report_reflects_retired_and_spans(tmp_path):
     catalog = _catalog(tmp_path)
-    legacy_normalize(catalog)
     from company_wiki.source_catalog.store import retire_document
 
-    doc = catalog.store.fetchone("SELECT document_id FROM documents")
+    doc = catalog.store.fetchone("SELECT document_id, primary_source_id FROM documents")
+    with catalog.store.transaction() as conn:
+        conn.execute(
+            """INSERT INTO evidence_spans(
+                span_id, document_id, source_id, locator, page_number,
+                paragraph_index, table_index, raw_text, span_json,
+                parser_name, parser_version, parse_status
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                "span:1",
+                doc["document_id"],
+                doc["primary_source_id"],
+                "loc:v1/page:1/paragraph:0",
+                1,
+                0,
+                None,
+                "主营业务：公司主要从事半导体设备的研发、生产与销售。",
+                "{}",
+                "text",
+                "1.0.0",
+                "parsed",
+            ),
+        )
     retire_document(
         catalog.store,
         document_id=doc["document_id"],

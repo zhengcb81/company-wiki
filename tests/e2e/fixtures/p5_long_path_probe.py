@@ -17,7 +17,6 @@ from pathlib import Path
 
 from company_wiki import atomic_file
 from company_wiki._atomic_path import openable
-from company_wiki.diagnostic_logging import RotatingJsonlWriter
 
 
 def _remove_tree(root: Path) -> None:
@@ -42,9 +41,7 @@ def main(argv: list[str]) -> int:
 
     target = deep / "annual-report-2025.md"
     staged = deep / "staged-update.tmp"
-    log_target = deep / "runtime_events.jsonl"
     assert len(str(target)) >= 270
-    assert len(str(log_target)) >= 270
 
     initial_body = "# ACME 2025\n\nInitial extended-length payload.\n"
     updated_body = "# ACME 2025\n\nReplaced extended-length payload.\n"
@@ -65,39 +62,11 @@ def main(argv: list[str]) -> int:
         with open(openable(target), encoding="utf-8") as stream:
             read_updated = stream.read()
 
-        # 3. RotatingJsonlWriter write + rotation + read-back at >= 270 chars
-        writer = RotatingJsonlWriter(log_target, max_bytes=256, backup_count=12)
-        written = 0
-        for idx in range(6):
-            assert writer.write({"event": "long_path_probe", "index": idx, "pad": "x" * 40})
-            written += 1
-
-        ext_deep = openable(deep)
-        if os.name == "nt" and not ext_deep.startswith("\\\\?\\"):
-            ext_deep = "\\\\?\\" + os.path.abspath(ext_deep)
-        log_files = sorted(
-            name
-            for name in os.listdir(ext_deep)
-            if name.startswith("runtime_events.jsonl") and not name.endswith(".lock")
-        )
-        recovered_indices: set[int] = set()
-        for name in log_files:
-            with open(os.path.join(ext_deep, name), encoding="utf-8") as stream:
-                for line in stream:
-                    text = line.strip()
-                    if text:
-                        recovered_indices.add(int(json.loads(text)["index"]))
-
         report = {
             "target_length": len(str(target)),
-            "log_target_length": len(str(log_target)),
             "extended_prefix_used": openable(target).startswith("\\\\?\\"),
             "atomic_write_ok": read_initial == initial_body,
             "atomic_replace_ok": read_updated == updated_body,
-            "rotating_log_ok": len(recovered_indices) == written and len(log_files) > 1,
-            "rotated_files": len(log_files),
-            "written_events": written,
-            "recovered_events": len(recovered_indices),
         }
         sys.stdout.write(json.dumps(report, sort_keys=True) + "\n")
         return 0

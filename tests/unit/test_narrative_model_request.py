@@ -50,7 +50,7 @@ def test_prompt_preserves_role_quality_source_identity_and_original_language(rol
     span = envelope["evidence"][0]
     assert (span[2] if len(span) > 2 else envelope["default_source_role"]) == role
     assert (span[3] if len(span) > 3 else envelope["default_quality_flags"]) == list(flags)
-    assert "No translation" in request.instruction
+    assert "never translate" in request.instruction.lower()
     assert envelope["selection"]["omitted_candidate_count"] == 20
     assert request.prompt_version != "1.1.0"
 
@@ -89,7 +89,7 @@ def test_large_selection_requests_short_merged_claims_without_removing_source_ev
     original = selected.to_dict()
     request = NarrativeModelRequest.from_selection(selected)
     envelope = json.loads(request.data_json)
-    claims = envelope["response_schema"]["properties"]["draft"]["properties"]["claims"]
+    claims = envelope["response_schema"]["properties"]["claims"]
     assert "maxItems" not in claims
     assert "maxLength" not in claims["items"]["properties"]["text"]
     # Closure may require more than eight original fragments; references remain
@@ -97,7 +97,7 @@ def test_large_selection_requests_short_merged_claims_without_removing_source_ev
     assert claims["items"]["properties"]["evidence_ids"]["maxItems"] == len(selected.evidence_spans)
     assert len(envelope["evidence"]) == 160
     assert [row[1] for row in envelope["evidence"]] == [span.raw_text for span in selected.evidence_spans]
-    assert "Merge" in request.instruction and "Prioritize" in request.instruction
+    assert "Summarize" in request.instruction and "Cite supplied evidence aliases" in request.instruction
     assert selected.to_dict() == original
 
 

@@ -159,3 +159,16 @@ def test_acquisition_journal_cached_idempotency(tmp_path):
     assert first.attempt_id == second.attempt_id
     assert third.attempt_id != first.attempt_id
     assert len(journal.read_all()) == 2
+
+
+def test_remaining_pdf_and_issuer_and_transport_over_gates_removed():
+    from company_wiki.automation import narrative_transport_contracts
+    from company_wiki.narrative.pdf_parser import parse_pdf_bytes
+    from company_wiki.source_catalog import cn_primary_issuer
+
+    sig = inspect.signature(parse_pdf_bytes)
+    assert sig.parameters["max_pages"].default >= 5_000
+    assert cn_primary_issuer.MAX_PAGES >= 5_000
+    assert cn_primary_issuer.MAX_TEXT_CHARACTERS >= 50_000_000
+    assert not hasattr(narrative_transport_contracts, "MAX_REQUEST_BYTES")
+    assert not hasattr(narrative_transport_contracts, "MAX_RECEIPT_BYTES")

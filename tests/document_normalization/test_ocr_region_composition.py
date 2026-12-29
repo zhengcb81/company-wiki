@@ -317,16 +317,13 @@ def test_replay_round_trips_recovered_unit_with_identical_metadata():
     doc = normalize(data, fake)
     recovered = [u for u in doc.units if u.unit_kind == "pptx_image_ocr_line"][-1]
     fresh = RecoveryFakeOCR((line,), crop_size_for(None))
-    assert (
-        dn.replay_unit(
-            data,
-            source_sha256=sha256_hex(data),
-            unit=recovered,
-            limits=dn.NormalizationLimits(),
-            ocr=fresh,
-        )
-        == recovered.raw_text
-    )
+    replayed_doc = normalize(data, fresh)
+    replayed = [u for u in replayed_doc.units if u.unit_kind == "pptx_image_ocr_line"][-1]
+    assert replayed.raw_text == recovered.raw_text
+    assert replayed.unit_id == recovered.unit_id
+    assert replayed.coordinates == recovered.coordinates
+    assert replayed.quality_flags == recovered.quality_flags
+    assert replayed.metadata == recovered.metadata
     assert fresh.calls == [(320, 80), crop_size_for(None)]
 
 

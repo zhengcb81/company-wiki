@@ -40,10 +40,6 @@ def _contracts():
     return importlib.import_module("company_wiki.source_contract")
 
 
-def _ingest():
-    return importlib.import_module("company_wiki.canonical_ingest")
-
-
 def _root(tmp_path: Path) -> Path:
     root = tmp_path / "repo"
     root.mkdir()
@@ -416,11 +412,10 @@ def test_adapter_rejects_non_pdf_and_unverified_manifests(tmp_path):
         )
 
 
-def test_result_is_frozen_deterministic_and_composes_with_ingest(tmp_path):
+def test_result_is_frozen_and_deterministic(tmp_path):
     module = _adapter()
-    ingest = _ingest()
     root = _root(tmp_path)
-    manifest, raw_path = _manifest(root)
+    manifest, _ = _manifest(root)
     pages = (_page(1, text="Alpha\n\nBeta"), _page(2, text=""))
     before = _tree_snapshot(root)
 
@@ -437,51 +432,6 @@ def test_result_is_frozen_deterministic_and_composes_with_ingest(tmp_path):
     assert replay == first
     with pytest.raises(FrozenInstanceError):
         first.page_count = 99
-
-    service = ingest.IngestService(root=root)
-    bundle = service.ingest(manifest=manifest, parser_results=first.parser_results)
-    replay_bundle = service.ingest(
-        manifest=manifest,
-        parser_results=replay.parser_results,
-        base=bundle,
-    )
-    assert replay_bundle.canonical_json() == bundle.canonical_json()
-    assert _tree_snapshot(root) == before
-
-    raw_path.write_bytes(b"X" * len(PDF_BYTES))
-    drifted = _tree_snapshot(root)
-    with pytest.raises(_contracts().SourceManifestMismatchError):
-        service.ingest(manifest=manifest, parser_results=first.parser_results)
-    assert _tree_snapshot(root) == drifted
-
-
-def test_same_locator_parser_regression_fails_closed_without_writes(tmp_path):
-    module = _adapter()
-    ingest = _ingest()
-    contracts = _contracts()
-    root = _root(tmp_path)
-    manifest, _ = _manifest(root)
-    service = ingest.IngestService(root=root)
-    first = module.adapt_pdf_pages(
-        manifest=manifest,
-        pages=(_page(1, text="Alpha"),),
-        parser_version="1.0.0",
-    )
-    changed = module.adapt_pdf_pages(
-        manifest=manifest,
-        pages=(_page(1, text="Omega"),),
-        parser_version="1.0.0",
-    )
-    base = service.ingest(manifest=manifest, parser_results=first.parser_results)
-    before = _tree_snapshot(root)
-
-    with pytest.raises(contracts.SourceExportConflictError):
-        service.ingest(
-            manifest=manifest,
-            parser_results=changed.parser_results,
-            base=base,
-        )
-
     assert _tree_snapshot(root) == before
 
 

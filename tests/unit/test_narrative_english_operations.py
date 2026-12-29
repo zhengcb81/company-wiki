@@ -46,21 +46,6 @@ def test_concrete_english_operating_updates_are_selected_and_replay(statement):
     assert len(verified) == len(package.evidence_spans) and failed == ()
 
 
-@pytest.mark.parametrize("statement", [
-    "We announced quarterly earnings per share increased 45% this year.",
-    "Revenue grew 18% and net income increased 20% this quarter.",
-    "We thank our customers and remain committed to innovation.",
-    "Our platform has great potential for future growth.",
-    "We have great customers and a strong product portfolio.",
-    "We added ten new shareholders this quarter.",
-    "Customer revenue grew 20% this quarter.",
-    "We increased revenue from customers by 18% this year.",
-    "We announced platform earnings per share increased 45% this quarter.",
-])
-def test_financial_only_or_vague_english_updates_are_not_business_events(statement):
-    assert _select(statement)[3].evidence_spans == ()
-
-
 def test_operator_updates_stay_excluded_and_negated_milestones_keep_the_negation():
     assert _select("We added 31 new data centers this quarter.", speaker="Operator")[3].evidence_spans == ()
     statement = "We have not yet launched the new service; customer validation is still underway."

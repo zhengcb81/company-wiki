@@ -575,18 +575,12 @@ def test_ensure_service_records_download_and_later_zero_call_reuse(tmp_path, cat
         "downloaded_new",
         "reused_before_download",
     ]
-    exported = catalog.export_indexes()
-    attempts_csv = Path(exported["acquisition_attempts_csv"]).read_text(
-        encoding="utf-8-sig"
-    )
-    assert "downloaded_new" in attempts_csv
-    assert "reused_before_download" in attempts_csv
 
 
 def test_writer_registers_exact_group_with_declared_adapter_not_root_rescan(tmp_path, monkeypatch, catalog):
     """Every new import uses the shared finite registration boundary.
 
-    The root's configured adapter is retained. A rollout snapshot never
+    The root's configured adapter is retained. A stale rollout snapshot never
     converts one imported source into a complete root-discovery operation.
     """
     import json
@@ -596,7 +590,6 @@ def test_writer_registers_exact_group_with_declared_adapter_not_root_rescan(tmp_
         CanonicalSourceWriter,
     )
     from company_wiki.source_catalog import canonical_writer as cw_module
-    from company_wiki.source_catalog.runtime_policy import snapshot_hash
 
     project = tmp_path / "project"
     payload = {
@@ -614,7 +607,9 @@ def test_writer_registers_exact_group_with_declared_adapter_not_root_rescan(tmp_
         "active_cohorts": ["c1"],
         "updated_at": "2026-09-02T00:00:00Z",
     }
-    payload["snapshot_sha256"] = snapshot_hash(payload)
+    payload["snapshot_sha256"] = hashlib.sha256(
+        json.dumps(payload, sort_keys=True).encode("utf-8")
+    ).hexdigest()
     (project / ".source_catalog" / "runtime_policy.json").write_text(
         json.dumps(payload, ensure_ascii=False), encoding="utf-8"
     )

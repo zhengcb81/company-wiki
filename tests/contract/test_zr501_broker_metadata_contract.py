@@ -226,30 +226,6 @@ def test_c2_page_count_survives_isolated_parser_envelope():
 # ---------------------------------------------------------------------------
 
 
-def test_c3_metadata_complete_broker_still_non_filing(tmp_path):
-    """Even with ALL contract fields present, broker_research is never
-    admitted for filing (non_filing_kind)."""
-    from company_wiki.source_catalog.adapters.interface import NormalizedCandidate
-    from company_wiki.source_catalog.admission import (
-        evaluate_candidate,
-    )
-
-    body = b"%PDF-1.4 broker"
-    sidecar = _broker_sidecar(content_sha256=hashlib.sha256(body).hexdigest())
-    tree = _tree(tmp_path, [("report.pdf", sidecar)])
-    candidates = SidecarFilingAdapter().enumerate(tree)
-    primary = next(c for c in candidates)
-    assert isinstance(primary, NormalizedCandidate)
-    decision = evaluate_candidate(
-        primary.normalized,
-        policy_allows_filing=True,
-        profile_allows_filing=False,  # generic profile: broker not filing
-        content_hash_matches=True,
-    )
-    assert not decision.admitted
-    assert "non_filing_kind" in decision.reason
-
-
 def test_c3_filing_request_cannot_be_satisfied_by_broker(tmp_path):
     """End-to-end: an annual_report filing request must never resolve to a
     broker_research document, even when its metadata is complete."""

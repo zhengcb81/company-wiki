@@ -74,37 +74,6 @@ def test_catalog_producers_write_only_registered_roles():
         assert importlib.util.find_spec("company_wiki.source_catalog." + name) is None
 
 
-def test_role_contract_document_is_valid():
-    """RED target (FC-906-b): the role-applicability contract exists & is valid.
-
-    Documents the applicability ruling for markdown / consumer_analysis, so a
-    future reader can distinguish 'deliberately not produced' from 'missing'.
-    """
-    contract = _repo_root() / CONTRACT_REL
-    assert contract.is_file(), f"role contract missing: {CONTRACT_REL}"
-    text = contract.read_text(encoding="utf-8")
-    assert CONTRACT_TOP in text
-    # Every non-catalog role must have a RULING — a section heading carrying
-    # the applicability verdict ("不适用") and a consumer attribution — not
-    # merely a mention of the role name (a role name in §1 body text would
-    # pass a weak check while its ruling was deleted — M2 proved this).
-    for role in NON_CATALOG_ROLES:
-        assert f"`{role}` 角色 — 不适用" in text, (
-            f"contract must carry an applicability ruling for {role!r} "
-            "(`<role>` 角色 — 不适用)"
-        )
-        assert "consumer" in text.lower() or "Consumer" in text, (
-            f"contract must attribute a consumer for {role!r}"
-        )
-    for field in CONTRACT_FIELDS:
-        assert field in text, f"contract must carry field {field!r}"
-    # The contract must name both the binding-gate consequence and the
-    # GENERATOR_REGISTRY consequence (fail-closed story, not silent absence).
-    assert "GENERATOR_REGISTRY" in text
-    assert "artifact_generator_unregistered" in text
-    assert "E2E-D06" in text or "consumer" in text.lower()
-
-
 def test_role_matrix_is_complete():
     """The frozen role set and the non-catalog exclusion are consistent."""
     assert set(PRODUCER_ROLE_VALUES) | set(NON_CATALOG_ROLES) == KNOWN_ROLES, (

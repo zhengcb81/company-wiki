@@ -160,6 +160,7 @@ def test_invalid_generation_options_are_rejected_before_http(options):
 
 
 def test_configuration_identity_includes_real_generation_parameters():
+    from company_wiki.automation.models import canonical_json_hash
     from company_wiki.automation.narrative_batch_request import NarrativeBatchRequest
     raw = {"schema_version": "narrative-batch-request/1", "run_id": "config-fixture",
            "sources": [_selection().source_ref.to_dict()], "profile": "P1",
@@ -168,11 +169,12 @@ def test_configuration_identity_includes_real_generation_parameters():
                        "output_micro_usd_per_million_tokens": 1}}
     raw["model"] = model_options_from_config(LLMConfig())
     original = NarrativeBatchRequest.from_dict(raw)
-    assert NarrativeBatchRequest.from_dict(original.to_dict()).input_hash == original.input_hash
+    original_hash = canonical_json_hash(original.to_dict())
+    assert canonical_json_hash(NarrativeBatchRequest.from_dict(original.to_dict()).to_dict()) == original_hash
     for field, value in (("temperature", 0.5), ("reasoning_split", False),
                          ("output_token_field", "max_tokens")):
         raw["model"] = {**original.model_options, field: value}
-        assert NarrativeBatchRequest.from_dict(raw).input_hash != original.input_hash
+        assert canonical_json_hash(NarrativeBatchRequest.from_dict(raw).to_dict()) != original_hash
 
 
 def test_configured_composition_preserves_explicit_transport_caps(tmp_path, monkeypatch):
@@ -193,7 +195,7 @@ def test_configured_composition_preserves_explicit_transport_caps(tmp_path, monk
         captured.append(request)
         return {"status": "completed"}
 
-    monkeypatch.setattr(cli, "run_batch", run)
+    monkeypatch.setattr(cli, "run_summary_batch", run)
     options = model_options_from_config(LLMConfig())
     args = ["--request", str(request_path)]
     for field in ("project-root", "catalog-config", "automation-db", "work-dir"):

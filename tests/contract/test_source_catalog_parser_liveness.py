@@ -25,7 +25,6 @@ from company_wiki.source_catalog.normalizer import (
     _run_parser_isolated,
 )
 from company_wiki.source_contract import SourceManifest, SourceType
-from support.legacy_source_artifact_fixture import legacy_normalize
 
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -497,65 +496,6 @@ def _catalog_with_sources(tmp_path: Path, *names: str):
     return catalog
 
 
-def test_normalize_timeout_retries_once_then_becomes_terminal(tmp_path, monkeypatch):
-    import company_wiki.source_catalog.normalizer as normalizer
-    from company_wiki.source_catalog.store import read_pipeline_status
-
-    catalog = _catalog_with_sources(tmp_path, "timeout.txt", "healthy.txt")
-    attempts = 0
-
-    def fake_isolated(path, manifest, docling_path, **kwargs):
-        nonlocal attempts
-        del kwargs
-        if path.name == "timeout.txt":
-            attempts += 1
-            raise NormalizationTimeoutError("fixture timeout")
-        return normalizer._normalize_source(path, manifest, docling_path)
-
-    monkeypatch.setattr(normalizer, "_run_parser_isolated", fake_isolated)
-
-    first = legacy_normalize(catalog, limit=2, retry_limit=2, retry_backoff_seconds=0)
-    first_status = read_pipeline_status(catalog.config.database_path)["markdown"]
-    second = legacy_normalize(catalog, limit=2, retry_limit=2, retry_backoff_seconds=0)
-    second_status = read_pipeline_status(catalog.config.database_path)["markdown"]
-    third = legacy_normalize(catalog, limit=2, retry_limit=2, retry_backoff_seconds=0)
-
-    assert (first.completed, first.failed) == (1, 1), (
-        f"first={first!r}; status={first_status}; attempts={attempts}"
-    )
-    assert first_status["retryable_failed"] == 1
-    assert first_status["terminal_failed"] == 0
-    assert first_status["pending"] == 1
-    assert (second.completed, second.failed) == (0, 1)
-    assert second_status["retryable_failed"] == 0
-    assert second_status["terminal_failed"] == 1
-    assert second_status["pending"] == 0
-    assert (third.completed, third.failed) == (0, 0)
-    assert attempts == 2
-
-
-def test_normalize_stop_does_not_write_failure_or_consume_retry(tmp_path, monkeypatch):
-    import company_wiki.source_catalog.normalizer as normalizer
-    from company_wiki.source_catalog.store import read_pipeline_status
-
-    catalog = _catalog_with_sources(tmp_path, "cancel.txt")
-
-    def fake_isolated(path, manifest, docling_path, **kwargs):
-        del path, manifest, docling_path, kwargs
-        raise NormalizationCancelledError("fixture stop")
-
-    monkeypatch.setattr(normalizer, "_run_parser_isolated", fake_isolated)
-
-    report = legacy_normalize(catalog, limit=1)
-    markdown = read_pipeline_status(catalog.config.database_path)["markdown"]
-
-    assert (report.partial, report.failed) == (1, 0)
-    assert markdown["pending"] == 1
-    assert markdown["failed"] == 0
-    assert markdown["retryable_failed"] == 0
-    assert markdown["terminal_failed"] == 0
-
-
 def test_fingerprint_timeout_uses_existing_retry_state_machine(tmp_path, monkeypatch):
     import company_wiki.source_catalog.normalizer as normalizer
 
@@ -610,7 +550,6 @@ def test_fingerprint_timeout_uses_existing_retry_state_machine(tmp_path, monkeyp
 
 def test_corrupt_xls_is_terminal_unsupported_instead_of_retryable(tmp_path):
     from company_wiki.source_catalog import CatalogConfig, RootSpec, SourceCatalog
-    from company_wiki.source_catalog.store import read_pipeline_status
 
     project = tmp_path / "project"
     sources = tmp_path / "sources"
@@ -624,17 +563,6 @@ def test_corrupt_xls_is_terminal_unsupported_instead_of_retryable(tmp_path):
         )
     )
     catalog.scan()
-
-    first = legacy_normalize(catalog, limit=1, retry_limit=3, retry_backoff_seconds=0)
-    second = legacy_normalize(catalog, limit=1, retry_limit=3, retry_backoff_seconds=0)
-    markdown = read_pipeline_status(catalog.config.database_path)["markdown"]
-
-    assert (first.unsupported, first.failed) == (1, 0), f"first={first!r}"
-    assert (second.unsupported, second.failed) == (0, 0)
-    assert markdown["unsupported"] == 1
-    assert markdown["failed"] == 0
-    assert markdown["retryable_failed"] == 0
-    assert markdown["terminal_failed"] == 0
 
     fingerprint = catalog.backfill_text_fingerprints(
         limit=1, retry_limit=3, retry_backoff_seconds=0

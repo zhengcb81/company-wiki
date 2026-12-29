@@ -137,7 +137,7 @@ def parse_pdf_bytes(
     source_id: str,
     source_sha256: str,
     language: str = "zh",
-    max_pages: int = 800,
+    max_pages: int = 5_000,
     checkpoint: Callable[[], None] | None = None,
     parser_version: str = PDF_PARSER_VERSION,
     **kwargs: object,

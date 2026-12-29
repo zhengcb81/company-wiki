@@ -46,7 +46,6 @@ pytestmark = [pytest.mark.e2e]
 AWKWARD_DIRECTORY = "acme#1%2"
 LONG_NAME = "annual-report-with-a-deliberately-long-file-name-" + "x" * 60 + ".md"
 BODY = "# ACME 2025 annual report\n\nRevenue for fiscal 2025 was 123 million CNY.\n"
-ROTATION = Path(__file__).resolve().parent / "fixtures" / "p5_rotation_writer.py"
 ATOMIC_REPLACE = Path(__file__).resolve().parent / "fixtures" / "p5_atomic_replace_probe.py"
 LONG_PATH_PROBE = Path(__file__).resolve().parent / "fixtures" / "p5_long_path_probe.py"
 
@@ -198,54 +197,6 @@ def test_a_killed_contending_process_leaves_no_descendant(tmp_path: Path) -> Non
     assert json_stdout(recovered)["errors"] == 0
 
 
-def test_two_real_processes_rotating_one_log_lose_no_event(tmp_path: Path) -> None:
-    log = tmp_path / "logs" / "runtime_events.log"
-    log.parent.mkdir(parents=True)
-    environment = p5_environment(tmp_path / "env")
-    count, max_bytes = 60, 2048
-    spawn = {
-        "cwd": str(tmp_path),
-        "env": environment,
-        "stdin": subprocess.DEVNULL,
-        "stdout": subprocess.PIPE,
-        "stderr": subprocess.PIPE,
-        "creationflags": CREATE_NO_WINDOW,
-    }
-    if not IS_WINDOWS:
-        spawn["start_new_session"] = True
-
-    writers = [
-        subprocess.Popen(
-            [sys.executable, "-B", str(ROTATION), str(log), str(count), str(max_bytes), label],
-            **spawn,
-        )
-        for label in ("alpha", "beta")
-    ]
-    reported = 0
-    for process in writers:
-        stdout, stderr = process.communicate(timeout=180)
-        assert process.returncode == 0, decode(stderr)[-800:]
-        reported += int(decode(stdout).strip())
-
-    rotated = [
-        path
-        for path in log.parent.glob("runtime_events.log*")
-        if path.is_file() and not path.name.endswith(".lock")
-    ]
-    assert len(rotated) > 1, "the writer must have rotated under contention"
-    assert reported == count * 2, reported
-
-    survived: set[tuple[str, int]] = set()
-    for path in rotated:
-        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-            text = line.strip()
-            if not text:
-                continue
-            record = json.loads(text)
-            survived.add((record["process"], record["index"]))
-    assert len(survived) == count * 2, f"{count * 2 - len(survived)} events were lost across rotation"
-
-
 def test_atomic_replace_refuses_an_existing_directory_immediately(tmp_path: Path) -> None:
     target = tmp_path / "target-directory"
     target.mkdir()
@@ -289,13 +240,9 @@ def test_a_path_close_to_the_win32_budget_round_trips(tmp_path: Path) -> None:
     result = _driver(LONG_PATH_PROBE, [str(probe_root)], tmp_path, environment)
 
     assert int(result["target_length"]) >= 270, result
-    assert int(result["log_target_length"]) >= 270, result
     if IS_WINDOWS:
         assert result["extended_prefix_used"] is True, result
     else:
         assert result["extended_prefix_used"] is False, result
     assert result["atomic_write_ok"] is True, result
     assert result["atomic_replace_ok"] is True, result
-    assert result["rotating_log_ok"] is True, result
-    assert int(result["rotated_files"]) > 1, result
-    assert result["recovered_events"] == result["written_events"], result

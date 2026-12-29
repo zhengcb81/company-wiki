@@ -45,7 +45,6 @@ from company_wiki.source_catalog.acquisition import (  # noqa: E402
     DownloadCandidate,
     DownloadReceipt,
 )
-from support.legacy_source_artifact_fixture import legacy_normalize
 
 
 # ---------------------------------------------------------------------------
@@ -304,21 +303,15 @@ def test_uj03_old_reused_new_downloaded_artifacts_generated(tmp_path: Path) -> N
     r25 = service.ensure(_request(2025))
     assert r25.status is SourceEnsureStatus.IMPORTED
 
-    # Phase 3: normalize both (artifact generation)
+    # Phase 3: scan and backfill fingerprints for both periods
     catalog.scan()
-    legacy_normalize(catalog, limit=10)
-
-    # Verify artifacts exist
-    rows = catalog.store.fetchall(
-        """SELECT COUNT(DISTINCT document_id) AS c FROM artifacts
-        WHERE artifact_role='normalized' AND status='completed'"""
-    )
-    assert rows[0]["c"] >= 2, "both periods should have normalized artifacts"
+    bf = catalog.backfill_text_fingerprints(limit=10)
+    assert bf.completed >= 2, "both periods should have text fingerprints"
 
     # Phase 4: second ensure for FY2025 → REUSED, fetch=0
+    fetch_before = provider.fetch_calls
     r25_again = service.ensure(_request(2025))
     assert r25_again.status is SourceEnsureStatus.REUSED
-    fetch_before = provider.fetch_calls
     assert provider.fetch_calls == fetch_before
 
 
@@ -340,21 +333,17 @@ def test_uj05_full_pipeline_then_complete_reuse(tmp_path: Path) -> None:
     assert first.status is SourceEnsureStatus.IMPORTED
     assert provider.fetch_calls == 1
 
-    # Scan + normalize (processing step)
+    # Scan + fingerprint backfill
     catalog.scan()
-    legacy_normalize(catalog, limit=10)
+    catalog.backfill_text_fingerprints(limit=10)
 
-    # Verify the document and its artifact
+    # Verify the document exists with a populated fingerprint
     doc = catalog.store.fetchone(
-        "SELECT document_id FROM documents WHERE document_kind='annual_report' LIMIT 1"
+        "SELECT document_id, text_fingerprint FROM documents "
+        "WHERE document_kind='annual_report' LIMIT 1"
     )
     assert doc is not None, "document must be in catalog after ensure"
-    art = catalog.store.fetchone(
-        "SELECT 1 FROM artifacts WHERE document_id=? AND artifact_role='normalized' "
-        "AND status='completed'",
-        (doc["document_id"],),
-    )
-    assert art is not None, "normalized artifact must exist after processing"
+    assert doc["text_fingerprint"], "fingerprint must exist after backfill"
 
     # Resolve to verify capture-ready handle
     from company_wiki.source_catalog import SourceResolver

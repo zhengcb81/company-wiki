@@ -31,8 +31,8 @@ SCHEMA_VERSION = "company-wiki-cn-primary-issuer/1"
 VERIFIER = "cn-primary-uscc/1"
 NORMALIZATION = "unicode-whitespace-remove/1"
 MAX_BYTES = 100_000_000
-MAX_PAGES = 1_000
-MAX_TEXT_CHARACTERS = 8_000_000
+MAX_PAGES = 5_000
+MAX_TEXT_CHARACTERS = 50_000_000
 SUPPORTED_CN_FILING_KINDS = frozenset(
     {"annual_report", "semi_annual_report", "quarterly_report"}
 )

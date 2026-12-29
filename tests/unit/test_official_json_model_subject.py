@@ -1,7 +1,6 @@
 """Projection model data and citations preserve subject and per-field roles."""
 
 from copy import deepcopy
-import hashlib
 import json
 
 import pytest
@@ -197,12 +196,10 @@ def test_subject_header_is_explicit_multi_parent_and_no_fake_raw_identity():
         "document_kind": "investor_relations",
     }
     assert "source" not in data
-    assert set(data["response_schema"]["properties"]["draft"]["required"]) == {
-        "subject_id",
-        "subject_sha256",
-        "language",
-        "claims",
-    }
+    assert data["response_schema"]["required"] == ["claims"]
+    assert set(
+        data["response_schema"]["properties"]["claims"]["items"]["required"]
+    ) == {"claim_id", "text", "evidence_ids", "claim_type", "modality"}
     assert selected.to_dict() == before
     assert len({s.source_id for s in selected.evidence_spans}) == 2
 
@@ -233,16 +230,13 @@ def test_full_subject_binding_changes_model_request_even_if_same_anchor_and_text
     )
 
 
-def test_rows_preserve_every_field_role_and_groups_only_list_members():
+def test_rows_preserve_every_field_role():
     data = json.loads(model.NarrativeModelRequest.from_selection(selection()).data_json)
     roles = [
         row[2] if len(row) > 2 else data["default_source_role"]
         for row in data["evidence"]
     ]
     assert roles == ["investor_question", "management", "management"]
-    assert data["evidence_group_columns"] == ["id", "evidence_ids"]
-    assert data["evidence_groups"] == [["g1", ["e1", "e2"]], ["g2", ["e3"]]]
-    assert all(len(row) == 2 for row in data["evidence_groups"])
     assert (
         "question"
         in model.NarrativeModelRequest.from_selection(selection()).instruction.lower()
@@ -277,10 +271,9 @@ def test_alias_restore_uses_actual_parent_spans_and_question_preserves_modality(
             [],
             "not in the pinned selection",
         ),
-        (["e2"], "company_statement", "actual", ["g1"], "group coverage is incomplete"),
     ],
 )
-def test_invalid_roles_and_context_closure_reject_whole_claim(
+def test_invalid_roles_and_citations_reject_whole_claim(
     ids, kind, modality, groups, message
 ):
     selected = selection()
@@ -306,27 +299,16 @@ def test_narrow_answer_is_allowed_but_partial_context_and_quality_are_diagnostic
     assert draft["claims"][0]["evidence_ids"] == [selected.evidence_spans[1].span_id]
 
 
-@pytest.mark.parametrize(
-    "override",
-    [
-        {"subject_id": "different-subject"},
-        {"subject_sha256": "f" * 64},
-        {"language": "zh"},
-    ],
-)
-def test_global_subject_identity_mismatch_cannot_be_recovered_per_claim(override):
+def test_decoder_binds_verified_subject_identity_from_selection():
+    """Decoder binds subject_id/subject_sha256/language from verified selection, never model header."""
     selected = selection()
-    with pytest.raises(NarrativeContractError):
-        model.decode_model_draft(response(selected, **override), selected=selected)
-
-
-def test_decoder_expected_prompt_depends_on_subject_and_rejects_raw_prompt():
-    selected = selection()
-    assert model.decode_model_draft(response(selected), selected=selected)["claims"]
-    with pytest.raises(model.ModelResponseError, match="prompt version"):
-        model.decode_model_draft(
-            response(selected, prompt=model.NARRATIVE_PROMPT_VERSION), selected=selected
-        )
+    draft = model.decode_model_draft(
+        response(selected, subject_id="forged", subject_sha256="f" * 64, language="zh"),
+        selected=selected,
+    )
+    assert draft["subject_id"] == selected.subject.item_key
+    assert draft["subject_sha256"] == selected.subject.subject_sha256
+    assert draft["language"] == selected.source_metadata.language
 
 
 def test_unknown_extensions_drop_but_translation_rejected_globally():
@@ -366,13 +348,8 @@ def test_actual_language_bound_to_request_and_draft(language):
     )
 
 
-def test_same_record_group_label_on_two_parents_cannot_merge_context():
+def test_same_record_group_label_on_two_parents_keeps_separate_parent_spans():
     selected = selection(same_groups=True)
-    request = model.NarrativeModelRequest.from_selection(selected)
-    assert json.loads(request.data_json)["evidence_groups"] == [
-        ["g1", ["e1", "e2"]],
-        ["g2", ["e3"]],
-    ]
     draft = model.decode_model_draft(
         response(selected, claims=[claim(ids=["e3"], groups=["g2"])]), selected=selected
     )
@@ -421,78 +398,3 @@ def test_existing_http_adapter_serializes_projection_prompt_and_configured_limit
     assert data["subject"]["subject_id"] == selected.subject.item_key
     assert data["output_plan"]["configured_output_tokens"] == 1200
     assert body["messages"][0]["content"] == request.instruction
-
-
-_RAW_BEFORE = [
-    {
-        "count": 1,
-        "role": "company_filing",
-        "flags": [],
-        "prompt_version": "1.7.0",
-        "input_sha256": "62335658a349f454f5bc0ac701b4ca78185e69ae4ca8b4cac5254c006ccc2e1f",
-        "data_sha256": "6fcd741b867c9af85c36719a68857ec15dd04c9d358a849535062c92aa1f9c56",
-        "instruction_sha256": "3fe540d3e9977921c42aeaf5c73e6952975991096cc7942db9ab4f932b6b5255",
-        "draft_sha256": "e2600747e64ccad2cb1193c57a2301516c9fe07aac447d72a017539ea0aeda93",
-    },
-    {
-        "count": 3,
-        "role": "analyst",
-        "flags": ["locator_unstable"],
-        "prompt_version": "1.7.0",
-        "input_sha256": "a3632680ba09c8a600b9d78efa43554173dac945e38cf8d05acb9ea7e8c928fd",
-        "data_sha256": "7ed74c3dbe44f43ee8a39e02717a60e8144280533f63bdd8894faba9b3a4cdd4",
-        "instruction_sha256": "3fe540d3e9977921c42aeaf5c73e6952975991096cc7942db9ab4f932b6b5255",
-        "draft_sha256": "b527469b4a6e48e30b47d7fa4922ca9bdb2e798905f8d73e3c6e5fbd6356861f",
-    },
-    {
-        "count": 160,
-        "role": "company_filing",
-        "flags": [],
-        "prompt_version": "1.7.0",
-        "input_sha256": "2508a64812acff984a413e060e54285902ca35f4807ec1e213687d8a8e7c34d4",
-        "data_sha256": "92e5b7862e867b78782baf2aabd997a786f21d21b5fffc9f846552cfc5f1cb70",
-        "instruction_sha256": "3fe540d3e9977921c42aeaf5c73e6952975991096cc7942db9ab4f932b6b5255",
-        "draft_sha256": "e2600747e64ccad2cb1193c57a2301516c9fe07aac447d72a017539ea0aeda93",
-    },
-]
-
-
-@pytest.mark.parametrize("expected", _RAW_BEFORE)
-def test_original_raw_model_input_and_decoder_remain_byte_canonical(expected):
-    from support.summary_output_contract_upgrade import (
-        archived_compression_projection, assert_archived_request_upgrade,
-    )
-    from dataclasses import asdict
-    from support.narrative_model_request_fixture import (
-        selection as raw_selection,
-        response_draft,
-    )
-
-    selected = raw_selection(
-        expected["count"], role=expected["role"], flags=tuple(expected["flags"])
-    )
-    request = model.NarrativeModelRequest.from_selection(selected)
-    with archived_compression_projection():
-        archived = model.NarrativeModelRequest.from_selection(selected)
-    raw = model.NarrativeModelResponse(
-        "fixture",
-        "fixture",
-        model.NARRATIVE_PROMPT_VERSION,
-        canonical_json(response_draft(json.loads(request.data_json))).encode(),
-    )
-    draft = model.decode_model_draft(raw, selected=selected)
-    assert request.prompt_version == expected["prompt_version"]
-    assert archived.input_sha256 == expected["input_sha256"]
-    assert (
-        hashlib.sha256(archived.data_json.encode()).hexdigest()
-        == expected["data_sha256"]
-    )
-    assert (
-        hashlib.sha256(archived.instruction.encode()).hexdigest()
-        == expected["instruction_sha256"]
-    )
-    assert (
-        hashlib.sha256(canonical_json(draft).encode()).hexdigest()
-        == expected["draft_sha256"]
-    )
-    assert_archived_request_upgrade(request, asdict(archived), selected=selected)

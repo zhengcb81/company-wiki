@@ -42,7 +42,8 @@ _BARE_QA_PREFIX_RE = re.compile(
 
 _MANAGEMENT_ROLE_RE = re.compile(
     r"(?:^|\b)(?:ceo|cfo|coo|cto|cio|cmo|president|chairman|chairwoman|director|vp|vice\s+president|"
-    r"executive|founder|head\s+of|ir|investor\s+relations|treasurer|general\s+manager|management|"
+    r"executive|founder|head\s+of|ir|investor\s+relations|treasurer|general\s+manager|"
+    r"(?<!asset\s)(?<!wealth\s)(?<!investment\s)(?<!fund\s)management|"
     r"董事长|总经理|总裁|财务总监|董秘|董事会秘书|首席|高管|管理层|公司回复|回复|答)(?:\b|$)",
     re.IGNORECASE,
 )

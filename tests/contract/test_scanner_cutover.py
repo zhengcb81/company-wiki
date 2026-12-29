@@ -46,51 +46,6 @@ def test_v2_scan_enabled_by_snapshot_flag(tmp_path):
     assert any(c.relative_path.endswith("2025.pdf") for c in v1)
 
 
-def test_cutover_decision_reads_snapshot_flag(tmp_path):
-    """cutover_decision(snapshot) returns v2 when v2_scan_shadow is on and
-    v1 (with fallback available) otherwise."""
-    from company_wiki.source_catalog.scanner import cutover_decision
-
-    v2_snapshot = {
-        "schema_version": "1.0",
-        "flags": {
-            "v2_scan_shadow": True, "v2_persist_assertions": False,
-            "v2_resolve_shadow": False, "v2_resolve_active": False,
-            "v2_bundle_active": False, "legacy_bridge_enabled": True,
-        },
-        "current_epoch": None,
-        "active_cohorts": [],
-        "policy_hash": "a" * 64,
-        "updated_at": "2026-08-10T00:00:00Z",
-    }
-    assert cutover_decision(v2_snapshot) == "v2"
-    v1_snapshot = dict(v2_snapshot)
-    v1_snapshot["flags"] = dict(v2_snapshot["flags"])
-    v1_snapshot["flags"]["v2_scan_shadow"] = False
-    assert cutover_decision(v1_snapshot) == "v1"
-
-
-# --- two consecutive shadow diff=0 rounds before production dry shadow ------
-
-
-def test_two_zero_diff_rounds_required(tmp_path):
-    """gate_production_dry_shadow requires two consecutive shadow diff=0
-    rounds; one zero round is not enough; a diff in any required round
-    fails the gate."""
-    from company_wiki.source_catalog.scanner import gate_production_dry_shadow
-
-    # two consecutive zero-diff rounds recorded -> gate passes
-    assert gate_production_dry_shadow([[], []], rounds_required=2) is True
-    # only one round recorded -> not enough
-    assert gate_production_dry_shadow([[]], rounds_required=2) is False
-    # a diff in the second required round -> fails
-    assert gate_production_dry_shadow(
-        [[], [("2025.pdf", "role")]], rounds_required=2
-    ) is False
-    # rounds_required below 2 is a misuse -> fails closed
-    assert gate_production_dry_shadow([[], []], rounds_required=1) is False
-
-
 def test_production_preview_does_not_require_historical_gate(tmp_path):
     """scan_catalog with v2 enabled must refuse to run a production dry
     shadow when the two-round zero-diff gate has not passed."""

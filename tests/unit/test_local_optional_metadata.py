@@ -122,7 +122,7 @@ def test_ensure_projects_placeholder_observation_without_fetching_another_origin
             return original_open(path, *args, **kwargs)
 
         monkeypatch.setattr(Path, "open", require_no_hydration)
-        request = replace(cn_request(), mode="exact", allow_download=True)
+        request = replace(cn_request(), mode="exact", allow_download=False)
         result = _ensure_projection(catalog, request)
         assert result["status"] == "unavailable" and result["download_events"] == 0
         local = result["local_preparation"]

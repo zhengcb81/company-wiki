@@ -1,17 +1,16 @@
-"""Batch application contracts: deterministic work and physical byte limits."""
+"""Batch request, file-tree accounting, and CLI secret-safety contracts."""
 
-from dataclasses import replace
-import hashlib
+from __future__ import annotations
+
 import importlib
+import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from company_wiki.automation.models import canonical_json
+from company_wiki.automation.models import canonical_json_hash
 from company_wiki.automation.narrative_batch_request import NarrativeBatchRequest
 from company_wiki.file_usage import file_tree_bytes
-from company_wiki.source_catalog.source_reader import SourceRef
 from company_wiki.source_contract.source_manifest import source_id_for_sha256
 
 
@@ -29,52 +28,6 @@ def _request():
         "pricing": {"version": "test/1", "input_micro_usd_per_million_tokens": 300_000,
                     "output_micro_usd_per_million_tokens": 1_200_000},
     })
-
-
-class Reader:
-    def __init__(self):
-        self.metadata = {"title": "Company call", "document_kind": "investor_call_transcript", "language": "en"}
-
-    def query_ref(self, document_id, source_id, content_sha256):
-        return SourceRef(document_id, source_id, content_sha256, 123, "text/plain")
-
-    def describe_version(self, ref):
-        return dict(self.metadata)
-
-    def read_policy_sha256(self, ref=None):
-        return "b" * 64
-
-
-class SparseMetadataReader(Reader):
-    def __init__(self, body, mime_type="text/plain"):
-        super().__init__()
-        self.metadata.update(title=None, language=None)
-        self.body = body
-        self.mime_type = mime_type
-        self.open_calls = []
-        self.sha256 = hashlib.sha256(body).hexdigest()
-
-    def query_ref(self, document_id, source_id, content_sha256):
-        return SourceRef(
-            document_id, source_id, content_sha256, len(self.body), self.mime_type
-        )
-
-    def open_version(
-        self, ref, *, purpose, expected_read_policy_sha256=None
-    ):
-        self.open_calls.append((purpose, expected_read_policy_sha256))
-        return SimpleNamespace(
-            document_id=ref.document_id,
-            source_id=ref.source_id,
-            content_sha256=self.sha256,
-            data=self.body,
-            byte_size=len(self.body),
-            source_read_policy_sha256=expected_read_policy_sha256,
-        )
-
-
-def _module():
-    return importlib.import_module("company_wiki.automation.narrative_batch")
 
 
 @pytest.mark.parametrize("name", ["catalog.db-shm", "artifact.tmp"])
@@ -114,184 +67,19 @@ def test_owned_storage_sample_preserves_access_errors(tmp_path, monkeypatch):
         file_tree_bytes(tmp_path)
 
 
-def test_batch_identity_binds_execution_configuration_and_preserves_source_metadata():
-    module = _module()
-    request, reader = _request(), Reader()
-    first = module.build_batch_events(request, reader, now="2026-10-03T10:00:00Z")
-    second = module.build_batch_events(request, reader, now="2026-10-03T11:00:00Z")
-    assert first.input_hash == second.input_hash
-    assert first.events[0].event_id == second.events[0].event_id
-    payload = __import__("json").loads(first.events[0].payload_json)
-    assert payload["source_metadata"] == {**reader.metadata, "source_class": "transcript"}
-    for changed in (replace(request, run_id="batch-b"), replace(request, model_options_json=canonical_json({
-        **request.model_options, "model_id": "other-model"})), replace(request, max_tokens=99_999)):
-        assert module.build_batch_events(changed, reader, now="2026-10-03T10:00:00Z").events[0].event_id != first.events[0].event_id
-
-
-def test_batch_identity_includes_catalog_metadata_and_read_policy():
-    module = _module()
-    request, reader = _request(), Reader()
-    first = module.build_batch_events(request, reader, now="2026-10-03T10:00:00Z")
-    reader.metadata["title"] = "New captured title"
-    assert module.build_batch_events(request, reader, now="2026-10-03T10:00:00Z").input_hash != first.input_hash
-    reader.metadata["title"] = "Company call"
-    reader.read_policy_sha256 = lambda ref=None: "c" * 64
-    assert module.build_batch_events(request, reader, now="2026-10-03T10:00:00Z").input_hash != first.input_hash
-
-
 def test_batch_thinking_control_is_optional_and_binds_run_generation():
     original = _request()
     wire = original.to_dict()
     assert "thinking" not in wire["model"]
-    assert NarrativeBatchRequest.from_dict(wire).input_hash == original.input_hash
+    assert canonical_json_hash(NarrativeBatchRequest.from_dict(wire).to_dict()) == canonical_json_hash(
+        original.to_dict()
+    )
     wire["model"]["thinking"] = "disabled"
     disabled = NarrativeBatchRequest.from_dict(wire)
     assert disabled.model_options["thinking"] == "disabled"
-    assert disabled.input_hash != original.input_hash
+    assert disabled.model_options_json != original.model_options_json
     wire["model"]["thinking"] = "adaptive"
-    assert NarrativeBatchRequest.from_dict(wire).input_hash != disabled.input_hash
-
-
-def test_current_selection_never_reuses_pre_n4t2_batch_hash(monkeypatch):
-    # Published 0.2.0 predates the Chinese business-progress/empty-result fix.
-    # Reusing its run identity would silently retain old selected evidence.
-    request_module = importlib.import_module(
-        "company_wiki.automation.narrative_batch_request"
-    )
-    module = _module()
-    request, reader = _request(), Reader()
-    current = module.build_batch_events(request, reader, now="2026-10-05T12:00:00Z")
-    with monkeypatch.context() as legacy:
-        legacy.setattr(request_module, "NARRATIVE_SELECTOR_VERSION", "0.2.0")
-        previous = module.build_batch_events(
-            request, reader, now="2026-10-05T12:00:00Z"
-        )
-
-    assert current.input_hash != previous.input_hash
-    assert current.events[0].event_id != previous.events[0].event_id
-
-
-def test_batch_infers_missing_language_from_verified_source_bytes_and_pins_it():
-    body = (
-        "Full Conference Call Transcript\nCEO: 公司完成海外产能扩张，"
-        "新产品已进入量产。\n"
-    ).encode("utf-8")
-    digest = hashlib.sha256(body).hexdigest()
-    request_wire = _request().to_dict()
-    request_wire["sources"][0].update(
-        source_id=source_id_for_sha256(digest), content_sha256=digest,
-        byte_size=len(body), mime_type="text/plain",
-    )
-    request = NarrativeBatchRequest.from_dict(request_wire)
-    reader = SparseMetadataReader(body)
-
-    first = _module().build_batch_events(
-        request, reader, now="2026-10-03T10:00:00Z"
-    )
-    second = _module().build_batch_events(
-        request, reader, now="2026-10-03T11:00:00Z"
-    )
-    payload = __import__("json").loads(first.events[0].payload_json)
-
-    assert payload["source_metadata"]["language"] == "zh"
-    assert payload["source_metadata"]["title"] is None
-    assert first.input_hash == second.input_hash
-    assert len(reader.open_calls) == 2
-    assert all(
-        call == ("narrative_derivation", "b" * 64)
-        for call in reader.open_calls
-    )
-
-
-def test_batch_infers_missing_language_from_verified_pdf_bytes():
-    fitz = pytest.importorskip("fitz")
-    document = fitz.open()
-    try:
-        document.new_page().insert_text(
-            (72, 72),
-            "The company expanded overseas capacity and launched a new product.",
-        )
-        body = document.tobytes()
-    finally:
-        document.close()
-    digest = hashlib.sha256(body).hexdigest()
-    request_wire = _request().to_dict()
-    request_wire["sources"][0].update(
-        source_id=source_id_for_sha256(digest), content_sha256=digest,
-        byte_size=len(body), mime_type="application/pdf",
-    )
-    request = NarrativeBatchRequest.from_dict(request_wire)
-    reader = SparseMetadataReader(body, mime_type="application/pdf")
-
-    events = _module().build_batch_events(
-        request, reader, now="2026-10-03T10:00:00Z"
-    )
-    payload = __import__("json").loads(events.events[0].payload_json)
-
-    assert payload["source_metadata"]["language"] == "en"
-    assert reader.open_calls == [("narrative_derivation", "b" * 64)]
-
-
-def test_batch_rejects_language_bytes_that_do_not_match_the_source_ref():
-    body = b"Full Conference Call Transcript\nCEO: New product launch.\n"
-    digest = hashlib.sha256(body).hexdigest()
-    request_wire = _request().to_dict()
-    request_wire["sources"][0].update(
-        source_id=source_id_for_sha256(digest), content_sha256=digest,
-        byte_size=len(body), mime_type="text/plain",
-    )
-    request = NarrativeBatchRequest.from_dict(request_wire)
-    reader = SparseMetadataReader(body)
-    reader.sha256 = "0" * 64
-
-    with pytest.raises(ValueError, match="SOURCE_LANGUAGE_SOURCE_MISMATCH"):
-        _module().build_batch_events(
-            request, reader, now="2026-10-03T10:00:00Z"
-        )
-
-
-def test_batch_rejects_a_reference_whose_size_changed():
-    reader = Reader()
-    reader.query_ref = lambda *args: SourceRef(args[0], args[1], args[2], 124, "text/plain")
-    with pytest.raises(ValueError, match="SOURCE_REF_CHANGED"):
-        _module().build_batch_events(_request(), reader, now="2026-10-03T10:00:00Z")
-
-
-def test_storage_guard_counts_database_wal_objects_and_logs_but_excludes_raw(tmp_path):
-    raw = tmp_path / "raw.pdf"
-    raw.write_bytes(b"original" * 100)
-    db = tmp_path / "auto.db"
-    db.write_bytes(b"old")
-    objects = tmp_path / "objects"
-    objects.mkdir()
-    logs = tmp_path / "logs"
-    logs.mkdir()
-    guard = _module().BatchStorageBudget(files=(db, tmp_path / "auto.db-wal"),
-        persistent_dirs=(objects, logs), scratch_dirs=(), max_persistent_bytes=10, max_scratch_bytes=10)
-    db.write_bytes(b"old+new")
-    (tmp_path / "auto.db-wal").write_bytes(b"12")
-    (objects / "bundle.json").write_bytes(b"34")
-    (logs / "compute.log").write_bytes(b"56")
-    assert guard.snapshot().persistent_added_bytes == 10
-    assert guard.snapshot().scratch_bytes == 0
-    guard.check()
-    (logs / "compute.log").write_bytes(b"567")
-    with pytest.raises(ValueError, match="PERSISTENT_BYTES_EXCEEDED"):
-        guard.check()
-    assert raw.read_bytes() == b"original" * 100
-
-
-def test_storage_guard_scratch_peak_is_not_reported_as_persistent_growth(tmp_path):
-    scratch = tmp_path / "scratch"
-    scratch.mkdir()
-    guard = _module().BatchStorageBudget(files=(), persistent_dirs=(), scratch_dirs=(scratch,),
-        max_persistent_bytes=10, max_scratch_bytes=5)
-    (scratch / "partial").write_bytes(b"123456")
-    with pytest.raises(ValueError, match="SCRATCH_BYTES_EXCEEDED"):
-        guard.check()
-    (scratch / "partial").unlink()
-    assert guard.snapshot().scratch_peak_bytes == 6
-    assert guard.snapshot().persistent_added_bytes == 0
+    assert NarrativeBatchRequest.from_dict(wire).model_options_json != disabled.model_options_json
 
 
 def test_cli_error_is_static_and_does_not_echo_request_secrets(tmp_path, capsys):
@@ -313,10 +101,10 @@ def test_cli_error_is_static_and_does_not_echo_request_secrets(tmp_path, capsys)
     ("never-print-this-secret /private/original.pdf", "SOURCE_LANGUAGE_FAILURE"),
 ])
 def test_cli_preserves_closed_language_failure_reason(tmp_path, capsys, monkeypatch, reason, expected):
-    import json
     from company_wiki.automation import narrative_batch_command
     from company_wiki.automation import narrative_batch_cli as cli
     from company_wiki.source_catalog.narrative_language import NarrativeLanguageError
+
     request = tmp_path / "request.json"
     request.write_text("{}", encoding="utf-8")
     parsed = _request()
@@ -325,10 +113,10 @@ def test_cli_preserves_closed_language_failure_reason(tmp_path, capsys, monkeypa
     def fail(*args, **kwargs):
         raise NarrativeLanguageError(reason)
 
-    monkeypatch.setattr(narrative_batch_command, "run_batch", fail)
+    monkeypatch.setattr(narrative_batch_command, "run_summary_batch", fail)
     code = cli.main(["--project-root", str(tmp_path), "--catalog-config", str(tmp_path / "c.json"),
-                    "--automation-db", str(tmp_path / "auto.db"), "--work-dir", str(tmp_path / "work"),
-                    "--request", str(request)])
+                     "--automation-db", str(tmp_path / "auto.db"), "--work-dir", str(tmp_path / "work"),
+                     "--request", str(request)])
     receipt = json.loads(capsys.readouterr().out)
     assert code == 2 and receipt["status"] == "failed"
     assert receipt["error"] == expected

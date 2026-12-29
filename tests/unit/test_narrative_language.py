@@ -117,29 +117,6 @@ def test_invalid_docx_still_has_named_extraction_failure(data):
         detect_narrative_language(data, MIME)
 
 
-def test_batch_preparation_retains_configured_normalization_owner():
-    import hashlib
-    import json
-    from unit.test_narrative_batch import _request, _module, SparseMetadataReader
-    from document_normalization.test_docx import MIME, package, para
-    from company_wiki.automation.narrative_batch_request import NarrativeBatchRequest
-    from company_wiki.source_catalog.narrative_normalization import NarrativeNormalization
-
-    body = package(para("The new product completed customer qualification and began commercial delivery."))
-    digest = hashlib.sha256(body).hexdigest()
-    wire = _request().to_dict()
-    wire["sources"][0].update(source_id="urn:company-wiki:source:sha256:" + digest,
-        content_sha256=digest, byte_size=len(body), mime_type=MIME)
-    seen = []
-    class Normalization(NarrativeNormalization):
-        def sample_text(self, data, mime_type, **kwargs):
-            seen.append((data, mime_type))
-            return super().sample_text(data, mime_type, **kwargs)
-    result = _module().build_batch_events(NarrativeBatchRequest.from_dict(wire),
-        SparseMetadataReader(body, MIME), now="2026-10-25T00:00:00Z", normalization=Normalization())
-    assert seen == [(body, MIME)]
-    assert json.loads(result.events[0].payload_json)["source_metadata"]["language"] == "en"
-
 def test_real_docx_language_normalization_is_independent_of_source_detector():
     from document_normalization.test_docx import MIME, package, para
 

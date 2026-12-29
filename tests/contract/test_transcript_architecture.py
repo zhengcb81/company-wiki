@@ -13,8 +13,6 @@ ACTIVE_MODULES = {
     "transcript_tool_contract.py",
     "transcript_import.py",
     "transcript_import_cli.py",
-    "transcript_material.py",
-    "transcript_lineage.py",
     "transcript_text_extract.py",
 }
 RETIRED_POLICY_MODULES = {

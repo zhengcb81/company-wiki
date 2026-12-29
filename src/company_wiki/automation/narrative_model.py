@@ -241,6 +241,7 @@ class NarrativeModelRequest:
             "data_json": data_json,
             "citation_mapping": mapping,
             "selection": selected.selection.to_dict(),
+            **({"subject": selected.subject.to_dict()} if projected else {}),
         }
         return cls(
             prompt_version=prompt_version,
