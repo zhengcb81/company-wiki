@@ -52,7 +52,7 @@
     "parallel_workers": 2,
     "provider_schedule": [
       "glm",
-      "minimax"
+      "glm"
     ],
     "tick_seconds": 1800,
     "min_batch_remaining_seconds": 0,
