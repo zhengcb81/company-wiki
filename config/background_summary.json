@@ -49,10 +49,8 @@
     ],
     "batch_size": 12,
     "max_batches_per_tick": 40,
-    "parallel_workers": 4,
+    "parallel_workers": 2,
     "provider_schedule": [
-      "glm",
-      "glm",
       "glm",
       "minimax"
     ],
