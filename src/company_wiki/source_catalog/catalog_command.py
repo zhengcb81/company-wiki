@@ -187,7 +187,7 @@ def _parser() -> argparse.ArgumentParser:
         help="resolve a company name, alias, or ticker to one verified listed security",
     )
     identify.add_argument("--query", required=True)
-    identify.add_argument("--market", choices=SECURITY_MARKETS)
+    identify.add_argument("--market")
     identify.add_argument("--exchange")
     identify.add_argument("--identity-cache-dir", type=Path)
     identify.add_argument("--refresh", action="store_true")
@@ -717,23 +717,40 @@ def execute(argv: Sequence[str] | None = None) -> int:
             else:
                 return 2
         elif args.command == "identify":
-            master_store = security_master_store()
-            refresh = None
-            if args.refresh:
-                markets = (args.market,) if args.market else SECURITY_MARKETS
-                refresh = OfficialSecurityMasterRefresher(master_store).refresh(
-                    markets=markets
-                )
-            identified_identity = SecurityIdentityResolver(
-                load_identity_master(master_store, market=args.market)
-            ).identify(
-                args.query,
-                market=args.market,
-                exchange=args.exchange,
+            normalized_market = (
+                args.market.strip().upper()
+                if isinstance(args.market, str) and args.market.strip()
+                else None
             )
-            result = identified_identity.to_dict()
-            if refresh is not None:
-                result["refresh"] = refresh
+            if normalized_market is not None and normalized_market not in SECURITY_MARKETS:
+                result = IdentityResult(
+                    query=args.query,
+                    normalized_query=args.query.strip(),
+                    market_hint=normalized_market,
+                    exchange_hint=args.exchange,
+                    status=IdentityStatus.MISSING,
+                    reason="unsupported_market",
+                    resolved=None,
+                    candidates=(),
+                ).to_dict()
+            else:
+                master_store = security_master_store()
+                refresh = None
+                if args.refresh:
+                    markets = (normalized_market,) if normalized_market else SECURITY_MARKETS
+                    refresh = OfficialSecurityMasterRefresher(master_store).refresh(
+                        markets=markets
+                    )
+                identified_identity = SecurityIdentityResolver(
+                    load_identity_master(master_store, market=normalized_market)
+                ).identify(
+                    args.query,
+                    market=normalized_market,
+                    exchange=args.exchange,
+                )
+                result = identified_identity.to_dict()
+                if refresh is not None:
+                    result["refresh"] = refresh
         elif args.command == "identity-link":
             result = get_catalog().register_sec_20f_listing_link(
                 document_id=args.document_id,

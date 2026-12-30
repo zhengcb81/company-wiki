@@ -656,7 +656,10 @@ def _publish_bundle(
         )
 
     prepared = artifacts.prepare(draft, payload)
-    with artifacts.operation_lock(operation="narrative-bundle-activate"):
+    with artifacts.operation_lock(
+        operation="narrative-bundle-activate",
+        scope_key="narrative-bundle-activate",
+    ):
         return artifacts.activate(
             draft.effect_id,
             verified_after_hash=prepared.content_sha256,

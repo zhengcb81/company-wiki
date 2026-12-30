@@ -19,7 +19,8 @@ from ..canonical_writer import (
     CanonicalSourceWriter,
     ThirdPartyDatasetOriginal,
 )
-from ..download_budget import AcquisitionBudget
+from ..download_budget import AcquisitionBudget, AcquisitionBudgetExceeded
+from ..lock import CatalogOperationLockedError
 from ..security_identity import (
     IdentityStatus,
 )
@@ -318,62 +319,108 @@ class FinancialStatementsService:
         if not historical_only and self._needs_fetch(request, selected, observation, local):
             exchange_before = budget.http_exchanges_used
             bytes_before = budget.response_bytes_used
-            fetched = self._fetch_statement(
-                request=request, security=security,
-                statement_type=statement_type, budget=budget,
-            )
-            if fetched is not None:
-                usage = {
-                    "http_requests": fetched.http_exchanges - exchange_before,
-                    "response_bytes": fetched.response_bytes - bytes_before,
-                    "cost_usd": fetched.cost_usd,
-                }
-                if fetched.terminal_reason == "provider_error":
-                    status = "unavailable"
-                    error_code = fetched.error_code
-                    fetched_pages = 0
-                elif fetched.terminal_reason == "no_data":
-                    status = "not_found"
-                    fetched_pages = len(fetched.pages)
-                else:
-                    self._persist_statement(
-                        security=security, statement_type=statement_type,
-                        fetched=fetched, retrieved_at=retrieved_at,
-                        fetch_from=period_from, fetch_to=period_to,
-                        budget=budget,
-                    )
-                    local = self.repository.local_coverage(
-                        security_id=security.security_id,
-                        statement_type=statement_type,
-                        provider=provider,
-                        as_of_date=request.as_of_date if request.knowledge_mode == "point_in_time" else None,
-                    )
-                    selected = self._selected_periods(
-                        local["period_ends"], request, period_from, period_to,
-                        statement_type=statement_type,
-                        stored_kinds=local.get("period_kinds"),
-                        stored_starts=local.get("period_starts"),
-                    )
-                    fetched_pages = len(fetched.pages)
-                    status = (
-                        "complete"
-                        if fetched.terminal_reason in _TERMINAL_EXHAUSTED
-                        and selected
-                        else "partial"
-                    )
-                coverage.update(
-                    {
-                        "observed_periods": len(selected),
-                        "pages": fetched_pages,
-                        "first_period_end": selected[0] if selected else None,
-                        "last_period_end": selected[-1] if selected else None,
-                        "advertised_report_count": fetched.observed_period_count,
-                        "terminal_reason": fetched.terminal_reason,
-                    }
+            try:
+                fetched = self._fetch_statement(
+                    request=request, security=security,
+                    statement_type=statement_type, budget=budget,
                 )
-            else:  # provider unavailable object or fetch not possible
-                status = "unavailable"
-                error_code = "provider_unavailable"
+            except (AcquisitionBudgetExceeded, CatalogOperationLockedError) as exc:
+                usage = {
+                    "http_requests": max(0, budget.http_exchanges_used - exchange_before),
+                    "response_bytes": max(0, budget.response_bytes_used - bytes_before),
+                    "cost_usd": str(budget.cost_usd_used) if budget.cost_usd_used else "0.00",
+                }
+                error_code = (
+                    "catalog_locked"
+                    if isinstance(exc, CatalogOperationLockedError)
+                    else "acquisition_budget_exceeded"
+                )
+                status = "partial" if selected else "unavailable"
+                coverage["terminal_reason"] = error_code
+                fetched = None
+            else:
+                if fetched is not None:
+                    usage = {
+                        "http_requests": fetched.http_exchanges - exchange_before,
+                        "response_bytes": fetched.response_bytes - bytes_before,
+                        "cost_usd": fetched.cost_usd,
+                    }
+                    if fetched.terminal_reason == "provider_error":
+                        status = "unavailable"
+                        error_code = fetched.error_code
+                        fetched_pages = 0
+                    elif fetched.terminal_reason == "no_data":
+                        status = "not_found"
+                        fetched_pages = len(fetched.pages)
+                    else:
+                        try:
+                            self._persist_statement(
+                                security=security, statement_type=statement_type,
+                                fetched=fetched, retrieved_at=retrieved_at,
+                                fetch_from=period_from, fetch_to=period_to,
+                                budget=budget,
+                            )
+                        except (AcquisitionBudgetExceeded, CatalogOperationLockedError) as exc:
+                            error_code = (
+                                "catalog_locked"
+                                if isinstance(exc, CatalogOperationLockedError)
+                                else "acquisition_budget_exceeded"
+                            )
+                            local = self.repository.local_coverage(
+                                security_id=security.security_id,
+                                statement_type=statement_type,
+                                provider=provider,
+                                as_of_date=(
+                                    request.as_of_date
+                                    if request.knowledge_mode == "point_in_time"
+                                    else None
+                                ),
+                            )
+                            selected = self._selected_periods(
+                                local["period_ends"], request, period_from, period_to,
+                                statement_type=statement_type,
+                                stored_kinds=local.get("period_kinds"),
+                                stored_starts=local.get("period_starts"),
+                            )
+                            fetched_pages = len(fetched.pages)
+                            status = "partial" if selected else "unavailable"
+                        else:
+                            local = self.repository.local_coverage(
+                                security_id=security.security_id,
+                                statement_type=statement_type,
+                                provider=provider,
+                                as_of_date=(
+                                    request.as_of_date
+                                    if request.knowledge_mode == "point_in_time"
+                                    else None
+                                ),
+                            )
+                            selected = self._selected_periods(
+                                local["period_ends"], request, period_from, period_to,
+                                statement_type=statement_type,
+                                stored_kinds=local.get("period_kinds"),
+                                stored_starts=local.get("period_starts"),
+                            )
+                            fetched_pages = len(fetched.pages)
+                            status = (
+                                "complete"
+                                if fetched.terminal_reason in _TERMINAL_EXHAUSTED
+                                and selected
+                                else "partial"
+                            )
+                    coverage.update(
+                        {
+                            "observed_periods": len(selected),
+                            "pages": fetched_pages,
+                            "first_period_end": selected[0] if selected else None,
+                            "last_period_end": selected[-1] if selected else None,
+                            "advertised_report_count": fetched.observed_period_count,
+                            "terminal_reason": error_code or fetched.terminal_reason,
+                        }
+                    )
+                else:  # provider unavailable object or fetch not possible
+                    status = "unavailable"
+                    error_code = "provider_unavailable"
         elif selected:
             status = "complete" if _coverage_satisfies(request, selected, observation, local) else "partial"
         else:

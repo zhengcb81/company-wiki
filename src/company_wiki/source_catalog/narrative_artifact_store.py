@@ -248,12 +248,14 @@ class NarrativeArtifactStore:
         self,
         *,
         operation: str,
+        scope_key: str | None = None,
         wait_timeout_seconds: float | None = DEFAULT_LOCK_WAIT_SECONDS,
     ) -> Iterator[None]:
         """Use the catalog's publication/control lock without exposing storage."""
         with CatalogOperationLock(
             self._catalog.database_path.parent,
             operation=operation,
+            scope_key=scope_key,
             wait_timeout_seconds=wait_timeout_seconds,
         ):
             yield
