@@ -48,16 +48,12 @@
       "text/plain"
     ],
     "batch_size": 12,
-    "max_batches_per_tick": 80,
-    "parallel_workers": 8,
+    "max_batches_per_tick": 40,
+    "parallel_workers": 4,
     "provider_schedule": [
       "glm",
       "glm",
       "glm",
-      "glm",
-      "glm",
-      "glm",
-      "minimax",
       "minimax"
     ],
     "tick_seconds": 1800,
