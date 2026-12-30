@@ -312,9 +312,9 @@ def test_production_yaml_requests_user_selected_glm_then_mimo_flash():
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     # The providers are selected in config.yaml; their models come from the single
     # model table in config/models.yaml.
-    assert raw["llm"]["provider"] == "minimax"
-    assert raw["llm"]["fallback"]["provider"] == "glm"
-    assert [item["provider"] for item in raw["llm"]["fallbacks"]] == ["glm", "mimo"]
+    assert raw["llm"]["provider"] == "glm"
+    assert raw["llm"]["fallback"]["provider"] == "minimax"
+    assert [item["provider"] for item in raw["llm"]["fallbacks"]] == ["minimax", "mimo"]
     profiles = load_model_profiles(path)
     assert profiles["glm"].model == "glm-5.3-flash"
     assert profiles["glm"].api_key_env == "ZAI_API_KEY"

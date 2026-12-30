@@ -623,3 +623,42 @@ def test_select_pdf_subprocess_sets_utf8_flags_and_env(monkeypatch, tmp_path: Pa
     assert isinstance(cmd, list) and "-X" in cmd and "utf8" in cmd
     assert isinstance(env, dict) and env.get("PYTHONUTF8") == "1"
     assert env.get("PYTHONIOENCODING") == "utf-8"
+
+
+def test_background_summary_parallel_workers_and_provider_schedule(tmp_path: Path) -> None:
+    """Verify worker.provider_schedule promotes scheduled tiers per slot while keeping fallbacks."""
+    from company_wiki.automation.background_summary import (
+        _tiers_for_slot,
+        load_background_summary_config,
+    )
+
+    cfg_path = tmp_path / "bg.json"
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "max_seconds": 300,
+                "daily_max_cost_usd": "2.00",
+                "worker": {
+                    "batch_size": 6,
+                    "max_batches_per_tick": 4,
+                    "parallel_workers": 3,
+                    "provider_schedule": ["glm", "glm", "minimax"],
+                    "tick_seconds": 120,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    _, settings = load_background_summary_config(cfg_path)
+    assert settings.parallel_workers == 3
+    assert settings.provider_schedule == ("glm", "glm", "minimax")
+
+    tiers = [
+        ModelTierSpec("glm", {"model_id": "glm-5.3-flash"}, "v1", 0, 0),
+        ModelTierSpec("minimax", {"model_id": "MiniMax-M3.1-Flash"}, "v1", 0, 0),
+        ModelTierSpec("mimo", {"model_id": "mimo-v2.6-flash"}, "v1", 150000, 600000),
+    ]
+    assert [t.provider for t in _tiers_for_slot(tiers, 0, settings.provider_schedule)] == ["glm", "minimax", "mimo"]
+    assert [t.provider for t in _tiers_for_slot(tiers, 1, settings.provider_schedule)] == ["glm", "minimax", "mimo"]
+    assert [t.provider for t in _tiers_for_slot(tiers, 2, settings.provider_schedule)] == ["minimax", "glm", "mimo"]
+    assert [t.provider for t in _tiers_for_slot(tiers, 0, ())] == ["glm", "minimax", "mimo"]

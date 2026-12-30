@@ -8,6 +8,7 @@ through ``summary_pipeline.summarize_item`` with inline 3-tier fallback and the
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 import csv
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -21,6 +22,7 @@ import re
 import secrets
 import subprocess
 import tempfile
+import threading
 import time
 from typing import Any
 from xml.etree import ElementTree as xml_et
@@ -169,6 +171,38 @@ class BackgroundWorkerSettings:
     max_terminal_failures: int
     batch_max_seconds: float
     daily_cap_micro_usd: int
+    parallel_workers: int = 1
+    provider_schedule: tuple[str, ...] = ()
+
+
+def _optional_provider_schedule(value: Any) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise ValueError("worker.provider_schedule must be a list of provider names")
+    cleaned: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError("worker.provider_schedule entries must be non-empty strings")
+        cleaned.append(item.strip())
+    return tuple(cleaned)
+
+
+def _tiers_for_slot(
+    tiers: Sequence[ModelTierSpec],
+    slot_index: int,
+    provider_schedule: Sequence[str],
+) -> list[ModelTierSpec]:
+    """Optionally promote the scheduled provider for this slot while preserving fallbacks."""
+    ordered = list(tiers)
+    if len(ordered) <= 1 or not provider_schedule:
+        return ordered
+    preferred = provider_schedule[slot_index % len(provider_schedule)]
+    primary = [t for t in ordered if t.provider == preferred]
+    if not primary:
+        return ordered
+    rest = [t for t in ordered if t.provider != preferred]
+    return primary + rest
 
 
 def load_background_summary_config(
@@ -218,6 +252,10 @@ def load_background_summary_config(
         ),
         batch_max_seconds=_positive_float(raw.get("max_seconds", 360), "max_seconds"),
         daily_cap_micro_usd=daily_cap,
+        parallel_workers=_positive_int(
+            worker_raw.get("parallel_workers", 1), "worker.parallel_workers"
+        ),
+        provider_schedule=_optional_provider_schedule(worker_raw.get("provider_schedule")),
     )
     return raw, settings
 
@@ -432,79 +470,169 @@ def run_background_summary_tick(
             )
             stop_reason = "max_batches_reached"
             items_out = []
-            catalog: SourceCatalog | None = None
-            if item_executor is None:
-                catalog = SourceCatalog(catalog_config)
-            try:
-                source_reader = SourceVersionReader(catalog) if catalog is not None else None
-                artifacts = catalog.open_narrative_artifact_store() if catalog is not None else None
-                normalization = NarrativeNormalization.deferred_from_project(project_root)
-                selector_version = raw_cfg.get("selector_version")
-                deadline = started_mono + eff_tick_seconds
-
-                for row in eligible[:max_docs]:
-                    spent_today = ledger.daily_charged_micro_usd(now=now_fn())
-                    if daily_cap - spent_today <= 0:
-                        stop_reason = "daily_summary_budget_exceeded"
-                        break
-                    if monotonic_fn() >= deadline:
-                        stop_reason = "tick_time_budget_reached"
-                        break
-                    ref = SourceRefValue.from_dict(
-                        {
-                            "schema_version": "2.0",
-                            "document_id": str(row["document_id"]),
-                            "source_id": str(row["primary_source_id"]),
-                            "content_sha256": str(row["content_sha256"]),
-                            "byte_size": int(row["byte_size"]),
-                            "mime_type": str(row["mime_type"]),
-                        }
-                    )
-                    batch_item = NarrativeBatchItem("raw", source_ref=ref)
-                    if item_executor is not None:
-                        outcome = item_executor(batch_item)
-                    else:
-                        assert source_reader is not None and artifacts is not None
-                        outcome = summarize_item(
-                            batch_item,
-                            run_id=tick_id,
-                            reader=source_reader,
-                            artifacts=artifacts,
-                            ledger=ledger,
-                            tiers=tiers,
-                            selector_version=selector_version,
-                            normalization=normalization,
-                            catalog_config_path=resolved_config,
-                            project_root=project_root,
-                            isolate_pdf=isolate_pdf,
-                            daily_cap_micro_usd=daily_cap,
-                            deadline=deadline,
+            selected_rows = list(eligible[:max_docs])
+            normalization = NarrativeNormalization.deferred_from_project(project_root)
+            selector_version = raw_cfg.get("selector_version")
+            deadline = started_mono + eff_tick_seconds
+            state_map = {
+                "completed": STATE_SUMMARIZED,
+                "skipped": STATE_SKIPPED,
+                "deferred": STATE_DEFERRED,
+                "failed": STATE_FAILED,
+            }
+            worker_count = min(settings.parallel_workers, max(1, len(selected_rows)))
+            if item_executor is not None or worker_count <= 1:
+                catalog: SourceCatalog | None = None
+                if item_executor is None:
+                    catalog = SourceCatalog(catalog_config)
+                try:
+                    source_reader = SourceVersionReader(catalog) if catalog is not None else None
+                    artifacts = catalog.open_narrative_artifact_store() if catalog is not None else None
+                    for idx, row in enumerate(selected_rows):
+                        spent_today = ledger.daily_charged_micro_usd(now=now_fn())
+                        if daily_cap - spent_today <= 0:
+                            stop_reason = "daily_summary_budget_exceeded"
+                            break
+                        if monotonic_fn() >= deadline:
+                            stop_reason = "tick_time_budget_reached"
+                            break
+                        ref = SourceRefValue.from_dict(
+                            {
+                                "schema_version": "2.0",
+                                "document_id": str(row["document_id"]),
+                                "source_id": str(row["primary_source_id"]),
+                                "content_sha256": str(row["content_sha256"]),
+                                "byte_size": int(row["byte_size"]),
+                                "mime_type": str(row["mime_type"]),
+                            }
                         )
-                    state_map = {
-                        "completed": STATE_SUMMARIZED,
-                        "skipped": STATE_SKIPPED,
-                        "deferred": STATE_DEFERRED,
-                        "failed": STATE_FAILED,
-                    }
-                    mapped_state = state_map.get(outcome.status, STATE_UNCERTAIN)
+                        batch_item = NarrativeBatchItem("raw", source_ref=ref)
+                        if item_executor is not None:
+                            outcome = item_executor(batch_item)
+                        else:
+                            assert source_reader is not None and artifacts is not None
+                            slot_tiers = _tiers_for_slot(tiers, idx, settings.provider_schedule)
+                            outcome = summarize_item(
+                                batch_item,
+                                run_id=tick_id,
+                                reader=source_reader,
+                                artifacts=artifacts,
+                                ledger=ledger,
+                                tiers=slot_tiers,
+                                selector_version=selector_version,
+                                normalization=normalization,
+                                catalog_config_path=resolved_config,
+                                project_root=project_root,
+                                isolate_pdf=isolate_pdf,
+                                daily_cap_micro_usd=daily_cap,
+                                deadline=deadline,
+                            )
+                        mapped_state = state_map.get(outcome.status, STATE_UNCERTAIN)
+                        counts[mapped_state] += 1
+                        items_out.append(
+                            {
+                                "document_id": ref.document_id,
+                                "state": mapped_state,
+                                "reused": outcome.reused,
+                                "reason_codes": list(outcome.errors),
+                            }
+                        )
+                        if "daily_summary_budget_exceeded" in outcome.errors:
+                            stop_reason = "daily_summary_budget_exceeded"
+                            break
+                    else:
+                        if len(eligible) <= max_docs:
+                            stop_reason = "queue_empty"
+                finally:
+                    if catalog is not None:
+                        catalog.close()
+            else:
+                work_iter = iter(enumerate(selected_rows))
+                iter_lock = threading.Lock()
+                stop_event = threading.Event()
+                stop_reason_box: list[str] = []
+                indexed_results: list[tuple[int, str, dict[str, Any]]] = []
+                results_lock = threading.Lock()
+
+                def _set_stop(reason: str) -> None:
+                    with results_lock:
+                        if not stop_reason_box:
+                            stop_reason_box.append(reason)
+                    stop_event.set()
+
+                def _worker_loop(worker_slot: int) -> None:
+                    local_catalog = SourceCatalog(catalog_config)
+                    try:
+                        local_reader = SourceVersionReader(local_catalog)
+                        local_artifacts = local_catalog.open_narrative_artifact_store()
+                        local_tiers = _tiers_for_slot(tiers, worker_slot, settings.provider_schedule)
+                        while not stop_event.is_set():
+                            spent_now = ledger.daily_charged_micro_usd(now=now_fn())
+                            if daily_cap - spent_now <= 0:
+                                _set_stop("daily_summary_budget_exceeded")
+                                break
+                            if monotonic_fn() >= deadline:
+                                _set_stop("tick_time_budget_reached")
+                                break
+                            with iter_lock:
+                                pair = next(work_iter, None)
+                            if pair is None:
+                                break
+                            idx, row = pair
+                            ref = SourceRefValue.from_dict(
+                                {
+                                    "schema_version": "2.0",
+                                    "document_id": str(row["document_id"]),
+                                    "source_id": str(row["primary_source_id"]),
+                                    "content_sha256": str(row["content_sha256"]),
+                                    "byte_size": int(row["byte_size"]),
+                                    "mime_type": str(row["mime_type"]),
+                                }
+                            )
+                            batch_item = NarrativeBatchItem("raw", source_ref=ref)
+                            outcome = summarize_item(
+                                batch_item,
+                                run_id=tick_id,
+                                reader=local_reader,
+                                artifacts=local_artifacts,
+                                ledger=ledger,
+                                tiers=local_tiers,
+                                selector_version=selector_version,
+                                normalization=normalization,
+                                catalog_config_path=resolved_config,
+                                project_root=project_root,
+                                isolate_pdf=isolate_pdf,
+                                daily_cap_micro_usd=daily_cap,
+                                deadline=deadline,
+                            )
+                            mapped_state = state_map.get(outcome.status, STATE_UNCERTAIN)
+                            entry = {
+                                "document_id": ref.document_id,
+                                "state": mapped_state,
+                                "reused": outcome.reused,
+                                "reason_codes": list(outcome.errors),
+                            }
+                            with results_lock:
+                                indexed_results.append((idx, mapped_state, entry))
+                            if "daily_summary_budget_exceeded" in outcome.errors:
+                                _set_stop("daily_summary_budget_exceeded")
+                                break
+                    finally:
+                        local_catalog.close()
+
+                with ThreadPoolExecutor(max_workers=worker_count) as pool:
+                    futures = [pool.submit(_worker_loop, slot) for slot in range(worker_count)]
+                    for fut in futures:
+                        fut.result()
+
+                indexed_results.sort(key=lambda item: item[0])
+                for _idx, mapped_state, entry in indexed_results:
                     counts[mapped_state] += 1
-                    items_out.append(
-                        {
-                            "document_id": ref.document_id,
-                            "state": mapped_state,
-                            "reused": outcome.reused,
-                            "reason_codes": list(outcome.errors),
-                        }
-                    )
-                    if "daily_summary_budget_exceeded" in outcome.errors:
-                        stop_reason = "daily_summary_budget_exceeded"
-                        break
-                else:
-                    if len(eligible) <= max_docs:
-                        stop_reason = "queue_empty"
-            finally:
-                if catalog is not None:
-                    catalog.close()
+                    items_out.append(entry)
+                if stop_reason_box:
+                    stop_reason = stop_reason_box[0]
+                elif len(eligible) <= max_docs:
+                    stop_reason = "queue_empty"
 
         finished_utc = now_fn()
         final_spent = SummaryLedger.read_daily_charged_micro_usd(auto_db, now=finished_utc)

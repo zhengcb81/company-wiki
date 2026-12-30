@@ -48,7 +48,13 @@
       "text/plain"
     ],
     "batch_size": 12,
-    "max_batches_per_tick": 6,
+    "max_batches_per_tick": 15,
+    "parallel_workers": 3,
+    "provider_schedule": [
+      "glm",
+      "glm",
+      "minimax"
+    ],
     "tick_seconds": 900,
     "min_batch_remaining_seconds": 0,
     "candidate_scan_limit": 8000,
