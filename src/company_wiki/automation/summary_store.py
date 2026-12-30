@@ -569,11 +569,16 @@ class SummaryLedger:
         cls,
         db_path: Path,
         *,
-        window_seconds: int = 3600,
+        window_seconds: int = 300,
         min_streak: int = 3,
         now: datetime | None = None,
     ) -> set[str]:
-        """Return model IDs with >= ``min_streak`` consecutive trailing rate limits."""
+        """Return model IDs with >= ``min_streak`` consecutive trailing rate limits.
+
+        Orders by completion timestamp ``COALESCE(settled_at, created_at)`` so
+        concurrent in-flight successes finishing after a brief concurrency-burst
+        429 clear the streak instead of falsely blacklisting a healthy model.
+        """
         if not db_path.is_file() or window_seconds <= 0 or min_streak <= 0:
             return set()
         cutoff = utc_now_iso((now or datetime.now(timezone.utc)) - timedelta(seconds=window_seconds))
@@ -586,8 +591,8 @@ class SummaryLedger:
                 """
                 SELECT model_id, status, error_code, input_tokens, output_tokens
                 FROM llm_usage_log
-                WHERE created_at >= ?
-                ORDER BY created_at ASC, rowid ASC
+                WHERE COALESCE(settled_at, created_at) >= ?
+                ORDER BY COALESCE(settled_at, created_at) ASC, rowid ASC
                 """,
                 (cutoff,),
             ).fetchall()

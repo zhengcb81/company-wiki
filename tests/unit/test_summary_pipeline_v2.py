@@ -311,6 +311,44 @@ def test_summary_ledger_tracks_rate_limit_streak(tmp_path: Path) -> None:
         ledger.settle_usage(r.usage_id, status="failed", error_code="MODEL_RATE_LIMIT", now=now + timedelta(seconds=idx))
 
     assert "MiniMax-M3.1-Flash" in SummaryLedger.recently_rate_limited_models(db_path, now=now + timedelta(seconds=10))
+    # Cooldown window expires cleanly after 5 minutes so healthy models re-probe automatically.
+    assert "MiniMax-M3.1-Flash" not in SummaryLedger.recently_rate_limited_models(db_path, now=now + timedelta(seconds=310))
+
+    # Concurrent success started earlier but settled AFTER a same-second 429 burst must clear the streak.
+    r_ok = ledger.reserve_usage(
+        run_id="rl-conc",
+        document_id="d_ok",
+        provider="glm",
+        model_id="glm-5.3-flash",
+        estimated_micro_usd=0,
+        now=now + timedelta(seconds=1),
+    )
+    for idx in range(3):
+        r_rl = ledger.reserve_usage(
+            run_id="rl-conc",
+            document_id=f"d_rl_{idx}",
+            provider="glm",
+            model_id="glm-5.3-flash",
+            estimated_micro_usd=0,
+            now=now + timedelta(seconds=2),
+        )
+        ledger.settle_usage(
+            r_rl.usage_id,
+            status="failed",
+            error_code="MODEL_RATE_LIMIT",
+            now=now + timedelta(seconds=2),
+        )
+    ledger.settle_usage(
+        r_ok.usage_id,
+        status="settled",
+        input_tokens=4000,
+        output_tokens=1200,
+        charged_micro_usd=0,
+        now=now + timedelta(seconds=10),
+    )
+    assert "glm-5.3-flash" not in SummaryLedger.recently_rate_limited_models(
+        db_path, now=now + timedelta(seconds=12)
+    )
 
 
 # ---------------------------------------------------------------------------
