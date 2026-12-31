@@ -15,7 +15,7 @@ schedule:
 # 密钥只从环境变量读取，严禁在 YAML 中设置 api_key
 llm:
   # 模型与 endpoint 由 config/models.yaml 单一配置源提供；此处只选 provider。
-  provider: "glm"
+  provider: "minimax"
   max_tokens: 8192
   max_document_chars: 800000  # ~1M tokens，用于整篇文档分析
   temperature: 1.0
@@ -36,12 +36,12 @@ llm:
       narrative:
         reasoning_effort: "low"
   fallback:
-    provider: "minimax"  # 第2顺位：模型与 endpoint 由 config/models.yaml 提供 (MiniMax-M3.1-Flash)
+    provider: "glm"  # 第2顺位：模型与 endpoint 由 config/models.yaml 提供 (glm-5.3-flash)
     enabled: true
     # Human Owner 明确决定允许其作为通用次模型，包含研究工作负载。
     usage_scope: "general"
   fallbacks:
-    - provider: "minimax"  # 第2顺位：MiniMax-M3.1-Flash
+    - provider: "glm"      # 第2顺位：glm-5.3-flash
       enabled: true
       usage_scope: "general"
     - provider: "mimo"     # 第3顺位：mimo-v2.6-flash

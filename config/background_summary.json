@@ -51,8 +51,8 @@
     "max_batches_per_tick": 40,
     "parallel_workers": 2,
     "provider_schedule": [
-      "glm",
-      "glm"
+      "minimax",
+      "minimax"
     ],
     "tick_seconds": 1800,
     "min_batch_remaining_seconds": 0,
