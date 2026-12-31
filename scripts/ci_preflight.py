@@ -29,7 +29,6 @@ RUFF_TARGETS = [
     "scripts",
     "tools/feedback_loop",
     "tests/integration/test_transport_normalization_injection.py",
-    "tests/integration/test_p4_contract",
     "tests/support/narrative_model_fixture.py",
     "tools/check_dependencies.py",
     "tools/changed_unit_tests.py",
