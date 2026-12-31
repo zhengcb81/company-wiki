@@ -220,7 +220,7 @@ _SUBSTANTIVE_OPERATING_RE = re.compile(
 
 def _infer_market(title: str, text_hint: str, language: str) -> str:
     probe = f"{title}\n{text_hint[:1500]}"
-    if re.search(r"\b(?:form\s+(?:10-K|10-Q|20-F|6-K|8-K|S-1|F-1)|SEC|NASDAQ|NYSE|U\.S\.\s*GAAP)\b", probe, re.I):
+    if re.search(r"\b(?:form\s+(?:10-K|10-Q|20-F|40-F|6-K|8-K|S-1|F-1)|SEC|NASDAQ|NYSE|U\.S\.\s*GAAP)\b", probe, re.I):
         return "US"
     if re.search(r"(?:香港聯合交易所有限公司|香港联交所|HKEX|Stock\s+Code|股份代號|股份代号|Global\s+Offering)", probe, re.I):
         return "HK"

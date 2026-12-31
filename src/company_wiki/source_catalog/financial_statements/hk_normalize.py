@@ -51,11 +51,21 @@ CURRENCY_CODES = {
     "港币": "HKD",
     "港元": "HKD",
     "美元": "USD",
+    "加拿大元": "CAD",
+    "加元": "CAD",
     "欧元": "EUR",
     "英镑": "GBP",
     "日元": "JPY",
     "新加坡元": "SGD",
     "澳门元": "MOP",
+    "澳大利亚元": "AUD",
+    "澳元": "AUD",
+    "瑞士法郎": "CHF",
+    "韩元": "KRW",
+    "新台币": "TWD",
+    "台币": "TWD",
+    "马来西亚林吉特": "MYR",
+    "泰铢": "THB",
 }
 
 #: per-share fields across general (004), bank (001), insurer (002), financial/exchange (003)

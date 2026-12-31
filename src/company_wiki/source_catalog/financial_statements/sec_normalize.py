@@ -40,8 +40,8 @@ NORMALIZER_VERSION = "financial-statements-normalizer-sec/1.2.0"
 SEC_STATEMENT_SOURCE = "companyfacts"
 
 #: annual forms whose facts form the formal-report read face. Amendments
-#: (10-K/A, 20-F/A) are out of scope this round and stay named by their form.
-ANNUAL_FORMS = frozenset({"10-K", "20-F"})
+#: (10-K/A, 20-F/A, 40-F/A) are out of scope this round and stay named by their form.
+ANNUAL_FORMS = frozenset({"10-K", "20-F", "40-F"})
 
 #: Statements whose XBRL facts carry a ``start``/``end`` duration span vs.
 #: instant balance-sheet facts (no ``start``).

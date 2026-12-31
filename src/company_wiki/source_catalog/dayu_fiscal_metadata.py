@@ -74,9 +74,19 @@ _HK_CROSS_YEAR_RE = re.compile(
 )
 
 
-def hk_title_year(title: str, sdk_year: int) -> dict[str, Any]:
+_HK_CJK_DIGITS = "零〇○◯一二三四五六七八九"
+_HK_ZERO_LATIN_O_RE = re.compile(
+    rf"(?<=[{_HK_CJK_DIGITS}\d])[Oo](?=[{_HK_CJK_DIGITS}\d])"
+)
+_HK_DIGIT_TRANSLATION = str.maketrans("零〇○◯一二三四五六七八九", "0000123456789")
+
+
+def hk_title_year(
+    title: str, sdk_year: int, *, filing_date: str | None = None,
+) -> dict[str, Any]:
     text = unicodedata.normalize("NFKC", title)
-    text = text.translate(str.maketrans("零〇一二三四五六七八九", "00123456789"))
+    text = _HK_ZERO_LATIN_O_RE.sub("0", text)
+    text = text.translate(_HK_DIGIT_TRANSLATION)
     years = {int(value) for value in re.findall(r"(?<!\d)(?:19|20|21)\d{2}(?!\d)", text)}
     spans = list(_HK_CROSS_YEAR_RE.finditer(text))
     if len(spans) == 1:
@@ -92,9 +102,28 @@ def hk_title_year(title: str, sdk_year: int) -> dict[str, Any]:
                 "span_end_year": y2,
                 "sdk_year": sdk_year,
             }
-    if years != {sdk_year}:
-        raise FiscalMetadataError("HK title does not prove one matching fiscal year")
-    return {"kind": "explicit_title_year", "title": title, "year": sdk_year}
+    if years == {sdk_year}:
+        return {"kind": "explicit_title_year", "title": title, "year": sdk_year}
+    if (
+        len(years) == 1
+        and isinstance(filing_date, str)
+        and len(filing_date) >= 4
+        and filing_date[:4].isdigit()
+    ):
+        title_year = next(iter(years))
+        filing_year = int(filing_date[:4])
+        # When an HKEX title writes the fiscal year in Chinese numerals (e.g.
+        # "二O二五年年報" / "二○二四年年報"), the upstream SDK falls back to
+        # filing_date.year. An unambiguous prior-year title filed in sdk_year
+        # proves the exact fiscal year without guessing.
+        if sdk_year == filing_year and title_year == sdk_year - 1:
+            return {
+                "kind": "explicit_title_year",
+                "title": title,
+                "year": title_year,
+                "sdk_year": sdk_year,
+            }
+    raise FiscalMetadataError("HK title does not prove one matching fiscal year")
 
 
 def _inline_date(text: str, transform: str) -> str:

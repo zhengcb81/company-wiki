@@ -82,7 +82,7 @@ async def discover_sec(
     if request.language and not request.language.lower().startswith("en"):
         raise DayuBridgeError("unsupported_language", "SEC original is not translated")
     allowed = {
-        "annual_report": ("10-K", "10-K/A", "20-F", "20-F/A"),
+        "annual_report": ("10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"),
         "quarterly_report": ("10-Q", "10-Q/A"),
     }.get(request.document_kind)
     # US SEC primary issuers file 10-K/10-Q (not semi-annual reports), and the
@@ -145,7 +145,7 @@ async def discover_sec(
             "fiscal_year_basis": {"kind": (
                                       "annual_report_date_year_requires_primary_dei"
                                       if fiscal_year_end in (None, "")
-                                      and record.form_type.upper().removesuffix("/A") in {"10-K", "20-F"}
+                                      and record.form_type.upper().removesuffix("/A") in {"10-K", "20-F", "40-F"}
                                       else "submissions_candidate_requires_primary_dei"
                                   ),
                                   "report_date": record.report_date,
@@ -250,7 +250,9 @@ def discover_hk(
                                     "company_name": profile.company_name, "ticker": profile.ticker},
         }
         try:
-            fy_basis = hk_title_year(candidate.title, candidate.fiscal_year)
+            fy_basis = hk_title_year(
+                candidate.title, candidate.fiscal_year, filing_date=candidate.filing_date,
+            )
         except FiscalMetadataError as exc:
             if _matches(request, value):
                 unresolved.append(exc)

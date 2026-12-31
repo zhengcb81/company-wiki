@@ -205,7 +205,9 @@ def _hk_operation(action, payload, budget, scratch, staging, identity, checkpoin
             or isinstance(expected_sdk_year, bool)
             or sdk_candidate.fiscal_year != expected_sdk_year
             or sdk_candidate.fiscal_period != candidate.fiscal_period
-            or hk_title_year(candidate.title, expected_sdk_year)["year"] != candidate.fiscal_year):
+            or hk_title_year(
+                candidate.title, expected_sdk_year, filing_date=candidate.filing_date,
+            )["year"] != candidate.fiscal_year):
             raise DayuBridgeError("invalid_candidate", "HK SDK record differs from selected target")
         asset = downloader.download_report_pdf(sdk_candidate)
         path = asset.pdf_path.resolve(strict=True)

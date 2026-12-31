@@ -59,6 +59,13 @@ DATE_TYPE_CODES = {
     "q3": "004",
 }
 
+_DATE_TYPE_CODE_TO_REPORT_TYPE = {
+    "001": "年报",
+    "002": "中报",
+    "003": "一季报",
+    "004": "三季报",
+}
+
 _ALL_REPORT_TYPES = tuple(REPORT_TYPES)
 
 #: rows per request; the endpoint paginates by rows and its natural report
@@ -358,6 +365,18 @@ class EastMoneyHKStatementsProvider:
                     detail = f"result.count {previous_count}->{total_count}"
                     return usage()
                 previous_count = total_count
+                summary_currencies = {
+                    val
+                    for entry in meta.values()
+                    if isinstance((val := entry.get("currency")), str) and val.strip()
+                }
+                summary_standards = {
+                    val
+                    for entry in meta.values()
+                    if isinstance((val := entry.get("account_standard")), str) and val.strip()
+                }
+                default_currency = next(iter(summary_currencies)) if len(summary_currencies) == 1 else None
+                default_standard = next(iter(summary_standards)) if len(summary_standards) == 1 else None
                 page_meta: dict[str, dict[str, Any]] = {}
                 for row in data:
                     if not isinstance(row, dict):
@@ -368,6 +387,20 @@ class EastMoneyHKStatementsProvider:
                     period = report_date[:10].replace("-", "")
                     if period in meta:
                         page_meta[period] = meta[period]
+                    elif period not in page_meta:
+                        # HK banks and quarterly-P&L issuers (e.g. 02888.HK) publish
+                        # Q1/Q3 income and balance-sheet rows that have no cash-flow
+                        # summary entry; derive metadata from the row's own provider
+                        # fields plus the issuer's single consistent summary currency.
+                        report_type = _DATE_TYPE_CODE_TO_REPORT_TYPE.get(str(row.get("DATE_TYPE_CODE") or ""))
+                        if report_type is not None:
+                            page_meta[period] = {
+                                "report_type": report_type,
+                                "currency": default_currency,
+                                "account_standard": default_standard,
+                                "fiscal_year": row.get("FISCAL_YEAR"),
+                                "start_date": _date_text(row.get("START_DATE")),
+                            }
                 wrapper: dict[str, Any] = {
                     "schema_version": hk_normalize.PAGE_SCHEMA_VERSION,
                     "provider_response": payload,

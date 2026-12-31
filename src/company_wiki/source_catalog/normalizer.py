@@ -841,7 +841,7 @@ def _pdf_markdown(path: Path, manifest: SourceManifest) -> NormalizedDocument:
 
     silence_pymupdf_diagnostics(fitz)
     parser_version = str(getattr(fitz, "VersionBind", "1.0.0"))
-    with fitz.open(str(path)) as document:
+    with fitz.open(stream=path.read_bytes(), filetype="pdf") as document:
         if bool(getattr(document, "needs_pass", False)):
             raise ValueError("PDF is password protected")
         pages = _pymupdf_page_snapshots(document)

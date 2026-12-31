@@ -156,3 +156,126 @@ def test_fg34_sec_normalizer_recognizes_ifrs_and_us_gaap_bank_revenue():
     rev2 = page2.reports[0].row_by_field("RevenuesNetOfInterestExpense")
     assert rev2.label == "revenue"
     assert rev2.value_decimal == "177556000000"
+
+
+def test_hk_cad_currency_mapped_without_unmapped_flag():
+    page = normalize_hk_page(
+        _hk_wrapper("加拿大元", "002027002", 37017000000),
+        statement_type="income_statement",
+        page_number=1,
+    )
+    report = page.reports[0]
+    assert report.currency == "CNY"
+    assert "provider_converted_to_cny_from:CAD" in report.quality_flags
+    assert not any(f.startswith("unmapped_provider_currency") for f in report.quality_flags)
+
+
+def test_sec_40f_annual_fact_normalized():
+    payload = json.dumps(
+        {
+            "cik": 1086888,
+            "entityName": "MANULIFE FINANCIAL CORP",
+            "facts": {
+                "ifrs-full": {
+                    "Revenue": {
+                        "units": {
+                            "CAD": [
+                                {
+                                    "start": "2025-01-01",
+                                    "end": "2025-12-31",
+                                    "val": 37017000000,
+                                    "accn": "0001086888-26-000010",
+                                    "fy": 2025,
+                                    "fp": "FY",
+                                    "form": "40-F",
+                                    "filed": "2026-02-20",
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
+        }
+    ).encode("utf-8")
+    page = normalize_companyfacts(payload, statement_type="income_statement", page_number=1)
+    assert len(page.reports) == 1
+    assert page.reports[0].currency == "CAD"
+    assert page.reports[0].row_by_field("Revenue").value_decimal == "37017000000"
+
+
+def test_hk_provider_synthesizes_meta_for_bank_q3_rows_absent_from_cashflow_summary():
+    import httpx
+    from company_wiki.source_catalog.bounded_http import BudgetedHTTPTransport
+    from company_wiki.source_catalog.download_budget import AcquisitionBudget
+    from company_wiki.source_catalog.financial_statements.hk_provider import (
+        EastMoneyHKStatementsProvider,
+    )
+
+    summary_body = json.dumps({
+        "success": True,
+        "code": 0,
+        "result": {
+            "data": [{
+                "REPORT_LIST": [{
+                    "REPORT_DATE": "2026-06-30 00:00:00",
+                    "REPORT_TYPE": "中报",
+                    "CURRENCY": "美元",
+                    "ACCOUNT_STANDARD": "国际会计准则",
+                    "FISCAL_YEAR": "12-31",
+                    "START_DATE": "2026-01-01 00:00:00",
+                }]
+            }]
+        },
+    }, ensure_ascii=False).encode("utf-8")
+    income_body = json.dumps({
+        "success": True,
+        "code": 0,
+        "result": {
+            "count": 1,
+            "data": [{
+                "SECUCODE": "02888.HK",
+                "REPORT_DATE": "2026-09-30 00:00:00",
+                "DATE_TYPE_CODE": "004",
+                "FISCAL_YEAR": "12-31",
+                "START_DATE": "2026-01-01 00:00:00",
+                "STD_ITEM_CODE": "001001001",
+                "STD_ITEM_NAME": "利息收入",
+                "AMOUNT": 118928395800,
+            }],
+        },
+    }, ensure_ascii=False).encode("utf-8")
+
+    def factory(budget):
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.params.get("reportName") == "RPT_CUSTOM_HKSK_APPFN_CASHFLOW_SUMMARY":
+                return httpx.Response(200, content=summary_body)
+            return httpx.Response(200, content=income_body)
+
+        return httpx.Client(transport=BudgetedHTTPTransport(httpx.MockTransport(handler), budget))
+
+    provider = EastMoneyHKStatementsProvider(http_client_factory=factory)
+    res = provider.fetch_statement(
+        exchange="HKEX",
+        code="02888",
+        statement_type="income_statement",
+        report_types=("q3",),
+        budget=AcquisitionBudget.from_limits(
+            max_response_bytes=5_000_000, max_seconds=30, max_cost_usd="0.00",
+        ),
+    )
+    assert res.terminal_reason == "end_of_data"
+    assert res.error_code is None
+    assert len(res.pages) == 1
+    assert res.pages[0].periods == ("20260930",)
+    rpt = res.pages[0].prevalidated_reports[0]
+    assert rpt.period_kind == "q3"
+    assert "provider_converted_to_cny_from:USD" in rpt.quality_flags
+
+
+def test_hk_title_year_handles_cjk_latin_o_and_circle_zeros():
+    from company_wiki.source_catalog.dayu_fiscal_metadata import hk_title_year
+
+    assert hk_title_year("二O二五年年報", 2026, filing_date="2026-03-26")["year"] == 2025
+    assert hk_title_year("二○二四年年報", 2025, filing_date="2025-03-31")["year"] == 2024
+    assert hk_title_year("二O二六年半年報告", 2026, filing_date="2026-08-18")["year"] == 2026
+
