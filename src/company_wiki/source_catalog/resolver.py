@@ -2050,9 +2050,18 @@ class SourceResolver:
             and cand_security_id
             and not security_codes_equivalent(req_security_id, cand_security_id,
                 left_market=req_market, right_market=cand_market)
+            and not (
+                req_market
+                and cand_market
+                and req_market == cand_market
+                and self._same_market_issuer_equivalent(
+                    req_market, req_security_id, cand_security_id
+                )
+            )
         ):
             # Discovery names/aliases belong to the security master. Only the
-            # shared, market-qualified source-code representation applies here.
+            # shared, market-qualified source-code representation (or proven
+            # same-market same-CIK dual-class issuer identity) applies here.
             return "conflict"
         if req_market and cand_market is None:
             return "incomplete"
@@ -2082,6 +2091,19 @@ class SourceResolver:
             issuer_link_id=request.issuer_link_id,
             metadata=metadata,
         )
+
+    def _same_market_issuer_equivalent(
+        self, market: str, left_security_id: str, right_security_id: str,
+    ) -> bool:
+        catalog_dir = getattr(self.catalog.config, "catalog_dir", None)
+        if catalog_dir is None:
+            return False
+        try:
+            return SecurityMasterStore(
+                Path(catalog_dir) / "security_master"
+            ).same_market_issuer_equivalent(market, left_security_id, right_security_id)
+        except (OSError, SecurityIdentityError, SecurityMasterUnavailableError):
+            return False
 
     def _issuer_link_id_for_security(self, market: str, security_id: str) -> str | None:
 

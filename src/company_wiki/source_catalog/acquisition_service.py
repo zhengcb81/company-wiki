@@ -113,6 +113,7 @@ class AcquisitionStages(Protocol):
     def select_for_ensure(
         self, request: SourceRequest, *, budget: AcquisitionBudget | None = None,
         candidate_scope: Callable[[DownloadCandidate], bool] | None = None,
+        hydrate_undated_via_provider: bool = False,
     ) -> AcquisitionDecision: ...
 
     def stage_for_ensure(
@@ -123,6 +124,21 @@ class AcquisitionStages(Protocol):
     def cleanup_target(self, request: SourceRequest, candidate: DownloadCandidate) -> None: ...
 
     def target_request(self, request: SourceRequest, candidate: DownloadCandidate) -> SourceRequest: ...
+
+
+def _undated_candidates_lack_provider_provenance(resolution: Any) -> bool:
+    """True when every undated excluded match came from a bare legacy scan without provider facts."""
+    if resolution is None:
+        return False
+    undated = [
+        item
+        for item in (getattr(resolution, "excluded_candidates", ()) or ())
+        if isinstance(item, dict) and item.get("exclusion_reason") == "published_date_unknown"
+    ]
+    return bool(undated) and all(
+        not item.get("provider") and not item.get("provider_document_id")
+        for item in undated
+    )
 
 
 class SourceAcquisitionService:
@@ -167,6 +183,22 @@ class SourceAcquisitionService:
         try:
             decision = self.coordinator.select_for_ensure(request, budget=budget, candidate_scope=candidate_scope)
             decision = self._heal_undated_catalog_sources(request, decision, budget=budget, candidate_scope=candidate_scope)
+            if (
+                request.allow_download
+                and decision.result.status is AcquisitionStatus.AMBIGUOUS
+                and decision.result.reason in UNKNOWN_PUBLISHED_DATE_REASONS
+                and _undated_candidates_lack_provider_provenance(decision.result.resolution)
+            ):
+                # Legacy folder-scanned PDFs lack provider_document_id/filing_date/source_url.
+                # When the caller authorized acquisition and no local sidecar declared a date,
+                # discover via the official provider so canonical import verifies SHA-256 bytes
+                # and atomically hydrates filing_date/source_url without duplicating bytes.
+                decision = self.coordinator.select_for_ensure(
+                    request,
+                    budget=budget,
+                    candidate_scope=candidate_scope,
+                    hydrate_undated_via_provider=True,
+                )
             acquisition = decision.result
             if acquisition.status is AcquisitionStatus.SELECTED:
                 assert acquisition.candidate is not None

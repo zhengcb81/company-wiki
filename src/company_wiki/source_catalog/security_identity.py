@@ -542,6 +542,41 @@ def _record_sort_key(record: SecurityRecord) -> tuple[Any, ...]:
 
 
 @lru_cache(maxsize=8)
+@lru_cache(maxsize=8)
+def _us_cik_by_ticker(
+    path: Path, _generation: tuple[int, int, int, int, int],
+) -> dict[str, str]:
+    """Map unambiguous US tickers to their normalized 10-digit SEC CIK."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    records = payload.get("records") if isinstance(payload, dict) else None
+    if not isinstance(records, list):
+        return {}
+    ciks_by_ticker: dict[str, set[str]] = {}
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        identifiers = record.get("identifiers")
+        if not isinstance(identifiers, dict):
+            continue
+        raw_cik = str(identifiers.get("cik") or "").strip()
+        if not raw_cik or not raw_cik.isdigit():
+            continue
+        cik = raw_cik.zfill(10)
+        for value in (record.get("security_id"), record.get("ticker")):
+            if isinstance(value, str) and value.strip():
+                key = _ticker_key(value, "US")
+                if key:
+                    ciks_by_ticker.setdefault(key, set()).add(cik)
+    return {
+        ticker: next(iter(ciks))
+        for ticker, ciks in ciks_by_ticker.items()
+        if len(ciks) == 1
+    }
+
+
 def _issuer_aliases(
     path: Path, _generation: tuple[int, int, int, int, int], market: str,
 ) -> tuple[
@@ -692,6 +727,40 @@ class SecurityMasterStore:
                 if cache_key in _SECURITY_MASTER_CACHE:
                     _SECURITY_MASTER_CACHE[cache_key] = (_SECURITY_MASTER_CACHE[cache_key][0], link_ids)
         return master, link_ids
+
+    def same_market_issuer_equivalent(
+        self,
+        market: str | None,
+        left_security_id: str | None,
+        right_security_id: str | None,
+    ) -> bool:
+        """Return True iff two tickers in the same market share one authoritative issuer ID.
+
+        Fail-closed: currently enabled only for US dual-class / multi-ticker
+        listings backed by an unambiguous, matching 10-digit SEC CIK in
+        ``us.json`` (e.g., GOOGL and GOOG both share CIK 0001652044).
+        """
+        if not market or not left_security_id or not right_security_id:
+            return False
+        normalized_market = market.strip().upper()
+        if normalized_market != "US":
+            return False
+        path = self.path_for("US")
+        try:
+            stat = path.stat()
+        except OSError:
+            return False
+        generation = (
+            stat.st_dev,
+            stat.st_ino,
+            stat.st_size,
+            stat.st_mtime_ns,
+            stat.st_ctime_ns,
+        )
+        cik_index = _us_cik_by_ticker(path, generation)
+        left_cik = cik_index.get(_ticker_key(left_security_id, "US"))
+        right_cik = cik_index.get(_ticker_key(right_security_id, "US"))
+        return bool(left_cik and right_cik and left_cik == right_cik)
 
     def issuer_link_id_for_security(self, market: str, security_id: str) -> str | None:
         """Return the current source-backed link for one exact market listing."""

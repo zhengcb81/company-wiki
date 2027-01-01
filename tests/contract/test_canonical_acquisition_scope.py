@@ -340,8 +340,10 @@ def test_unknown_publication_for_target_is_not_a_cold_download(lake):
 
 
 def test_unknown_publication_for_target_reuses_on_live_as_of_without_cold_download(lake):
+    from datetime import datetime, timezone
+
     adapter = PeriodAdapter()
-    live_req = request()  # as_of_date="2026-12-31" (>= today)
+    live_req = replace(request(), as_of_date=datetime.now(timezone.utc).date().isoformat())
     candidate = replace(adapter.discover(live_req)[0], filing_date=None)
     writer = CanonicalSourceWriter(lake)
     receipt = adapter.fetch(candidate, writer.staging_root)

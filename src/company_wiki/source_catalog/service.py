@@ -1300,7 +1300,10 @@ class SourceCatalog(CatalogOwner):
                 "source_id": ref.source_id,
                 "content_sha256": ref.content_sha256,
             }
-        with self.operation_lock(operation="source-identity-link"):
+        with self.operation_lock(
+            operation="source-identity-link",
+            scope_key="source-identity-link",
+        ):
             created = store.register_issuer_link_evidence(evidence)
         return {
             "status": "registered" if created else "already_registered",
@@ -1376,12 +1379,14 @@ class SourceCatalog(CatalogOwner):
         self,
         *,
         operation: str,
+        scope_key: str | None = None,
         wait_timeout_seconds: float | None = DEFAULT_LOCK_WAIT_SECONDS,
     ) -> Iterator[None]:
         """Use the same catalog lock as source registration and publication."""
         with CatalogOperationLock(
             self.config.catalog_dir,
             operation=operation,
+            scope_key=scope_key,
             wait_timeout_seconds=wait_timeout_seconds,
         ):
             yield
@@ -1484,6 +1489,7 @@ class SourceCatalog(CatalogOwner):
         with CatalogOperationLock(
             self.config.catalog_dir,
             operation="backfill_text_fingerprints",
+            scope_key="backfill-text-fingerprints",
             wait_timeout_seconds=DEFAULT_LOCK_WAIT_SECONDS,
         ):
             return backfill_text_fingerprints(

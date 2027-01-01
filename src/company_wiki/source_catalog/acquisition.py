@@ -30,6 +30,7 @@ from .resolver import (
     ResolutionStatus,
     SourceRequest,
     SourceResolver,
+    UNKNOWN_PUBLISHED_DATE_REASONS,
     is_english_companion_title,
 )
 from .service import SourceCatalog
@@ -260,6 +261,7 @@ class AcquisitionCoordinator:
     def select_for_ensure(
         self, request: SourceRequest, *, budget: AcquisitionBudget | None = None,
         candidate_scope: Callable[[DownloadCandidate], bool] | None = None,
+        hydrate_undated_via_provider: bool = False,
     ) -> AcquisitionDecision:
         """Resolve or discover one target without fetching any original bytes."""
         if not isinstance(request, SourceRequest):
@@ -285,37 +287,44 @@ class AcquisitionCoordinator:
                     resolution=resolution,
                     reason="existing_catalog_source_reused_before_adapter",
                 ), verified)
-        if resolution.status is ResolutionStatus.AMBIGUOUS:
+        hydrating_undated = (
+            hydrate_undated_via_provider
+            and request.allow_download
+            and resolution.status is ResolutionStatus.AMBIGUOUS
+            and resolution.reason in UNKNOWN_PUBLISHED_DATE_REASONS
+        )
+        if resolution.status is ResolutionStatus.AMBIGUOUS and not hydrating_undated:
             return AcquisitionDecision(AcquisitionResult(
                 schema_version=ACQUISITION_SCHEMA_VERSION,
                 status=AcquisitionStatus.AMBIGUOUS,
                 resolution=resolution,
                 reason=resolution.reason,
             ))
-        # Explicit intake may reconcile existing local declarations. A proven
-        # local gap is not byte absence and must not trigger another fetch.
-        local = self._prepare_local(request, budget=budget, verified_reuse=verified)
-        if local["status"] == "ready":
-            if verified is None or local["operations"] or local["source_ref"] != verified.source_ref.to_dict():
-                resolution, verified = SourceResolver(self.catalog).resolve_for_acquisition(request)
-            if request.mode != "latest_as_of" and candidate_scope is None:
-                if resolution.status is ResolutionStatus.AMBIGUOUS:
+        if not hydrating_undated:
+            # Explicit intake may reconcile existing local declarations. A proven
+            # local gap is not byte absence and must not trigger another fetch.
+            local = self._prepare_local(request, budget=budget, verified_reuse=verified)
+            if local["status"] == "ready":
+                if verified is None or local["operations"] or local["source_ref"] != verified.source_ref.to_dict():
+                    resolution, verified = SourceResolver(self.catalog).resolve_for_acquisition(request)
+                if request.mode != "latest_as_of" and candidate_scope is None:
+                    if resolution.status is ResolutionStatus.AMBIGUOUS:
+                        return AcquisitionDecision(AcquisitionResult(schema_version=ACQUISITION_SCHEMA_VERSION,
+                            status=AcquisitionStatus.AMBIGUOUS, resolution=resolution, reason=resolution.reason))
+                    if verified is None:
+                        raise SourceReadError("unavailable", "source_ref_changed", resolution.reason)
                     return AcquisitionDecision(AcquisitionResult(schema_version=ACQUISITION_SCHEMA_VERSION,
-                        status=AcquisitionStatus.AMBIGUOUS, resolution=resolution, reason=resolution.reason))
-                if verified is None:
-                    raise SourceReadError("unavailable", "source_ref_changed", resolution.reason)
-                return AcquisitionDecision(AcquisitionResult(schema_version=ACQUISITION_SCHEMA_VERSION,
-                    status=AcquisitionStatus.REUSED, resolution=resolution,
-                    reason="existing_local_source_reconciled_before_adapter"), verified)
-        elif local["blocks_download"]:
-            if self._local_has_corruption_diagnostic(local):
-                raise SourceReadError("unavailable", "content_sha256_mismatch")
-            if (
-                not request.allow_download
-                or local.get("status") == "ambiguous"
-                or self._local_has_hard_block_diagnostic(local)
-            ):
-                return self._blocked_local(local, resolution)
+                        status=AcquisitionStatus.REUSED, resolution=resolution,
+                        reason="existing_local_source_reconciled_before_adapter"), verified)
+            elif local["blocks_download"]:
+                if self._local_has_corruption_diagnostic(local):
+                    raise SourceReadError("unavailable", "content_sha256_mismatch")
+                if (
+                    not request.allow_download
+                    or local.get("status") == "ambiguous"
+                    or self._local_has_hard_block_diagnostic(local)
+                ):
+                    return self._blocked_local(local, resolution)
         if request.mode == "latest_as_of":
             return self._gap_plan_result(
                 request, resolution, budget=budget, candidate_scope=candidate_scope,
@@ -525,6 +534,10 @@ class AcquisitionCoordinator:
             problem = candidate_scope_problem(
                 request, candidate,
                 issuer_link_lookup=issuer_link_lookup if link_store is not None else None,
+                same_market_issuer_equivalent=(
+                    link_store.same_market_issuer_equivalent
+                    if link_store is not None else None
+                ),
             )
             if problem is not None:
                 raise AcquisitionError(f"adapter candidate {problem} does not match request")
@@ -570,7 +583,10 @@ class AcquisitionCoordinator:
                 reason="existing_catalog_source_reused_after_discovery",
                 gap_plan=selection.gap_plan,
             ), verified)
-        if discovered_resolution.status is ResolutionStatus.AMBIGUOUS:
+        if (
+            discovered_resolution.status is ResolutionStatus.AMBIGUOUS
+            and discovered_resolution.reason not in UNKNOWN_PUBLISHED_DATE_REASONS
+        ):
             return AcquisitionDecision(AcquisitionResult(
                 schema_version=ACQUISITION_SCHEMA_VERSION,
                 status=AcquisitionStatus.AMBIGUOUS,

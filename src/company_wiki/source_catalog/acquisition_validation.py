@@ -21,6 +21,7 @@ def candidate_scope_problem(
     candidate: DownloadCandidate,
     *,
     issuer_link_lookup: Callable[[str, str], str | None] | None = None,
+    same_market_issuer_equivalent: Callable[[str, str, str], bool] | None = None,
 ) -> str | None:
     if request.market and candidate.market != request.market:
         return "market"
@@ -47,6 +48,13 @@ def candidate_scope_problem(
                 candidate_security_id,
                 left_market=request.market,
                 right_market=candidate.market,
+            ) and not (
+                same_market_issuer_equivalent is not None
+                and request.market
+                and request.market == candidate.market
+                and same_market_issuer_equivalent(
+                    request.market, request.security_id, candidate_security_id
+                )
             ):
                 return "security_id"
         elif request.identity_scope == "listing":

@@ -826,10 +826,17 @@ class CanonicalSourceWriter:
         if prior:
             old = evidence_payload(prior["evidence_json"],prior["assertion_id"])
             previous = old.get("source_fact_patch") or {}
+            security_master = SecurityMasterStore(
+                self.catalog.config.catalog_dir / "security_master"
+            )
             for key,value in previous.items():
                 if key in {"entity","market","security_id","document_kind","fiscal_year","fiscal_period","form_type"} and key in facts and value is not None and facts[key] is not None:
                     left, right = str(value).casefold(), str(facts[key]).casefold()
                     if left != right:
+                        if key == "security_id" and security_master.same_market_issuer_equivalent(
+                            candidate.market, str(value), str(facts[key])
+                        ):
+                            continue
                         raise CanonicalImportError("canonical_scope_conflict:" + key)
             # An explicit correction/unknown is stronger than another provider
             # declaration — with ONE carve-out: a recorded UNKNOWN (None/"") is
@@ -889,6 +896,7 @@ class CanonicalSourceWriter:
             request,
             candidate,
             issuer_link_lookup=security_master.issuer_link_id_for_security,
+            same_market_issuer_equivalent=security_master.same_market_issuer_equivalent,
         )
         if problem is not None:
             raise CanonicalImportError(f"candidate {problem} does not match request")
