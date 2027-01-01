@@ -64,6 +64,7 @@ from .reader import CatalogReaderUnavailable
 from .document_kinds import document_kind_matches
 from .source_availability import stored_availability_evidence
 from .security_identity import (
+            SECURITY_MARKETS,
             SecurityIdentityError,
             SecurityMasterStore,
             SecurityMasterUnavailableError,
@@ -2106,7 +2107,9 @@ class SourceResolver:
             return False
 
     def _issuer_link_id_for_security(self, market: str, security_id: str) -> str | None:
-
+        normalized_market = market.strip().upper()
+        if normalized_market not in SECURITY_MARKETS:
+            return None
         if self._issuer_link_ids is None:
             catalog_dir = getattr(self.catalog.config, "catalog_dir", None)
             if catalog_dir is None:
@@ -2119,7 +2122,7 @@ class SourceResolver:
                 else:
                     self._issuer_link_ids = cross_market_issuer_link_ids(master)
         return self._issuer_link_ids.get(
-            (market.strip().upper(), security_listing_key(security_id, market))
+            (normalized_market, security_listing_key(security_id, normalized_market))
         )
 
     def filing_identity_tokens(
@@ -2150,7 +2153,9 @@ class SourceResolver:
         """Observe aliases in the requested source market when it is explicit."""
 
         catalog_dir = getattr(self.catalog.config, "catalog_dir", None)
-        if catalog_dir is None:
+        if catalog_dir is None or (
+            market is not None and market.strip().upper() not in SECURITY_MARKETS
+        ):
             wanted = normalize_identity_text(entity)
             return (wanted,) if wanted else ()
         return SecurityMasterStore(Path(catalog_dir) / "security_master").issuer_identity_tokens(

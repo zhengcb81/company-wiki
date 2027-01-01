@@ -29,6 +29,7 @@ from .acquisition_service import (
 )
 from .canonical_writer import CanonicalSourceWriter
 from .catalog_facade import SourceCatalog
+from .official_filing_ingest import OfficialFilingIngestRequest, ingest_official_filing
 from .source_read_policy import source_read_policy_sha256
 from .resolver import (
     SOURCE_QUERY_REQUEST_SCHEMA_VERSION,
@@ -346,6 +347,36 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path("config/source_catalog_worker.yaml"),
         help="deprecated compatibility option; close-gap does not read it",
+    )
+
+    import_official = subparsers.add_parser(
+        "import-official-filing",
+        help=(
+            "download (bounded) or register a local official IR / international-exchange "
+            "filing into immutable company storage and the canonical catalog"
+        ),
+    )
+    import_official.add_argument("--entity", required=True)
+    import_official.add_argument("--document-kind", required=True)
+    import_official.add_argument("--title", required=True)
+    import_official.add_argument("--source-url", required=True)
+    import_official.add_argument("--market")
+    import_official.add_argument("--security-id")
+    import_official.add_argument("--publisher")
+    import_official.add_argument("--filing-date")
+    import_official.add_argument("--fiscal-year", type=int)
+    import_official.add_argument("--fiscal-period")
+    import_official.add_argument("--language")
+    import_official.add_argument("--form-type")
+    import_official.add_argument("--provider-document-id")
+    import_official.add_argument("--as-of-date")
+    import_official.add_argument("--local-file", type=Path)
+    import_official.add_argument("--max-download-bytes", type=int)
+    import_official.add_argument("--max-download-seconds", type=float)
+    import_official.add_argument(
+        "--acquisition-config",
+        type=Path,
+        default=Path("config/source_acquisition.yaml"),
     )
     return parser
 
@@ -834,6 +865,50 @@ def execute(argv: Sequence[str] | None = None) -> int:
                 if identity
                 else closed.to_dict()
             )
+        elif args.command == "import-official-filing":
+            acq_path = args.acquisition_config
+            if not acq_path.is_absolute():
+                acq_path = project_root / acq_path
+            staging_root = (
+                load_acquisition_config(acq_path.resolve(strict=True), project_root=project_root).staging_root
+                if acq_path.exists()
+                else (config.catalog_dir / "staging")
+            )
+            limits = (
+                AcquisitionLimits(
+                    max_response_bytes=args.max_download_bytes,
+                    max_seconds=args.max_download_seconds,
+                    max_cost_usd="0",
+                )
+                if (args.max_download_bytes is not None or args.max_download_seconds is not None)
+                else None
+            )
+            ingest_req = OfficialFilingIngestRequest(
+                entity=args.entity,
+                document_kind=args.document_kind,
+                title=args.title,
+                source_url=args.source_url,
+                market=args.market,
+                security_id=args.security_id,
+                publisher=args.publisher,
+                filing_date=args.filing_date,
+                fiscal_year=args.fiscal_year,
+                fiscal_period=args.fiscal_period,
+                language=args.language,
+                form_type=args.form_type,
+                provider_document_id=args.provider_document_id,
+                as_of_date=args.as_of_date,
+                local_file=args.local_file,
+            )
+            imported = _retry_on_catalog_lock(
+                lambda: ingest_official_filing(
+                    writer=CanonicalSourceWriter(get_catalog(), staging_root=staging_root),
+                    request=ingest_req,
+                    limits=limits,
+                ),
+                action="import-official-filing",
+            )
+            result = imported.to_dict()
         else:  # pragma: no cover - argparse requires a registered command
             raise RuntimeError(f"unsupported source-catalog command: {args.command}")
     except Exception as exc:
