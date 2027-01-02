@@ -49,13 +49,18 @@ def sec_period(report_date: str | None, fiscal_year_end: str | None, form: str) 
         date(2000, month, day)
     except (ValueError, TypeError) as exc:
         raise FiscalMetadataError("SEC report date or fiscal year end is invalid") from exc
+    is_month_end = (month == 2 and day in (28, 29)) or (
+        day == calendar.monthrange(2001, month)[1]
+    )
     matches = []
     for year in range(actual.year - 1, actual.year + 2):
         for quarter in range(1, 5):
             index = year * 12 + month - 1 - (4 - quarter) * 3
             end_year, zero_month = divmod(index, 12)
             end_month = zero_month + 1
-            expected = date(end_year, end_month, calendar.monthrange(end_year, end_month)[1])
+            last_day = calendar.monthrange(end_year, end_month)[1]
+            expected_day = last_day if is_month_end else min(day, last_day)
+            expected = date(end_year, end_month, expected_day)
             if abs((actual - expected).days) <= 8:
                 if normalized in SEC_QUARTERLY_FORMS and quarter < 4:
                     matches.append((year, f"Q{quarter}"))

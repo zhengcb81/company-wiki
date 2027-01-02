@@ -538,11 +538,11 @@ def read_background_llm_telemetry(
     elif daily_cap_micro - today_spent_micro <= 0:
         reason_codes.append("daily_budget_cap_reached")
         reasons.append("今日已达到 $2.00 预算硬顶，等待 UTC 次日重置。")
-    elif eligible_remaining > 0 and (last_tick_age_s is None or last_tick_age_s >= _STALE_HEARTBEAT_SECONDS):
+    elif eligible_remaining > 0 and (seconds_since_last is None or seconds_since_last >= _STALE_HEARTBEAT_SECONDS):
         reason_codes.append("heartbeat_stale")
-        age_hint = f"{int(last_tick_age_s // 60)} 分钟前" if last_tick_age_s is not None else "尚无记录"
+        age_hint = f"{int(seconds_since_last // 60)} 分钟前" if seconds_since_last is not None else "尚无记录"
         reasons.append(
-            f"尚有 {eligible_remaining} 份待处理文档，但最近一次后台心跳为 {age_hint}（超过 60 分钟），请检查计划任务状态。"
+            f"尚有 {eligible_remaining} 份待处理文档，但最近一次后台活动为 {age_hint}（超过 60 分钟），请检查计划任务状态。"
         )
 
     if recent_1h_calls >= 5 and (recent_1h_failures / recent_1h_calls) > 0.5:

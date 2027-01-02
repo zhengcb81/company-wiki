@@ -290,3 +290,117 @@ def test_read_background_llm_telemetry_windows_and_stuck_detection(tmp_path: Pat
     assert snap_stuck["health"]["stuck"] is True
     assert snap_stuck["worker_state"] == "stuck"
     assert "in_flight_stale" in snap_stuck["health"]["reason_codes"]
+
+
+def test_active_long_running_tick_does_not_false_alarm_heartbeat_stale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project_root = tmp_path / "repo"
+    cfg_dir = project_root / "config"
+    cat_dir = project_root / ".source_catalog"
+    cfg_dir.mkdir(parents=True)
+    cat_dir.mkdir(parents=True)
+    (project_root / "companies").mkdir(parents=True)
+
+    catalog_cfg = cfg_dir / "source_catalog.yaml"
+    catalog_cfg.write_text(
+        json.dumps({
+            "schema_version": "1.0",
+            "catalog_dir": ".source_catalog",
+            "roots": [
+                {
+                    "root_id": "company_raw",
+                    "kind": "company_raw",
+                    "path": str(project_root / "companies"),
+                    "priority": 10,
+                }
+            ],
+        }),
+        encoding="utf-8",
+    )
+    summary_cfg = cfg_dir / "background_summary.json"
+    summary_cfg.write_text(
+        json.dumps({
+            "daily_max_cost_usd": "2.00",
+            "pricing_by_provider": {
+                "minimax": {"version": "v1", "input_micro_usd_per_million_tokens": 0, "output_micro_usd_per_million_tokens": 0},
+            },
+            "worker": {
+                "document_kinds": ["annual_report"],
+                "mime_types": ["application/pdf"],
+                "batch_size": 4,
+                "max_batches_per_tick": 4,
+                "tick_seconds": 600,
+                "min_batch_remaining_seconds": 0,
+                "candidate_scan_limit": 100,
+                "failure_cooldown_days": 1,
+                "transient_cooldown_hours": 1,
+                "max_terminal_failures": 2,
+            },
+        }),
+        encoding="utf-8",
+    )
+    now = datetime(2027, 1, 2, 18, 0, 0, tzinfo=timezone.utc)
+    # Previous finished tick is 5 hours old, while a long-running tick is actively writing DB rows seconds ago.
+    (cat_dir / "background-summary-status.json").write_text(
+        json.dumps({
+            "tick_id": "old-tick",
+            "started_at": "2027-01-02T12:15:00Z",
+            "finished_at": "2027-01-02T12:17:00Z",
+            "status": "completed",
+            "stop_reason": "queue_empty",
+        }),
+        encoding="utf-8",
+    )
+    auto_db = cat_dir / "automation.sqlite3"
+    ledger = SummaryLedger(auto_db)
+    ledger.upsert_status(
+        work_key="wk-live",
+        run_id="r-live",
+        document_id="doc-live",
+        source_id="src-live",
+        source_sha256="c" * 64,
+        status="running",
+        now=now - timedelta(seconds=8),
+    )
+
+    # Create a dummy catalog db and mock ReadOnlyCatalogReader to report remaining eligible backlog.
+    (cat_dir / "catalog.sqlite3").write_bytes(b"")
+
+    class _FakeReader:
+        def __init__(self, _path: Path) -> None:
+            self.candidate_reads = self
+
+        def __enter__(self) -> _FakeReader:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def unsummarized_core_filings(self, **_kwargs: object) -> list[dict[str, str]]:
+            return [{"document_id": "doc-pending-1", "document_kind": "annual_report"}]
+
+    monkeypatch.setattr("company_wiki.automation.background_telemetry.ReadOnlyCatalogReader", _FakeReader)
+
+    snap = read_background_llm_telemetry(
+        config_path=catalog_cfg,
+        summary_config_path=summary_cfg,
+        window="today",
+        automation_db=auto_db,
+        switches_path=tmp_path / "switches.json",
+        now_fn=lambda: now,
+    )
+    assert snap["worker_state"] == "running"
+    assert snap["health"]["status"] == "healthy"
+    assert "heartbeat_stale" not in snap["health"]["reason_codes"]
+
+    # If DB activity also goes stale (>60 min), heartbeat_stale must still trigger.
+    snap_later = read_background_llm_telemetry(
+        config_path=catalog_cfg,
+        summary_config_path=summary_cfg,
+        window="today",
+        automation_db=auto_db,
+        switches_path=tmp_path / "switches.json",
+        now_fn=lambda: now + timedelta(minutes=90),
+    )
+    assert "heartbeat_stale" in snap_later["health"]["reason_codes"]
