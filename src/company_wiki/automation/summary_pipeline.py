@@ -58,6 +58,7 @@ from company_wiki.source_catalog.narrative_selector_binding import bind_narrativ
 from company_wiki.source_catalog.source_reader import SourceReadError, SourceVersionReader
 from company_wiki.source_contract import SourceRef
 
+from .model_switches import is_provider_disabled
 from .models import canonical_json, canonical_json_hash
 from .narrative_batch_request import (
     NarrativeBatchItem,
@@ -127,6 +128,7 @@ _TRANSIENT_ERRORS = frozenset({
     "MODEL_HTTP_INCOMPLETE",
     "MODEL_CREDENTIALS_INVALID",
     "MODEL_BUDGET_DENIED",
+    "MODELS_DISABLED_BY_USER",
     "daily_summary_budget_exceeded",
     "PDF_PARSE_TIMEOUT",
     "IO_TRANSIENT",
@@ -334,10 +336,19 @@ def _invoke_model_with_fallback(
 ) -> tuple[NarrativeSummaryResult, str | None]:
     """Run inline 3-tier fallback across configured LLM providers."""
     ordered_tiers = _reorder_tiers(tiers, ledger)
+    enabled_tiers = [
+        t for t in ordered_tiers if not is_provider_disabled(t.provider, worker="company_wiki")
+    ]
+    if ordered_tiers and not enabled_tiers:
+        return _failed_sentinel("MODELS_DISABLED_BY_USER")
+    ordered_tiers = enabled_tiers
     model_request = NarrativeModelRequest.from_selection(selected)
     last_error_code = "MODEL_UNAVAILABLE"
 
     for tier in ordered_tiers:
+        if is_provider_disabled(tier.provider, worker="company_wiki"):
+            last_error_code = "MODELS_DISABLED_BY_USER"
+            continue
         if deadline is not None and time.monotonic() >= deadline:
             return _failed_sentinel("MODEL_TIMEOUT")
         client = tier.build_client()
@@ -920,6 +931,20 @@ def summarize_item(
         return SummaryItemOutcome(item.item_key, item.kind, "deferred", None, (exc.code,))
 
     if summary is None:
+        if error_code == "MODELS_DISABLED_BY_USER":
+            ledger.upsert_status(
+                work_key=work_key,
+                run_id=run_id,
+                document_id=doc_id,
+                source_id=src_id,
+                source_sha256=src_sha,
+                status="pending",
+                error_code="MODELS_DISABLED_BY_USER",
+                is_transient=True,
+            )
+            return SummaryItemOutcome(
+                item.item_key, item.kind, "deferred", None, ("MODELS_DISABLED_BY_USER",)
+            )
         return record_fail(error_code or "MODEL_UNAVAILABLE")
 
     # Step 6: Build canonical NarrativeBundle and publish atomically.

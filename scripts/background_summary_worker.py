@@ -17,6 +17,7 @@ if find_spec("company_wiki") is None:
 from company_wiki.automation.background_summary import (  # noqa: E402
     DEFAULT_WINDOWS_TASK_NAME,
     install_windows_task,
+    read_background_llm_telemetry,
     read_background_summary_status,
     render_windows_task_xml,
     run_background_summary_tick,
@@ -31,6 +32,7 @@ _CLEAN_EXIT_STATUSES = frozenset({
     "daily_summary_budget_exceeded",
     "queue_empty",
     "tick_time_budget_reached",
+    "paused_by_user",
     "dry_run",
 })
 
@@ -74,6 +76,16 @@ def _build_parser() -> argparse.ArgumentParser:
         "--summary-config", type=Path, default=Path("config/background_summary.json")
     )
     status.add_argument("--automation-db", type=Path, default=None)
+
+    telemetry = sub.add_parser(
+        "telemetry", help="Read-only multi-window LLM telemetry and stuck diagnostics"
+    )
+    telemetry.add_argument("--config", type=Path, default=Path("config/source_catalog.yaml"))
+    telemetry.add_argument(
+        "--summary-config", type=Path, default=Path("config/background_summary.json")
+    )
+    telemetry.add_argument("--window", choices=("today", "7d", "30d"), default="today")
+    telemetry.add_argument("--automation-db", type=Path, default=None)
 
     install = sub.add_parser(
         "install-windows-task",
@@ -127,6 +139,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = read_background_summary_status(
             config_path=_resolve_repo_path(args.config),
             summary_config_path=_resolve_repo_path(args.summary_config),
+            automation_db=args.automation_db,
+        )
+        print(json.dumps(report, ensure_ascii=False))
+        return 0
+
+    if args.command == "telemetry":
+        report = read_background_llm_telemetry(
+            config_path=_resolve_repo_path(args.config),
+            summary_config_path=_resolve_repo_path(args.summary_config),
+            window=args.window,
             automation_db=args.automation_db,
         )
         print(json.dumps(report, ensure_ascii=False))

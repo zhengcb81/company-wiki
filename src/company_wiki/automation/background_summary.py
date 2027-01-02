@@ -43,12 +43,18 @@ from company_wiki.source_catalog.narrative_normalization import NarrativeNormali
 from company_wiki.source_catalog.reader import ReadOnlyCatalogReader
 from company_wiki.source_catalog.source_reader import SourceVersionReader
 
+from .background_telemetry import (
+    BACKGROUND_LLM_TELEMETRY_SCHEMA,
+    read_background_llm_telemetry,
+)
+from .model_switches import is_provider_disabled
 from .narrative_batch_request import NarrativeBatchItem, _money
 from .scheduled_summary import resolve_model_tiers
 from .summary_pipeline import ModelTierSpec, SummaryItemOutcome, summarize_item
 from .summary_store import DAILY_HARD_CAP_MICRO_USD, SummaryLedger
 
 __all__ = [
+    "BACKGROUND_LLM_TELEMETRY_SCHEMA",
     "BACKGROUND_SUMMARY_REPORT_SCHEMA",
     "BACKGROUND_SUMMARY_STATUS_SCHEMA",
     "BackgroundWorkerSettings",
@@ -57,6 +63,7 @@ __all__ = [
     "install_windows_task",
     "load_background_summary_config",
     "rank_unsummarized_candidates",
+    "read_background_llm_telemetry",
     "read_background_summary_status",
     "render_windows_task_xml",
     "run_background_summary_tick",
@@ -468,9 +475,16 @@ def run_background_summary_tick(
                     allow_local_model_http=allow_local_model_http,
                 )
             )
-            stop_reason = "max_batches_reached"
-            items_out = []
-            selected_rows = list(eligible[:max_docs])
+            if item_executor is None and tiers and all(
+                is_provider_disabled(t.provider, worker="company_wiki") for t in tiers
+            ):
+                stop_reason = "all_models_disabled_by_user"
+                items_out = []
+                selected_rows: list[dict[str, Any]] = []
+            else:
+                stop_reason = "max_batches_reached"
+                items_out = []
+                selected_rows = list(eligible[:max_docs])
             normalization = NarrativeNormalization.deferred_from_project(project_root)
             selector_version = raw_cfg.get("selector_version")
             deadline = started_mono + eff_tick_seconds
@@ -481,7 +495,9 @@ def run_background_summary_tick(
                 "failed": STATE_FAILED,
             }
             worker_count = min(settings.parallel_workers, max(1, len(selected_rows)))
-            if item_executor is not None or worker_count <= 1:
+            if not selected_rows:
+                pass
+            elif item_executor is not None or worker_count <= 1:
                 catalog: SourceCatalog | None = None
                 if item_executor is None:
                     catalog = SourceCatalog(catalog_config)
@@ -539,6 +555,9 @@ def run_background_summary_tick(
                         )
                         if "daily_summary_budget_exceeded" in outcome.errors:
                             stop_reason = "daily_summary_budget_exceeded"
+                            break
+                        if "MODELS_DISABLED_BY_USER" in outcome.errors:
+                            stop_reason = "all_models_disabled_by_user"
                             break
                     else:
                         if len(eligible) <= max_docs:
@@ -617,6 +636,9 @@ def run_background_summary_tick(
                             if "daily_summary_budget_exceeded" in outcome.errors:
                                 _set_stop("daily_summary_budget_exceeded")
                                 break
+                            if "MODELS_DISABLED_BY_USER" in outcome.errors:
+                                _set_stop("all_models_disabled_by_user")
+                                break
                     finally:
                         local_catalog.close()
 
@@ -657,7 +679,9 @@ def run_background_summary_tick(
             remaining_count = len(raw_candidates)
             cooled_count = len(cooled_down & unsummarized_ids)
 
-        if not items_out and stop_reason in {
+        if not items_out and stop_reason == "all_models_disabled_by_user":
+            tick_status = "paused_by_user"
+        elif not items_out and stop_reason in {
             "daily_summary_budget_exceeded",
             "queue_empty",
             "tick_time_budget_reached",
