@@ -69,6 +69,7 @@ class SourceOperationInput:
     # FF-1 B4: the resolver's excluded (undated/mismatched) candidates and the
     # operation-level reason, republished only for ambiguous / not_found.
     candidates: tuple[dict[str, Any], ...] = ()
+    discovery_candidates: tuple[dict[str, Any], ...] = ()
     reason: str | None = None
 
 
@@ -172,6 +173,16 @@ def _excluded_candidates(resolution: dict[str, Any]) -> tuple[dict[str, Any], ..
     if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
         raise SourceOperationProjectionError(
             "resolution.excluded_candidates must be an object array"
+        )
+    return tuple(value)
+
+
+def _acquisition_candidates(acquisition: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+    """Provider-discovered candidates returned on multi-candidate ambiguity."""
+    value = acquisition.get("candidates", [])
+    if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+        raise SourceOperationProjectionError(
+            "acquisition.candidates must be an object array"
         )
     return tuple(value)
 
@@ -339,6 +350,7 @@ def parse_operation_payload(
         gap_plan=gap,
         local_preparation=_local_preparation(acquisition.get("local_preparation")),
         candidates=_excluded_candidates(resolution),
+        discovery_candidates=_acquisition_candidates(acquisition),
         reason=_operation_reason(result, acquisition, resolution, typed_operation),
     )
 

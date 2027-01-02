@@ -163,18 +163,57 @@ def _project_candidate(
     }
 
 
+def _project_discovery_candidate(item: dict[str, Any]) -> dict[str, Any]:
+    """Project one undownloaded provider candidate onto the pathless DTO."""
+    provider = _candidate_text(item, "provider")
+    provider_document_id = _candidate_text(item, "provider_document_id")
+    document_kind = _candidate_text(item, "document_kind")
+    if provider is None or provider_document_id is None or document_kind is None:
+        raise SourceOperationProjectionError(
+            "discovery candidate requires provider, provider_document_id, and document_kind"
+        )
+    fiscal_year = item.get("fiscal_year")
+    if fiscal_year is not None and (
+        isinstance(fiscal_year, bool) or not isinstance(fiscal_year, int)
+    ):
+        raise SourceOperationProjectionError(
+            "candidate fiscal_year must be an integer or null"
+        )
+    published_date = _candidate_text(item, "filing_date") or _candidate_text(
+        item, "published_date"
+    )
+    return {
+        "title": _candidate_title(item),
+        "document_kind": document_kind,
+        "provider": provider,
+        "provider_document_id": provider_document_id,
+        "form_type": _candidate_text(item, "form_type"),
+        "fiscal_year": fiscal_year,
+        "fiscal_period": _candidate_text(item, "fiscal_period"),
+        "language": _candidate_text(item, "language"),
+        "published_date": published_date,
+        "publication_status": "known" if published_date else "unknown",
+        "exclusion_reason": "multiple_candidates",
+    }
+
+
 def _operation_candidates(operation_input: SourceOperationInput) -> list[dict[str, Any]]:
     """Candidates for an ambiguous / not_found payload, capped at five.
 
     Several matching sources ARE the candidate set (each excluded because the
-    request is ambiguous between them); otherwise the resolver's excluded
-    candidates are republished with their own per-candidate reason.
-    Existing producer order is preserved; the cap truncates.
+    request is ambiguous between them); otherwise provider-discovered ambiguity
+    candidates or the resolver's excluded candidates are republished with their
+    per-candidate reason. Existing producer order is preserved; the cap truncates.
     """
     if len(operation_input.matches) > 1:
         projected = [
             _project_candidate(match, exclusion_reason="multiple_candidates")
             for match in operation_input.matches
+        ]
+    elif operation_input.discovery_candidates:
+        projected = [
+            _project_discovery_candidate(item)
+            for item in operation_input.discovery_candidates
         ]
     else:
         projected = [_project_candidate(item) for item in operation_input.candidates]

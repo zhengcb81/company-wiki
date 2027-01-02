@@ -132,6 +132,7 @@ class AcquisitionResult:
     resolution: ResolutionResult
     adapter_name: str | None = None
     candidate: DownloadCandidate | None = None
+    candidates: tuple[DownloadCandidate, ...] = ()
     receipt: DownloadReceipt | None = None
     reason: str | None = None
     gap_plan: GapPlan | None = None  # WU-4.2: metadata-only plan (status GAP)
@@ -140,7 +141,7 @@ class AcquisitionResult:
     _recheck_local_after_discovery: bool = field(default=False, repr=False, compare=False)
 
     def to_dict(self) -> dict[str, Any]:
-        result = {
+        result: dict[str, Any] = {
             "schema_version": self.schema_version,
             "status": self.status.value,
             "resolution": self.resolution.to_dict(),
@@ -150,6 +151,8 @@ class AcquisitionResult:
             "reason": self.reason,
             "gap_plan": self.gap_plan.to_dict() if self.gap_plan else None,
         }
+        if self.candidates:
+            result["candidates"] = [item.to_dict() for item in self.candidates]
         if self.acquisition_failure is not None:
             result["acquisition_failure"] = self.acquisition_failure
         if self.local_preparation is not None:
@@ -380,7 +383,8 @@ class AcquisitionCoordinator:
             return AcquisitionDecision(AcquisitionResult(
                 schema_version=ACQUISITION_SCHEMA_VERSION,
                 status=AcquisitionStatus.AMBIGUOUS, resolution=resolution,
-                adapter_name=adapter.name, reason="adapter_discovery_returned_multiple_candidates",
+                adapter_name=adapter.name, candidates=candidates,
+                reason="adapter_discovery_returned_multiple_candidates",
             ))
         return AcquisitionDecision(AcquisitionResult(schema_version=ACQUISITION_SCHEMA_VERSION,
             status=AcquisitionStatus.SELECTED, resolution=resolution,
