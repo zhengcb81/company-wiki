@@ -38,9 +38,15 @@
     "document_kinds": [
       "annual_report",
       "prospectus",
+      "convertible_bond_prospectus",
+      "equity_offering_prospectus",
       "semi_annual_report",
       "quarterly_report",
-      "investor_relations"
+      "investor_call_transcript",
+      "investor_relations",
+      "broker_research",
+      "regulatory_filing",
+      "other"
     ],
     "mime_types": [
       "application/pdf",
@@ -57,7 +63,7 @@
     ],
     "tick_seconds": 1800,
     "min_batch_remaining_seconds": 0,
-    "candidate_scan_limit": 15000,
+    "candidate_scan_limit": 50000,
     "failure_cooldown_days": 1,
     "transient_cooldown_hours": 0,
     "max_terminal_failures": 2

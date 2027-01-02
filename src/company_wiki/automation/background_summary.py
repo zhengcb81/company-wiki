@@ -86,9 +86,15 @@ _DEFAULT_MIME_TYPES = ("application/pdf", "text/html", "application/xhtml+xml", 
 _KIND_RANK: dict[str, int] = {
     "annual_report": 0,
     "prospectus": 1,
+    "convertible_bond_prospectus": 1,
+    "equity_offering_prospectus": 1,
     "semi_annual_report": 2,
     "quarterly_report": 3,
-    "investor_relations": 4,
+    "investor_call_transcript": 4,
+    "investor_relations": 5,
+    "broker_research": 6,
+    "regulatory_filing": 7,
+    "other": 8,
 }
 _PUBLISHED_YEAR_RE = re.compile(r"^(\d{4})")
 _TITLE_YEAR_RE = re.compile(r"(?<!\d)(199\d|20[0-3]\d)")
