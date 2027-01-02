@@ -39,7 +39,8 @@
       "annual_report",
       "prospectus",
       "semi_annual_report",
-      "quarterly_report"
+      "quarterly_report",
+      "investor_relations"
     ],
     "mime_types": [
       "application/pdf",

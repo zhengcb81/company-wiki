@@ -88,6 +88,7 @@ _KIND_RANK: dict[str, int] = {
     "prospectus": 1,
     "semi_annual_report": 2,
     "quarterly_report": 3,
+    "investor_relations": 4,
 }
 _PUBLISHED_YEAR_RE = re.compile(r"^(\d{4})")
 _TITLE_YEAR_RE = re.compile(r"(?<!\d)(199\d|20[0-3]\d)")
